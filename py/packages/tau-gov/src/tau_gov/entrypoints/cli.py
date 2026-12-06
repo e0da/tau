@@ -1,0 +1,61 @@
+"""CLI control surface for tau-gov."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from tau_gov.adapters.docs_fs import load_governed_docs
+from tau_gov.domain.docs import render_index, validate_graph
+
+
+def find_repo_root(start: Path) -> Path:
+    for candidate in (start, *start.parents):
+        if (candidate / "mise.toml").is_file() and (candidate / "schemas").is_dir():
+            return candidate
+    raise FileNotFoundError(f"Could not locate tau repo root from {start}")
+
+
+def run_docs(action: str, root: Path) -> int:
+    schema_file = root / "schemas" / "doc-frontmatter.cue"
+    index_file = root / "docs" / "INDEX.md"
+
+    docs, errors = load_governed_docs(root, schema_file)
+    errors.extend(validate_graph(docs))
+    if errors:
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+    rendered = render_index(docs)
+    if action == "index":
+        index_file.write_text(rendered, encoding="utf-8")
+        print(f"wrote {index_file.relative_to(root)} ({len(docs)} docs)")
+        return 0
+
+    if not index_file.is_file() or index_file.read_text(encoding="utf-8") != rendered:
+        print("ERROR: docs/INDEX.md is missing or stale. Run `mise run docs:index`.", file=sys.stderr)
+        return 1
+
+    print(f"docs:check passed ({len(docs)} governed docs validated)")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tau-gov", description="tau governance control surface")
+    sub = parser.add_subparsers(dest="command", required=True)
+    docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
+    docs_parser.add_argument("action", choices=("check", "index"))
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
+    root = find_repo_root(Path.cwd())
+    if args.command == "docs":
+        raise SystemExit(run_docs(args.action, root))
+
+
+if __name__ == "__main__":
+    main()

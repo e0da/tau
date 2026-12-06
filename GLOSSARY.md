@@ -34,8 +34,9 @@ Canonical vocabulary for `e0da/tau` (and shadow repo `e0da/theta`). Use one exac
 | **Config** | Synchronous, typed, hierarchical configuration queried by path with explicit precedence and consumer-injected layers. |
 | **Feature flag** | Strictly boolean hierarchical toggle controlling flat `if/else` routing, optimized for deletion. |
 | **Channel** | Named, cascading inheritable map of feature flags (`stable` total base → `beta` → `alpha` → dev/test overrides), supporting live switching and reactive subscriptions. |
-| **Control plane** | Live transport-agnostic full-duplex interface exposing a `service` app's internal API for dev, test, debugging, and ops. |
-| **Control socket** | Default local Unix-domain-socket adapter implementing the control plane. |
+| **Control surface** | Any explicit interface through which a human or agent invokes or observes a capability (CLI, TUI, GUI, HTTP/WebSocket, MCP, Unix socket, `mise` task, or library import). |
+| **Control plane** | The composed set of control surfaces (plus live full-duplex introspection on `service` apps) that lets humans and agents operate, debug, test, and evolve a system. |
+| **Control socket** | Default local Unix-domain-socket adapter implementing a `service` control plane. |
 
 ## Process, Modeling & Verification
 
