@@ -22,6 +22,7 @@ Every non-trivial decision in `tau` cites which principles shaped it and what ch
 - **Attack the Premise:** When fixes fail repeatedly, write down and test the shared assumptions before trying another patch.
 - **Subtract Before You Add:** Delete dead weight, unused flags, and obsolete adapters before building on top.
 - **Minimize Reader Load:** Collapse unnecessary indirection, thin wrapper layers, and hidden state.
+- **Semantic DRY (Single Source of Truth):** Deduplicate to clarify a shared semantic relationship and dependency direction, not to delete text that merely looks alike. Give every shared decision one declarative owner; keep coincidental similarities separate to avoid false coupling.
 - **Experience First:** Prefer consumer ergonomics over implementer convenience.
 
 ## Execution & Verification
