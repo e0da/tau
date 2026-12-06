@@ -8,28 +8,32 @@ Canonical vocabulary for `e0da/tau` (and shadow repo `e0da/theta`). Use one exac
 | :--- | :--- |
 | **Substrate** | Language, runtime, or hardware accelerator chosen for work (Python, Elixir, Rust, GPU/Metal, JS, POSIX `/bin/sh`). |
 | **Workspace** | Top-level runtime directory (`py/`, `ex/`, `rs/`, `js/`, `sh/`) owning shared lint, typecheck, and boundary rules. |
-| **Package** | Independently dependencied, buildable, or releasable unit under `<ws>/packages/<kebab-name>/`, extracted only on the 4 forces. |
-| **Module** | Cohesive deep module inside a package: narrow public API hiding complex internals. |
+| **Package** | Independently dependencied, buildable, or releasable unit under `<ws>/packages/<kebab-name>/`, extracted only on one of four forces: heavy/isolated deps, independent release/artifact, reuse across 2+ packages, or explicit isolation boundary. |
+| **Module** | Cohesive unit inside a package following Ousterhout's deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Bundle** | Composable Homebrew meta-formula installing a curated set of artifacts for a seat or role. |
 | **Shadow repo** | `e0da/theta` — private software counterpart to public `e0da/tau`. |
+| **Schema / Interchange IR** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and deterministically exported to JSON Schema (2020-12) Intermediate Representation (IR) for cross-runtime validation and codegen. |
 
 ## Internal Architecture Layers (Hexagonal)
 
+Create only the layer directories a package actually uses (e.g., a pure library omits `entrypoints/`; a `script` uses no layer directories).
+
 | Term | Meaning |
 | :--- | :--- |
-| **`domain/`** | Pure, data-forward business logic with zero framework or raw IO imports. |
+| **`domain/`** | Pure, data-forward business logic with zero framework or raw IO imports and no exception swallowing. |
 | **`contracts/`** | Versioned schemas, public types, port interfaces, error types, and protocol definitions. |
-| **`adapters/`** | Import-fenced outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers). |
+| **`adapters/`** | Outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers) isolated behind import-fencing rules. |
 | **`entrypoints/`** | Thin inbound wiring (CLI, TUI, HTTP/Phoenix, MCP, control plane) owning top-level error boundaries and context setup. |
-| **Boundary** | Enforced seam between layers or packages verified by lint or compiler visibility rules. |
+| **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
+| **Trust boundary** | Edge where untrusted input enters a system (CLI args, HTTP/socket payloads, external APIs, config files, env vars) and is parsed once into strict domain types. |
 | **Context** | Scoped, cascading runtime state (config, channel/flags, trace context, IO sinks) inherited and overridable down a call subtree. |
 
 ## Platform & Runtime Primitives
 
 | Term | Meaning |
 | :--- | :--- |
-| **Archetype** | Package complexity tier: `script` (flat POSIX/single-file), `tool` (library + CLI), or `service` (long-running app with control plane, OTel, and channels). |
+| **Archetype** | Package complexity tier: `script` (flat POSIX/single-file), `tool` (library + CLI), or `service` (long-running app with control plane, telemetry, and channels). |
 | **Env** | Sole import-fenced adapter allowed to read raw process environment variables. |
 | **Config** | Synchronous, typed, hierarchical configuration queried by path with explicit precedence and consumer-injected layers. |
 | **Feature flag** | Strictly boolean hierarchical toggle controlling flat `if/else` routing, optimized for deletion. |
@@ -37,6 +41,8 @@ Canonical vocabulary for `e0da/tau` (and shadow repo `e0da/theta`). Use one exac
 | **Control surface** | Any explicit interface through which a human or agent invokes or observes a capability (CLI, TUI, GUI, HTTP/WebSocket, MCP, Unix socket, `mise` task, or library import). |
 | **Control plane** | The composed set of control surfaces (plus live full-duplex introspection on `service` apps) that lets humans and agents operate, debug, test, and evolve a system. |
 | **Control socket** | Default local Unix-domain-socket adapter implementing a `service` control plane. |
+| **Backing service** | External stateful resource (SQLite/Postgres, queue, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`. |
+| **Telemetry** | Structured operational and CI signals: OpenTelemetry (OTel) traces/metrics and JSONL event streams. |
 
 ## Process, Modeling & Verification
 
@@ -45,7 +51,15 @@ Canonical vocabulary for `e0da/tau` (and shadow repo `e0da/theta`). Use one exac
 | **Model** | Executable mathematical or state-machine representation verified before freezing a spec (e.g., Quint, Z3). |
 | **ADR** | Architecture Decision Record linking a consequential decision, alternatives considered, and rationale to code and specs. |
 | **Spec** | Behavioral specification of what a package or feature must and must not do. |
+| **Governed doc** | Markdown file under `docs/` (`adr`, `spec`, `model`, `standard`, `workflow`, `principle`, `retro`) with CUE-validated YAML front matter indexed in `docs/INDEX.md`. |
 | **Gate** | Automated executable check blocking non-conforming changes. |
 | **Receipt** | Observable evidence attached to a PR or agent report proving a gate or principle was met. |
 | **Hill-climb** | Converting any bug or agent miss into a durable regression test, lint rule, hook, or doc fix. |
 | **Red-green / Green-red-green** | Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`). |
+| **Stack / Layer** | Ordered linear chain of dependent branches/PRs managed by `gh stack` (foundational at bottom, dependent above). |
+| **Conformance fixture** | Language-agnostic golden input/output fixture in `schemas/conformance/` shared across runtimes to verify behavioral parity. |
+| **Capability matrix** | Living table tracking which repo-wide invariants are `enforced`, `deferred`, or `n/a` across `py`, `ex`, `rs`, `js`, and `sh`. |
+| **Deprecation** | Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero. |
+| **Two-axis review** | Independent PR review evaluating (1) spec/intent alignment and (2) repo standards, boundaries, and deep correctness. |
+| **Provenance / Attestation** | Cryptographic binding (`git tag -s`, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact. |
+| **Computational impedance matching** | Treating reasoning effort, execution scope, and verification depth independently—spending high reasoning at consequential boundaries and preferring fast external evidence over speculation. |
