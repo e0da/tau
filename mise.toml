@@ -3,12 +3,24 @@
 # Use `mise use <tool>` rather than hand-editing version pins when adding tools.
 
 [tools]
+cue = "latest"
 "github:evilmartians/lefthook" = { version = "latest", rename_exe = "lefthook" }
 gitleaks = "latest"
 
 [tasks.setup]
 description = "Install git hooks and local dev setup"
 run = "lefthook install"
+
+[tasks."schemas:export"]
+description = "Export canonical CUE schemas to JSON Schema IR"
+sources = ["schemas/*.cue"]
+outputs = ["schemas/generated/doc-frontmatter.schema.json"]
+run = """
+#!/bin/sh
+set -eu
+mkdir -p schemas/generated
+cue export schemas/doc-frontmatter.cue -e '#DocFrontMatter' --out jsonschema > schemas/generated/doc-frontmatter.schema.json
+"""
 
 [tasks.check]
 description = "Run repo-wide verification checks"

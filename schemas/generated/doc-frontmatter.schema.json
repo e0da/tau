@@ -1,0 +1,82 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "Canonical front-matter schema for governed documentation in e0da/tau.\nKeep required fields minimal (D9); optional fields are earned when meaningful.",
+    "additionalProperties": false,
+    "properties": {
+        "applies_to": {
+            "type": "string",
+            "description": "Scope of applicability (e.g. \"repo\", \"py\", \"tau-core\").",
+            "not": {
+                "const": ""
+            }
+        },
+        "depends_on": {
+            "type": "array",
+            "description": "Causal links to upstream doc IDs (e.g. model -> adr -> spec).",
+            "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            }
+        },
+        "evidence": {
+            "type": "array",
+            "description": "Links to verifiable evidence (tests, model runs, PRs, benchmarks).",
+            "items": {
+                "type": "string",
+                "not": {
+                    "const": ""
+                }
+            }
+        },
+        "id": {
+            "type": "string",
+            "description": "Unique kebab-case document identifier (e.g. \"adr-0001\", \"standard-formats\").",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+        },
+        "kind": {
+            "description": "Document category in the causal graph.",
+            "enum": [
+                "adr",
+                "spec",
+                "model",
+                "standard",
+                "workflow",
+                "principle",
+                "retro"
+            ]
+        },
+        "status": {
+            "description": "Lifecycle state.",
+            "enum": [
+                "draft",
+                "proposed",
+                "accepted",
+                "active",
+                "deprecated",
+                "superseded"
+            ]
+        },
+        "supersedes": {
+            "type": "array",
+            "description": "Doc IDs superseded by this document.",
+            "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+            }
+        },
+        "title": {
+            "type": "string",
+            "description": "Human-readable title.",
+            "not": {
+                "const": ""
+            }
+        }
+    },
+    "required": [
+        "id",
+        "kind",
+        "status",
+        "title"
+    ]
+}
