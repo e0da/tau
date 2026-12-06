@@ -1,0 +1,44 @@
+# OS & editor
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Local environment & secrets (never commit unencrypted secrets)
+.env
+.env.*
+!.env.example
+*.age.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.mutmut-cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Elixir
+_build/
+deps/
+.elixir_ls/
+.expert/
+erl_crash.dump
+
+# Rust
+target/
+
+# JS / Bun
+node_modules/
+.bun/
+
+# Local telemetry & scratch caches
+.tau-cache/
+*.duckdb
+*.duckdb.wal

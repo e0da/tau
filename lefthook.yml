@@ -1,0 +1,21 @@
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: mise exec -- gitleaks protect --staged --no-banner
+    repo-check:
+      run: mise run check
+
+commit-msg:
+  commands:
+    conventional-commit:
+      run: |
+        msg=$(head -n1 {1})
+        case "$msg" in
+          Merge\ *|Revert\ *) exit 0 ;;
+        esac
+        printf '%s\n' "$msg" | grep -Eq '^(feat|fix|refactor|perf|test|docs|ci|build|chore)(\([a-z0-9._/-]+\))?(!)?: .{1,72}$' || {
+          echo "Commit message must follow Conventional Commits: <type>(<scope>): <summary> (<=72 chars)" >&2
+          echo "Got: $msg" >&2
+          exit 1
+        }

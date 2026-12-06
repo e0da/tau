@@ -1,0 +1,24 @@
+{
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true,
+  "editor.formatOnSave": true,
+  "files.watcherExclude": {
+    "**/.venv/**": true,
+    "**/target/**": true,
+    "**/_build/**": true,
+    "**/deps/**": true,
+    "**/node_modules/**": true,
+    "**/.mutmut-cache/**": true,
+    "**/.tau-cache/**": true
+  },
+  "search.exclude": {
+    "**/.venv": true,
+    "**/target": true,
+    "**/_build": true,
+    "**/deps": true,
+    "**/node_modules": true,
+    "**/.mutmut-cache": true,
+    "**/.tau-cache": true
+  }
+}
