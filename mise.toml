@@ -6,6 +6,7 @@
 cue = "latest"
 "github:evilmartians/lefthook" = { version = "latest", rename_exe = "lefthook" }
 gitleaks = "latest"
+uv = "latest"
 
 [tasks.setup]
 description = "Install git hooks and local dev setup"
@@ -22,8 +23,19 @@ mkdir -p schemas/generated
 cue export schemas/doc-frontmatter.cue -e '#DocFrontMatter' --out jsonschema > schemas/generated/doc-frontmatter.schema.json
 """
 
+[tasks."docs:index"]
+description = "Generate deterministic docs/INDEX.md from governed doc front matter"
+sources = ["docs/**/*.md", "schemas/doc-frontmatter.cue", "py/packages/tau-gov/src/**/*.py"]
+outputs = ["docs/INDEX.md"]
+run = "uv --directory py run tau-gov docs index"
+
+[tasks."docs:check"]
+description = "Validate governed doc front matter, causal links, and docs/INDEX.md freshness"
+run = "uv --directory py run tau-gov docs check"
+
 [tasks.check]
 description = "Run repo-wide verification checks"
+depends = ["schemas:export", "docs:check"]
 run = """
 #!/bin/sh
 set -eu
@@ -31,7 +43,7 @@ for f in LICENSE README.md AGENTS.md GLOSSARY.md .editorconfig .gitignore; do
   test -f "$f" || { echo "missing required file: $f" >&2; exit 1; }
 done
 test -L CLAUDE.md || { echo "CLAUDE.md must be a symlink to AGENTS.md" >&2; exit 1; }
-echo "tau phase-0 checks passed"
+echo "tau checks passed"
 """
 
 [tasks.fmt]
