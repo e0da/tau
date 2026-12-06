@@ -1,0 +1,75 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "description": "Canonical public-safe CI telemetry event schema (D4).\nEmitted as JSONL workflow artifacts and queried locally via `mise run ci:stats`.",
+    "additionalProperties": false,
+    "properties": {
+        "commit_sha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$"
+        },
+        "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+        },
+        "job": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        },
+        "outcome": {
+            "enum": [
+                "success",
+                "failure",
+                "cancelled"
+            ]
+        },
+        "repo": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        },
+        "run_id": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        },
+        "schema_version": {
+            "const": "1.0.0"
+        },
+        "tier": {
+            "enum": [
+                "pr",
+                "main",
+                "nightly",
+                "release"
+            ]
+        },
+        "timestamp": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        },
+        "workflow": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        }
+    },
+    "required": [
+        "commit_sha",
+        "duration_ms",
+        "job",
+        "outcome",
+        "repo",
+        "run_id",
+        "tier",
+        "timestamp",
+        "workflow"
+    ]
+}

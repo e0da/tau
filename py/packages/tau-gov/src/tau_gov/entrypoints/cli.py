@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 from tau_gov.adapters.docs_fs import load_governed_docs
+from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
+from tau_gov.domain.ci_stats import render_summary_table, summarize_events
 from tau_gov.domain.docs import render_index, validate_graph
 
 
@@ -47,14 +49,31 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
     docs_parser.add_argument("action", choices=("check", "index"))
+    ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
+    ci_sub = ci_parser.add_subparsers(dest="ci_action", required=True)
+    stats_parser = ci_sub.add_parser("stats", help="Summarize recent CI telemetry artifacts")
+    stats_parser.add_argument("--repo", default="e0da/tau")
+    stats_parser.add_argument("--limit", type=int, default=30)
+    emit_parser = ci_sub.add_parser("emit", help="Emit and validate CI telemetry JSONL event")
+    emit_parser.add_argument("--start-ms", type=int, required=True)
+    emit_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    root = find_repo_root(Path.cwd())
     if args.command == "docs":
+        root = find_repo_root(Path.cwd())
         raise SystemExit(run_docs(args.action, root))
+    if args.command == "ci" and args.ci_action == "stats":
+        events = fetch_recent_telemetry(args.repo, args.limit)
+        print(render_summary_table(summarize_events(events)))
+        raise SystemExit(0)
+    if args.command == "ci" and args.ci_action == "emit":
+        root = find_repo_root(Path.cwd())
+        out = emit_telemetry_event(root, args.start_ms, root / args.output)
+        print(f"emitted {out.relative_to(root)}")
+        raise SystemExit(0)
 
 
 if __name__ == "__main__":

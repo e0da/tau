@@ -16,13 +16,21 @@ run = "lefthook install"
 [tasks."schemas:export"]
 description = "Export canonical CUE schemas to JSON Schema IR"
 sources = ["schemas/*.cue"]
-outputs = ["schemas/generated/doc-frontmatter.schema.json"]
+outputs = [
+  "schemas/generated/doc-frontmatter.schema.json",
+  "schemas/generated/ci-telemetry.schema.json",
+]
 run = """
 #!/bin/sh
 set -eu
 mkdir -p schemas/generated
 cue export schemas/doc-frontmatter.cue -e '#DocFrontMatter' --out jsonschema > schemas/generated/doc-frontmatter.schema.json
+cue export schemas/ci-telemetry.cue -e '#CITelemetryEvent' --out jsonschema > schemas/generated/ci-telemetry.schema.json
 """
+
+[tasks."ci:stats"]
+description = "Summarize recent CI telemetry artifacts"
+run = "uv --directory py run tau-gov ci stats"
 
 [tasks."docs:index"]
 description = "Generate deterministic docs/INDEX.md from governed doc front matter"
