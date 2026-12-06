@@ -3,6 +3,7 @@
 # Use `mise use <tool>` rather than hand-editing version pins when adding tools.
 
 [tools]
+actionlint = "latest"
 cue = "latest"
 "github:evilmartians/lefthook" = { version = "latest", rename_exe = "lefthook" }
 gitleaks = "latest"
@@ -33,9 +34,13 @@ run = "uv --directory py run tau-gov docs index"
 description = "Validate governed doc front matter, causal links, and docs/INDEX.md freshness"
 run = "uv --directory py run tau-gov docs check"
 
+[tasks."ci:lint"]
+description = "Lint GitHub Actions workflows with actionlint"
+run = "actionlint"
+
 [tasks.check]
 description = "Run repo-wide verification checks"
-depends = ["schemas:export", "docs:check"]
+depends = ["schemas:export", "docs:check", "ci:lint"]
 run = """
 #!/bin/sh
 set -eu
