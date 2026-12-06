@@ -8,9 +8,9 @@ applies_to: repo
 
 # Git & GitHub Workflow
 
-## Commit Messages (Conventional Commits)
+## Commit Messages & PR Titles (Conventional Commits)
 
-Automated changelog generation and SemVer calculation rely on structured commit messages:
+`e0da/tau` uses **squash-merge with PR title as commit title**. Both local commits and PR titles follow Conventional Commits so changelog and SemVer automation stay deterministic:
 
 ```text
 <type>(<scope>): <imperative summary>
@@ -20,15 +20,25 @@ Automated changelog generation and SemVer calculation rely on structured commit 
 - **Scopes:** package slug (`tau-core`, `vidcut`), workspace (`py`, `rs`), or repo area (`repo`, `adr`, `docs`, `ci`, `schemas`)
 - **Breaking changes:** append `!` after scope (`feat(tau-core)!: ...`) or include a `BREAKING CHANGE:` footer.
 
-## Branches & Stacked PRs
+## Stacked PRs (`gh stack`)
 
-- Use **`gh-stack`** for multi-part work so each PR stays small, focused, and independently reviewable.
-- Keep `main` always green; never force-push `main`.
-- Prefer small, atomic commits that each pass local fast checks.
+- Plan the stack **before writing code**: foundational/refactoring layers at the bottom, dependent behavior above. Never mix structural refactoring with new features in the same layer.
+- Target **≤200–300 lines of logic per layer** (excluding lockfiles, generated files, and docs).
+- Use non-interactive flags when driven by agents:
 
-## Pull Requests
+```sh
+gh stack init <layer-1>          # create stack from main
+gh stack add <layer-2>           # add dependent layer on top
+gh stack view --json             # inspect stack state
+gh stack submit --auto           # push all branches and open draft PRs
+gh pr edit <num> --title "..." --body-file ...
+gh stack merge <top-ready-pr> --yes --squash
+gh stack sync --prune            # sync trunk and prune merged local branches
+```
 
-- Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely—leave out filler, keep the receipts (Red-Green evidence, Defense line, Principles cited).
+## Pull Request Hygiene
+
+- Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/substrate rationale when applicable), Red-Green receipt, Defense receipt, and Principles cited.
 - Verify no secrets, unencrypted `.env` files, work IP, or private `theta`/`psi`/`ops` references appear in the diff before pushing.
 
 ## Releases & Tags

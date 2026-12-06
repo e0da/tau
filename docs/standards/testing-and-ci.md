@@ -1,0 +1,45 @@
+---
+id: standard-testing-and-ci
+kind: standard
+status: active
+title: Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity
+applies_to: repo
+depends_on:
+  - adr-0003
+---
+
+# Testing, Static Analysis & CI Standard
+
+## Causal Testing & Seam Selection
+
+- **Red → Green** is mandatory for new behavior and bug fixes (observe failure first, record in PR receipt).
+- **Green → Red → Green** is mandatory when pinning legacy/untested code.
+- **Test at deep module seams:**
+  - `domain/`: behavioral, property-based (`hypothesis`/`proptest`/`stream_data`), and differential tests (fast/GPU impl vs. pure reference oracle). No internal mocking.
+  - `adapters/`: shared contract tests run against both real IO and in-memory fakes where practical.
+  - `entrypoints/`: thin end-to-end smoke and snapshot tests.
+- **Mutation testing:** Scoped to `domain/` only—diff-scoped on PRs, full sweeps nightly. Target ≥90% `domain/` branch coverage; mark equivalent mutants explicitly rather than chasing dogmatic 100%.
+
+## Four Verification Tiers
+
+1. **Agent post-edit hooks & Local (`<15s`):** format, lint, strict types, import boundaries, `gitleaks`, affected unit + bounded property tests.
+2. **PR Gate (`1–3 min`, affected-only via CI DAG):** Tier 1 + affected contract/integration tests + doc/YAML/shell lints + diff-scoped `domain/` mutation check.
+3. **Merge to `main`:** cross-package integration + supply-chain audit (`osv-scanner`, `cargo-deny`, `pip-audit`).
+4. **Nightly / Pre-release:** full `domain/` mutation sweep, deep property/fuzzing, formal model checks (`Quint`/`Z3`), copy-paste (`jscpd`), dead-code & deprecation audits, free GitHub `CodeQL` on public `tau`.
+
+## Linter Litmus Test
+
+Enforce a rule statically **only** when all four hold:
+1. **Mechanically decidable** (objective yes/no).
+2. **Low false-positive rate** (`<5%` suppressions).
+3. **Real cost on violation** (boundary break, bug class, secret leak, or recurring AI failure).
+4. **Fast enough** for its CI tier.
+
+Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) belong in specs, PR receipts, and two-axis review.
+
+## Cross-Runtime Parity Loop
+
+1. **Capability Matrix:** Track repo-wide invariants across `py`, `ex`, `rs`, `js`, `sh` (`enforced` | `deferred` | `n/a`).
+2. **Conformance Fixtures (`schemas/conformance/`):** Language-agnostic golden fixtures shared across all runtime implementations.
+3. **Scope-Tagged Hill-Climb Misses:** Tag every miss `package` | `runtime` | `cross-runtime`; promote cross-runtime rules to `ast-grep`.
+4. **JIT Runtime Activation:** Wire deferred repo-wide invariants the moment the first package in a new runtime is created.
