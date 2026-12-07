@@ -89,9 +89,18 @@ def write_bundle_atomic(
         ).encode("utf-8")
         (staging_dir / "manifest.json").write_bytes(manifest_bytes)
 
+        backup_dir: Path | None = None
         if target_dir.exists() and force:
-            shutil.rmtree(target_dir)
-        staging_dir.rename(target_dir)
+            backup_dir = out_dir / f".backup-{parsed.summary.id[:8]}-{staging_dir.name}"
+            target_dir.rename(backup_dir)
+        try:
+            staging_dir.rename(target_dir)
+        except BaseException:
+            if backup_dir is not None and backup_dir.exists() and not target_dir.exists():
+                backup_dir.rename(target_dir)
+            raise
+        if backup_dir is not None:
+            shutil.rmtree(backup_dir, ignore_errors=True)
         return target_dir, manifest
     except BaseException:
         shutil.rmtree(staging_dir, ignore_errors=True)

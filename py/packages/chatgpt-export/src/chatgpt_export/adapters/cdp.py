@@ -76,7 +76,12 @@ class CdpClient:
             self._conn.close()
             self._conn = None
 
-    def call(self, method: str, params: dict[str, object] | None = None) -> dict[str, object]:
+    def call(
+        self,
+        method: str,
+        params: dict[str, object] | None = None,
+        timeout_s: float = 30.0,
+    ) -> dict[str, object]:
         """Send a CDP command and wait for its matching response id."""
         if self._conn is None:
             raise CdpError("CdpClient is not connected.")
@@ -88,7 +93,7 @@ class CdpClient:
         self._conn.send(json.dumps(payload))
 
         while True:
-            raw = self._conn.recv()
+            raw = self._conn.recv(timeout=timeout_s)
             data = cast(dict[str, object], json.loads(raw))
             if data.get("id") != msg_id:
                 continue

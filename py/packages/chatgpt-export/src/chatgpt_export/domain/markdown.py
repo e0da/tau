@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 from chatgpt_export.contracts.models import (
@@ -84,11 +85,11 @@ def render_transcript_markdown(
 ) -> str:
     """Render a ParsedConversation into deterministic chronological Markdown."""
     resource_index = {rec.reference: rec for rec in resource_records}
-    safe_title = conversation.summary.title.replace('"', '\\"')
+    safe_title = json.dumps(conversation.summary.title, ensure_ascii=False)
     lines: list[str] = [
         "---",
         f'conversation_id: "{conversation.summary.id}"',
-        f'title: "{safe_title}"',
+        f"title: {safe_title}",
         f'url: "{conversation.summary.url}"',
         f'exported_at: "{exported_at}"',
         f"active_branch_messages: {len(conversation.active_messages)}",

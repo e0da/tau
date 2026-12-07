@@ -7,6 +7,9 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+import httpx
+from websockets.exceptions import WebSocketException
+
 from chatgpt_export import __version__
 from chatgpt_export.adapters.browser import BrowserSession, default_output_dir
 from chatgpt_export.adapters.bundler import bundle_from_capture_file, write_bundle_atomic
@@ -122,25 +125,6 @@ def _select_from_matches(
     return [matches[selected - 1].id]
 
 
-def _resolve_export_ids(
-    args: argparse.Namespace,
-    cdp: PageEvaluator,
-    token: str,
-    *,
-    interactive: bool,
-) -> list[str]:
-    ids = [parse_conversation_id(t) for t in args.targets]
-    if args.search:
-        all_items = _collect_conversations(cdp, token, include_archived=bool(args.archived))
-        matches = _filter_by_query(all_items, str(args.search))
-        if not matches:
-            raise LookupError(f"No conversations matched search query: {args.search!r}")
-        ids.extend(_select_from_matches(matches, interactive=interactive))
-    if not ids:
-        raise ValueError("Provide at least one conversation URL/ID or --search <query>.")
-    return ids
-
-
 def _export_single(
     cdp: PageEvaluator,
     token: str,
@@ -168,7 +152,15 @@ def _export_single(
     )
 
 
+def _validate_export_args(args: argparse.Namespace) -> list[str]:
+    ids = [parse_conversation_id(t) for t in args.targets]
+    if not ids and not args.search:
+        raise ValueError("Provide at least one conversation URL/ID or --search <query>.")
+    return ids
+
+
 def _run_browser_command(args: argparse.Namespace) -> int:
+    prevalidated_ids = _validate_export_args(args) if args.command == "export" else []
     profile = Path(args.profile_dir).expanduser() if args.profile_dir else None
     interactive = _is_interactive(bool(args.non_interactive))
     with (
@@ -192,7 +184,14 @@ def _run_browser_command(args: argparse.Namespace) -> int:
                 print(f"{item.id}\t{item.title}{arch}")
             return EXIT_OK
         out_dir = Path(args.out).expanduser() if args.out else default_output_dir()
-        for cid in _resolve_export_ids(args, cdp, token, interactive=interactive):
+        export_ids = list(prevalidated_ids)
+        if args.search:
+            all_items = _collect_conversations(cdp, token, include_archived=bool(args.archived))
+            matches = _filter_by_query(all_items, str(args.search))
+            if not matches:
+                raise LookupError(f"No conversations matched search query: {args.search!r}")
+            export_ids.extend(_select_from_matches(matches, interactive=interactive))
+        for cid in export_ids:
             _export_single(cdp, token, cid, out_dir, force=bool(args.force))
         return EXIT_OK
 
@@ -225,7 +224,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     except LookupError as exc:
         print(f"SELECTION ERROR: {exc}", file=sys.stderr)
         return EXIT_AMBIGUOUS
-    except (ValueError, FileExistsError, FileNotFoundError, RuntimeError, TimeoutError) as exc:
+    except (
+        ValueError,
+        FileExistsError,
+        FileNotFoundError,
+        RuntimeError,
+        TimeoutError,
+        httpx.HTTPError,
+        WebSocketException,
+    ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return EXIT_ERROR
 

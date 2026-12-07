@@ -98,6 +98,10 @@ def test_offline_bundle_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     assert path.is_dir()
     assert manifest.active_branch_messages == 1
 
+    # Export validates targets before launching Chrome.
+    assert main(["export"]) == 1
+    assert main(["export", "https://chatgpt.com/share/abc12345"]) == 1
+
 
 def test_chatgpt_client_auth_list_fetch_and_download(tmp_path: Path) -> None:
     # Unauthenticated non-interactive raises AuthRequiredError.
