@@ -33,3 +33,4 @@ When asked to build `chatgpt-export` after `/grill-me`, the agent wrote the enti
 | Agent edited canonical `~/src/tau` on `main` without `wt` or `gh stack` | `repo` | Promoted worktree + stack-first delivery + `model-to-ship.md`/`pr-review.md` into `AGENTS.md` Hard Guardrails |
 | Direct commits to `main` not mechanically blocked | `repo` | Added `no-commit-main` pre-commit hook in `lefthook.yml` |
 | URL substring check (`cdp.py:24`) escaped local lint and failed CodeQL in CI | `py` | Replaced with `urlparse(url).hostname` check and enabled Ruff `"S"` (`flake8-bandit`) security rules in `py/pyproject.toml` |
+| Manual string concatenation used to generate Homebrew formula (`homebrew.py`) | `repo` | Refactored to `string.Template`, canonized templates-over-concatenation + substrate tool table in `docs/standards/formats.md`, and linked from `AGENTS.md` |

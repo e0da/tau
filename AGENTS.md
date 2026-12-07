@@ -27,6 +27,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Platform packages use `tau-` prefix (`tau-core`, `tau-gov`); products/tools use plain `kebab-case` names.
 - Load nested `<ws>/AGENTS.md` automatically when working inside a workspace.
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
+- Canonical formats & templates: [docs/standards/formats.md](docs/standards/formats.md)
 - Architectural decisions: [docs/adr/](docs/adr/)
 - Model-to-ship spine: [docs/workflows/model-to-ship.md](docs/workflows/model-to-ship.md)
 - Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)
