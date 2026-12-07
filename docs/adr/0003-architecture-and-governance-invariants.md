@@ -26,6 +26,7 @@ applies_to: repo
 - **`tool`:** Hexagonal layers, library-first in-process API, typed Config + Env adapter, structured JSON/JSONL output, scoped cascading **Context**.
 - **`service`:** Everything in `tool` plus live full-duplex **Control Plane** (default `control socket` adapter or Elixir node/REPL), **OpenTelemetry** + JSONL logs, and **Software Channels** (`stable → beta → alpha` cascading boolean maps in CUE) supporting live channel switching, reactive subscriptions, and per-request/per-scope Context overrides.
 - Every flag is strictly boolean, flat `if/else` (optimized for deletion), and carries `owner` + `review_after` (or `permanent: true`).
+- **Sync-vs-Async & Config Boundary:** `domain/` and `contracts/` are always synchronous (**Sans-IO**). Config reads (`config.get(path)`) are strictly synchronous (**Pull-Sync, Push-Async**—reads never await IO; live reloads/watchers push snapshots asynchronously and `ContextVar` isolates concurrent `asyncio.Task` scopes). `script` and one-shot `tool` CLIs default to sync; `async` lives strictly at IO `adapters/` and `entrypoints/` for concurrent-IO tools and `service` apps.
 
 ### 3. Versioning, Releases & Tag Immutability
 
