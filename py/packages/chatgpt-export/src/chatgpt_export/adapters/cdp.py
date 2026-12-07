@@ -6,7 +6,7 @@ import json
 import time
 from types import TracebackType
 from typing import cast
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import httpx
 from websockets.sync.client import ClientConnection, connect
@@ -21,7 +21,7 @@ def _find_chatgpt_target(targets: list[dict[str, object]]) -> dict[str, object] 
         if target.get("type") != "page":
             continue
         url = str(target.get("url", ""))
-        if "chatgpt.com" in url or "chat.openai.com" in url:
+        if urlparse(url).hostname in {"chatgpt.com", "chat.openai.com"}:
             return target
     for target in targets:
         if target.get("type") == "page" and target.get("webSocketDebuggerUrl"):
