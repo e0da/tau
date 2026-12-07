@@ -33,6 +33,18 @@ class SemVer:
         )
 
 
+def parse_release_tag(tag: str) -> tuple[str, SemVer]:
+    """Parse a release tag formatted as '<cli>/vX.Y.Z' into (cli, SemVer)."""
+    cli, sep, ver_part = tag.strip().partition("/v")
+    if not sep or not cli:
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
+    try:
+        version = SemVer.parse(f"v{ver_part}")
+    except ValueError as err:
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}") from err
+    return cli, version
+
+
 @dataclass(frozen=True)
 class CommitEntry:
     commit_type: str

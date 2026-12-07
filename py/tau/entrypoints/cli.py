@@ -13,6 +13,7 @@ from tau.adapters.docs_fs import load_governed_docs
 from tau.adapters.gh_pr import merge_stack_guarded, ready_pr_guarded
 from tau.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau.adapters.git_release import commits_since, latest_package_tag
+from tau.adapters.release_build import build_python_release, load_pyproject_scripts
 from tau.adapters.templates import load_template
 from tau.domain.ci_stats import render_summary_table, summarize_events
 from tau.domain.docs import render_index, validate_graph
@@ -91,6 +92,13 @@ def build_parser() -> argparse.ArgumentParser:
     formula_parser.add_argument("--tag", required=True)
     formula_parser.add_argument("--sdist", required=True)
     formula_parser.add_argument("--repo", default="e0da/tau")
+    build_parser = rel_sub.add_parser(
+        "build", help="Build wheel/sdist, Homebrew formula, and release notes for a tag"
+    )
+    build_parser.add_argument("tag")
+    build_parser.add_argument("--out-dir", default="dist")
+    build_parser.add_argument("--notes-out", default="release-notes.md")
+    build_parser.add_argument("--repo", default="e0da/tau")
     return parser
 
 
@@ -101,12 +109,7 @@ def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
     lock_data = cast(
         dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
     )
-    pyproject = cast(
-        dict[str, object],
-        tomllib.loads((root / "py" / "pyproject.toml").read_text(encoding="utf-8")),
-    )
-    project = cast(dict[str, object], pyproject.get("project", {}))
-    description = str(project.get("description", f"{args.package} CLI"))
+    description, _ = load_pyproject_scripts(root)
     spec = FormulaSpec(
         package=str(args.package),
         description=description,
@@ -141,7 +144,17 @@ def _run_release(root: Path, args: argparse.Namespace) -> int:
             next_ver, bump = compute_next_version(current_ver, commits)
         print(render_release_notes(args.package, next_ver, bump, commits), end="")
         return 0
-    return _run_release_formula(root, args)
+    if args.rel_action == "formula":
+        return _run_release_formula(root, args)
+    formula_path, notes_path = build_python_release(
+        root,
+        tag=str(args.tag),
+        out_dir=Path(str(args.out_dir)),
+        notes_out=Path(str(args.notes_out)),
+        repo=str(args.repo),
+    )
+    print(f"built {formula_path} and {notes_path}")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> None:
