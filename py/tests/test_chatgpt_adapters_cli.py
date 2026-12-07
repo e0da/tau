@@ -93,7 +93,6 @@ def test_offline_bundle_cli_json_and_prebrowser_validation(
     assert main(["export"]) == 1
     assert main(["export", "https://chatgpt.com/share/abc12345"]) == 1
 
-    # Direct library-first API proof (zero CLI / argparse involvement)
     app_result = conversation.bundle(capture_file, out_dir=out_dir, force=True)
     assert app_result.manifest.schema_version == "1.0.0"
     assert app_result.bundle_path.is_dir()
