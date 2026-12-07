@@ -7,6 +7,7 @@
 | `adr-0001` | `adr` | `accepted` | [Repository Charter, Ecosystem Boundaries, and Distribution](adr/0001-repo-charter-and-ecosystem.md) | — |
 | `adr-0002` | `adr` | `accepted` | [Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats](adr/0002-substrate-and-toolchain-stack.md) | — |
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adr/0003-architecture-and-governance-invariants.md) | — |
+| `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adr/0004-mcp-adoption-criteria.md) | `adr-0003` |
 | `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `workflow-model-to-ship` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Computational Impedance Matching](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
