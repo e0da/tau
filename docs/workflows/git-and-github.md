@@ -39,6 +39,7 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 ## Pull Request Hygiene
 
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/substrate rationale when applicable), Red-Green receipt, Defense receipt, and Principles cited.
+- **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until all three gates pass: PR receipts are filled out, CI checks are green, and the independent cold Two-Axis Review has posted a clean `APPROVE` receipt (zero unresolved Blockers). Then run `gh pr ready <pr>` as the handoff signal for human spot-check or `mise run pr:merge`.
 - Verify no secrets, unencrypted `.env` files, work IP, or private `theta`/`psi`/`ops` references appear in the diff before pushing.
 
 ## Releases & Tags
