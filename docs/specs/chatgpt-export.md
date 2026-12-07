@@ -26,7 +26,7 @@ A standalone, loss-aware ChatGPT conversation exporter in `py/tau/` distributed 
 - **Adapters (`py/tau/adapters/`):**
   - Trust-boundary JSON parser (`chatgpt_parse.py`) converting raw `/backend-api/conversation/<id>` payloads into strict `Conversation` domain models once at the edge.
   - System Chrome/Chromium CDP launcher & WebSocket client (`cdp.py`), authenticated session & resource downloader (`chatgpt_cdp.py`), and atomic temp-dir bundler (`chatgpt_bundle.py`).
-  - Uses `tau.adapters.config` (`load_config()`, backed by `ConfigStore`) for `chatgpt.out_dir` and `xdg.data_home`.
+  - Uses `tau.adapters.config.config` (`TauConfig`, backed by `ConfigStore`) for `chatgpt.out_dir` and `chatgpt.profile_dir`.
 - **Entrypoint (`py/tau/entrypoints/chatgpt_export.py`):** Thin CLI (`login`, `list`, `export`, `bundle`) with `--json` structured output, library-first API, and distinct exit codes (`0` ok, `1` error, `2` ambiguous selection, `3` auth required).
 
 ## Executable BDD Specification

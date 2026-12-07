@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -44,16 +46,132 @@ def test_config_store_precedence_and_context_scope() -> None:
         store.get("missing.key")
 
 
-def test_config_adapter_precedence_overrides_over_env_over_defaults() -> None:
-    with env.scope({"CHATGPT_EXPORT_OUT": "/env/out", "GITHUB_RUN_ID": "999"}):
-        cfg = config_adapter.load_config({"chatgpt": {"out_dir": "/cli/out"}})
-        assert cfg.get("chatgpt.out_dir") == "/cli/out"
-        assert cfg.get("ci.github.run_id") == "999"
-        env_only = config_adapter.load_config()
-        assert env_only.get("chatgpt.out_dir") == "/env/out"
+def test_config_store_derived_resolvers_cycles_and_subscriptions() -> None:
+    def _doubled(s: ConfigStore) -> int:
+        return int(str(s.get("base"))) * 2
+
+    def _get_b(s: ConfigStore) -> object:
+        return s.get("b")
+
+    def _get_a(s: ConfigStore) -> object:
+        return s.get("a")
+
+    events: list[str] = []
+    store = ConfigStore({"base": 10, "doubled": _doubled})
+    unsub = store.subscribe(lambda: events.append("reloaded"))
+    assert store.get("doubled") == 20
+    with store.scope({"base": 25}):
+        assert store.get("doubled") == 50
+    store.replace_layers({"base": 3, "doubled": _doubled})
+    assert store.get("doubled") == 6
+    assert events == ["reloaded"]
+    unsub()
+    store.replace_layers({"base": 4})
+    assert events == ["reloaded"]
+
+    cyclic = ConfigStore({"a": _get_b, "b": _get_a})
+    with pytest.raises(ValueError, match="Cycle detected"):
+        cyclic.get("a")
+
+
+def test_config_adapter_precedence_overrides_over_env_over_defaults(tmp_path: Path) -> None:
+    missing = tmp_path / "absent.toml"
+    with env.scope(
+        {
+            "CHATGPT_EXPORT_OUT": "/env/out",
+            "GITHUB_RUN_ID": "999",
+            "GITHUB_EVENT_NAME": "push",
+            "XDG_DATA_HOME": None,
+        }
+    ):
+        cfg = config_adapter.load_config({"chatgpt": {"out_dir": "/cli/out"}}, config_file=missing)
+        assert cfg.get("chatgpt.out_dir") == Path("/cli/out")
+        assert cfg.get("paths.config_file") == missing
+        assert cfg.get("ci.run.id") == "999"
+        assert cfg.get("ci.run.tier") == "main"
+        assert cfg.get("paths.data_dir") == Path.home() / ".local" / "share"
+        env_only = config_adapter.load_config(config_file=missing)
+        assert env_only.get("chatgpt.out_dir") == Path("/env/out")
         sub = config_adapter.subprocess_env({"NO_COLOR": "1"})
         assert sub["NO_COLOR"] == "1"
         assert sub["GITHUB_RUN_ID"] == "999"
+
+        bad_tier = config_adapter.load_config(
+            {"ci": {"run": {"tier": "staging"}}}, config_file=missing
+        )
+        with pytest.raises(ValueError, match=r"Invalid ci\.run\.tier"):
+            bad_tier.get("ci.run.tier")
+
+
+def test_config_import_performs_no_disk_io_and_fails_loud_on_first_read(tmp_path: Path) -> None:
+    bad_cfg = tmp_path / "tau" / "config.toml"
+    bad_cfg.parent.mkdir(parents=True)
+    bad_cfg.write_text("[chatgpt\nout_dir = broken\n", encoding="utf-8")
+    sub_env = config_adapter.subprocess_env({"XDG_CONFIG_HOME": str(tmp_path)})
+    sub_env.pop("CHATGPT_EXPORT_OUT", None)
+
+    imported = subprocess.run(
+        [sys.executable, "-c", "import tau.adapters.config"],
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert imported.returncode == 0, imported.stderr
+
+    read = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from tau.adapters.config import config; config.get('chatgpt.out_dir')",
+        ],
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert read.returncode != 0
+    assert "TOMLDecodeError" in read.stderr
+
+    bad_cfg.write_text('[chatgpt]\nout_dir = "/lazy-v1"\n', encoding="utf-8")
+    cached_check = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from pathlib import Path; "
+                "from tau.adapters.config import config; "
+                "first = config.get('chatgpt.out_dir'); "
+                f"Path({str(bad_cfg)!r}).write_text('[chatgpt]\\nout_dir = \"/lazy-v2\"\\n'); "
+                "second = config.get('chatgpt.out_dir'); "
+                "assert first == second == Path('/lazy-v1'), (first, second)"
+            ),
+        ],
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cached_check.returncode == 0, cached_check.stderr
+
+
+def test_shared_config_reload_caches_reads_and_notifies_subscribers(tmp_path: Path) -> None:
+    toml_file = tmp_path / "config.toml"
+    toml_file.write_text('[chatgpt]\nout_dir = "/v1"\n', encoding="utf-8")
+    events: list[str] = []
+    unsub = config_adapter.config.subscribe(lambda: events.append("reloaded"))
+    try:
+        with env.scope({"CHATGPT_EXPORT_OUT": None}):
+            config_adapter.reload_config(config_file=toml_file)
+            assert config_adapter.config.get("chatgpt.out_dir") == Path("/v1")
+            assert config_adapter.config.get("paths.config_file") == toml_file
+            toml_file.write_text('[chatgpt]\nout_dir = "/v2"\n', encoding="utf-8")
+            assert config_adapter.config.get("chatgpt.out_dir") == Path("/v1")
+            config_adapter.reload_config(config_file=toml_file)
+            assert config_adapter.config.get("chatgpt.out_dir") == Path("/v2")
+    finally:
+        unsub()
+    assert events == ["reloaded", "reloaded"]
 
 
 def test_store_context_isolation_across_instances() -> None:

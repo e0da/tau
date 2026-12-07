@@ -16,7 +16,7 @@ import httpx
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from tau.adapters.config import load_config
+from tau.adapters.config import config
 from tau.contracts.chatgpt import CdpError
 
 _HTTP_OK = 200
@@ -30,12 +30,11 @@ _CHATGPT_HOSTS = frozenset({"chatgpt.com", "chat.openai.com"})
 
 
 def default_output_dir() -> Path:
-    return Path(str(load_config().get("chatgpt.out_dir"))).expanduser()
+    return config.get("chatgpt.out_dir")
 
 
 def default_profile_dir() -> Path:
-    base = Path(str(load_config().get("xdg.data_home"))).expanduser()
-    return base / "chatgpt-export" / "chrome-profile"
+    return config.get("chatgpt.profile_dir")
 
 
 def find_chrome_executable(override: str | None = None) -> Path:
