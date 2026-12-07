@@ -1,2 +1,63 @@
 [tool.uv.workspace]
 members = ["packages/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C90", "PLR", "TID", "RUF"]
+unfixable = ["B007", "ERA001", "F841", "RUF100"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"unittest".msg = "Use pytest."
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-branches = 10
+max-returns = 4
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+include = ["packages"]
+extraPaths = ["packages/tau-gov/src"]
+
+[tool.importlinter]
+root_packages = ["tau_gov"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "tau-gov hexagonal layers"
+type = "layers"
+layers = [
+    "tau_gov.entrypoints",
+    "tau_gov.adapters",
+    "tau_gov.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "tau-gov domain forbids raw IO modules"
+type = "forbidden"
+source_modules = ["tau_gov.domain"]
+forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages"]
+addopts = "-q"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40.2",
+    "hypothesis>=6.170.32",
+    "import-linter>=2.17",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+]

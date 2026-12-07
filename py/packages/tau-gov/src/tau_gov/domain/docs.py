@@ -57,8 +57,10 @@ def render_index(docs: list[GovernedDoc]) -> str:
     for doc in ordered:
         rel_from_docs = Path(doc.path).relative_to("docs").as_posix()
         deps = ", ".join(f"`{d}`" for d in doc.depends_on) if doc.depends_on else "—"
-        lines.append(
-            f"| `{doc.id}` | `{doc.kind}` | `{doc.status}` | [{doc.title}]({rel_from_docs}) | {deps} |"
+        row = (
+            f"| `{doc.id}` | `{doc.kind}` | `{doc.status}` | "
+            f"[{doc.title}]({rel_from_docs}) | {deps} |"
         )
+        lines.append(row)
     lines.append("")
     return "\n".join(lines)

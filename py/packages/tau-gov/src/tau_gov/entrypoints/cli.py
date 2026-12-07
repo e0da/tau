@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from tau_gov.adapters.docs_fs import load_governed_docs
+from tau_gov.adapters.gh_pr import merge_stack_guarded
 from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau_gov.domain.ci_stats import render_summary_table, summarize_events
 from tau_gov.domain.docs import render_index, validate_graph
@@ -37,7 +38,10 @@ def run_docs(action: str, root: Path) -> int:
         return 0
 
     if not index_file.is_file() or index_file.read_text(encoding="utf-8") != rendered:
-        print("ERROR: docs/INDEX.md is missing or stale. Run `mise run docs:index`.", file=sys.stderr)
+        print(
+            "ERROR: docs/INDEX.md is missing or stale. Run `mise run docs:index`.",
+            file=sys.stderr,
+        )
         return 1
 
     print(f"docs:check passed ({len(docs)} governed docs validated)")
@@ -57,6 +61,12 @@ def build_parser() -> argparse.ArgumentParser:
     emit_parser = ci_sub.add_parser("emit", help="Emit and validate CI telemetry JSONL event")
     emit_parser.add_argument("--start-ms", type=int, required=True)
     emit_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
+    pr_parser = sub.add_parser("pr", help="Guarded pull request operations")
+    pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
+    merge_parser = pr_sub.add_parser(
+        "merge", help="Verify independent Review Receipt, then squash-merge stack"
+    )
+    merge_parser.add_argument("pr_number", type=int)
     return parser
 
 
@@ -74,6 +84,8 @@ def main(argv: list[str] | None = None) -> None:
         out = emit_telemetry_event(root, args.start_ms, root / args.output)
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
+    if args.command == "pr" and args.pr_action == "merge":
+        raise SystemExit(merge_stack_guarded(args.pr_number))
 
 
 if __name__ == "__main__":
