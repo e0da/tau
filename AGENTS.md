@@ -1,6 +1,6 @@
 # AGENTS.md — tau
 
-`e0da/tau` is a **public** polyglot personal monorepo. Its private counterpart is `e0da/theta` (shadow repo).
+`e0da/tau` is a **public** polyglot personal monorepo. Its private counterpart is `e0da/theta` (thin private overlay); personal config and data live in `e0da/psi`.
 
 ## Hard Guardrails
 
