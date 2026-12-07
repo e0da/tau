@@ -9,6 +9,7 @@ import sys
 from typing import cast
 
 RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:")
+NOT_IN_STACK_EXIT = 2
 
 
 def has_review_receipt(pr_number: int) -> bool:
@@ -46,4 +47,10 @@ def merge_stack_guarded(pr_number: int) -> int:
         ["gh", "stack", "merge", str(pr_number), "--yes", "--squash"],
         check=False,
     )
+    if merged.returncode == NOT_IN_STACK_EXIT:
+        single = subprocess.run(
+            ["gh", "pr", "merge", str(pr_number), "--squash", "--delete-branch"],
+            check=False,
+        )
+        return single.returncode
     return merged.returncode

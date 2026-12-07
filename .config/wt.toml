@@ -1,14 +1,14 @@
 # Worktrunk project hooks for e0da/tau.
 # Runs automatically when agents or humans create/merge worktrees via `wt`.
 
-# Bootstrap each new worktree so mise, lefthook, and the Python venv are ready immediately.
-[[post-start]]
+# Bootstrap each new worktree synchronously so mise, lefthook, and the Python venv are ready before the first command.
+[[pre-start]]
 mise-trust = "mise trust"
 
-[[post-start]]
+[[pre-start]]
 setup = "mise run setup"
 
-[[post-start]]
+[[pre-start]]
 py-sync = "uv --directory py sync --all-packages --frozen"
 
 # Verify all repo gates before any local wt merge.
