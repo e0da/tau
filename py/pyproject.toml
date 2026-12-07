@@ -59,10 +59,18 @@ name = "tau hexagonal layers"
 type = "layers"
 layers = [
     "tau.entrypoints",
+    "tau.app",
     "tau.adapters",
     "tau.domain",
     "tau.contracts",
 ]
+
+[[tool.importlinter.contracts]]
+name = "tau entrypoints forbid direct adapter imports"
+type = "forbidden"
+source_modules = ["tau.entrypoints"]
+forbidden_modules = ["tau.adapters"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "tau domain forbids raw IO modules"
