@@ -26,4 +26,4 @@ Before implementing `tau-core`'s Software Channels primitive (Phase 5), we prove
 
 1. **Totality:** For every channel $c \in C$ and flag $f \in F$, resolution always yields a defined boolean (`true` or `false`)—never undefined.
 2. **Strict Precedence:** Resolution obeys `Context override > Channel override > Parent channel > Stable base` for all possible boolean assignments (proven `UNSAT` to violate).
-3. **Acyclicity & Counterexample Detection:** Any inheritance graph with a cycle or missing `stable` base is proven `SAT` (Z3 produces a concrete counterexample).
+3. **Acyclicity & Counterexample Detection:** A valid inheritance DAG (`alpha → beta → stable`) admits a strict topological rank ordering (`SAT`), while any cyclic inheritance graph is proven `UNSAT` (no topological ordering exists); seeded precedence bugs are caught as `SAT` counterexamples.

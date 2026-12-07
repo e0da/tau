@@ -30,10 +30,10 @@ max-returns = 4
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 include = ["packages"]
-extraPaths = ["packages/tau-gov/src"]
+extraPaths = ["packages/tau-gov/src", "packages/tau-core/src"]
 
 [tool.importlinter]
-root_packages = ["tau_gov"]
+root_packages = ["tau_gov", "tau_core"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -49,6 +49,20 @@ layers = [
 name = "tau-gov domain forbids raw IO modules"
 type = "forbidden"
 source_modules = ["tau_gov.domain"]
+forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
+
+[[tool.importlinter.contracts]]
+name = "tau-core hexagonal layers"
+type = "layers"
+layers = [
+    "tau_core.adapters",
+    "tau_core.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "tau-core domain forbids raw IO modules"
+type = "forbidden"
+source_modules = ["tau_core.domain"]
 forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
 
 [tool.pytest.ini_options]
