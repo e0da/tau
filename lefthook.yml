@@ -1,6 +1,13 @@
 pre-commit:
   parallel: true
   commands:
+    no-commit-main:
+      run: |
+        branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+        if [ "$branch" = "main" ]; then
+          echo "Direct commits to main are blocked; branch via wt + gh stack." >&2
+          exit 1
+        fi
     gitleaks:
       run: mise exec -- gitleaks protect --staged --no-banner
     repo-check:

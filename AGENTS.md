@@ -9,6 +9,7 @@
 - **Hexagonal boundaries:** Keep `domain/` pure (zero framework or raw IO imports, no exception swallowing). Isolate raw IO and `os.environ`/env reads inside `adapters/`. Put top-level error boundaries and wiring in `entrypoints/`.
 - **No unrequested defense:** Every `try/catch`, fallback, guard, default, or optional parameter must serve a named requirement (spec line, trust boundary, integrity invariant, or observed failure).
 - **Causal testing:** Observe the failing test before fixing (`red-green`), or pin legacy behavior and verify breakage (`green-red-green`). Test behavior at deep module boundaries, not private helpers.
+- **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/workflows/worktrees.md)), plan a `gh stack` (≤200–300 logic lines/layer) before writing code ([git-and-github.md](docs/workflows/git-and-github.md)), and follow [model-to-ship.md](docs/workflows/model-to-ship.md) through independent review ([pr-review.md](docs/workflows/pr-review.md)) and `mise run pr:merge`.
 
 ## Commands (`mise` frontend)
 
@@ -27,7 +28,9 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Load nested `<ws>/AGENTS.md` automatically when working inside a workspace.
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
 - Architectural decisions: [docs/adr/](docs/adr/)
+- Model-to-ship spine: [docs/workflows/model-to-ship.md](docs/workflows/model-to-ship.md)
 - Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)
+- AI PR review standard: [docs/workflows/pr-review.md](docs/workflows/pr-review.md)
 - Agent worktrees (`wt`): [docs/workflows/worktrees.md](docs/workflows/worktrees.md)
 
 ## Engineering Principles
