@@ -22,6 +22,7 @@
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `workflow-releases-and-deprecation` |
+| `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
