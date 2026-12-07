@@ -12,6 +12,7 @@ Managed by `mise` → `uv` → Python. Add/remove deps via `uv --directory py ad
 
 - **Data models:** Default to `@dataclass(frozen=True, slots=True)` with `tuple[...]` (not `list[...]`) in `domain/` and `contracts/`. Parse untrusted external payloads once at the trust boundary (`adapters/`); use `pydantic` there only when manual narrowing becomes boilerplate.
 - **Seams & closed sets:** Prefer `typing.Protocol` over `abc.ABC` for adapter seams (placed in `contracts/`). Use `Literal[...]` or `StrEnum` for closed state sets.
+- **Sync vs. Async (Sans-IO):** Keep `domain/`, `contracts/`, and `config.get(...)` reads strictly synchronous. Use `async`/`asyncio` only in IO `adapters/` and `entrypoints/` for concurrent-IO tools or `service` apps (`ContextVar` isolates `scope(...)` per `asyncio.Task`).
 - **Errors, paths, time & CLI:** Place domain/port error types in `contracts/` and map to exit codes only in `entrypoints/`. Always use `pathlib.Path`, timezone-aware `datetime.now(tz=UTC)`, `tau` platform primitives (`tau.adapters.config`, `tau.domain.config`, `tau.domain.channels`—never import `tau.adapters.env` directly outside `tau.adapters.config`) for `Config`/`Context`, stdlib `argparse` by default, and standalone `templates/*.tmpl` files loaded via `importlib.resources` in `adapters/`.
 
 ## Commands (from repo root)
