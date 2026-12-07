@@ -32,7 +32,7 @@ Favor **consistency across `tau`** wherever we own the format. Deviate only when
 
 ## Structured Text & Code Generation (Templates)
 
-Prefer **templates** over manual string concatenation or list-joining whenever generating structured text, code, or config (Homebrew formulas, Markdown documents, workflows, configs).
+Prefer **standalone template files** (e.g., `templates/<name>.<ext>.tmpl`) over manual string concatenation or inline multi-line strings whenever generating structured text, code, or config (Homebrew formulas, Markdown documents, workflows, configs). Load template assets in `adapters/` (e.g., `importlib.resources.files(...)` in Python) and pass the template text into pure `domain/` renderers.
 
 | Substrate | Simple Substitution (Default) | Complex Templates (Loops / Conditionals) |
 | :--- | :--- | :--- |
