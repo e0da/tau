@@ -9,12 +9,15 @@
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adr/0003-architecture-and-governance-invariants.md) | — |
 | `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adr/0004-mcp-adoption-criteria.md) | `adr-0003` |
 | `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `workflow-model-to-ship` |
+| `model-0002-release-pipeline` | `model` | `active` | [Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants](models/0002-release-pipeline.md) | `adr-0003`, `workflow-model-to-ship`, `workflow-releases-and-deprecation` |
+| `model-0003-chatgpt-export` | `model` | `active` | [Formal Model of ChatGPT Export DAG Linearization and Atomic Bundles](models/0003-chatgpt-export.md) | `adr-0003`, `workflow-model-to-ship` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Computational Impedance Matching](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
 | `retro-0003-chatgpt-export-flat-layout` | `retro` | `active` | [ChatGPT Export & Flat Layout Retrospective](retros/0003-chatgpt-export-and-flat-layout-retro.md) | `adr-0003`, `spec-chatgpt-export`, `workflow-model-to-ship` |
 | `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Receipts or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `workflow-git-and-github`, `workflow-pr-review`, `workflow-model-to-ship` |
-| `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003` |
+| `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
+| `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `workflow-releases-and-deprecation` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
