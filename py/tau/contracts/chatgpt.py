@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal, Protocol
 
 ResourceKind = Literal["upload", "generated_image", "sandbox_file", "attachment", "other"]
@@ -17,6 +18,46 @@ class AuthRequiredError(RuntimeError):
 
 class CdpError(RuntimeError):
     """Raised when a Chrome DevTools Protocol command or JS evaluation fails."""
+
+
+class AmbiguousMatchError(LookupError):
+    """Raised when a search query matches multiple conversations without a selector."""
+
+    def __init__(self, matches: tuple[ConversationSummary, ...]) -> None:
+        self.matches = matches
+        super().__init__("Multiple conversations matched; pass an explicit ID or run on a TTY.")
+
+
+@dataclass(frozen=True, slots=True)
+class SessionConfig:
+    """Connection and interaction settings for a ChatGPT browser session."""
+
+    cdp_url: str | None = None
+    chrome_path: str | None = None
+    profile_dir: Path | None = None
+    interactive: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ExportRequest:
+    """Typed parameters for exporting one or more ChatGPT conversations."""
+
+    targets: tuple[str, ...] = ()
+    out_dir: Path | None = None
+    force: bool = False
+    query: str | None = None
+    archived: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ExportResult:
+    """Result of exporting or bundling a single ChatGPT conversation."""
+
+    bundle_path: Path
+    manifest: Manifest
+
+    def to_dict(self) -> dict[str, object]:
+        return {"bundle_path": str(self.bundle_path), "manifest": self.manifest.to_dict()}
 
 
 class PageEvaluator(Protocol):
