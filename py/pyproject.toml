@@ -21,6 +21,7 @@ packages = ["tau"]
 
 [tool.uv.sources]
 tau-core = { workspace = true }
+tau-gov = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*"]
@@ -118,5 +119,6 @@ dev = [
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
+    "tau-gov",
     "z3-solver>=5.5.0.0",
 ]

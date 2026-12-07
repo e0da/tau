@@ -565,6 +565,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "tau-gov" },
     { name = "z3-solver" },
 ]
 
@@ -583,6 +584,7 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.6" },
+    { name = "tau-gov", editable = "packages/tau-gov" },
     { name = "z3-solver", specifier = ">=5.5.0.0" },
 ]
 
