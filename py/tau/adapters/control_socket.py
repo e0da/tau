@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import cast
 
-Handler = Callable[[Mapping[str, object]], Mapping[str, object]]
+HandlerResult = Mapping[str, object]
+Handler = Callable[[Mapping[str, object]], HandlerResult | Awaitable[HandlerResult]]
 
 
 class ControlSocketServer:
@@ -46,7 +48,9 @@ class ControlSocketServer:
                 if method not in self._handlers:
                     resp: Mapping[str, object] = {"ok": False, "error": f"unknown method: {method}"}
                 else:
-                    resp = {"ok": True, "result": dict(self._handlers[method](params))}
+                    outcome = self._handlers[method](params)
+                    resolved = await outcome if inspect.isawaitable(outcome) else outcome
+                    resp = {"ok": True, "result": dict(resolved)}
                 writer.write((json.dumps(resp, sort_keys=True) + "\n").encode("utf-8"))
                 await writer.drain()
         finally:
