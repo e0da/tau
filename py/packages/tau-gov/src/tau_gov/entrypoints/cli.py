@@ -90,7 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
-    sdist_path = Path(str(args.sdist))
+    raw_sdist = Path(str(args.sdist))
+    sdist_path = raw_sdist if raw_sdist.is_absolute() else root / raw_sdist
     sdist_sha = hashlib.sha256(sdist_path.read_bytes()).hexdigest()
     lock_data = cast(
         dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
