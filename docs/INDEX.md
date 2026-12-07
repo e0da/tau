@@ -19,6 +19,7 @@
 | `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Receipts or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `workflow-git-and-github`, `workflow-pr-review`, `workflow-model-to-ship` |
 | `retro-0005-flat-py-tau-and-release-build` | `retro` | `active` | [Flat py/tau Fold, Executable Model+BDD Chain, and Release Build Retrospective](retros/0005-flat-py-tau-and-release-build-retro.md) | `adr-0003`, `model-0002-release-pipeline`, `model-0003-chatgpt-export`, `spec-release-build`, `spec-chatgpt-export`, `workflow-model-to-ship`, `workflow-pr-review` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
+| `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `workflow-releases-and-deprecation` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |

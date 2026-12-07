@@ -10,24 +10,21 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tau.adapters.config import load_config, subprocess_env
+from tau.adapters.config import config, subprocess_env
 from tau.domain.ci_stats import CITelemetryEvent
 
 
 def emit_telemetry_event(root: Path, start_ms: int, output_path: Path) -> Path:
     duration_ms = max(0, int(time.time() * 1000) - start_ms)
-    cfg = load_config()
-    event_name = str(cfg.get("ci.github.event_name"))
-    tier = "main" if event_name == "push" else "pr"
     payload = {
         "schema_version": "1.0.0",
-        "run_id": str(cfg.get("ci.github.run_id")),
-        "repo": str(cfg.get("ci.github.repository")),
-        "workflow": str(cfg.get("ci.github.workflow")),
-        "job": str(cfg.get("ci.github.job")),
-        "tier": tier,
-        "commit_sha": str(cfg.get("ci.github.sha")),
-        "outcome": str(cfg.get("ci.github.job_status")),
+        "run_id": config.get("ci.run.id"),
+        "repo": config.get("ci.run.repo"),
+        "workflow": config.get("ci.run.workflow"),
+        "job": config.get("ci.run.job"),
+        "tier": config.get("ci.run.tier"),
+        "commit_sha": config.get("ci.run.commit_sha"),
+        "outcome": config.get("ci.run.outcome"),
         "duration_ms": duration_ms,
         "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }

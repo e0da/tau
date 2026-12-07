@@ -1,26 +1,42 @@
-"""Sole adapter allowed to consume tau.adapters.env to build typed ConfigStore instances."""
+"""Sole adapter allowed to consume tau.adapters.env to build the semantic TauConfig surface."""
 
 from __future__ import annotations
 
+import tomllib
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from tau.adapters.env import get_env, snapshot
-from tau.domain.config import ConfigMap, ConfigStore
+from tau.contracts.config import ConfigMap, TauConfig
+from tau.domain.config import ConfigLayer, ConfigStore
 
 _CI_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("event_name", "GITHUB_EVENT_NAME"),
-    ("run_id", "GITHUB_RUN_ID"),
-    ("repository", "GITHUB_REPOSITORY"),
+    ("id", "GITHUB_RUN_ID"),
+    ("repo", "GITHUB_REPOSITORY"),
     ("workflow", "GITHUB_WORKFLOW"),
     ("job", "GITHUB_JOB"),
-    ("sha", "GITHUB_SHA"),
-    ("job_status", "JOB_STATUS"),
+    ("commit_sha", "GITHUB_SHA"),
+    ("outcome", "JOB_STATUS"),
 )
 
 
-def _env_layer() -> dict[str, object]:
-    """Map known process environment variables into the canonical hierarchical config tree."""
+def _default_config_file() -> Path:
+    xdg_cfg = get_env("XDG_CONFIG_HOME")
+    base = Path(xdg_cfg).expanduser() if xdg_cfg else Path.home() / ".config"
+    return base / "tau" / "config.toml"
+
+
+def _load_toml_layer(config_file: Path) -> ConfigMap:
+    """Load optional TOML config file; skip if absent, fail loud if malformed."""
+    if not config_file.is_file():
+        return {}
+    return cast(ConfigMap, tomllib.loads(config_file.read_text(encoding="utf-8")))
+
+
+def _env_layer() -> ConfigMap:
+    """Map known process environment variables into the semantic hierarchical config tree."""
     layer: dict[str, object] = {}
 
     chatgpt_out = get_env("CHATGPT_EXPORT_OUT")
@@ -29,33 +45,83 @@ def _env_layer() -> dict[str, object]:
 
     xdg_data_home = get_env("XDG_DATA_HOME")
     if xdg_data_home:
-        layer["xdg"] = {"data_home": xdg_data_home}
+        layer["paths"] = {"data_dir": xdg_data_home}
 
-    ci_github: dict[str, object] = {}
+    ci_run: dict[str, object] = {}
     for field, env_key in _CI_ENV_KEYS:
         val = get_env(env_key)
         if val is not None:
-            ci_github[field] = val
-    if ci_github:
-        layer["ci"] = {"github": ci_github}
+            ci_run[field] = val
+    if ci_run:
+        layer["ci"] = {"run": ci_run}
 
     return layer
 
 
-def _default_layer() -> dict[str, object]:
+def _derive_profile_dir(store: ConfigStore) -> Path:
+    data_dir = Path(str(store.get("paths.data_dir"))).expanduser()
+    return data_dir / "chatgpt-export" / "chrome-profile"
+
+
+def _derive_ci_tier(store: ConfigStore) -> str:
+    return "main" if str(store.get("ci.run.event_name")) == "push" else "pr"
+
+
+def _derive_config_file(_store: ConfigStore) -> Path:
+    return _default_config_file()
+
+
+class _LazyTomlLayer:
+    """Defer TOML file disk IO until first read and cache thereafter until reload."""
+
+    def __init__(self, config_file: Path | None = None) -> None:
+        self._config_file = config_file
+        self._cached: ConfigMap | None = None
+
+    def __call__(self) -> ConfigMap:
+        if self._cached is None:
+            toml_path = (
+                self._config_file if self._config_file is not None else _default_config_file()
+            )
+            self._cached = _load_toml_layer(toml_path)
+        return self._cached
+
+
+def _default_layer(config_file: Path | None = None) -> ConfigMap:
     return {
-        "chatgpt": {
-            "out_dir": str(Path.home() / "Documents" / "ChatGPT Exports"),
+        "paths": {
+            "data_dir": Path.home() / ".local" / "share",
+            "config_file": config_file if config_file is not None else _derive_config_file,
         },
-        "xdg": {
-            "data_home": str(Path.home() / ".local" / "share"),
+        "chatgpt": {
+            "out_dir": Path.home() / "Documents" / "ChatGPT Exports",
+            "profile_dir": _derive_profile_dir,
+        },
+        "ci": {
+            "run": {
+                "tier": _derive_ci_tier,
+            },
         },
     }
 
 
-def load_config(*overrides: ConfigMap) -> ConfigStore:
-    """Assemble ConfigStore with precedence: consumer overrides > env > defaults."""
-    return ConfigStore(*overrides, _env_layer(), _default_layer())
+def _build_layers(
+    *overrides: ConfigMap,
+    config_file: Path | None = None,
+    lazy_file: bool = False,
+) -> tuple[ConfigLayer, ...]:
+    file_layer: ConfigLayer
+    if lazy_file:
+        file_layer = _LazyTomlLayer(config_file)
+    else:
+        toml_path = config_file if config_file is not None else _default_config_file()
+        file_layer = _load_toml_layer(toml_path)
+    return (*overrides, _env_layer, file_layer, _default_layer(config_file=config_file))
+
+
+def load_config(*overrides: ConfigMap, config_file: Path | None = None) -> TauConfig:
+    """Assemble a TauConfig with strict precedence: overrides > env > TOML file > defaults."""
+    return TauConfig(ConfigStore(*_build_layers(*overrides, config_file=config_file)))
 
 
 def subprocess_env(overrides: Mapping[str, str] | None = None) -> dict[str, str]:
@@ -64,3 +130,12 @@ def subprocess_env(overrides: Mapping[str, str] | None = None) -> dict[str, str]
     if overrides:
         base.update(overrides)
     return base
+
+
+_SHARED_STORE = ConfigStore(*_build_layers(lazy_file=True))
+config: TauConfig = TauConfig(_SHARED_STORE)
+
+
+def reload_config(*, config_file: Path | None = None) -> None:
+    """Reload backing layers of the shared contextual config and notify subscribers."""
+    _SHARED_STORE.replace_layers(*_build_layers(config_file=config_file))
