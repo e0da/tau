@@ -28,6 +28,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
 - Architectural decisions: [docs/adr/](docs/adr/)
 - Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)
+- Agent worktrees (`wt`): [docs/workflows/worktrees.md](docs/workflows/worktrees.md)
 
 ## Engineering Principles
 
