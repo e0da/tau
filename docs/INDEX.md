@@ -11,6 +11,7 @@
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Computational Impedance Matching](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
+| `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |

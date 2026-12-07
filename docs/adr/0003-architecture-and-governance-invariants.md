@@ -12,10 +12,13 @@ applies_to: repo
 
 ### 1. Workspace Layout & Hexagonal Boundaries
 
-- Runtime-first top-level workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`), two levels deep max: `<ws>/packages/<kebab-name>/`.
-- Start as a **deep module** inside an existing package; extract a new package only on one of four forces: heavy/isolated deps, independent release/Homebrew artifact, reuse across 2+ packages, or explicit isolation boundary.
-- Shared platform packages use the `tau-` prefix (`tau-core`, `tau-gov`); products/tools use plain `kebab-case` names (language-idiomatic `snake_case` inside `src/`/`lib/`).
-- Standard internal layers (create only layers a package uses): `domain/` (pure logic, zero IO/framework imports), `contracts/` (schemas, ports, errors), `adapters/` (import-fenced outbound IO including `env`), `entrypoints/` (inbound CLI/HTTP/TUI/control-plane wiring and error boundaries).
+- Runtime-first top-level workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`), organized using each runtime's **native flat monorepo semantics** (no `packages/<project>/src/<project>/` ceremony per CLI):
+  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,adapters,entrypoints}/` + `py/tests/` + `py/pyproject.toml`. Platform packages (`tau-core`, `tau-gov`) remain separate only where already isolated or when hitting a genuine heavy/isolated dependency or compilation boundary.
+  - **Elixir (`ex/`):** Native Mix (`ex/lib/tau/...`).
+  - **Rust (`rs/`):** Native Cargo (`rs/src/...`, adding workspace crates only on a real compilation/isolation boundary).
+  - **JS / Bun (`js/`):** Native Bun (`js/src/...`).
+- **Programs are emitted artifacts, not separate project folders:** CLIs and tools live as thin files under `entrypoints/` (e.g., `py/tau/entrypoints/chatgpt_export.py`), exposed via `[project.scripts]` and emitted as Homebrew formulas.
+- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `entrypoints/` (thin inbound CLI/HTTP/TUI/control-plane wiring and error boundaries).
 
 ### 2. Application Archetypes, Context & Channels
 

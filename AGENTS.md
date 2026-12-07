@@ -22,11 +22,11 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 
 ## Layout & Progressive Disclosure
 
-- Workspaces (2 levels deep max): `py/`, `ex/`, `rs/`, `js/`, `sh/` → `packages/<kebab-name>/` → `domain/`, `contracts/`, `adapters/`, `entrypoints/` (create only layers a package uses).
-- Start as a **deep module** inside an existing package. Extract a new package only when hitting one of 4 forces: heavy/isolated deps, independent release/Homebrew artifact, reuse across 2+ packages, or explicit isolation boundary.
-- Platform packages use `tau-` prefix (`tau-core`, `tau-gov`); products/tools use plain `kebab-case` names.
+- Flat, runtime-native workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`): e.g., `py/tau/{domain,contracts,adapters,entrypoints}/` + `py/tests/`. Do **not** create a new `packages/<project>/` folder per CLI — programs are thin `entrypoints/` files emitted as Homebrew artifacts.
+- Platform packages (`tau-core`, `tau-gov`) stay separate only when a real dependency/isolation boundary demands it.
 - Load nested `<ws>/AGENTS.md` automatically when working inside a workspace.
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
+- Canonical formats & standalone templates: [docs/standards/formats.md](docs/standards/formats.md)
 - Architectural decisions: [docs/adr/](docs/adr/)
 - Model-to-ship spine: [docs/workflows/model-to-ship.md](docs/workflows/model-to-ship.md)
 - Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)

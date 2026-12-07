@@ -29,3 +29,14 @@ Favor **consistency across `tau`** wherever we own the format. Deviate only when
 1. Author canonical schemas in `schemas/*.cue`.
 2. Export universal JSON Schema (2020-12) IR via `mise run schemas:export`.
 3. Generate language-native types or validate directly against the exported IR; keep transport serialization pluggable behind `adapters/`.
+
+## Structured Text & Code Generation (Templates)
+
+Prefer **standalone template files** (e.g., `templates/<name>.<ext>.tmpl`) over manual string concatenation or inline multi-line strings whenever generating structured text, code, or config. Load template assets in `adapters/` (e.g., `importlib.resources.files(...)` in Python) and pass the template text into pure `domain/` renderers.
+
+| Substrate | Simple Substitution (Default) | Complex Templates (Loops / Conditionals) |
+| :--- | :--- | :--- |
+| **Python (`py/`)** | `string.Template` (stdlib, zero deps, pure `domain/`-safe) | `jinja2` |
+| **Elixir (`ex/`)** | `EEx` (stdlib) | `EEx` (stdlib) |
+| **Rust (`rs/`)** | `minijinja` | `minijinja` (or `askama`) |
+| **JS / Bun (`js/`)** | Tagged template helpers | `eta` |
