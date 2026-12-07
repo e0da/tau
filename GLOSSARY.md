@@ -27,7 +27,7 @@ Create only the layer directories a package actually uses (e.g., a pure library 
 | **`entrypoints/`** | Thin inbound wiring (CLI, TUI, HTTP/Phoenix, MCP, control plane) owning top-level error boundaries and context setup. |
 | **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
 | **Trust boundary** | Edge where untrusted input enters a system (CLI args, HTTP/socket payloads, external APIs, config files, env vars) and is parsed once into strict domain types. |
-| **Context** | Scoped, cascading runtime state (config, channel/flags, trace context, IO sinks) inherited and overridable down a call subtree. |
+| **Context** | Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` verb. |
 
 ## Platform & Runtime Primitives
 
