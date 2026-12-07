@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "*/v*"
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    name: Build, Attest & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Run full verification before release
+        run: mise run check
+
+      - name: Build Python package wheel & sdist
+        id: build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          pkg="${TAG%/v*}"
+          pkg_dir="py/packages/$pkg"
+          test -d "$pkg_dir" || { echo "Unsupported or missing package dir: $pkg_dir" >&2; exit 1; }
+          uv --directory py build --package "$pkg" --out-dir ../dist
+          echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+          echo "pkg_dir=$pkg_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/*"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          PKG: ${{ steps.build.outputs.pkg }}
+          PKG_DIR: ${{ steps.build.outputs.pkg_dir }}
+        run: |
+          mise run release:plan "$PKG" --path "$PKG_DIR" > release-notes.md
+          gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md
