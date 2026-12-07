@@ -6,7 +6,8 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "C90", "PLR", "TID", "RUF"]
+select = ["E", "F", "I", "UP", "B", "SIM", "C90", "PLR", "TID", "RUF", "S"]
+ignore = ["S603", "S607"]
 unfixable = ["B007", "ERA001", "F841", "RUF100"]
 
 [tool.ruff.lint.flake8-tidy-imports]
@@ -24,7 +25,7 @@ max-branches = 10
 max-returns = 4
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["PLR2004"]
+"**/tests/**" = ["PLR2004", "S101"]
 
 [tool.basedpyright]
 typeCheckingMode = "strict"
