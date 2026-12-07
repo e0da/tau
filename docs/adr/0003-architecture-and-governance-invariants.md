@@ -13,12 +13,12 @@ applies_to: repo
 ### 1. Workspace Layout & Hexagonal Boundaries
 
 - Runtime-first top-level workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`), organized using each runtime's **native flat monorepo semantics** (no `packages/<project>/src/<project>/` ceremony per CLI):
-  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,adapters,entrypoints}/` + `py/tests/` + `py/pyproject.toml`. No `py/packages/` workspace split—`tau` is the monolithic platform/governance CLI and standalone tools (e.g., `chatgpt-export`) are thin entrypoints exposed in `[project.scripts]`.
+  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,adapters,app,entrypoints}/` + `py/tests/` + `py/pyproject.toml`. No `py/packages/` workspace split—`tau` is the monolithic platform/governance CLI and standalone tools (e.g., `chatgpt-export`) are thin entrypoints exposed in `[project.scripts]`.
   - **Elixir (`ex/`):** Native Mix (`ex/lib/tau/...`).
   - **Rust (`rs/`):** Native Cargo (`rs/src/...`, adding workspace crates only on a real compilation/isolation boundary).
   - **JS / Bun (`js/`):** Native Bun (`js/src/...`).
 - **Programs are emitted artifacts, not separate project folders:** CLIs and tools live as thin files under `entrypoints/` (e.g., `py/tau/entrypoints/chatgpt_export.py`), exposed via `[project.scripts]` and emitted as Homebrew formulas.
-- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `entrypoints/` (thin inbound CLI/HTTP/TUI/control-plane wiring and error boundaries).
+- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `app/` (transport-agnostic, resource-oriented `<resource>.<verb>` library-first API composing `adapters/` + `domain/`), `entrypoints/` (thin, declarative inbound CLI/HTTP/TUI/MCP/control-plane dispatch, rendering, and error boundaries; forbidden from importing `adapters/` directly). See `docs/standards/api-and-entrypoints.md`.
 
 ### 2. Application Archetypes, Context & Channels
 

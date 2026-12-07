@@ -6,7 +6,7 @@
 
 - **Public boundary:** Never commit secrets, unencrypted `.env` files, work IP, or references to private `theta`, `psi`, or `ops` internals.
 - **Package managers over hand-edits:** Add, remove, or upgrade dependencies using native CLI commands (`mise use`, `uv add`, `cargo add`, `bun add`, `brew bundle`) rather than hand-editing version pins or lockfiles. Keep direct constraints loose; commit lockfiles.
-- **Hexagonal boundaries:** Keep `domain/` pure (zero framework or raw IO imports, no exception swallowing). Isolate raw IO and `os.environ`/env reads inside `adapters/`. Put top-level error boundaries and wiring in `entrypoints/`.
+- **Hexagonal boundaries:** Keep `domain/` pure (zero framework or raw IO imports, no exception swallowing). Isolate raw IO and `os.environ`/env reads inside `adapters/`. Put transport-agnostic, resource-oriented (`<resource>.<verb>`) actions in `app/`. Keep `entrypoints/` strictly declarative (command→action dispatch, rendering, exit codes; never import `adapters/` directly — see [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md)).
 - **No unrequested defense:** Every `try/catch`, fallback, guard, default, or optional parameter must serve a named requirement (spec line, trust boundary, integrity invariant, or observed failure).
 - **No half-measures:** This is a single-user monorepo—refactor all callers in one stack rather than leaving transitional layouts, legacy exceptions, or compatibility shims. Version and compatibility pinning is handled by channels, feature flags, and Homebrew/tag pinning.
 - **Model-first & BDD:** Every non-trivial change follows `Model (Z3/invariants) → BDD Spec (Given/When/Then) → Red-Green Build` ([model-to-ship.md](docs/workflows/model-to-ship.md)).
@@ -24,10 +24,11 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 
 ## Layout & Progressive Disclosure
 
-- Flat, runtime-native workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`): e.g., `py/tau/{domain,contracts,adapters,entrypoints}/` + `py/tests/`. Do **not** create `packages/<project>/` folders — programs are thin `entrypoints/` files exposed in `[project.scripts]` and emitted as Homebrew formulas (`tau` is the monolithic repo/platform CLI; standalone tools like `chatgpt-export` are top-level binaries).
+- Flat, runtime-native workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`): e.g., `py/tau/{domain,contracts,adapters,app,entrypoints}/` + `py/tests/`. Do **not** create `packages/<project>/` folders — programs are thin `entrypoints/` files exposed in `[project.scripts]` and emitted as Homebrew formulas (`tau` is the monolithic repo/platform CLI; standalone tools like `chatgpt-export` are top-level binaries).
 - Load nested `<ws>/AGENTS.md` automatically when working inside a workspace.
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
 - Canonical formats & standalone templates: [docs/standards/formats.md](docs/standards/formats.md)
+- Resource-oriented APIs & declarative entrypoints: [docs/standards/api-and-entrypoints.md](docs/standards/api-and-entrypoints.md)
 - Architectural decisions: [docs/adr/](docs/adr/)
 - Model-to-ship spine: [docs/workflows/model-to-ship.md](docs/workflows/model-to-ship.md)
 - Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)
