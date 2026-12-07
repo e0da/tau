@@ -34,7 +34,16 @@ def emit_telemetry_event(root: Path, start_ms: int, output_path: Path) -> Path:
     output_path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
     schema_file = root / "schemas" / "ci-telemetry.cue"
     subprocess.run(
-        ["cue", "vet", "-c", "-d", "#CITelemetryEvent", str(schema_file), "json:", str(output_path)],
+        [
+            "cue",
+            "vet",
+            "-c",
+            "-d",
+            "#CITelemetryEvent",
+            str(schema_file),
+            "json:",
+            str(output_path),
+        ],
         check=True,
     )
     return output_path

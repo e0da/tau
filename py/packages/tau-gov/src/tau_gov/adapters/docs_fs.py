@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from typing import cast
 
 from tau_gov.domain.docs import GovernedDoc, extract_frontmatter
 
@@ -49,6 +50,8 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
                 data = validate_and_parse_yaml(fm, schema_file, rel_path)
                 deps = data.get("depends_on")
                 supersedes = data.get("supersedes")
+                deps_list = cast(list[object], deps) if isinstance(deps, list) else []
+                sup_list = cast(list[object], supersedes) if isinstance(supersedes, list) else []
                 docs.append(
                     GovernedDoc(
                         id=str(data["id"]),
@@ -56,12 +59,8 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
                         status=str(data["status"]),
                         title=str(data["title"]),
                         path=rel_path,
-                        depends_on=tuple(str(x) for x in deps) if isinstance(deps, list) else (),
-                        supersedes=(
-                            tuple(str(x) for x in supersedes)
-                            if isinstance(supersedes, list)
-                            else ()
-                        ),
+                        depends_on=tuple(str(x) for x in deps_list),
+                        supersedes=tuple(str(x) for x in sup_list),
                     )
                 )
             except ValueError as err:

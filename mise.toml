@@ -9,6 +9,9 @@ cue = "latest"
 gitleaks = "latest"
 uv = "latest"
 
+[env]
+UV_FROZEN = "1"
+
 [tasks.setup]
 description = "Install git hooks and local dev setup"
 run = "lefthook install"
@@ -46,9 +49,43 @@ run = "uv --directory py run tau-gov docs check"
 description = "Lint GitHub Actions workflows with actionlint"
 run = "actionlint"
 
+[tasks."pr:merge"]
+description = "Verify independent Review Receipt, then squash-merge PR stack"
+run = "uv --directory py run tau-gov pr merge"
+
+[tasks.lock]
+description = "Re-resolve Python workspace lockfile intentionally"
+run = "uv --directory py lock"
+env = { UV_FROZEN = "0" }
+
+[tasks."lock:check"]
+description = "Verify Python lockfile matches pyproject.toml"
+run = "uv --directory py lock --check"
+env = { UV_FROZEN = "0" }
+
+[tasks.fmt]
+description = "Format all active workspaces"
+run = "uv --directory py run ruff format ."
+
+[tasks.lint]
+description = "Lint and check formatting across active workspaces"
+run = ["uv --directory py run ruff format --check .", "uv --directory py run ruff check ."]
+
+[tasks.typecheck]
+description = "Run strict static type checking across active workspaces"
+run = "uv --directory py run basedpyright"
+
+[tasks.boundaries]
+description = "Verify hexagonal import boundaries across active workspaces"
+run = "uv --directory py run lint-imports"
+
+[tasks.test]
+description = "Run tests across active workspaces"
+run = "uv --directory py run pytest"
+
 [tasks.check]
 description = "Run repo-wide verification checks"
-depends = ["schemas:export", "docs:check", "ci:lint"]
+depends = ["lock:check", "schemas:export", "docs:check", "ci:lint", "lint", "typecheck", "boundaries"]
 run = """
 #!/bin/sh
 set -eu
@@ -58,15 +95,3 @@ done
 test -L CLAUDE.md || { echo "CLAUDE.md must be a symlink to AGENTS.md" >&2; exit 1; }
 echo "tau checks passed"
 """
-
-[tasks.fmt]
-description = "Format all active workspaces"
-run = "echo 'No active code workspaces yet (activates in Phase 3)'"
-
-[tasks.lint]
-description = "Lint all active workspaces"
-run = "echo 'No active code workspaces yet (activates in Phase 1/3)'"
-
-[tasks.test]
-description = "Run tests across active workspaces"
-run = "echo 'No active code workspaces yet (activates in Phase 3)'"
