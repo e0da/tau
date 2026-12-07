@@ -9,8 +9,10 @@ from pathlib import Path
 from tau_gov.adapters.docs_fs import load_governed_docs
 from tau_gov.adapters.gh_pr import merge_stack_guarded
 from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
+from tau_gov.adapters.git_release import commits_since, latest_package_tag
 from tau_gov.domain.ci_stats import render_summary_table, summarize_events
 from tau_gov.domain.docs import render_index, validate_graph
+from tau_gov.domain.release import compute_next_version, render_release_notes
 
 
 def find_repo_root(start: Path) -> Path:
@@ -67,6 +69,11 @@ def build_parser() -> argparse.ArgumentParser:
         "merge", help="Verify independent Review Receipt, then squash-merge stack"
     )
     merge_parser.add_argument("pr_number", type=int)
+    rel_parser = sub.add_parser("release", help="Plan SemVer releases and changelog rollups")
+    rel_sub = rel_parser.add_subparsers(dest="rel_action", required=True)
+    plan_parser = rel_sub.add_parser("plan", help="Compute next SemVer and release notes")
+    plan_parser.add_argument("package")
+    plan_parser.add_argument("--path", default=".")
     return parser
 
 
@@ -86,6 +93,14 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
         raise SystemExit(merge_stack_guarded(args.pr_number))
+    if args.command == "release" and args.rel_action == "plan":
+        root = find_repo_root(Path.cwd())
+        latest = latest_package_tag(root, args.package)
+        since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
+        commits = commits_since(root, since_tag, args.path)
+        next_ver, bump = compute_next_version(current_ver, commits)
+        print(render_release_notes(args.package, next_ver, bump, commits), end="")
+        raise SystemExit(0)
 
 
 if __name__ == "__main__":
