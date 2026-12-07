@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from tau_gov.adapters.templates import load_template
 from tau_gov.domain.homebrew import (
     FormulaSpec,
     collect_lock_resources,
@@ -54,6 +55,8 @@ def test_collect_lock_resources_and_render_formula() -> None:
             sdist_sha256="d" * 64,
         ),
         resources,
+        formula_template=load_template("homebrew_formula.rb.tmpl"),
+        resource_template=load_template("homebrew_resource.rb.tmpl"),
     )
     assert "class ChatgptExport < Formula" in rb
     assert "include Language::Python::Virtualenv" in rb

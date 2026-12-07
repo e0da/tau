@@ -13,6 +13,7 @@ from tau_gov.adapters.docs_fs import load_governed_docs
 from tau_gov.adapters.gh_pr import merge_stack_guarded
 from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau_gov.adapters.git_release import commits_since, latest_package_tag
+from tau_gov.adapters.templates import load_template
 from tau_gov.domain.ci_stats import render_summary_table, summarize_events
 from tau_gov.domain.docs import render_index, validate_graph
 from tau_gov.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
@@ -117,7 +118,13 @@ def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
         sdist_sha256=sdist_sha,
     )
     resources = collect_lock_resources(lock_data, str(args.package))
-    print(render_python_formula(spec, resources), end="")
+    rendered = render_python_formula(
+        spec,
+        resources,
+        formula_template=load_template("homebrew_formula.rb.tmpl"),
+        resource_template=load_template("homebrew_resource.rb.tmpl"),
+    )
+    print(rendered, end="")
     return 0
 
 

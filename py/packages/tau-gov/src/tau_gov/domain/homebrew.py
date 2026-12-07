@@ -88,45 +88,20 @@ def collect_lock_resources(
     return tuple(resources)
 
 
-_RESOURCE_TEMPLATE = Template(
-    '  resource "$name" do\n    url "$url"\n    sha256 "$sha256"\n  end\n'
-)
-
-_FORMULA_TEMPLATE = Template(
-    """class $class_name < Formula
-  include Language::Python::Virtualenv
-
-  desc "$description"
-  homepage "$homepage"
-  url "$sdist_url"
-  sha256 "$sdist_sha256"
-  license "$license_id"
-
-  depends_on "python@3.12"
-$resources_block
-  def install
-    virtualenv_install_with_resources
-  end
-
-  test do
-    assert_match "$package", shell_output("#{bin}/$package --version")
-  end
-end
-"""
-)
-
-
 def render_python_formula(
     spec: FormulaSpec,
     resources: tuple[FormulaResource, ...],
+    *,
+    formula_template: str,
+    resource_template: str,
 ) -> str:
-    """Render a deterministic Homebrew Formula (.rb) for a Python CLI package."""
+    """Render a deterministic Homebrew Formula (.rb) from standalone template files."""
+    res_tmpl = Template(resource_template)
     rendered_resources = "\n".join(
-        _RESOURCE_TEMPLATE.substitute(name=res.name, url=res.url, sha256=res.sha256)
-        for res in resources
+        res_tmpl.substitute(name=res.name, url=res.url, sha256=res.sha256) for res in resources
     )
     resources_block = f"\n{rendered_resources}" if rendered_resources else ""
-    return _FORMULA_TEMPLATE.substitute(
+    return Template(formula_template).substitute(
         class_name=_class_name(spec.package),
         description=spec.description.replace('"', '\\"'),
         homepage=spec.homepage,

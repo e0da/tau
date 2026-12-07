@@ -1,0 +1,19 @@
+class $class_name < Formula
+  include Language::Python::Virtualenv
+
+  desc "$description"
+  homepage "$homepage"
+  url "$sdist_url"
+  sha256 "$sdist_sha256"
+  license "$license_id"
+
+  depends_on "python@3.12"
+$resources_block
+  def install
+    virtualenv_install_with_resources
+  end
+
+  test do
+    assert_match "$package", shell_output("#{bin}/$package --version")
+  end
+end
