@@ -27,7 +27,9 @@ _HTTP_OK = 200
 def _fetch_session_token(cdp: PageEvaluator, *, allow_navigate: bool = False) -> str | None:
     js = """
     (async () => {
-      if (!location.origin.includes('chatgpt.com')) return { wrong_origin: true };
+      if (!['chatgpt.com', 'chat.openai.com'].includes(location.hostname)) {
+        return { wrong_origin: true };
+      }
       const res = await fetch('/api/auth/session', { credentials: 'include' });
       if (!res.ok) return { status: res.status };
       const data = await res.json();

@@ -154,6 +154,7 @@ def resolve_page_ws_url(cdp_url: str, start_url: str = "https://chatgpt.com") ->
             t
             for t in targets
             if t.get("type") == "page"
+            and t.get("webSocketDebuggerUrl")
             and urlparse(str(t.get("url", ""))).hostname in _CHATGPT_HOSTS
         ),
         None,
@@ -213,8 +214,12 @@ class CdpClient:
         if params is not None:
             payload["params"] = params
         self._conn.send(json.dumps(payload))
+        deadline = time.monotonic() + timeout_s
         while True:
-            data = cast(dict[str, object], json.loads(self._conn.recv(timeout=timeout_s)))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"CDP {method} timed out after {timeout_s}s")
+            data = cast(dict[str, object], json.loads(self._conn.recv(timeout=remaining)))
             if data.get("id") != msg_id:
                 continue
             if "error" in data:
