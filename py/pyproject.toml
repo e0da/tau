@@ -1,3 +1,27 @@
+[project]
+name = "tau"
+version = "0.1.0"
+description = "e0da/tau flat Python monorepo tools and libraries"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.29.0",
+    "tau-core",
+    "websockets>=17.4",
+]
+
+[project.scripts]
+chatgpt-export = "tau.entrypoints.chatgpt_export:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tau"]
+
+[tool.uv.sources]
+tau-core = { workspace = true }
+
 [tool.uv.workspace]
 members = ["packages/*"]
 
@@ -6,7 +30,8 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "C90", "PLR", "TID", "RUF"]
+select = ["E", "F", "I", "UP", "B", "SIM", "C90", "PLR", "TID", "RUF", "S"]
+ignore = ["S603", "S607"]
 unfixable = ["B007", "ERA001", "F841", "RUF100"]
 
 [tool.ruff.lint.flake8-tidy-imports]
@@ -24,16 +49,16 @@ max-branches = 10
 max-returns = 4
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["PLR2004"]
+"**/tests/**" = ["PLR2004", "S101"]
 
 [tool.basedpyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
-include = ["packages"]
-extraPaths = ["packages/tau-gov/src", "packages/tau-core/src"]
+include = ["tau", "tests", "packages"]
+extraPaths = [".", "packages/tau-gov/src", "packages/tau-core/src"]
 
 [tool.importlinter]
-root_packages = ["tau_gov", "tau_core"]
+root_packages = ["tau", "tau_gov", "tau_core"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -65,8 +90,24 @@ type = "forbidden"
 source_modules = ["tau_core.domain"]
 forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
 
+[[tool.importlinter.contracts]]
+name = "tau hexagonal layers"
+type = "layers"
+layers = [
+    "tau.entrypoints",
+    "tau.adapters",
+    "tau.domain",
+    "tau.contracts",
+]
+
+[[tool.importlinter.contracts]]
+name = "tau domain forbids raw IO modules"
+type = "forbidden"
+source_modules = ["tau.domain"]
+forbidden_modules = ["os", "subprocess", "urllib", "http", "socket", "httpx", "websockets"]
+
 [tool.pytest.ini_options]
-testpaths = ["packages"]
+testpaths = ["tests", "packages"]
 addopts = "-q"
 
 [dependency-groups]
