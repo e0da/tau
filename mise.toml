@@ -95,7 +95,7 @@ run = "uv --directory py run pytest -k model"
 
 [tasks.test]
 description = "Run tests across active workspaces with >=90% domain branch coverage"
-run = "uv --directory py run pytest --cov=tau_gov.domain --cov=tau_core.domain --cov-branch --cov-fail-under=90"
+run = "uv --directory py run pytest --cov=tau.domain --cov=tau_gov.domain --cov=tau_core.domain --cov-branch --cov-fail-under=90"
 
 [tasks.check]
 description = "Run repo-wide verification checks"
