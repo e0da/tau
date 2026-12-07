@@ -13,9 +13,9 @@ from typing import cast
 from urllib.parse import quote, urlparse
 
 import httpx
-from tau_core.adapters.env import get_env
 from websockets.sync.client import ClientConnection, connect
 
+from tau.adapters.env import get_env
 from tau.contracts.chatgpt import CdpError
 
 _HTTP_OK = 200

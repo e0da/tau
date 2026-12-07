@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 
 import pytest
-from tau_core.adapters.env import scope as env_scope
 
 from tau.adapters.cdp import default_output_dir
 from tau.adapters.chatgpt_bundle import write_bundle_atomic
@@ -17,6 +16,7 @@ from tau.adapters.chatgpt_cdp import (
     fetch_conversation_raw,
     list_conversations,
 )
+from tau.adapters.env import scope as env_scope
 from tau.contracts.chatgpt import AuthRequiredError, ResourceRef
 from tau.entrypoints.chatgpt_export import EXIT_OK, main
 

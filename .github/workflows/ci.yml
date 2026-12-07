@@ -41,7 +41,7 @@ jobs:
         if: always() && steps.timer.outcome == 'success'
         env:
           JOB_STATUS: ${{ job.status }}
-        run: mise exec -- uv --directory py run tau-gov ci emit --start-ms "${{ steps.timer.outputs.start_ms }}"
+        run: mise exec -- uv --directory py run tau ci emit --start-ms "${{ steps.timer.outputs.start_ms }}"
 
       - name: Upload CI telemetry artifact
         if: always() && steps.timer.outcome == 'success'

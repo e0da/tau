@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
-from tau_gov.domain.docs import GovernedDoc, extract_frontmatter
+from tau.domain.docs import GovernedDoc, extract_frontmatter
 
 GOVERNED_DIRS = ("adr", "models", "principles", "retros", "specs", "standards", "workflows")
 
@@ -34,6 +34,12 @@ def validate_and_parse_yaml(yaml_text: str, schema_file: Path, rel_path: str) ->
     return data
 
 
+def _as_str_tuple(raw: object) -> tuple[str, ...]:
+    if not isinstance(raw, list):
+        return ()
+    return tuple(str(x) for x in cast(list[object], raw))
+
+
 def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc], list[str]]:
     docs_dir = root / "docs"
     docs: list[GovernedDoc] = []
@@ -46,12 +52,11 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
         for md in sorted(folder.rglob("*.md")):
             rel_path = md.relative_to(root).as_posix()
             try:
-                fm = extract_frontmatter(md.read_text(encoding="utf-8"), rel_path)
+                raw_text = md.read_text(encoding="utf-8")
+                fm = extract_frontmatter(raw_text, rel_path)
                 data = validate_and_parse_yaml(fm, schema_file, rel_path)
-                deps = data.get("depends_on")
-                supersedes = data.get("supersedes")
-                deps_list = cast(list[object], deps) if isinstance(deps, list) else []
-                sup_list = cast(list[object], supersedes) if isinstance(supersedes, list) else []
+                evidence = _as_str_tuple(data.get("evidence"))
+                missing_evidence = tuple(e for e in evidence if not (root / e).is_file())
                 docs.append(
                     GovernedDoc(
                         id=str(data["id"]),
@@ -59,8 +64,10 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
                         status=str(data["status"]),
                         title=str(data["title"]),
                         path=rel_path,
-                        depends_on=tuple(str(x) for x in deps_list),
-                        supersedes=tuple(str(x) for x in sup_list),
+                        depends_on=_as_str_tuple(data.get("depends_on")),
+                        supersedes=_as_str_tuple(data.get("supersedes")),
+                        evidence=evidence,
+                        missing_evidence=missing_evidence,
                     )
                 )
             except ValueError as err:

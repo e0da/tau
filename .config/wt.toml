@@ -9,7 +9,7 @@ mise-trust = "mise trust"
 setup = "mise run setup"
 
 [[pre-start]]
-py-sync = "uv --directory py sync --all-packages --frozen"
+py-sync = "uv --directory py sync --frozen"
 
 # Verify all repo gates before any local wt merge.
 [pre-merge]

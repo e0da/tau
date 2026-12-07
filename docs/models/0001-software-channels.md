@@ -8,7 +8,7 @@ depends_on:
   - adr-0003
   - workflow-model-to-ship
 evidence:
-  - py/packages/tau-gov/tests/test_channel_model.py
+  - py/tests/test_channel_model.py
 ---
 
 # Model 0001: Software Channel Inheritance & Context Precedence
