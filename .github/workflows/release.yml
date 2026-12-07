@@ -37,6 +37,13 @@ jobs:
           pkg_dir="py/packages/$pkg"
           test -d "$pkg_dir" || { echo "Unsupported or missing package dir: $pkg_dir" >&2; exit 1; }
           uv --directory py build --package "$pkg" --out-dir ../dist
+          sdist_file=""
+          for f in dist/*.tar.gz; do
+            sdist_file="$f"
+            break
+          done
+          test -f "$sdist_file" || { echo "No sdist tarball found in dist/" >&2; exit 1; }
+          mise run release:formula "$pkg" --tag "$TAG" --sdist "$sdist_file" > "dist/$pkg.rb"
           echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
           echo "pkg_dir=$pkg_dir" >> "$GITHUB_OUTPUT"
 

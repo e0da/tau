@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
+import tomllib
 from pathlib import Path
+from typing import cast
 
 from tau_gov.adapters.docs_fs import load_governed_docs
 from tau_gov.adapters.gh_pr import merge_stack_guarded
 from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau_gov.adapters.git_release import commits_since, latest_package_tag
+from tau_gov.adapters.templates import load_template
 from tau_gov.domain.ci_stats import render_summary_table, summarize_events
 from tau_gov.domain.docs import render_index, validate_graph
+from tau_gov.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
 from tau_gov.domain.release import SemVer, compute_next_version, render_release_notes
 
 
@@ -75,7 +80,52 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("package")
     plan_parser.add_argument("--path", default=".")
     plan_parser.add_argument("--for-tag", default=None)
+    formula_parser = rel_sub.add_parser(
+        "formula", help="Render a Homebrew Python formula from uv.lock and sdist"
+    )
+    formula_parser.add_argument("package")
+    formula_parser.add_argument("--tag", required=True)
+    formula_parser.add_argument("--sdist", required=True)
+    formula_parser.add_argument("--repo", default="e0da/tau")
     return parser
+
+
+def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
+    raw_sdist = Path(str(args.sdist))
+    sdist_path = raw_sdist if raw_sdist.is_absolute() else root / raw_sdist
+    sdist_sha = hashlib.sha256(sdist_path.read_bytes()).hexdigest()
+    lock_data = cast(
+        dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
+    )
+    pyproject = cast(
+        dict[str, object],
+        tomllib.loads(
+            (root / "py" / "packages" / str(args.package) / "pyproject.toml").read_text(
+                encoding="utf-8"
+            )
+        ),
+    )
+    project = cast(dict[str, object], pyproject.get("project", {}))
+    description = str(project.get("description", f"{args.package} CLI"))
+    spec = FormulaSpec(
+        package=str(args.package),
+        description=description,
+        homepage=f"https://github.com/{args.repo}",
+        license_id="MIT",
+        sdist_url=(
+            f"https://github.com/{args.repo}/releases/download/{args.tag}/{sdist_path.name}"
+        ),
+        sdist_sha256=sdist_sha,
+    )
+    resources = collect_lock_resources(lock_data, str(args.package))
+    rendered = render_python_formula(
+        spec,
+        resources,
+        formula_template=load_template("homebrew_formula.rb.tmpl"),
+        resource_template=load_template("homebrew_resource.rb.tmpl"),
+    )
+    print(rendered, end="")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -107,6 +157,9 @@ def main(argv: list[str] | None = None) -> None:
             next_ver, bump = compute_next_version(current_ver, commits)
         print(render_release_notes(args.package, next_ver, bump, commits), end="")
         raise SystemExit(0)
+    if args.command == "release" and args.rel_action == "formula":
+        root = find_repo_root(Path.cwd())
+        raise SystemExit(_run_release_formula(root, args))
 
 
 if __name__ == "__main__":
