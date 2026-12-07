@@ -38,6 +38,20 @@ def test_config_store_precedence_and_context_scope() -> None:
         store.get("missing.key")
 
 
+def test_store_context_isolation_across_instances() -> None:
+    cfg_a = ConfigStore({"db": {"host": "a"}})
+    cfg_b = ConfigStore({"db": {"host": "b"}})
+    with cfg_a.scope({"db": {"host": "override"}}):
+        assert cfg_a.get("db.host") == "override"
+        assert cfg_b.get("db.host") == "b"
+
+    ch_a = ChannelStore(stable={"f": False}, channels={"canary": ("stable", {"f": True})})
+    ch_b = ChannelStore(stable={"f": False})
+    with ch_a.scope(channel="canary"):
+        assert ch_a.enabled("f") is True
+        assert ch_b.enabled("f") is False
+
+
 @given(
     stable_val=st.booleans(),
     beta_val=st.booleans(),
