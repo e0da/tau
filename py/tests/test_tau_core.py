@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -251,16 +252,26 @@ def test_telemetry_emits_jsonl_with_scoped_context() -> None:
 
 
 def test_control_socket_round_trip() -> None:
+    async def _async_echo(params: Mapping[str, object]) -> Mapping[str, object]:
+        await asyncio.sleep(0)
+        return {"echo": params.get("msg", "")}
+
     async def _run() -> None:
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="tau-") as tmp:
             sock = Path(tmp) / "c.sock"
             server = control_socket.ControlSocketServer(
-                sock, {"ping": lambda params: {"pong": params.get("v", 1)}}
+                sock,
+                {
+                    "ping": lambda params: {"pong": params.get("v", 1)},
+                    "echo": _async_echo,
+                },
             )
             await server.start()
             try:
                 ok = await control_socket.send_control_request(sock, "ping", {"v": 42})
                 assert ok == {"ok": True, "result": {"pong": 42}}
+                async_ok = await control_socket.send_control_request(sock, "echo", {"msg": "hello"})
+                assert async_ok == {"ok": True, "result": {"echo": "hello"}}
                 err = await control_socket.send_control_request(sock, "nope")
                 assert err["ok"] is False
             finally:
