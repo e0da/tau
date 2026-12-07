@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from tau.adapters.release_build import build_python_release
 from tau.domain.release import (
     CommitEntry,
     SemVer,
     compute_next_version,
     parse_commit,
+    parse_release_tag,
     render_release_notes,
 )
 
@@ -62,3 +66,44 @@ def test_render_release_notes_rollups() -> None:
     assert "**feat!:** new feature" in notes
     empty = render_release_notes("tau-gov", SemVer(0, 1, 0), "initial", [])
     assert "No conventional commits recorded." in empty
+
+
+def test_parse_release_tag_valid_and_invalid() -> None:
+    assert parse_release_tag("chatgpt-export/v0.1.0") == ("chatgpt-export", SemVer(0, 1, 0))
+    assert parse_release_tag("tau/v1.2.3") == ("tau", SemVer(1, 2, 3))
+    for bad in ("chatgpt-export-v0.1.0", "/v0.1.0", "tau/0.1.0", "tau/v1.2"):
+        with pytest.raises(ValueError, match="Invalid release tag"):
+            parse_release_tag(bad)
+
+
+def test_build_python_release_bdd_scenarios(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    out_dir = tmp_path / "dist"
+    notes_out = tmp_path / "release-notes.md"
+
+    # Scenario 1: valid exposed CLI builds wheel, sdist, formula, and notes
+    formula_path, written_notes = build_python_release(
+        repo_root,
+        tag="chatgpt-export/v0.1.0",
+        out_dir=out_dir,
+        notes_out=notes_out,
+        repo="e0da/tau",
+    )
+    assert formula_path == out_dir / "chatgpt-export.rb"
+    assert written_notes == notes_out
+    assert list(out_dir.glob("*.whl"))
+    assert list(out_dir.glob("*.tar.gz"))
+    rb_text = formula_path.read_text(encoding="utf-8")
+    assert "class ChatgptExport < Formula" in rb_text
+    assert 'shell_output("#{bin}/chatgpt-export --version")' in rb_text
+    assert "# chatgpt-export v0.1.0" in notes_out.read_text(encoding="utf-8")
+
+    # Scenario 2: unknown CLI target is rejected before building
+    with pytest.raises(ValueError, match="Unknown CLI target"):
+        build_python_release(
+            repo_root,
+            tag="unknown-cli/v0.1.0",
+            out_dir=tmp_path / "dist2",
+            notes_out=tmp_path / "notes2.md",
+            repo="e0da/tau",
+        )

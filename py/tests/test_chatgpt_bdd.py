@@ -146,3 +146,13 @@ def _parse_target(chatgpt_ctx: dict[str, object]) -> None:
 def _check_share_error(chatgpt_ctx: dict[str, object]) -> None:
     err = chatgpt_ctx["error"]
     assert isinstance(err, str) and "share" in err.lower()
+
+
+def test_all_spec_feature_files_are_bound_in_bdd_tests() -> None:
+    """Guarantee no orphaned .feature file exists in docs/specs/ without pytest-bdd bindings."""
+    tests_dir = REPO_ROOT / "py" / "tests"
+    bdd_sources = "\n".join(p.read_text(encoding="utf-8") for p in tests_dir.glob("test_*_bdd.py"))
+    feature_files = sorted((REPO_ROOT / "docs" / "specs").glob("*.feature"))
+    assert feature_files, "Expected at least one executable .feature file in docs/specs/"
+    for feat in feature_files:
+        assert feat.name in bdd_sources, f"Orphaned .feature file not bound in tests: {feat.name}"
