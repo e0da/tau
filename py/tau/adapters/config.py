@@ -21,6 +21,13 @@ _CI_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("outcome", "JOB_STATUS"),
 )
 
+MANAGED_ENV_KEYS: tuple[str, ...] = (
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "CHATGPT_EXPORT_OUT",
+    *(env_key for _, env_key in _CI_ENV_KEYS),
+)
+
 
 def _default_config_file() -> Path:
     xdg_cfg = get_env("XDG_CONFIG_HOME")

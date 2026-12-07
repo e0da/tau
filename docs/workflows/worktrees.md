@@ -26,9 +26,16 @@ Keep the human's canonical checkout clean while allowing multiple agents to work
    ```sh
    wt -C ~/src/agents/tau switch --create <branch>
    ```
-   `.config/wt.toml` automatically runs `mise trust`, `mise run setup` (`lefthook install`), and `uv --directory py sync --all-packages --frozen`.
+   `.config/wt.toml` automatically runs `mise trust`, `mise run setup` (`lefthook install`), and `uv --directory py sync --frozen`.
 2. **Work & submit via `gh stack`:** Commit and submit PRs from inside the worktree as normal (`gh stack` shares the clone's catalog cleanly across worktrees).
 3. **Teardown after merge:** Remove merged worktrees immediately so stale checkouts do not accumulate:
    ```sh
    wt -C ~/src/agents/tau remove <branch>
    ```
+
+## Agent CLI Workspace Integration (`agy`)
+
+When running `agy` from `~/src/tau`, include `~/src/agents` in the active workspace so every `~/src/agents/tau.*` worktree is writable without repeated per-worktree access prompts:
+
+- **At startup:** `agy --add-dir ~/src/agents`
+- **In-session:** `/add-dir ~/src/agents`
