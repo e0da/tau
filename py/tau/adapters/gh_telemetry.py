@@ -4,29 +4,30 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import subprocess
 import time
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
+from tau.adapters.config import load_config, subprocess_env
 from tau.domain.ci_stats import CITelemetryEvent
 
 
 def emit_telemetry_event(root: Path, start_ms: int, output_path: Path) -> Path:
     duration_ms = max(0, int(time.time() * 1000) - start_ms)
-    event_name = os.environ["GITHUB_EVENT_NAME"]
+    cfg = load_config()
+    event_name = str(cfg.get("ci.github.event_name"))
     tier = "main" if event_name == "push" else "pr"
     payload = {
         "schema_version": "1.0.0",
-        "run_id": os.environ["GITHUB_RUN_ID"],
-        "repo": os.environ["GITHUB_REPOSITORY"],
-        "workflow": os.environ["GITHUB_WORKFLOW"],
-        "job": os.environ["GITHUB_JOB"],
+        "run_id": str(cfg.get("ci.github.run_id")),
+        "repo": str(cfg.get("ci.github.repository")),
+        "workflow": str(cfg.get("ci.github.workflow")),
+        "job": str(cfg.get("ci.github.job")),
         "tier": tier,
-        "commit_sha": os.environ["GITHUB_SHA"],
-        "outcome": os.environ["JOB_STATUS"],
+        "commit_sha": str(cfg.get("ci.github.sha")),
+        "outcome": str(cfg.get("ci.github.job_status")),
         "duration_ms": duration_ms,
         "timestamp": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
@@ -50,7 +51,7 @@ def emit_telemetry_event(root: Path, start_ms: int, output_path: Path) -> Path:
 
 
 def fetch_recent_telemetry(repo: str, limit: int) -> list[CITelemetryEvent]:
-    gh_env = {**os.environ, "NO_COLOR": "1", "GH_FORCE_TTY": "false"}
+    gh_env = subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
     listing = subprocess.run(
         ["gh", "api", f"repos/{repo}/actions/artifacts?per_page={limit}"],
         text=True,

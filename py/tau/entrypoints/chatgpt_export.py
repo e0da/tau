@@ -8,9 +8,6 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-import httpx
-from websockets.exceptions import WebSocketException
-
 from tau import __version__
 from tau.adapters.cdp import BrowserSession, CdpClient, default_output_dir, resolve_page_ws_url
 from tau.adapters.chatgpt_bundle import bundle_from_capture_file, write_bundle_atomic
@@ -237,8 +234,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         FileNotFoundError,
         RuntimeError,
         TimeoutError,
-        httpx.HTTPError,
-        WebSocketException,
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return EXIT_ERROR

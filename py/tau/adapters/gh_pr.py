@@ -8,7 +8,7 @@ import subprocess
 import sys
 from typing import cast
 
-from tau.adapters.env import snapshot as env_snapshot
+from tau.adapters.config import subprocess_env
 
 RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:")
 _VERDICT_RE = re.compile(r"(?im)\bverdict\b[^\n]*?\b(PASS|FAIL)\b")
@@ -16,7 +16,7 @@ NOT_IN_STACK_EXIT = 2
 
 
 def _gh_env() -> dict[str, str]:
-    return {**env_snapshot(), "NO_COLOR": "1", "GH_FORCE_TTY": "false"}
+    return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
 
 
 def _collect_entries(payload: dict[str, object]) -> list[tuple[str, str]]:
