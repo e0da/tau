@@ -1,6 +1,6 @@
 # Glossary
 
-Canonical vocabulary for `e0da/tau` (and shadow repo `e0da/theta`). Use one exact term per concept across code, ADRs, specs, and PRs.
+Canonical vocabulary for `e0da/tau` (and private overlay `e0da/theta`). Use one exact term per concept across code, ADRs, specs, and PRs.
 
 ## Code & Repository Structure
 
@@ -12,7 +12,7 @@ Canonical vocabulary for `e0da/tau` (and shadow repo `e0da/theta`). Use one exac
 | **Module** | Cohesive unit inside a package following Ousterhout's deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Bundle** | Composable Homebrew meta-formula installing a curated set of artifacts for a seat or role. |
-| **Shadow repo** | `e0da/theta` — private software counterpart to public `e0da/tau`. |
+| **Private overlay** | `e0da/theta` — thin private plugin/overlay repo on top of `e0da/tau` for private software; inherits `tau` standards and consumes tag-pinned `tau-gov`/`tau-core` without duplicating guidance or config. Personal config and data live in `e0da/psi`. |
 | **Schema / Interchange IR** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and deterministically exported to JSON Schema (2020-12) Intermediate Representation (IR) for cross-runtime validation and codegen. |
 
 ## Internal Architecture Layers (Hexagonal)
