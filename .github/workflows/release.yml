@@ -52,5 +52,5 @@ jobs:
           PKG: ${{ steps.build.outputs.pkg }}
           PKG_DIR: ${{ steps.build.outputs.pkg_dir }}
         run: |
-          mise run release:plan "$PKG" --path "$PKG_DIR" > release-notes.md
+          mise run release:plan "$PKG" --path "$PKG_DIR" --for-tag "$TAG" > release-notes.md
           gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md
