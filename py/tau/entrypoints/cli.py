@@ -1,59 +1,12 @@
-"""CLI control surface for tau."""
+"""Declarative CLI control surface for tau."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import sys
-import tomllib
 from pathlib import Path
-from typing import cast
 
-from tau.adapters.docs_fs import load_governed_docs
-from tau.adapters.gh_pr import merge_stack_guarded, ready_pr_guarded
-from tau.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
-from tau.adapters.git_release import commits_since, latest_package_tag
-from tau.adapters.release_build import build_python_release, load_pyproject_scripts
-from tau.adapters.templates import load_template
-from tau.domain.ci_stats import render_summary_table, summarize_events
-from tau.domain.docs import render_index, validate_graph
-from tau.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
-from tau.domain.release import SemVer, compute_next_version, render_release_notes
-
-
-def find_repo_root(start: Path) -> Path:
-    for candidate in (start, *start.parents):
-        if (candidate / "mise.toml").is_file() and (candidate / "schemas").is_dir():
-            return candidate
-    raise FileNotFoundError(f"Could not locate tau repo root from {start}")
-
-
-def run_docs(action: str, root: Path) -> int:
-    schema_file = root / "schemas" / "doc-frontmatter.cue"
-    index_file = root / "docs" / "INDEX.md"
-
-    docs, errors = load_governed_docs(root, schema_file)
-    errors.extend(validate_graph(docs))
-    if errors:
-        for err in errors:
-            print(f"ERROR: {err}", file=sys.stderr)
-        return 1
-
-    rendered = render_index(docs)
-    if action == "index":
-        index_file.write_text(rendered, encoding="utf-8")
-        print(f"wrote {index_file.relative_to(root)} ({len(docs)} docs)")
-        return 0
-
-    if not index_file.is_file() or index_file.read_text(encoding="utf-8") != rendered:
-        print(
-            "ERROR: docs/INDEX.md is missing or stale. Run `mise run docs:index`.",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(f"docs:check passed ({len(docs)} governed docs validated)")
-    return 0
+from tau.app import ci, docs, pr, release, repo
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -102,51 +55,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
-    raw_sdist = Path(str(args.sdist))
-    sdist_path = raw_sdist if raw_sdist.is_absolute() else root / raw_sdist
-    sdist_sha = hashlib.sha256(sdist_path.read_bytes()).hexdigest()
-    lock_data = cast(
-        dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
-    )
-    description, _ = load_pyproject_scripts(root)
-    spec = FormulaSpec(
-        package=str(args.package),
-        description=description,
-        homepage=f"https://github.com/{args.repo}",
-        license_id="MIT",
-        sdist_url=(
-            f"https://github.com/{args.repo}/releases/download/{args.tag}/{sdist_path.name}"
-        ),
-        sdist_sha256=sdist_sha,
-    )
-    resources = collect_lock_resources(lock_data, "tau")
-    rendered = render_python_formula(
-        spec,
-        resources,
-        formula_template=load_template("homebrew_formula.rb.tmpl"),
-        resource_template=load_template("homebrew_resource.rb.tmpl"),
-    )
-    print(rendered, end="")
+def _cmd_docs(action: str, root: Path) -> int:
+    result = docs.index(root) if action == "index" else docs.check(root)
+    if result.errors:
+        for err in result.errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    if result.stale:
+        print(
+            "ERROR: docs/INDEX.md is missing or stale. Run `mise run docs:index`.",
+            file=sys.stderr,
+        )
+        return 1
+    if action == "index":
+        print(f"wrote {result.index_path.relative_to(root)} ({result.doc_count} docs)")
+    else:
+        print(f"docs:check passed ({result.doc_count} governed docs validated)")
     return 0
 
 
-def _run_release(root: Path, args: argparse.Namespace) -> int:
+def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     if args.rel_action == "plan":
-        latest = latest_package_tag(root, args.package, exclude_tag=args.for_tag)
-        since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
-        commits = commits_since(root, since_tag, args.path)
-        if args.for_tag is not None:
-            ver_str = str(args.for_tag).removeprefix(f"{args.package}/")
-            next_ver = SemVer.parse(ver_str)
-            _, bump = compute_next_version(current_ver, commits)
-        else:
-            next_ver, bump = compute_next_version(current_ver, commits)
-        print(render_release_notes(args.package, next_ver, bump, commits), end="")
+        notes = release.plan(root, str(args.package), path=str(args.path), for_tag=args.for_tag)
+        print(notes, end="")
         return 0
     if args.rel_action == "formula":
-        return _run_release_formula(root, args)
-    formula_path, notes_path = build_python_release(
+        rendered = release.formula(
+            root,
+            str(args.package),
+            tag=str(args.tag),
+            sdist=str(args.sdist),
+            repo=str(args.repo),
+        )
+        print(rendered, end="")
+        return 0
+    formula_path, notes_path = release.build(
         root,
         tag=str(args.tag),
         out_dir=Path(str(args.out_dir)),
@@ -160,24 +103,21 @@ def _run_release(root: Path, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
-        root = find_repo_root(Path.cwd())
-        raise SystemExit(run_docs(args.action, root))
+        raise SystemExit(_cmd_docs(str(args.action), repo.find_root()))
     if args.command == "ci" and args.ci_action == "stats":
-        events = fetch_recent_telemetry(args.repo, args.limit)
-        print(render_summary_table(summarize_events(events)))
+        print(ci.stats(repo=str(args.repo), limit=int(args.limit)))
         raise SystemExit(0)
     if args.command == "ci" and args.ci_action == "emit":
-        root = find_repo_root(Path.cwd())
-        out = emit_telemetry_event(root, args.start_ms, root / args.output)
+        root = repo.find_root()
+        out = ci.emit(root, start_ms=int(args.start_ms), output=str(args.output))
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
-        raise SystemExit(merge_stack_guarded(args.pr_number))
+        raise SystemExit(pr.merge(int(args.pr_number)))
     if args.command == "pr" and args.pr_action == "ready":
-        raise SystemExit(ready_pr_guarded(args.pr_number))
+        raise SystemExit(pr.ready(int(args.pr_number)))
     if args.command == "release":
-        root = find_repo_root(Path.cwd())
-        raise SystemExit(_run_release(root, args))
+        raise SystemExit(_cmd_release(repo.find_root(), args))
 
 
 if __name__ == "__main__":
