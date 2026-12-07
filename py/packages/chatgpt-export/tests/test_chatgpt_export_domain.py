@@ -235,6 +235,23 @@ def test_parse_edge_cases_cycles_missing_node_and_warnings() -> None:
     )
     assert any("Missing or unresolved current_node" in w for w in missing_curr.warnings)
 
+    dangling = parse_conversation_payload(
+        {
+            "id": "conv-dangling-1",
+            "title": "Dangling",
+            "current_node": "child",
+            "mapping": {
+                "child": {
+                    "id": "child",
+                    "parent": "missing_parent",
+                    "children": [],
+                    "message": None,
+                }
+            },
+        }
+    )
+    assert any("Dangling parent node" in w for w in dangling.warnings)
+
     manifest = build_manifest(
         tool_version="0.1.0",
         exported_at="2026-12-06T00:00:00Z",

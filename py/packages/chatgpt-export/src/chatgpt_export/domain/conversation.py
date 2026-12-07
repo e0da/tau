@@ -64,7 +64,10 @@ def _walk_active_branch(
     visited: set[str] = set()
     chain: list[str] = []
     cursor: str | None = current_node
-    while cursor is not None and cursor in mapping:
+    while cursor is not None:
+        if cursor not in mapping:
+            warnings.append(f"Dangling parent node referenced in mapping: {cursor}.")
+            break
         if cursor in visited:
             warnings.append(f"Cycle detected in conversation mapping at node {cursor}.")
             break
@@ -252,12 +255,9 @@ def _dedupe_resources(messages: list[RenderedMessage]) -> tuple[ResourceRef, ...
     return tuple(ordered)
 
 
-def parse_conversation_payload(
-    payload: dict[str, object],
-    fallback_id: str | None = None,
-) -> ParsedConversation:
+def parse_conversation_payload(payload: dict[str, object]) -> ParsedConversation:
     """Parse a raw ChatGPT conversation JSON payload into a normalized domain model."""
-    conv_id = _as_str(payload.get("conversation_id")) or _as_str(payload.get("id")) or fallback_id
+    conv_id = _as_str(payload.get("conversation_id")) or _as_str(payload.get("id"))
     if not conv_id:
         raise ValueError("Conversation payload is missing conversation_id/id.")
 
