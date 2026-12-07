@@ -122,15 +122,14 @@ class BrowserSession:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        wait_for_cdp_ready(self.cdp_url)
+        try:
+            wait_for_cdp_ready(self.cdp_url)
+        except BaseException:
+            self._terminate_proc()
+            raise
         return self
 
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
+    def _terminate_proc(self) -> None:
         if self._proc is None:
             return
         self._proc.terminate()
@@ -139,3 +138,12 @@ class BrowserSession:
         except subprocess.TimeoutExpired:
             self._proc.kill()
             self._proc.wait(timeout=5.0)
+        self._proc = None
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._terminate_proc()

@@ -57,8 +57,13 @@ class CdpClient:
 
     def __enter__(self) -> CdpClient:
         self._conn = connect(self._ws_url, max_size=None)
-        self.call("Runtime.enable")
-        self.call("Page.enable")
+        try:
+            self.call("Runtime.enable")
+            self.call("Page.enable")
+        except BaseException:
+            self._conn.close()
+            self._conn = None
+            raise
         return self
 
     def __exit__(

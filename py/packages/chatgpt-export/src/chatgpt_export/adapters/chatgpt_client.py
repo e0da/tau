@@ -30,7 +30,7 @@ class PageEvaluator(Protocol):
     def evaluate_json(self, expression: str) -> object: ...
 
 
-def _fetch_session_token(cdp: PageEvaluator) -> str | None:
+def _fetch_session_token(cdp: PageEvaluator, *, allow_navigate: bool = False) -> str | None:
     js = """
     (async () => {
       if (!location.origin.includes('chatgpt.com')) {
@@ -47,8 +47,10 @@ def _fetch_session_token(cdp: PageEvaluator) -> str | None:
         return None
     data = cast(dict[str, object], result)
     if data.get("wrong_origin"):
+        if not allow_navigate:
+            return None
         cdp.navigate("https://chatgpt.com")
-        return _fetch_session_token(cdp)
+        return _fetch_session_token(cdp, allow_navigate=False)
     token = data.get("accessToken")
     return token if isinstance(token, str) and token else None
 
@@ -60,7 +62,7 @@ def ensure_authenticated(
     timeout_s: float = 300.0,
 ) -> str:
     """Return an active ChatGPT access token, pausing for human sign-in if interactive."""
-    token = _fetch_session_token(cdp)
+    token = _fetch_session_token(cdp, allow_navigate=True)
     if token:
         return token
     if not interactive:
@@ -76,7 +78,7 @@ def ensure_authenticated(
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         time.sleep(2.0)
-        token = _fetch_session_token(cdp)
+        token = _fetch_session_token(cdp, allow_navigate=False)
         if token:
             return token
     raise AuthRequiredError("Timed out waiting for ChatGPT sign-in in browser.")
