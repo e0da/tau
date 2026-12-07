@@ -23,6 +23,9 @@ max-args = 6
 max-branches = 10
 max-returns = 4
 
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["PLR2004"]
+
 [tool.basedpyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
