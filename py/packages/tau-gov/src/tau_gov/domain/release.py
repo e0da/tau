@@ -12,7 +12,7 @@ _CC_RE = re.compile(
 )
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True, order=True, slots=True)
 class SemVer:
     major: int
     minor: int
@@ -33,7 +33,7 @@ class SemVer:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CommitEntry:
     commit_type: str
     scope: str | None

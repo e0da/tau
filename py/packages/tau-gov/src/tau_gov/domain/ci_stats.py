@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from statistics import median
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CITelemetryEvent:
     run_id: str
     workflow: str
@@ -17,7 +17,7 @@ class CITelemetryEvent:
     timestamp: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class JobSummary:
     job: str
     runs: int
