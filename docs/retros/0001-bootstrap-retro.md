@@ -12,13 +12,26 @@ depends_on:
 
 # Retro 0001: Tau Monorepo Bootstrap (Phases 0–7)
 
+**Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
+
+## Outcome & Metrics
+
+- **11 decisions (D1–D11)** locked one at a time; **18 commits** on `main` (`cdbe031` → `e8327f8`); **16 PRs merged** by this session (`#1`–`#3`, `#5`–`#6`, `#8`–`#9`, `#11`–`#12`, `#14`–`#15`, `#18`–`#19`, `#21`–`#23`, plus `#17` in parallel).
+- **14 governed docs** validated and indexed in `docs/INDEX.md`; **21 tests** at **98.76% `domain/` branch coverage**; **26 CI runs at 100.0% pass rate** (4.6s median / 5.8s max).
+- **6 cold Independent Two-Axis PR Reviews** caught **3 real Blockers before merge** (cross-instance `ContextVar` leaks in `ConfigStore`/`ChannelStore`, and tag-triggered `release.yml` self-diffing against the just-pushed tag) with zero style-nitpick noise.
+
 ## What Worked
 
 - Locking architectural decisions one at a time (D1–D11) before writing code eliminated structural churn.
-- Running real commands and independent cold Two-Axis Reviews caught high-severity defects before merge:
-  - Module-global `ContextVar` cross-instance leaks in `ConfigStore` and `ChannelStore` (PR #14/#15).
-  - Tag-triggered `release.yml` self-diffing against the just-pushed tag (PR #18/#19).
-  - Non-interactive hook `PATH` (`mise exec -- gitleaks`), `gh api` ANSI color escapes (`NO_COLOR=1`), and macOS 104-byte `AF_UNIX` socket path limits.
+- Executable gates (`mise run check` 9 parallel gates, `lefthook`, `import-linter` 4/4 contracts, `basedpyright` strict, `mise run pr:merge`) enforced invariants automatically.
+- Live execution (*Prove It Works*) caught environment/OS boundary bugs immediately (`mise exec -- gitleaks`, `NO_COLOR=1` on `gh api`, macOS 104-byte `AF_UNIX` path limit).
+
+## Friction-Window Recurrences (≥2 Occurrences)
+
+1. **Architecture-drift shortcuts under speed pressure (3×):** Started with `scripts/docs_gov.py`, inline bash/Python in `ci.yml`, and prose-only retro remediation before walking the Hill-Climb Ladder top-down.
+2. **Pre-merge momentum skipping checks (3×):** Offered merge before independent review and CodeQL completion on Stack #7; left `README.md` stale on PR #23. *(Mitigated by executable `mise run pr:merge`.)*
+3. **Untested `adapters/` & `entrypoints/` seams (3×):** High coverage on `domain/` (98.76%) while `gh_pr.py`, `git_release.py`, and `cli.py` lacked unit tests.
+4. **Deferred tooling optimizations (2×):** Diff-scoped `mutmut` on `domain/` and local artifact caching for `mise run ci:stats` (currently ~35s for 26 sequential artifact downloads).
 
 ## Misses Converted into Durable Gates (Hill-Climbed)
 
@@ -31,8 +44,9 @@ depends_on:
 | `gh stack merge` exit 2 on single-PR branch | `repo` | Single-PR `gh pr merge --squash --delete-branch` fallback in `gh_pr.py` |
 | Background `[[post-start]]` worktree race | `repo` | Switched `.config/wt.toml` bootstrap pipeline to synchronous `[[pre-start]]` |
 
-## Next Follow-Ups (Post-Bootstrap)
+## Independent Post-Bootstrap Follow-Ups
 
-1. Tag `tau-gov/v0.1.0` and bootstrap shadow repo `e0da/theta` consuming `tau-gov` pinned by tag + `e0da/actions`.
-2. Semantic DRY backlog: `schemas/registry.cue` for `schemas:export`, shared `gh_cli.py` helper in `tau-gov`, and multi-scope minor/major tag lookups in `tau-gov release plan`.
-3. Activate Elixir, Rust, JS, or `/bin/sh` workspaces just-in-time on the first real package in each substrate.
+1. Add unit/contract tests for `tau-gov` adapters (`gh_pr.py` checking `stderr` on exit 2, `git_release.py`) + shared `gh_cli.py` helper + minor/major rollup tag lookups in `release:plan`.
+2. Cache downloaded CI telemetry artifacts in `.tau-cache/` by artifact ID so `mise run ci:stats` runs in <1s.
+3. Add declarative `schemas/registry.cue` for `schemas:export` and wire diff-scoped `mutmut` on `domain/`.
+4. Tag `tau-gov/v0.1.0` & `tau-core/v0.1.0` and bootstrap `e0da/theta` as a thin private overlay consuming them by tag.
