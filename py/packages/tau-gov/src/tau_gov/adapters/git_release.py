@@ -8,7 +8,9 @@ from pathlib import Path
 from tau_gov.domain.release import CommitEntry, SemVer, parse_commit
 
 
-def latest_package_tag(root: Path, package: str) -> tuple[str, SemVer] | None:
+def latest_package_tag(
+    root: Path, package: str, *, exclude_tag: str | None = None
+) -> tuple[str, SemVer] | None:
     prefix = f"{package}/v"
     result = subprocess.run(
         ["git", "tag", "--list", f"{prefix}*"],
@@ -20,7 +22,7 @@ def latest_package_tag(root: Path, package: str) -> tuple[str, SemVer] | None:
     parsed: list[tuple[SemVer, str]] = []
     for line in result.stdout.splitlines():
         tag = line.strip()
-        if not tag.startswith(prefix):
+        if not tag.startswith(prefix) or tag == exclude_tag:
             continue
         ver_str = tag.removeprefix(f"{package}/")
         try:
