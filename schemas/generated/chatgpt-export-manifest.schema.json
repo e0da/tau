@@ -1,0 +1,267 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "FileDigest": {
+            "type": "object",
+            "description": "Canonical bundle manifest schema for chatgpt-export.",
+            "additionalProperties": false,
+            "properties": {
+                "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "path": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                }
+            },
+            "required": [
+                "bytes",
+                "path",
+                "sha256"
+            ]
+        },
+        "ResourceRecord": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "bytes": {
+                    "anyOf": [
+                        {
+                            "type": "integer",
+                            "minimum": 0
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "content_type": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "kind": {
+                    "enum": [
+                        "upload",
+                        "generated_image",
+                        "sandbox_file",
+                        "attachment",
+                        "other"
+                    ]
+                },
+                "local_path": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "reason": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "reference": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "sha256": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "status": {
+                    "enum": [
+                        "retrieved",
+                        "unavailable",
+                        "unsupported",
+                        "failed"
+                    ]
+                }
+            },
+            "required": [
+                "bytes",
+                "content_type",
+                "kind",
+                "local_path",
+                "reason",
+                "reference",
+                "sha256",
+                "status"
+            ]
+        }
+    },
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "completeness": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "active_branch_messages": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "alternate_branches": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "resource_coverage": {
+                    "enum": [
+                        "all_retrieved",
+                        "partial",
+                        "none_referenced",
+                        "not_verified"
+                    ]
+                },
+                "status": {
+                    "enum": [
+                        "complete",
+                        "partial"
+                    ]
+                },
+                "total_mapping_nodes": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "active_branch_messages",
+                "alternate_branches",
+                "resource_coverage",
+                "status",
+                "total_mapping_nodes"
+            ]
+        },
+        "conversation": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "create_time": {
+                    "anyOf": [
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "id": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "is_archived": {
+                    "type": "boolean"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "update_time": {
+                    "anyOf": [
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "url": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                }
+            },
+            "required": [
+                "create_time",
+                "id",
+                "is_archived",
+                "title",
+                "update_time",
+                "url"
+            ]
+        },
+        "exported_at": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        },
+        "files": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "capture_json": {
+                    "$ref": "#/$defs/FileDigest"
+                },
+                "transcript_md": {
+                    "$ref": "#/$defs/FileDigest"
+                }
+            },
+            "required": [
+                "capture_json",
+                "transcript_md"
+            ]
+        },
+        "resources": {
+            "type": "array",
+            "items": {
+                "$ref": "#/$defs/ResourceRecord"
+            }
+        },
+        "schema_version": {
+            "const": "1.0.0"
+        },
+        "tool_version": {
+            "type": "string",
+            "not": {
+                "const": ""
+            }
+        }
+    },
+    "required": [
+        "completeness",
+        "conversation",
+        "exported_at",
+        "files",
+        "tool_version"
+    ]
+}

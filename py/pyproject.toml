@@ -30,10 +30,10 @@ max-returns = 4
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 include = ["packages"]
-extraPaths = ["packages/tau-gov/src", "packages/tau-core/src"]
+extraPaths = ["packages/tau-gov/src", "packages/tau-core/src", "packages/chatgpt-export/src"]
 
 [tool.importlinter]
-root_packages = ["tau_gov", "tau_core"]
+root_packages = ["tau_gov", "tau_core", "chatgpt_export"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
@@ -64,6 +64,22 @@ name = "tau-core domain forbids raw IO modules"
 type = "forbidden"
 source_modules = ["tau_core.domain"]
 forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
+
+[[tool.importlinter.contracts]]
+name = "chatgpt-export hexagonal layers"
+type = "layers"
+layers = [
+    "chatgpt_export.entrypoints",
+    "chatgpt_export.adapters",
+    "chatgpt_export.domain",
+    "chatgpt_export.contracts",
+]
+
+[[tool.importlinter.contracts]]
+name = "chatgpt-export domain forbids raw IO modules"
+type = "forbidden"
+source_modules = ["chatgpt_export.domain"]
+forbidden_modules = ["os", "subprocess", "urllib", "http", "socket", "httpx", "websockets"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages"]

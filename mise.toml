@@ -23,6 +23,7 @@ outputs = [
   "schemas/generated/doc-frontmatter.schema.json",
   "schemas/generated/ci-telemetry.schema.json",
   "schemas/generated/channels.schema.json",
+  "schemas/generated/chatgpt-export-manifest.schema.json",
 ]
 run = """
 #!/bin/sh
@@ -31,6 +32,7 @@ mkdir -p schemas/generated
 cue export schemas/doc-frontmatter.cue -e '#DocFrontMatter' --out jsonschema > schemas/generated/doc-frontmatter.schema.json
 cue export schemas/ci-telemetry.cue -e '#CITelemetryEvent' --out jsonschema > schemas/generated/ci-telemetry.schema.json
 cue export schemas/channels.cue -e '#ChannelRegistry' --out jsonschema > schemas/generated/channels.schema.json
+cue export schemas/chatgpt-export-manifest.cue -e '#ChatGPTExportManifest' --out jsonschema > schemas/generated/chatgpt-export-manifest.schema.json
 """
 
 [tasks."ci:stats"]
@@ -95,7 +97,7 @@ run = "uv --directory py run pytest -k model"
 
 [tasks.test]
 description = "Run tests across active workspaces with >=90% domain branch coverage"
-run = "uv --directory py run pytest --cov=tau_gov.domain --cov=tau_core.domain --cov-branch --cov-fail-under=90"
+run = "uv --directory py run pytest --cov=tau_gov.domain --cov=tau_core.domain --cov=chatgpt_export.domain --cov-branch --cov-fail-under=90"
 
 [tasks.check]
 description = "Run repo-wide verification checks"
