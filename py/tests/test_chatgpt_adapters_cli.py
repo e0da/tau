@@ -17,7 +17,7 @@ from tau.adapters.chatgpt_cdp import (
     list_conversations,
 )
 from tau.adapters.env import scope as env_scope
-from tau.app import conversation
+from tau.app.chatgpt import conversation
 from tau.contracts.chatgpt import AuthRequiredError, ResourceRef
 from tau.entrypoints.chatgpt_export import EXIT_OK, main
 
