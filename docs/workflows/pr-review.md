@@ -16,7 +16,7 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
 
 ## Core Rules
 
-1. **Independent Reviewer Context:** Never rely on the authoring agent session as the sole reviewer (avoids *agreeableness bias*). Run review in a fresh, independent context (or different model) reading the diff, PR receipts, and driving ADR/spec cold.
+1. **Independent Reviewer Context:** Never rely on the authoring agent session as the sole reviewer (avoids *agreeableness bias*). Run review in a fresh, independent context (or different model) inspecting the **live PR body**, **all PR comments**, **any diff changes since the last review**, and the driving ADR/spec cold. Stamp the reviewed `headRefOid` SHA in the Review Receipt (`mise run pr:merge` rejects empty PR bodies and stale receipts).
 2. **Deterministic Gates First:** Do not spend review attention on formatting, imports, types, or secrets. Those belong in `lefthook` and CI.
 3. **Two-Axis Review:**
    - **Axis 1 — Spec & Intent Alignment:** Does the diff deliver the stated outcome without unsolicited scope expansion? Are stack layers properly scoped (≤200–300 lines of logic, refactoring separated from features)?

@@ -10,8 +10,9 @@ depends_on:
 
 # Testing, Static Analysis & CI Standard
 
-## Causal Testing & Seam Selection
+## Causal Testing, BDD & Seam Selection
 
+- **Model-first & Executable BDD:** Every `kind: model` doc in `docs/models/` must declare an executable `*_model.py` proof in `evidence` (verified by `mise run model:check`). Every `kind: spec` doc in `docs/specs/` must link to a `model-*` doc in `depends_on` and declare an executable `.feature` Gherkin file in `evidence` executed by `pytest-bdd` in `mise run test` (prose-only BDD is forbidden).
 - **Red → Green** is mandatory for new behavior and bug fixes (observe failure first, record in PR receipt).
 - **Green → Red → Green** is mandatory when pinning legacy/untested code.
 - **Test at deep module seams:**

@@ -8,11 +8,11 @@ Canonical vocabulary for `e0da/tau` (and private overlay `e0da/theta`). Use one 
 | :--- | :--- |
 | **Substrate** | Language, runtime, or hardware accelerator chosen for work (Python, Elixir, Rust, GPU/Metal, JS, POSIX `/bin/sh`). |
 | **Workspace** | Top-level runtime directory (`py/`, `ex/`, `rs/`, `js/`, `sh/`) owning shared lint, typecheck, and boundary rules. |
-| **Package** | Independently dependencied, buildable, or releasable unit under `<ws>/packages/<kebab-name>/`, extracted only on one of four forces: heavy/isolated deps, independent release/artifact, reuse across 2+ packages, or explicit isolation boundary. |
+| **Package** | Single flat runtime-native package per workspace (e.g., `py/tau/` + `py/pyproject.toml`). Programs/CLIs are thin files under `entrypoints/` exposed in `[project.scripts]` (`tau` is the monolithic platform/governance CLI; standalone tools like `chatgpt-export` are top-level binaries). |
 | **Module** | Cohesive unit inside a package following Ousterhout's deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Bundle** | Composable Homebrew meta-formula installing a curated set of artifacts for a seat or role. |
-| **Private overlay** | `e0da/theta` — thin private plugin/overlay repo on top of `e0da/tau` for private software; inherits `tau` standards and consumes tag-pinned `tau-gov`/`tau-core` without duplicating guidance or config. Personal config and data live in `e0da/psi`. |
+| **Private overlay** | `e0da/theta` — thin private plugin/overlay repo on top of `e0da/tau` for private software; inherits `tau` standards and consumes tag-pinned `tau` without duplicating guidance or config. Personal config and data live in `e0da/psi`. |
 | **Schema / Interchange IR** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and deterministically exported to JSON Schema (2020-12) Intermediate Representation (IR) for cross-runtime validation and codegen. |
 
 ## Internal Architecture Layers (Hexagonal)
@@ -50,7 +50,7 @@ Create only the layer directories a package actually uses (e.g., a pure library 
 | :--- | :--- |
 | **Model** | Executable mathematical or state-machine representation verified before freezing a spec (e.g., Quint, Z3). |
 | **ADR** | Architecture Decision Record linking a consequential decision, alternatives considered, and rationale to code and specs. |
-| **Spec** | Behavioral specification of what a package or feature must and must not do. |
+| **Spec** | Behavioral specification (`docs/specs/<slug>.md`) linked to an upstream `model-*` doc and backed by an executable Gherkin `.feature` BDD file executed in `mise run test`. |
 | **Governed doc** | Markdown file under `docs/` (`adr`, `spec`, `model`, `standard`, `workflow`, `principle`, `retro`) with CUE-validated YAML front matter indexed in `docs/INDEX.md`. |
 | **Gate** | Automated executable check blocking non-conforming changes. |
 | **Receipt** | Observable evidence attached to a PR or agent report proving a gate or principle was met. |

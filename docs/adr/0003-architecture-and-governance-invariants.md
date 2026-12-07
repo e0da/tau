@@ -13,7 +13,7 @@ applies_to: repo
 ### 1. Workspace Layout & Hexagonal Boundaries
 
 - Runtime-first top-level workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`), organized using each runtime's **native flat monorepo semantics** (no `packages/<project>/src/<project>/` ceremony per CLI):
-  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,adapters,entrypoints}/` + `py/tests/` + `py/pyproject.toml`. Platform packages (`tau-core`, `tau-gov`) remain separate only where already isolated or when hitting a genuine heavy/isolated dependency or compilation boundary.
+  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,adapters,entrypoints}/` + `py/tests/` + `py/pyproject.toml`. No `py/packages/` workspace split—`tau` is the monolithic platform/governance CLI and standalone tools (e.g., `chatgpt-export`) are thin entrypoints exposed in `[project.scripts]`.
   - **Elixir (`ex/`):** Native Mix (`ex/lib/tau/...`).
   - **Rust (`rs/`):** Native Cargo (`rs/src/...`, adding workspace crates only on a real compilation/isolation boundary).
   - **JS / Bun (`js/`):** Native Bun (`js/src/...`).
