@@ -13,6 +13,7 @@
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
 | `retro-0003-chatgpt-export-flat-layout` | `retro` | `active` | [ChatGPT Export & Flat Layout Retrospective](retros/0003-chatgpt-export-and-flat-layout-retro.md) | `adr-0003`, `spec-chatgpt-export`, `workflow-model-to-ship` |
+| `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Receipts or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `workflow-git-and-github`, `workflow-pr-review`, `workflow-model-to-ship` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
