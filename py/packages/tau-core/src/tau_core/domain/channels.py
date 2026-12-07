@@ -9,9 +9,6 @@ from contextvars import ContextVar
 ChannelName = str
 FlagSubscriber = Callable[[ChannelName], None]
 
-_CHANNEL_CTX: ContextVar[ChannelName | None] = ContextVar("tau_channel_ctx", default=None)
-_FLAG_CTX: ContextVar[dict[str, bool] | None] = ContextVar("tau_flag_ctx", default=None)
-
 
 class ChannelStore:
     """Cascading inheritable boolean feature flag store (Model 0001).
@@ -36,6 +33,12 @@ class ChannelStore:
             raise ValueError(f"Unknown channel: {active_channel}")
         self._active_channel = active_channel
         self._subscribers: list[FlagSubscriber] = []
+        self._channel_ctx: ContextVar[ChannelName | None] = ContextVar(
+            f"tau_channel_ctx_{id(self)}", default=None
+        )
+        self._flag_ctx: ContextVar[dict[str, bool] | None] = ContextVar(
+            f"tau_flag_ctx_{id(self)}", default=None
+        )
 
     def _validate_acyclic(self) -> None:
         for name in self._channels:
@@ -52,7 +55,7 @@ class ChannelStore:
 
     @property
     def active_channel(self) -> ChannelName:
-        return _CHANNEL_CTX.get() or self._active_channel
+        return self._channel_ctx.get() or self._active_channel
 
     def switch_channel(self, channel: ChannelName) -> None:
         if channel != "stable" and channel not in self._channels:
@@ -68,7 +71,7 @@ class ChannelStore:
     def enabled(self, flag: str) -> bool:
         if flag not in self._stable:
             raise KeyError(f"Unknown feature flag: {flag}")
-        ctx_flags = _FLAG_CTX.get()
+        ctx_flags = self._flag_ctx.get()
         if ctx_flags is not None and flag in ctx_flags:
             return ctx_flags[flag]
 
@@ -89,13 +92,13 @@ class ChannelStore:
     ) -> Generator[None]:
         if channel is not None and channel != "stable" and channel not in self._channels:
             raise ValueError(f"Unknown channel: {channel}")
-        chan_token = _CHANNEL_CTX.set(channel) if channel is not None else None
-        base_flags = _FLAG_CTX.get() or {}
-        flag_token = _FLAG_CTX.set({**base_flags, **flags}) if flags is not None else None
+        chan_token = self._channel_ctx.set(channel) if channel is not None else None
+        base_flags = self._flag_ctx.get() or {}
+        flag_token = self._flag_ctx.set({**base_flags, **flags}) if flags is not None else None
         try:
             yield
         finally:
             if flag_token is not None:
-                _FLAG_CTX.reset(flag_token)
+                self._flag_ctx.reset(flag_token)
             if chan_token is not None:
-                _CHANNEL_CTX.reset(chan_token)
+                self._channel_ctx.reset(chan_token)

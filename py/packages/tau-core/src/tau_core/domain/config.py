@@ -9,8 +9,6 @@ from typing import cast
 
 ConfigMap = Mapping[str, object]
 
-_CTX_OVERRIDES: ContextVar[tuple[ConfigMap, ...]] = ContextVar("tau_config_ctx", default=())
-
 
 def _as_mapping(obj: object) -> ConfigMap | None:
     if isinstance(obj, Mapping):
@@ -38,10 +36,13 @@ class ConfigStore:
 
     def __init__(self, *layers: ConfigMap) -> None:
         self._layers: tuple[ConfigMap, ...] = layers
+        self._ctx_overrides: ContextVar[tuple[ConfigMap, ...]] = ContextVar(
+            f"tau_config_ctx_{id(self)}", default=()
+        )
 
     def get(self, path: str) -> object:
         parts = path.split(".")
-        for layer in (*reversed(_CTX_OVERRIDES.get()), *self._layers):
+        for layer in (*reversed(self._ctx_overrides.get()), *self._layers):
             found, value = _lookup_path(layer, parts)
             if found:
                 return value
@@ -49,8 +50,8 @@ class ConfigStore:
 
     @contextmanager
     def scope(self, overrides: ConfigMap) -> Generator[None]:
-        token = _CTX_OVERRIDES.set((*_CTX_OVERRIDES.get(), overrides))
+        token = self._ctx_overrides.set((*self._ctx_overrides.get(), overrides))
         try:
             yield
         finally:
-            _CTX_OVERRIDES.reset(token)
+            self._ctx_overrides.reset(token)
