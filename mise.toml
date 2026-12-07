@@ -55,6 +55,10 @@ run = "actionlint"
 description = "Verify independent Review Receipt, then squash-merge PR stack"
 run = "uv --directory py run tau-gov pr merge"
 
+[tasks."release:plan"]
+description = "Compute next SemVer and tiered rollup release notes for a package"
+run = "uv --directory py run tau-gov release plan"
+
 [tasks.lock]
 description = "Re-resolve Python workspace lockfile intentionally"
 run = "uv --directory py lock"
