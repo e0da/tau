@@ -5,14 +5,14 @@ Managed by `mise` → `uv` → Python. Add/remove deps via `uv --directory py ad
 ## Layout & Boundaries
 
 - Flat Python monorepo at `py/tau/{domain,contracts,adapters,entrypoints}/` with tests at `py/tests/` (`tau` is the monolithic platform/governance CLI; standalone programs like `chatgpt-export` are thin files under `py/tau/entrypoints/` exposed in `[project.scripts]`). No `py/packages/` directory.
-- `import-linter` enforces `entrypoints → adapters → domain → contracts` and forbids raw IO (`os`, `subprocess`, `urllib`, `http`, `socket`, `httpx`, `websockets`) in `domain/`.
+- `import-linter` enforces vertical hexagonal layers (`entrypoints → adapters → domain → contracts`), forbids raw IO in `domain/`, enforces the two-wall env boundary (`os` fenced exclusively to `tau.adapters.env`; `tau.adapters.env` fenced exclusively to `tau.adapters.config`), fences third-party network libs (`httpx`, `websockets`) to `tau.adapters.cdp` (all with `unmatched_ignore_imports_alerting = "error"`), and enforces `independence` between `tau.entrypoints.*`.
 - Tests target deep module seams (Red→Green, ≥90% `domain/` branch coverage).
 
 ## Modeling & Style Conventions
 
 - **Data models:** Default to `@dataclass(frozen=True, slots=True)` with `tuple[...]` (not `list[...]`) in `domain/` and `contracts/`. Parse untrusted external payloads once at the trust boundary (`adapters/`); use `pydantic` there only when manual narrowing becomes boilerplate.
 - **Seams & closed sets:** Prefer `typing.Protocol` over `abc.ABC` for adapter seams (placed in `contracts/`). Use `Literal[...]` or `StrEnum` for closed state sets.
-- **Errors, paths, time & CLI:** Place domain/port error types in `contracts/` and map to exit codes only in `entrypoints/`. Always use `pathlib.Path`, timezone-aware `datetime.now(tz=UTC)`, `tau_core` for `Env`/`Config`/`Context`, stdlib `argparse` by default, and standalone `templates/*.tmpl` files loaded via `importlib.resources` in `adapters/`.
+- **Errors, paths, time & CLI:** Place domain/port error types in `contracts/` and map to exit codes only in `entrypoints/`. Always use `pathlib.Path`, timezone-aware `datetime.now(tz=UTC)`, `tau` platform primitives (`tau.adapters.config`, `tau.domain.config`, `tau.domain.channels`—never import `tau.adapters.env` directly outside `tau.adapters.config`) for `Config`/`Context`, stdlib `argparse` by default, and standalone `templates/*.tmpl` files loaded via `importlib.resources` in `adapters/`.
 
 ## Commands (from repo root)
 

@@ -70,6 +70,41 @@ type = "forbidden"
 source_modules = ["tau.domain"]
 forbidden_modules = ["os", "subprocess", "urllib", "http", "socket", "httpx", "websockets"]
 
+[[tool.importlinter.contracts]]
+name = "tau forbids raw os outside tau.adapters.env"
+type = "forbidden"
+source_modules = ["tau"]
+forbidden_modules = ["os"]
+ignore_imports = ["tau.adapters.env -> os"]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "tau forbids importing tau.adapters.env outside tau.adapters.config"
+type = "forbidden"
+source_modules = ["tau"]
+forbidden_modules = ["tau.adapters.env"]
+ignore_imports = ["tau.adapters.config -> tau.adapters.env"]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "tau forbids third-party network libs outside tau.adapters.cdp"
+type = "forbidden"
+source_modules = ["tau"]
+forbidden_modules = ["httpx", "websockets"]
+ignore_imports = [
+    "tau.adapters.cdp -> httpx",
+    "tau.adapters.cdp -> websockets",
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "tau entrypoints stay independent"
+type = "independence"
+modules = [
+    "tau.entrypoints.cli",
+    "tau.entrypoints.chatgpt_export",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

@@ -12,6 +12,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from tau.adapters import config as config_adapter
 from tau.adapters import control_socket, env, telemetry
 from tau.domain.channels import ChannelStore
 from tau.domain.config import ConfigStore
@@ -41,6 +42,18 @@ def test_config_store_precedence_and_context_scope() -> None:
     assert store.get("db.host") == "cli.local"
     with pytest.raises(KeyError, match=r"missing\.key"):
         store.get("missing.key")
+
+
+def test_config_adapter_precedence_overrides_over_env_over_defaults() -> None:
+    with env.scope({"CHATGPT_EXPORT_OUT": "/env/out", "GITHUB_RUN_ID": "999"}):
+        cfg = config_adapter.load_config({"chatgpt": {"out_dir": "/cli/out"}})
+        assert cfg.get("chatgpt.out_dir") == "/cli/out"
+        assert cfg.get("ci.github.run_id") == "999"
+        env_only = config_adapter.load_config()
+        assert env_only.get("chatgpt.out_dir") == "/env/out"
+        sub = config_adapter.subprocess_env({"NO_COLOR": "1"})
+        assert sub["NO_COLOR"] == "1"
+        assert sub["GITHUB_RUN_ID"] == "999"
 
 
 def test_store_context_isolation_across_instances() -> None:

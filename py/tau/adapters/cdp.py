@@ -13,9 +13,10 @@ from typing import cast
 from urllib.parse import quote, urlparse
 
 import httpx
+from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from tau.adapters.env import get_env
+from tau.adapters.config import load_config
 from tau.contracts.chatgpt import CdpError
 
 _HTTP_OK = 200
@@ -29,13 +30,11 @@ _CHATGPT_HOSTS = frozenset({"chatgpt.com", "chat.openai.com"})
 
 
 def default_output_dir() -> Path:
-    env_out = get_env("CHATGPT_EXPORT_OUT")
-    return Path(env_out).expanduser() if env_out else Path.home() / "Documents" / "ChatGPT Exports"
+    return Path(str(load_config().get("chatgpt.out_dir"))).expanduser()
 
 
 def default_profile_dir() -> Path:
-    xdg = get_env("XDG_DATA_HOME")
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".local" / "share"
+    base = Path(str(load_config().get("xdg.data_home"))).expanduser()
     return base / "chatgpt-export" / "chrome-profile"
 
 
@@ -146,9 +145,12 @@ class BrowserSession:
 def resolve_page_ws_url(cdp_url: str, start_url: str = "https://chatgpt.com") -> str:
     """Find an existing ChatGPT page target or open a new tab via CDP HTTP API."""
     base = cdp_url.rstrip("/")
-    resp = httpx.get(f"{base}/json/list", timeout=5.0)
-    resp.raise_for_status()
-    targets = cast(list[dict[str, object]], resp.json())
+    try:
+        resp = httpx.get(f"{base}/json/list", timeout=5.0)
+        resp.raise_for_status()
+        targets = cast(list[dict[str, object]], resp.json())
+    except httpx.HTTPError as err:
+        raise CdpError(f"CDP HTTP target lookup failed: {err}") from err
     target = next(
         (
             t
@@ -162,9 +164,12 @@ def resolve_page_ws_url(cdp_url: str, start_url: str = "https://chatgpt.com") ->
         (t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None
     )
     if target is None:
-        created = httpx.put(f"{base}/json/new?{quote(start_url, safe=':/?&=')}", timeout=5.0)
-        created.raise_for_status()
-        target = cast(dict[str, object], created.json())
+        try:
+            created = httpx.put(f"{base}/json/new?{quote(start_url, safe=':/?&=')}", timeout=5.0)
+            created.raise_for_status()
+            target = cast(dict[str, object], created.json())
+        except httpx.HTTPError as err:
+            raise CdpError(f"CDP HTTP tab creation failed: {err}") from err
     ws_url = target.get("webSocketDebuggerUrl")
     if not isinstance(ws_url, str) or not ws_url:
         raise CdpError(f"Browser target did not expose webSocketDebuggerUrl: {target}")
@@ -180,7 +185,10 @@ class CdpClient:
         self._next_id = 1
 
     def __enter__(self) -> CdpClient:
-        self._conn = connect(self._ws_url, max_size=None)
+        try:
+            self._conn = connect(self._ws_url, max_size=None)
+        except WebSocketException as err:
+            raise CdpError(f"CDP WebSocket connect failed: {err}") from err
         try:
             self.call("Runtime.enable")
             self.call("Page.enable")
@@ -213,19 +221,22 @@ class CdpClient:
         payload: dict[str, object] = {"id": msg_id, "method": method}
         if params is not None:
             payload["params"] = params
-        self._conn.send(json.dumps(payload))
-        deadline = time.monotonic() + timeout_s
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(f"CDP {method} timed out after {timeout_s}s")
-            data = cast(dict[str, object], json.loads(self._conn.recv(timeout=remaining)))
-            if data.get("id") != msg_id:
-                continue
-            if "error" in data:
-                raise CdpError(f"CDP {method} failed: {data['error']}")
-            result = data.get("result")
-            return cast(dict[str, object], result) if isinstance(result, dict) else {}
+        try:
+            self._conn.send(json.dumps(payload))
+            deadline = time.monotonic() + timeout_s
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(f"CDP {method} timed out after {timeout_s}s")
+                data = cast(dict[str, object], json.loads(self._conn.recv(timeout=remaining)))
+                if data.get("id") != msg_id:
+                    continue
+                if "error" in data:
+                    raise CdpError(f"CDP {method} failed: {data['error']}")
+                result = data.get("result")
+                return cast(dict[str, object], result) if isinstance(result, dict) else {}
+        except WebSocketException as err:
+            raise CdpError(f"CDP {method} transport error: {err}") from err
 
     def navigate(self, url: str, wait_s: float = 1.5) -> None:
         self.call("Page.navigate", {"url": url})
