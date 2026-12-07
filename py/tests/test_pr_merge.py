@@ -15,7 +15,7 @@ def test_evaluate_pr_merge_payload_rejects_empty_or_null_body_and_missing_head()
 
     no_head = evaluate_pr_merge_payload(
         {
-            "body": "## Summary\nValid",
+            "body": "## Summary\nValid\n\n## Receipts\n- green",
             "headRefOid": "",
             "comments": [{"body": "Two-Axis PR Review Receipt: Verdict: PASS"}],
         }
@@ -24,9 +24,10 @@ def test_evaluate_pr_merge_payload_rejects_empty_or_null_body_and_missing_head()
 
 
 def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
+    valid_body = "## Summary\nReal PR body\n\n## Receipts\n- mise run check green"
     stale = evaluate_pr_merge_payload(
         {
-            "body": "## Summary\nReal PR body",
+            "body": valid_body,
             "headRefOid": "abcdef1234567",
             "comments": [
                 {
@@ -40,7 +41,7 @@ def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
 
     revoked = evaluate_pr_merge_payload(
         {
-            "body": "## Summary\nReal PR body",
+            "body": valid_body,
             "headRefOid": "abcdef1234567",
             "comments": [
                 {
@@ -63,7 +64,7 @@ def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
 def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fail() -> None:
     errors = evaluate_pr_merge_payload(
         {
-            "body": "## Summary\nReal PR body",
+            "body": "## Summary\nReal PR body\n\n## Verification & Red-Green Receipt\n- green",
             "headRefOid": "abcdef1234567",
             "comments": [
                 {
@@ -82,3 +83,33 @@ def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fai
         }
     )
     assert errors == []
+
+
+def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_receipt() -> None:
+    missing_receipt = evaluate_pr_merge_payload(
+        {
+            "body": "## Summary\nMissing verification section",
+            "headRefOid": "abcdef1234567",
+            "comments": [
+                {
+                    "createdAt": "2026-12-07T01:00:00Z",
+                    "body": "## Review Receipt\n- SHA: abcdef1\n- Verdict: PASS",
+                }
+            ],
+        }
+    )
+    assert any("Verification/Receipts" in err for err in missing_receipt)
+
+    accepted = evaluate_pr_merge_payload(
+        {
+            "body": "## Summary\nComplete PR\n\n## Receipts\n- Red -> Green verified",
+            "headRefOid": "abcdef1234567",
+            "comments": [
+                {
+                    "createdAt": "2026-12-07T01:00:00Z",
+                    "body": "## Review Receipt\n- SHA: abcdef1\n- Verdict: PASS",
+                }
+            ],
+        }
+    )
+    assert accepted == []

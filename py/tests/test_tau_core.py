@@ -175,6 +175,24 @@ def test_shared_config_reload_caches_reads_and_notifies_subscribers(tmp_path: Pa
     assert events == ["reloaded", "reloaded"]
 
 
+def test_managed_env_keys_are_isolated_by_test_harness() -> None:
+    keys = config_adapter.MANAGED_ENV_KEYS
+    for expected in (
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "CHATGPT_EXPORT_OUT",
+        "GITHUB_EVENT_NAME",
+        "GITHUB_RUN_ID",
+        "JOB_STATUS",
+    ):
+        assert expected in keys
+    for key in keys:
+        if key != "XDG_CONFIG_HOME":
+            assert env.get_env(key) is None, f"Host env leaked into tests: {key}"
+    with pytest.raises(KeyError, match=r"ci\.run\.event_name"):
+        config_adapter.config.get("ci.run.event_name")
+
+
 def test_store_context_isolation_across_instances() -> None:
     cfg_a = ConfigStore({"db": {"host": "a"}})
     cfg_b = ConfigStore({"db": {"host": "b"}})

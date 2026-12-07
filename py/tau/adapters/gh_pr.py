@@ -10,8 +10,9 @@ from typing import cast
 
 from tau.adapters.config import subprocess_env
 
-RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:")
+RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:", "## Review Receipt")
 _VERDICT_RE = re.compile(r"(?im)\bverdict\b[^\n]*?\b(PASS|FAIL)\b")
+_VERIFICATION_HEADING_RE = re.compile(r"(?im)^#{1,3}\s+.*(?:verification|receipts?)\b")
 NOT_IN_STACK_EXIT = 2
 
 
@@ -43,8 +44,14 @@ def _extract_verdict(receipt_body: str) -> str | None:
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
     """Verify non-empty PR body, headRefOid, and latest Review Receipt PASS verdict for HEAD."""
     errors: list[str] = []
-    if not str(payload.get("body") or "").strip():
+    body_text = str(payload.get("body") or "").strip()
+    if not body_text:
         errors.append("PR body is empty; populate Summary, Principles, and Verification first.")
+    elif not _VERIFICATION_HEADING_RE.search(body_text):
+        errors.append(
+            "PR body is missing a Verification/Receipts section; "
+            "record checks and Red->Green evidence before Ready/Merge."
+        )
 
     head_sha = str(payload.get("headRefOid") or "").strip()
     if not head_sha:
