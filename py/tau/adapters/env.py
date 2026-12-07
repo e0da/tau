@@ -19,6 +19,19 @@ def get_env(key: str) -> str | None:
     return os.environ.get(key)
 
 
+def snapshot() -> dict[str, str]:
+    """Return process environment merged with active scoped overrides."""
+    merged = dict(os.environ)
+    overrides = _ENV_OVERRIDES.get()
+    if overrides is not None:
+        for key, value in overrides.items():
+            if value is None:
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+    return merged
+
+
 @contextmanager
 def scope(values: Mapping[str, str | None]) -> Generator[None]:
     base = _ENV_OVERRIDES.get() or {}

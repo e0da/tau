@@ -1,11 +1,12 @@
-"""Behavioral and property-based tests for tau_gov.domain.release."""
+"""Behavioral and property-based tests for tau.domain.release."""
 
 from __future__ import annotations
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tau_gov.domain.release import (
+
+from tau.domain.release import (
     CommitEntry,
     SemVer,
     compute_next_version,

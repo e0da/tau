@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from tau_gov.adapters.templates import load_template
-from tau_gov.domain.homebrew import (
+
+from tau.adapters.templates import load_template
+from tau.domain.homebrew import (
     FormulaSpec,
     collect_lock_resources,
     render_python_formula,

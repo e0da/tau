@@ -11,7 +11,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tau_gov.domain.ci_stats import CITelemetryEvent
+from tau.domain.ci_stats import CITelemetryEvent
 
 
 def emit_telemetry_event(root: Path, start_ms: int, output_path: Path) -> Path:

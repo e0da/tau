@@ -11,15 +11,20 @@ from pathlib import Path
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tau_core.adapters import control_socket, env, telemetry
-from tau_core.domain.channels import ChannelStore
-from tau_core.domain.config import ConfigStore
+
+from tau.adapters import control_socket, env, telemetry
+from tau.domain.channels import ChannelStore
+from tau.domain.config import ConfigStore
 
 
 def test_env_scope_overrides_and_restores() -> None:
     assert env.get_env("TAU_TEST_UNSET_KEY") is None
     with env.scope({"TAU_TEST_UNSET_KEY": "outer"}):
         assert env.get_env("TAU_TEST_UNSET_KEY") == "outer"
+        assert env.snapshot()["TAU_TEST_UNSET_KEY"] == "outer"
+        with env.scope({"TAU_TEST_UNSET_KEY": None}):
+            assert env.get_env("TAU_TEST_UNSET_KEY") is None
+            assert "TAU_TEST_UNSET_KEY" not in env.snapshot()
         with env.scope({"TAU_TEST_UNSET_KEY": "inner"}):
             assert env.get_env("TAU_TEST_UNSET_KEY") == "inner"
         assert env.get_env("TAU_TEST_UNSET_KEY") == "outer"

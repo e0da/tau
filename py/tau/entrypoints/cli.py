@@ -1,4 +1,4 @@
-"""CLI control surface for tau-gov."""
+"""CLI control surface for tau."""
 
 from __future__ import annotations
 
@@ -9,15 +9,15 @@ import tomllib
 from pathlib import Path
 from typing import cast
 
-from tau_gov.adapters.docs_fs import load_governed_docs
-from tau_gov.adapters.gh_pr import merge_stack_guarded
-from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
-from tau_gov.adapters.git_release import commits_since, latest_package_tag
-from tau_gov.adapters.templates import load_template
-from tau_gov.domain.ci_stats import render_summary_table, summarize_events
-from tau_gov.domain.docs import render_index, validate_graph
-from tau_gov.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
-from tau_gov.domain.release import SemVer, compute_next_version, render_release_notes
+from tau.adapters.docs_fs import load_governed_docs
+from tau.adapters.gh_pr import merge_stack_guarded, ready_pr_guarded
+from tau.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
+from tau.adapters.git_release import commits_since, latest_package_tag
+from tau.adapters.templates import load_template
+from tau.domain.ci_stats import render_summary_table, summarize_events
+from tau.domain.docs import render_index, validate_graph
+from tau.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
+from tau.domain.release import SemVer, compute_next_version, render_release_notes
 
 
 def find_repo_root(start: Path) -> Path:
@@ -56,7 +56,7 @@ def run_docs(action: str, root: Path) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tau-gov", description="tau governance control surface")
+    parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
     sub = parser.add_subparsers(dest="command", required=True)
     docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
     docs_parser.add_argument("action", choices=("check", "index"))
@@ -74,6 +74,10 @@ def build_parser() -> argparse.ArgumentParser:
         "merge", help="Verify independent Review Receipt, then squash-merge stack"
     )
     merge_parser.add_argument("pr_number", type=int)
+    ready_parser = pr_sub.add_parser(
+        "ready", help="Verify PR body, fresh PASS Review Receipt, and green CI, then mark Ready"
+    )
+    ready_parser.add_argument("pr_number", type=int)
     rel_parser = sub.add_parser("release", help="Plan SemVer releases and changelog rollups")
     rel_sub = rel_parser.add_subparsers(dest="rel_action", required=True)
     plan_parser = rel_sub.add_parser("plan", help="Compute next SemVer and release notes")
@@ -99,11 +103,7 @@ def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
     )
     pyproject = cast(
         dict[str, object],
-        tomllib.loads(
-            (root / "py" / "packages" / str(args.package) / "pyproject.toml").read_text(
-                encoding="utf-8"
-            )
-        ),
+        tomllib.loads((root / "py" / "pyproject.toml").read_text(encoding="utf-8")),
     )
     project = cast(dict[str, object], pyproject.get("project", {}))
     description = str(project.get("description", f"{args.package} CLI"))
@@ -117,7 +117,7 @@ def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
         ),
         sdist_sha256=sdist_sha,
     )
-    resources = collect_lock_resources(lock_data, str(args.package))
+    resources = collect_lock_resources(lock_data, "tau")
     rendered = render_python_formula(
         spec,
         resources,
@@ -126,6 +126,22 @@ def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
     )
     print(rendered, end="")
     return 0
+
+
+def _run_release(root: Path, args: argparse.Namespace) -> int:
+    if args.rel_action == "plan":
+        latest = latest_package_tag(root, args.package, exclude_tag=args.for_tag)
+        since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
+        commits = commits_since(root, since_tag, args.path)
+        if args.for_tag is not None:
+            ver_str = str(args.for_tag).removeprefix(f"{args.package}/")
+            next_ver = SemVer.parse(ver_str)
+            _, bump = compute_next_version(current_ver, commits)
+        else:
+            next_ver, bump = compute_next_version(current_ver, commits)
+        print(render_release_notes(args.package, next_ver, bump, commits), end="")
+        return 0
+    return _run_release_formula(root, args)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -144,22 +160,11 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
         raise SystemExit(merge_stack_guarded(args.pr_number))
-    if args.command == "release" and args.rel_action == "plan":
+    if args.command == "pr" and args.pr_action == "ready":
+        raise SystemExit(ready_pr_guarded(args.pr_number))
+    if args.command == "release":
         root = find_repo_root(Path.cwd())
-        latest = latest_package_tag(root, args.package, exclude_tag=args.for_tag)
-        since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
-        commits = commits_since(root, since_tag, args.path)
-        if args.for_tag is not None:
-            ver_str = str(args.for_tag).removeprefix(f"{args.package}/")
-            next_ver = SemVer.parse(ver_str)
-            _, bump = compute_next_version(current_ver, commits)
-        else:
-            next_ver, bump = compute_next_version(current_ver, commits)
-        print(render_release_notes(args.package, next_ver, bump, commits), end="")
-        raise SystemExit(0)
-    if args.command == "release" and args.rel_action == "formula":
-        root = find_repo_root(Path.cwd())
-        raise SystemExit(_run_release_formula(root, args))
+        raise SystemExit(_run_release(root, args))
 
 
 if __name__ == "__main__":

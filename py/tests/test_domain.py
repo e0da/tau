@@ -1,12 +1,18 @@
-"""Behavioral and property-based tests for tau_gov.domain."""
+"""Behavioral and property-based tests for tau.domain."""
 
 from __future__ import annotations
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from tau_gov.domain.ci_stats import CITelemetryEvent, render_summary_table, summarize_events
-from tau_gov.domain.docs import GovernedDoc, extract_frontmatter, render_index, validate_graph
+
+from tau.domain.ci_stats import CITelemetryEvent, render_summary_table, summarize_events
+from tau.domain.docs import (
+    GovernedDoc,
+    extract_frontmatter,
+    render_index,
+    validate_graph,
+)
 
 
 def test_extract_frontmatter_valid() -> None:
@@ -42,6 +48,48 @@ def test_validate_graph_catches_duplicates_and_dangling_refs() -> None:
     assert any("duplicate id 'a'" in e for e in errors)
     assert any("depends_on references unknown id 'missing-dep'" in e for e in errors)
     assert any("supersedes references unknown id 'missing-sup'" in e for e in errors)
+    assert any("must depend on at least one model-* doc" in e for e in errors)
+    assert any("executable .feature BDD file" in e for e in errors)
+
+
+def test_validate_graph_enforces_executable_model_and_bdd_evidence() -> None:
+    bad_docs = [
+        GovernedDoc("model-1", "model", "active", "M1", "docs/models/m1.md"),
+        GovernedDoc(
+            "spec-1",
+            "spec",
+            "active",
+            "S1",
+            "docs/specs/s1.md",
+            depends_on=("model-1",),
+            evidence=("docs/specs/s1.feature",),
+            missing_evidence=("docs/specs/s1.feature",),
+        ),
+    ]
+    bad_errors = validate_graph(bad_docs)
+    assert any("executable test_*_model.py proof" in e for e in bad_errors)
+    assert any("evidence path does not exist" in e for e in bad_errors)
+
+    good_docs = [
+        GovernedDoc(
+            "model-1",
+            "model",
+            "active",
+            "M1",
+            "docs/models/m1.md",
+            evidence=("py/tests/test_m1_model.py",),
+        ),
+        GovernedDoc(
+            "spec-1",
+            "spec",
+            "active",
+            "S1",
+            "docs/specs/s1.md",
+            depends_on=("model-1",),
+            evidence=("docs/specs/s1.feature",),
+        ),
+    ]
+    assert validate_graph(good_docs) == []
 
 
 def test_render_index_is_deterministic_and_sorted() -> None:

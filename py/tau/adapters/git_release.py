@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from tau_gov.domain.release import CommitEntry, SemVer, parse_commit
+from tau.domain.release import CommitEntry, SemVer, parse_commit
 
 
 def latest_package_tag(

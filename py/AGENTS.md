@@ -4,7 +4,7 @@ Managed by `mise` → `uv` → Python. Add/remove deps via `uv --directory py ad
 
 ## Layout & Boundaries
 
-- Flat Python monorepo at `py/tau/{domain,contracts,adapters,entrypoints}/` with tests at `py/tests/` (programs/CLIs are thin files under `py/tau/entrypoints/` exposed in `[project.scripts]`). Platform packages (`tau-core`, `tau-gov`) live under `py/packages/`.
+- Flat Python monorepo at `py/tau/{domain,contracts,adapters,entrypoints}/` with tests at `py/tests/` (`tau` is the monolithic platform/governance CLI; standalone programs like `chatgpt-export` are thin files under `py/tau/entrypoints/` exposed in `[project.scripts]`). No `py/packages/` directory.
 - `import-linter` enforces `entrypoints → adapters → domain → contracts` and forbids raw IO (`os`, `subprocess`, `urllib`, `http`, `socket`, `httpx`, `websockets`) in `domain/`.
 - Tests target deep module seams (Red→Green, ≥90% `domain/` branch coverage).
 

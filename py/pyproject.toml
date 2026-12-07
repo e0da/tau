@@ -5,11 +5,11 @@ description = "e0da/tau flat Python monorepo tools and libraries"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
-    "tau-core",
     "websockets>=17.4",
 ]
 
 [project.scripts]
+tau = "tau.entrypoints.cli:main"
 chatgpt-export = "tau.entrypoints.chatgpt_export:main"
 
 [build-system]
@@ -18,13 +18,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["tau"]
-
-[tool.uv.sources]
-tau-core = { workspace = true }
-tau-gov = { workspace = true }
-
-[tool.uv.workspace]
-members = ["packages/*"]
 
 [tool.ruff]
 line-length = 100
@@ -55,41 +48,11 @@ max-returns = 4
 [tool.basedpyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
-include = ["tau", "tests", "packages"]
-extraPaths = [".", "packages/tau-gov/src", "packages/tau-core/src"]
+include = ["tau", "tests"]
 
 [tool.importlinter]
-root_packages = ["tau", "tau_gov", "tau_core"]
+root_packages = ["tau"]
 include_external_packages = true
-
-[[tool.importlinter.contracts]]
-name = "tau-gov hexagonal layers"
-type = "layers"
-layers = [
-    "tau_gov.entrypoints",
-    "tau_gov.adapters",
-    "tau_gov.domain",
-]
-
-[[tool.importlinter.contracts]]
-name = "tau-gov domain forbids raw IO modules"
-type = "forbidden"
-source_modules = ["tau_gov.domain"]
-forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
-
-[[tool.importlinter.contracts]]
-name = "tau-core hexagonal layers"
-type = "layers"
-layers = [
-    "tau_core.adapters",
-    "tau_core.domain",
-]
-
-[[tool.importlinter.contracts]]
-name = "tau-core domain forbids raw IO modules"
-type = "forbidden"
-source_modules = ["tau_core.domain"]
-forbidden_modules = ["os", "subprocess", "urllib", "http", "socket"]
 
 [[tool.importlinter.contracts]]
 name = "tau hexagonal layers"
@@ -108,7 +71,7 @@ source_modules = ["tau.domain"]
 forbidden_modules = ["os", "subprocess", "urllib", "http", "socket", "httpx", "websockets"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "packages"]
+testpaths = ["tests"]
 addopts = "-q"
 
 [dependency-groups]
@@ -117,8 +80,8 @@ dev = [
     "hypothesis>=6.170.32",
     "import-linter>=2.17",
     "pytest>=9.2.0",
+    "pytest-bdd>=9.0.1",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
-    "tau-gov",
     "z3-solver>=5.5.0.0",
 ]
