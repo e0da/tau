@@ -14,20 +14,21 @@ RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:")
 def has_review_receipt(pr_number: int) -> bool:
     gh_env = {**os.environ, "NO_COLOR": "1", "GH_FORCE_TTY": "false"}
     result = subprocess.run(
-        ["gh", "pr", "view", str(pr_number), "--json", "body,comments"],
+        ["gh", "pr", "view", str(pr_number), "--json", "comments,reviews"],
         text=True,
         capture_output=True,
         env=gh_env,
         check=True,
     )
     payload: dict[str, object] = json.loads(result.stdout)
-    texts: list[str] = [str(payload.get("body", ""))]
-    comments = payload.get("comments")
-    if isinstance(comments, list):
-        for item in cast(list[object], comments):
-            if isinstance(item, dict):
-                item_dict = cast(dict[str, object], item)
-                texts.append(str(item_dict.get("body", "")))
+    texts: list[str] = []
+    for field in ("comments", "reviews"):
+        entries = payload.get(field)
+        if isinstance(entries, list):
+            for item in cast(list[object], entries):
+                if isinstance(item, dict):
+                    item_dict = cast(dict[str, object], item)
+                    texts.append(str(item_dict.get("body", "")))
     return any(marker in text for text in texts for marker in RECEIPT_MARKERS)
 
 

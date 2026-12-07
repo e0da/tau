@@ -12,4 +12,5 @@
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
 | `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
+| `workflow-model-to-ship` | `workflow` | `active` | [Model-to-Ship Delivery Spine](workflows/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `workflow-pr-review` |
 | `workflow-pr-review` | `workflow` | `active` | [AI-Driven Pull Request Review Standard](workflows/pr-review.md) | `workflow-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
