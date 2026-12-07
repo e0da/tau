@@ -3,20 +3,16 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import sys
-import tomllib
 from pathlib import Path
-from typing import cast
 
 from tau_gov.adapters.docs_fs import load_governed_docs
 from tau_gov.adapters.gh_pr import merge_stack_guarded
 from tau_gov.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau_gov.adapters.git_release import commits_since, latest_package_tag
-from tau_gov.adapters.templates import load_template
+from tau_gov.adapters.py_release import build_release_artifacts, render_formula_for_sdist
 from tau_gov.domain.ci_stats import render_summary_table, summarize_events
 from tau_gov.domain.docs import render_index, validate_graph
-from tau_gov.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
 from tau_gov.domain.release import SemVer, compute_next_version, render_release_notes
 
 
@@ -87,45 +83,59 @@ def build_parser() -> argparse.ArgumentParser:
     formula_parser.add_argument("--tag", required=True)
     formula_parser.add_argument("--sdist", required=True)
     formula_parser.add_argument("--repo", default="e0da/tau")
+    build_parser_cmd = rel_sub.add_parser(
+        "build", help="Build wheel, sdist, and Homebrew formula for a release tag"
+    )
+    build_parser_cmd.add_argument("--tag", required=True)
+    build_parser_cmd.add_argument("--out-dir", default="dist")
+    build_parser_cmd.add_argument("--repo", default="e0da/tau")
     return parser
 
 
 def _run_release_formula(root: Path, args: argparse.Namespace) -> int:
     raw_sdist = Path(str(args.sdist))
     sdist_path = raw_sdist if raw_sdist.is_absolute() else root / raw_sdist
-    sdist_sha = hashlib.sha256(sdist_path.read_bytes()).hexdigest()
-    lock_data = cast(
-        dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
-    )
-    pyproject = cast(
-        dict[str, object],
-        tomllib.loads(
-            (root / "py" / "packages" / str(args.package) / "pyproject.toml").read_text(
-                encoding="utf-8"
-            )
-        ),
-    )
-    project = cast(dict[str, object], pyproject.get("project", {}))
-    description = str(project.get("description", f"{args.package} CLI"))
-    spec = FormulaSpec(
+    rendered = render_formula_for_sdist(
+        root=root,
         package=str(args.package),
-        description=description,
-        homepage=f"https://github.com/{args.repo}",
-        license_id="MIT",
-        sdist_url=(
-            f"https://github.com/{args.repo}/releases/download/{args.tag}/{sdist_path.name}"
-        ),
-        sdist_sha256=sdist_sha,
-    )
-    resources = collect_lock_resources(lock_data, str(args.package))
-    rendered = render_python_formula(
-        spec,
-        resources,
-        formula_template=load_template("homebrew_formula.rb.tmpl"),
-        resource_template=load_template("homebrew_resource.rb.tmpl"),
+        tag=str(args.tag),
+        sdist_path=sdist_path,
+        repo=str(args.repo),
     )
     print(rendered, end="")
     return 0
+
+
+def _run_release_build(root: Path, args: argparse.Namespace) -> int:
+    raw_out = Path(str(args.out_dir))
+    out_dir = raw_out if raw_out.is_absolute() else root / raw_out
+    pkg, pkg_dir = build_release_artifacts(
+        root=root,
+        tag=str(args.tag),
+        out_dir=out_dir,
+        repo=str(args.repo),
+    )
+    print(f"pkg={pkg}")
+    print(f"pkg_dir={pkg_dir.relative_to(root)}")
+    return 0
+
+
+def _dispatch_release(root: Path, args: argparse.Namespace) -> int:
+    if args.rel_action == "plan":
+        latest = latest_package_tag(root, args.package, exclude_tag=args.for_tag)
+        since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
+        commits = commits_since(root, since_tag, args.path)
+        if args.for_tag is not None:
+            ver_str = str(args.for_tag).removeprefix(f"{args.package}/")
+            next_ver = SemVer.parse(ver_str)
+            _, bump = compute_next_version(current_ver, commits)
+        else:
+            next_ver, bump = compute_next_version(current_ver, commits)
+        print(render_release_notes(args.package, next_ver, bump, commits), end="")
+        return 0
+    if args.rel_action == "formula":
+        return _run_release_formula(root, args)
+    return _run_release_build(root, args)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -144,22 +154,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
         raise SystemExit(merge_stack_guarded(args.pr_number))
-    if args.command == "release" and args.rel_action == "plan":
+    if args.command == "release":
         root = find_repo_root(Path.cwd())
-        latest = latest_package_tag(root, args.package, exclude_tag=args.for_tag)
-        since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
-        commits = commits_since(root, since_tag, args.path)
-        if args.for_tag is not None:
-            ver_str = str(args.for_tag).removeprefix(f"{args.package}/")
-            next_ver = SemVer.parse(ver_str)
-            _, bump = compute_next_version(current_ver, commits)
-        else:
-            next_ver, bump = compute_next_version(current_ver, commits)
-        print(render_release_notes(args.package, next_ver, bump, commits), end="")
-        raise SystemExit(0)
-    if args.command == "release" and args.rel_action == "formula":
-        root = find_repo_root(Path.cwd())
-        raise SystemExit(_run_release_formula(root, args))
+        raise SystemExit(_dispatch_release(root, args))
 
 
 if __name__ == "__main__":

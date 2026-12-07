@@ -65,6 +65,10 @@ run = "uv --directory py run tau-gov release plan"
 description = "Render a Homebrew Python formula from uv.lock and a built sdist"
 run = "uv --directory py run tau-gov release formula"
 
+[tasks."release:build"]
+description = "Build wheel, sdist, and Homebrew formula into dist/ for a package release tag"
+run = "uv --directory py run tau-gov release build"
+
 [tasks.lock]
 description = "Re-resolve Python workspace lockfile intentionally"
 run = "uv --directory py lock"
