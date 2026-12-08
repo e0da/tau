@@ -26,6 +26,7 @@
 | `retro-0006-semantic-config-and-async-policy` | `retro` | `active` | [Semantic Typed Config Surface, Async Policy, and Hermetic Test Gates Retrospective](retros/0006-semantic-config-and-async-policy-retro.md) | `adr-0003`, `model-0004-config-precedence`, `spec-config-surface`, `workflow-pr-review`, `workflow-worktrees` |
 | `retro-0007-api-and-entrypoints` | `retro` | `active` | [Resource-Oriented API & Declarative Entrypoints Retrospective](retros/0007-api-and-entrypoints-retro.md) | `adr-0003`, `standard-api-and-entrypoints`, `workflow-model-to-ship` |
 | `spec-agent-mail` | `spec` | `active` | [Agent Mail Mailbox and Listener Specification](specs/agent-mail.md) | `adr-0003`, `model-0006-agent-mail` |
+| `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `workflow-releases-and-deprecation` |

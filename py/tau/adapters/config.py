@@ -21,11 +21,21 @@ _CI_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("outcome", "JOB_STATUS"),
 )
 
+_BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
+    ("url", "TAU_BUS_URL"),
+    ("user", "TAU_BUS_USER"),
+    ("password", "TAU_BUS_PASSWORD"),
+    ("domain", "TAU_BUS_DOMAIN"),
+    ("hub_domain", "TAU_BUS_HUB_DOMAIN"),
+    ("endpoint", "REX_BLOCK"),
+)
+
 MANAGED_ENV_KEYS: tuple[str, ...] = (
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",
     "CHATGPT_EXPORT_OUT",
     *(env_key for _, env_key in _CI_ENV_KEYS),
+    *(env_key for _, env_key in _BUS_ENV_KEYS),
 )
 
 
@@ -61,6 +71,10 @@ def _env_layer() -> ConfigMap:
             ci_run[field] = val
     if ci_run:
         layer["ci"] = {"run": ci_run}
+
+    bus = {field: val for field, key in _BUS_ENV_KEYS if (val := get_env(key)) is not None}
+    if bus:
+        layer["bus"] = bus
 
     return layer
 
@@ -108,6 +122,14 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "run": {
                 "tier": _derive_ci_tier,
             },
+        },
+        "bus": {
+            "url": "nats://127.0.0.1:4222",
+            "user": "",
+            "password": "",
+            "domain": "",
+            "hub_domain": "hub",
+            "endpoint": "",
         },
     }
 

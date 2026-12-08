@@ -7,6 +7,7 @@ actionlint = "latest"
 cue = "latest"
 "github:evilmartians/lefthook" = { version = "latest", rename_exe = "lefthook" }
 gitleaks = "latest"
+"github:nats-io/nats-server" = "latest"
 uv = "latest"
 
 [env]
