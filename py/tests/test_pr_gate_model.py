@@ -10,11 +10,8 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
-from tau.adapters.gh_pr import (
-    evaluate_pr_merge_payload,
-    merge_stack_guarded,
-    ready_pr_guarded,
-)
+from tau.app.pr import merge_stack_guarded, ready_pr_guarded
+from tau.domain.pr_gate import evaluate_pr_merge_payload
 
 FULL_SHA_A = "a" * 40
 FULL_SHA_B = "b" * 40

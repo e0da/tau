@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tau.adapters.gh_pr import evaluate_pr_merge_payload
+from tau.domain.pr_gate import evaluate_pr_merge_payload
 
 SHA = "a" * 40
 
