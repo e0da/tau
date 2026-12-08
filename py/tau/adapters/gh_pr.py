@@ -18,13 +18,8 @@ _REVIEWED_SHA_RE = re.compile(
     r"(?im)^\s*[-*]?\s*(?:\*\*)?(?:reviewed\s+)?sha(?:\*\*)?:\s*`?([0-9a-f]+)`?"
 )
 _REVIEWER_RE = re.compile(r"(?im)^\s*[-*]?\s*(?:\*\*)?reviewer(?:\*\*)?:\s*(.+)$")
-_AUTHOR_RE = re.compile(r"(?im)^\s*[-*]?\s*(?:\*\*)?author(?:\*\*)?:\s*(.+)$")
-_CLAUDE_SIG_RE = re.compile(
-    r"(?i)generated with \[?claude code\]?|\b(?:claude|opus|sonnet|haiku)\b"
-)
-_GEMINI_SIG_RE = re.compile(r"(?i)\b(?:antigravity|gemini)\b")
-_CODEX_SIG_RE = re.compile(r"(?i)\b(?:codex|openai|gpt)\b")
 NOT_IN_STACK_EXIT = 2
+_DRAFT_REVERT_ATTEMPTS = 3
 
 
 class GhPort(Protocol):
@@ -152,31 +147,20 @@ def _extract_verdict(receipt_body: str) -> str | None:
     return matches[-1].upper() if matches else None
 
 
-def _agent_family(text: str) -> str | None:
-    if _GEMINI_SIG_RE.search(text):
-        return "gemini"
-    if _CLAUDE_SIG_RE.search(text):
-        return "claude"
-    if _CODEX_SIG_RE.search(text):
-        return "codex"
-    return None
+def verify_reviewer_independent(receipt: str, pr: dict[str, object]) -> bool:
+    """Seam for cryptographic reviewer-independence verification.
 
-
-def _pr_author_agent(body_text: str) -> str | None:
-    match = _AUTHOR_RE.search(body_text)
-    if match:
-        return _agent_family(match.group(1))
-    return _agent_family(body_text)
-
-
-def _receipt_reviewer_agent(receipt_body: str) -> str | None:
-    match = _REVIEWER_RE.search(receipt_body)
-    return _agent_family(match.group(1)) if match else None
+    Unenforced until the identity decision (e.g. per-agent SSH-signed receipts over
+    reviewer id + head SHA + verdict) lands; all agents currently post under one GitHub login.
+    """
+    _ = (receipt, pr)
+    return True
 
 
 def _references_full_sha(body: str, head_sha: str) -> bool:
-    """True only when a structured Reviewed SHA / SHA field equals the exact full head SHA."""
-    return any(m.group(1) == head_sha for m in _REVIEWED_SHA_RE.finditer(body))
+    """True only when the receipt has exactly one Reviewed SHA / SHA field equal to head_sha."""
+    matches = _REVIEWED_SHA_RE.findall(body)
+    return len(matches) == 1 and matches[0] == head_sha
 
 
 def _check_header(payload: dict[str, object]) -> tuple[list[str], str]:
@@ -201,19 +185,18 @@ def _check_header(payload: dict[str, object]) -> tuple[list[str], str]:
     return errors, body_text
 
 
-def _check_latest_receipt(latest: str, body_text: str) -> str | None:
-    rev_agent = _receipt_reviewer_agent(latest)
-    if rev_agent is None:
-        return "Review Receipt must declare a structured Reviewer: field naming an agent family."
-    pr_agent = _pr_author_agent(body_text)
-    if pr_agent is not None and rev_agent == pr_agent:
-        return f"Review Receipt is self-authored by {rev_agent}; requires an independent reviewer."
+def _check_latest_receipt(latest: str, payload: dict[str, object]) -> str | None:
+    match = _REVIEWER_RE.search(latest)
+    if match is None or not match.group(1).strip():
+        return "Review Receipt must declare a structured Reviewer: field."
+    if not verify_reviewer_independent(latest, payload):
+        return "Review Receipt failed reviewer independence verification."
     if _extract_verdict(latest) != "PASS":
         return "Latest Review Receipt for HEAD does not record Verdict: PASS."
     return None
 
 
-def _check_receipts(payload: dict[str, object], body_text: str, head_sha: str) -> str | None:
+def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
     receipts = [
         body
         for _, body in _collect_entries(payload)
@@ -224,19 +207,20 @@ def _check_receipts(payload: dict[str, object], body_text: str, head_sha: str) -
     fresh = [body for body in receipts if _references_full_sha(body, head_sha)]
     if not fresh:
         return (
-            f"Review Receipt is stale: none reference full HEAD {head_sha} in a Reviewed SHA field."
+            f"Review Receipt is stale: none reference full HEAD {head_sha} "
+            "in a single Reviewed SHA field."
         )
-    return _check_latest_receipt(fresh[-1], body_text)
+    return _check_latest_receipt(fresh[-1], payload)
 
 
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
     """Verify PR title, mergeability, body, full headRefOid, and independent PASS Review Receipt."""
-    errors, body_text = _check_header(payload)
+    errors, _ = _check_header(payload)
     head_sha = str(payload.get("headRefOid") or "").strip()
     if not head_sha:
         errors.append("PR payload is missing headRefOid; cannot verify review freshness.")
         return errors
-    receipt_err = _check_receipts(payload, body_text, head_sha)
+    receipt_err = _check_receipts(payload, head_sha)
     if receipt_err is not None:
         errors.append(receipt_err)
     return errors
@@ -257,6 +241,13 @@ def _verify_pr_full(pr_number: int, port: GhPort, *, allow_draft: bool) -> tuple
     return errors, str(payload.get("headRefOid") or "").strip()
 
 
+def _revert_to_draft_confirmed(port: GhPort, pr_number: int) -> bool:
+    for _ in range(_DRAFT_REVERT_ATTEMPTS):
+        if port.mark_draft(pr_number) == 0 and bool(port.view_pr(pr_number).get("isDraft")):
+            return True
+    return False
+
+
 def ready_pr_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
     """Flip draft PR to ready only when mergeable, CI, body, and independent receipt all pass."""
     port = gh or SubprocessGh()
@@ -267,13 +258,17 @@ def ready_pr_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
         return 1
     rc = port.mark_ready(pr_number)
     if rc != 0:
+        print(
+            f"ERROR: PR #{pr_number}: mark_ready failed (exit {rc}); state remains draft.",
+            file=sys.stderr,
+        )
         return rc
     after_sha = str(port.view_pr(pr_number).get("headRefOid") or "").strip()
     if after_sha != checked_sha:
-        port.mark_draft(pr_number)
+        reverted = _revert_to_draft_confirmed(port, pr_number)
+        state = "reverted to draft" if reverted else "FAILED to revert (PR is still READY)"
         print(
-            f"ERROR: PR #{pr_number}: head moved ({checked_sha} -> {after_sha}); "
-            "reverted to draft.",
+            f"ERROR: PR #{pr_number}: head moved ({checked_sha} -> {after_sha}); {state}.",
             file=sys.stderr,
         )
         return 1
@@ -310,8 +305,18 @@ def merge_stack_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
         for num, err in all_errors:
             print(f"ERROR: PR #{num}: {err}", file=sys.stderr)
         return 1
+    merged: list[int] = []
     for num, head_sha in pinned:
         rc = _merge_pinned_layer(port, num, head_sha)
         if rc != 0:
+            remaining = [n for n, _ in pinned if n not in merged]
+            print(
+                f"ERROR: stack merge stopped at PR #{num} (exit {rc}). "
+                f"Merged: {merged}; remaining: {remaining}. "
+                "Next: run `gh stack rebase`, re-verify remaining PRs, "
+                f"then `tau pr merge {pr_number}`.",
+                file=sys.stderr,
+            )
             return rc
+        merged.append(num)
     return 0

@@ -1,0 +1,16 @@
+name: Nightly Models
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Run Hypothesis stateful models with random seeds
+        working-directory: py
+        run: uv run pytest tests/test_pr_gate_model.py --hypothesis-seed=random -v
