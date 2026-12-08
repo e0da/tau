@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from tau.app import bus, ci, docs, mail, pr, release, repo
 from tau.contracts.bus import BusError
@@ -34,11 +36,23 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
     set_parser.add_argument("value", metavar="patch")
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
-    sub = parser.add_subparsers(dest="command", required=True)
-    docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
-    docs_parser.add_argument("action", choices=("check", "index"))
+def _add_mut_parser(mut_parser: argparse.ArgumentParser) -> None:
+    mut_parser.add_argument("--tests", default="py/tests")
+    mut_parser.add_argument("--target", default="py/tau/domain")
+    mut_parser.add_argument("--prefix", default="tau.domain.")
+    mut_parser.add_argument("--cache", default=".tau-cache/mut-cache.json")
+    mut_parser.add_argument("--diff", default=None, help="Only mutate files changed vs git ref")
+    mut_parser.add_argument(
+        "--kill-matrix", default=None, help="Write full JSONL kill matrix (no stop on first kill)"
+    )
+    mut_parser.add_argument(
+        "--operators", choices=("core", "full"), default="full", help="Operator set (default: full)"
+    )
+    mut_parser.add_argument("--fast-only", action="store_true")
+    mut_parser.add_argument("--json", action="store_true", dest="as_json")
+
+
+def _add_ci_and_pr_parsers(sub: Any) -> None:
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
     ci_sub = ci_parser.add_subparsers(dest="ci_action", required=True)
     stats_parser = ci_sub.add_parser("stats", help="Summarize recent CI telemetry artifacts")
@@ -56,6 +70,14 @@ def build_parser() -> argparse.ArgumentParser:
     merge_parser.add_argument("pr_number", type=int)
     ready_parser = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
     ready_parser.add_argument("pr_number", type=int)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
+    sub = parser.add_subparsers(dest="command", required=True)
+    docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
+    docs_parser.add_argument("action", choices=("check", "index"))
+    _add_ci_and_pr_parsers(sub)
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -95,6 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--out-dir", default="dist")
     build_parser.add_argument("--notes-out", default="release-notes.md")
     build_parser.add_argument("--repo", default="e0da/tau")
+    _add_mut_parser(sub.add_parser("mut", help="Fast in-memory mutation testing"))
     return parser
 
 
@@ -140,6 +163,59 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
         repo=str(args.repo),
     )
     print(f"built {formula_path} and {notes_path}")
+    return 0
+
+
+def _cmd_mut(root: Path, args: argparse.Namespace) -> int:
+    from tau.app import mutation
+    from tau.contracts.mutation import MutationOptions
+
+    cache_path = None if str(args.cache) == "none" else root / str(args.cache)
+    km_path = Path(str(args.kill_matrix)) if args.kill_matrix else None
+    options = MutationOptions(
+        cache_path=cache_path,
+        fast_only=bool(args.fast_only),
+        diff_base=args.diff,
+        repo_root=root,
+        kill_matrix_path=km_path,
+        operators=args.operators,
+    )
+    report = mutation.run_mutation_suite(
+        test_path=root / str(args.tests),
+        target_dir=root / str(args.target),
+        module_prefix=str(args.prefix),
+        options=options,
+    )
+    if args.as_json:
+        payload = {
+            "total": report.total,
+            "killed": report.killed,
+            "survived": report.survived,
+            "no_coverage": report.no_coverage,
+            "cached": report.cached,
+            "kill_rate_pct": report.kill_rate_pct,
+            "duration_ms": report.duration_ms,
+            "survivors": [
+                {
+                    "module": s.spec.module_name,
+                    "qualname": s.spec.qualname,
+                    "lineno": s.spec.lineno,
+                    "description": s.spec.description,
+                }
+                for s in report.survivors
+            ],
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        print(
+            f"mut: {report.killed}/{report.killed + report.survived} killed "
+            f"({report.kill_rate_pct}%), {report.survived} survived, "
+            f"{report.no_coverage} uncovered, {report.cached} cached "
+            f"in {report.duration_ms:.0f}ms"
+        )
+        for s in report.survivors:
+            loc = f"{s.spec.module_name}:{s.spec.lineno} {s.spec.qualname}"
+            print(f"  SURVIVED {loc} ({s.spec.description})")
     return 0
 
 
@@ -205,26 +281,36 @@ def _cmd_bus(args: argparse.Namespace) -> int:
         return 1
 
 
+def _cmd_ci(args: argparse.Namespace) -> int:
+    if args.ci_action == "stats":
+        print(ci.stats(repo=str(args.repo), limit=int(args.limit)))
+        return 0
+    root = repo.find_root()
+    out = ci.emit(root, start_ms=int(args.start_ms), output=str(args.output))
+    print(f"emitted {out.relative_to(root)}")
+    return 0
+
+
+def _cmd_pr(args: argparse.Namespace) -> int:
+    if args.pr_action == "merge":
+        return pr.merge(int(args.pr_number))
+    return pr.ready(int(args.pr_number))
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
         raise SystemExit(_cmd_docs(str(args.action), repo.find_root()))
-    if args.command == "ci" and args.ci_action == "stats":
-        print(ci.stats(repo=str(args.repo), limit=int(args.limit)))
-        raise SystemExit(0)
-    if args.command == "ci" and args.ci_action == "emit":
-        root = repo.find_root()
-        out = ci.emit(root, start_ms=int(args.start_ms), output=str(args.output))
-        print(f"emitted {out.relative_to(root)}")
-        raise SystemExit(0)
-    if args.command == "pr" and args.pr_action == "merge":
-        raise SystemExit(pr.merge(int(args.pr_number)))
-    if args.command == "pr" and args.pr_action == "ready":
-        raise SystemExit(pr.ready(int(args.pr_number)))
+    if args.command == "ci":
+        raise SystemExit(_cmd_ci(args))
+    if args.command == "pr":
+        raise SystemExit(_cmd_pr(args))
     if args.command in ("mail", "bus"):
         raise SystemExit(_cmd_mail(args) if args.command == "mail" else _cmd_bus(args))
     if args.command == "release":
         raise SystemExit(_cmd_release(repo.find_root(), args))
+    if args.command == "mut":
+        raise SystemExit(_cmd_mut(repo.find_root(), args))
 
 
 if __name__ == "__main__":

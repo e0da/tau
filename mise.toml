@@ -72,6 +72,14 @@ run = "uv --directory py run tau release formula"
 description = "Build release artifacts, Homebrew formula, and release notes for a tag"
 run = "uv --directory py run tau release build"
 
+[tasks.mut]
+description = "Run fast in-memory mutation testing on tau.domain"
+run = "uv --directory py run tau mut --fast-only"
+
+[tasks."mut:diff"]
+description = "Run fast in-memory mutation testing on files changed vs main"
+run = "uv --directory py run tau mut --fast-only --diff main"
+
 [tasks.lock]
 description = "Re-resolve Python workspace lockfile intentionally"
 run = "uv --directory py lock"

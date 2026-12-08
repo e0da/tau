@@ -1,0 +1,330 @@
+from __future__ import annotations
+
+import ast
+import copy
+import hashlib
+from types import CodeType
+
+from tau.contracts.mutation import (
+    OPERATOR_VERSION,
+    MutantResult,
+    MutantSpec,
+    MutationReport,
+)
+
+BINOP_SWAPS: dict[type[ast.operator], tuple[str, type[ast.operator]]] = {
+    ast.Add: ("Sub", ast.Sub),
+    ast.Sub: ("Add", ast.Add),
+    ast.Mult: ("FloorDiv", ast.FloorDiv),
+}
+
+CMP_SWAPS: dict[type[ast.cmpop], tuple[tuple[str, type[ast.cmpop]], ...]] = {
+    ast.Eq: (("NotEq", ast.NotEq),),
+    ast.NotEq: (("Eq", ast.Eq),),
+    ast.Lt: (("LtE", ast.LtE), ("GtE", ast.GtE)),
+    ast.LtE: (("Lt", ast.Lt), ("Gt", ast.Gt)),
+    ast.Gt: (("GtE", ast.GtE), ("LtE", ast.LtE)),
+    ast.GtE: (("Gt", ast.Gt), ("Lt", ast.Lt)),
+    ast.In: (("NotIn", ast.NotIn),),
+    ast.NotIn: (("In", ast.In),),
+    ast.Is: (("IsNot", ast.IsNot),),
+    ast.IsNot: (("Is", ast.Is),),
+}
+
+BOOLOP_SWAPS: dict[type[ast.boolop], tuple[str, type[ast.boolop]]] = {
+    ast.And: ("Or", ast.Or),
+    ast.Or: ("And", ast.And),
+}
+
+OP_FACTORY: dict[str, type[ast.AST]] = {
+    "Add": ast.Add,
+    "Sub": ast.Sub,
+    "FloorDiv": ast.FloorDiv,
+    "Eq": ast.Eq,
+    "NotEq": ast.NotEq,
+    "Lt": ast.Lt,
+    "LtE": ast.LtE,
+    "Gt": ast.Gt,
+    "GtE": ast.GtE,
+    "In": ast.In,
+    "NotIn": ast.NotIn,
+    "Is": ast.Is,
+    "IsNot": ast.IsNot,
+    "And": ast.And,
+    "Or": ast.Or,
+}
+
+
+def ast_hash(node: ast.AST) -> str:
+    """Whitespace- and comment-invariant SHA-256 digest of an AST node."""
+    payload = ast.dump(node, include_attributes=False).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()[:16]
+
+
+def _collect_class_units(cls: ast.ClassDef, units: dict[str, str], outside: list[str]) -> None:
+    for child in cls.body:
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            units[f"{cls.name}.{child.name}"] = ast.dump(child, include_attributes=False)
+        else:
+            outside.append(f"{cls.name}:{ast.dump(child, include_attributes=False)}")
+
+
+def _module_unit_map(tree: ast.Module) -> tuple[dict[str, str], list[str]]:
+    """Return (qualname -> ast_dump, non-unit top-level statement dumps)."""
+    units: dict[str, str] = {}
+    outside: list[str] = []
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            units[stmt.name] = ast.dump(stmt, include_attributes=False)
+        elif isinstance(stmt, ast.ClassDef):
+            _collect_class_units(stmt, units, outside)
+        else:
+            outside.append(ast.dump(stmt, include_attributes=False))
+    return units, outside
+
+
+def plan_changed_units(before_src: str | None, after_src: str) -> set[str] | None:
+    """Return changed function/method qualnames, or None if the whole module must be mutated."""
+    if before_src is None:
+        return None
+    try:
+        before_units, before_outside = _module_unit_map(ast.parse(before_src))
+        after_units, after_outside = _module_unit_map(ast.parse(after_src))
+    except SyntaxError:
+        return None
+    if before_outside != after_outside:
+        return None
+    return {qn for qn, dump in after_units.items() if before_units.get(qn) != dump}
+
+
+def extract_imported_modules(source: str) -> set[str]:
+    """Extract all imported module names from a Python source string."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    mods: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            mods.add(node.module)
+    return mods
+
+
+def make_cache_key(
+    func_ast_hash: str,
+    mutant_desc: str,
+    test_hashes: tuple[str, ...],
+    dep_hash: str = "none",
+    operator_version: str = OPERATOR_VERSION,
+) -> str:
+    """Content-addressed cache key satisfying the Z3 cache soundness invariant."""
+    joined_tests = ",".join(sorted(test_hashes))
+    raw = f"{operator_version}|{func_ast_hash}|{mutant_desc}|{joined_tests}|{dep_hash}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def schedule_tests(
+    test_ids: set[str],
+    durations_s: dict[str, float],
+    fast_threshold_s: float = 0.05,
+) -> tuple[list[str], list[str]]:
+    """Split covering tests into (fast, slow) tiers, each sorted fastest-first."""
+    ordered = sorted(test_ids, key=lambda tid: durations_s.get(tid, 999.0))
+    fast = [tid for tid in ordered if durations_s.get(tid, 999.0) < fast_threshold_s]
+    slow = [tid for tid in ordered if durations_s.get(tid, 999.0) >= fast_threshold_s]
+    return fast, slow
+
+
+def _iter_function_nodes(tree: ast.AST) -> list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]]:
+    found: list[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]] = []
+
+    def _visit(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                found.append((f"{prefix}{child.name}", child))
+            elif isinstance(child, ast.ClassDef):
+                _visit(child, f"{prefix}{child.name}.")
+
+    _visit(tree, "")
+    return found
+
+
+def _node_mutations(
+    node: ast.AST,
+    is_docstring: bool = False,
+) -> list[tuple[str, str, str, str]]:
+    result: list[tuple[str, str, str, str]] = []
+    if isinstance(node, ast.BinOp) and type(node.op) in BINOP_SWAPS:
+        target_name, _ = BINOP_SWAPS[type(node.op)]
+        result = [("binop", target_name, f"{type(node.op).__name__}->{target_name}", "arithmetic")]
+    elif isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in CMP_SWAPS:
+        op_name = type(node.ops[0]).__name__
+        result = [
+            ("cmp", name, f"{op_name}->{name}", "comparison")
+            for name, _ in CMP_SWAPS[type(node.ops[0])]
+        ]
+    elif isinstance(node, ast.BoolOp) and type(node.op) in BOOLOP_SWAPS:
+        target_name, _ = BOOLOP_SWAPS[type(node.op)]
+        result = [("boolop", target_name, f"{type(node.op).__name__}->{target_name}", "boolean")]
+    elif isinstance(node, ast.Constant):
+        result = _constant_mutations(node, is_docstring=is_docstring)
+    return result
+
+
+def _constant_mutations(
+    node: ast.Constant,
+    is_docstring: bool = False,
+) -> list[tuple[str, str, str, str]]:
+    if isinstance(node.value, bool):
+        flipped = not node.value
+        return [("bool_const", str(flipped), f"{node.value}->{flipped}", "constant")]
+    if isinstance(node.value, int):
+        bumped = node.value + 1
+        return [("int_const", str(bumped), f"{node.value}->{bumped}", "constant")]
+    if isinstance(node.value, str) and node.value:
+        mutated = f"XX{node.value}XX"
+        op_class = "docstring" if is_docstring else "string"
+        return [("str_const", mutated, f"str->{op_class}_mutated", op_class)]
+    return []
+
+
+def _docstring_node(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST | None:
+    if (
+        func_node.body
+        and isinstance(func_node.body[0], ast.Expr)
+        and isinstance(func_node.body[0].value, ast.Constant)
+        and isinstance(func_node.body[0].value.value, str)
+    ):
+        return func_node.body[0].value
+    return None
+
+
+CORE_OPERATOR_CLASSES = frozenset({"arithmetic", "comparison", "boolean", "constant"})
+
+
+def _specs_for_function(
+    func_node: ast.FunctionDef | ast.AsyncFunctionDef,
+    qualname: str,
+    meta: tuple[str, str, str],
+    start_id: int,
+) -> list[MutantSpec]:
+    module_name, filename, operators = meta
+    f_hash = ast_hash(func_node)
+    doc_node = _docstring_node(func_node)
+    specs: list[MutantSpec] = []
+    next_id = start_id
+    for idx, node in enumerate(ast.walk(func_node)):
+        lineno = getattr(node, "lineno", func_node.lineno)
+        for op_kind, op_target, desc, op_class in _node_mutations(
+            node, is_docstring=node is doc_node
+        ):
+            if operators == "core" and op_class not in CORE_OPERATOR_CLASSES:
+                continue
+            specs.append(
+                MutantSpec(
+                    mutant_id=next_id,
+                    module_name=module_name,
+                    qualname=qualname,
+                    filename=filename,
+                    func_lineno=func_node.lineno,
+                    lineno=lineno,
+                    node_index=idx,
+                    op_kind=op_kind,
+                    op_target=op_target,
+                    description=desc,
+                    func_ast_hash=f_hash,
+                    operator_class=op_class,
+                )
+            )
+            next_id += 1
+    return specs
+
+
+def generate_mutant_specs(
+    source: str,
+    module_name: str,
+    filename: str,
+    start_id: int = 1,
+    operators: str = "full",
+) -> list[MutantSpec]:
+    """Generate MutantSpecs purely in memory from Python source."""
+    tree = ast.parse(source, filename=filename)
+    specs: list[MutantSpec] = []
+    next_id = start_id
+    meta = (module_name, filename, operators)
+    for qualname, func_node in _iter_function_nodes(tree):
+        fn_specs = _specs_for_function(func_node, qualname, meta, next_id)
+        specs.extend(fn_specs)
+        next_id += len(fn_specs)
+    return specs
+
+
+def _apply_mutation(node: ast.AST, op_kind: str, op_target: str) -> None:
+    if op_kind == "binop" and isinstance(node, ast.BinOp):
+        node.op = OP_FACTORY[op_target]()  # type: ignore[assignment]
+    elif op_kind == "cmp" and isinstance(node, ast.Compare):
+        node.ops[0] = OP_FACTORY[op_target]()  # type: ignore[assignment]
+    elif op_kind == "boolop" and isinstance(node, ast.BoolOp):
+        node.op = OP_FACTORY[op_target]()  # type: ignore[assignment]
+    elif op_kind == "bool_const" and isinstance(node, ast.Constant):
+        node.value = op_target == "True"
+    elif op_kind == "int_const" and isinstance(node, ast.Constant):
+        node.value = int(op_target)
+    elif op_kind == "str_const" and isinstance(node, ast.Constant):
+        node.value = op_target
+
+
+def _mutate_function_node(func_node: ast.AST, spec: MutantSpec) -> None:
+    for idx, node in enumerate(ast.walk(func_node)):
+        if idx == spec.node_index:
+            _apply_mutation(node, spec.op_kind, spec.op_target)
+            return
+
+
+def compile_mutated_module(source: str, spec: MutantSpec) -> CodeType:
+    """Apply a single MutantSpec to an AST copy and compile to a CodeType in memory."""
+    tree = copy.deepcopy(ast.parse(source, filename=spec.filename))
+    for func_node in ast.walk(tree):
+        if (
+            isinstance(func_node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and func_node.lineno == spec.func_lineno
+        ):
+            _mutate_function_node(func_node, spec)
+            break
+    ast.fix_missing_locations(tree)
+    return compile(tree, spec.filename, "exec")
+
+
+def _percentile(sorted_vals: list[float], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, round((pct / 100.0) * (len(sorted_vals) - 1)))
+    return round(sorted_vals[idx], 2)
+
+
+def summarize_results(
+    results: list[MutantResult],
+    duration_ms: float,
+    unmutatable: tuple[str, ...] = (),
+) -> MutationReport:
+    killed = sum(1 for r in results if r.status in ("killed", "cached_killed"))
+    survived = sum(1 for r in results if r.status in ("survived", "cached_survived"))
+    no_cov = sum(1 for r in results if r.status == "no_coverage")
+    cached = sum(1 for r in results if r.status in ("cached_killed", "cached_survived"))
+    survivors = tuple(r for r in results if r.status in ("survived", "cached_survived"))
+    eval_ms = sorted(r.duration_ms for r in results if r.tests_run > 0)
+    return MutationReport(
+        total=len(results),
+        killed=killed,
+        survived=survived,
+        no_coverage=no_cov,
+        cached=cached,
+        duration_ms=round(duration_ms, 2),
+        survivors=survivors,
+        unmutatable=unmutatable,
+        p50_ms=_percentile(eval_ms, 50.0),
+        p95_ms=_percentile(eval_ms, 95.0),
+        max_ms=round(eval_ms[-1], 2) if eval_ms else 0.0,
+    )
