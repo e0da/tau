@@ -56,6 +56,9 @@ def _add_mut_parser(mut_parser: argparse.ArgumentParser) -> None:
     mut_parser.add_argument(
         "--operators", choices=("core", "full"), default="full", help="Operator set (default: full)"
     )
+    mut_parser.add_argument(
+        "--slowest", type=int, default=0, help="Print top N slowest tests and fixture scope hints"
+    )
     mut_parser.add_argument("--fast-only", action="store_true")
     mut_parser.add_argument("--json", action="store_true", dest="as_json")
 
@@ -303,6 +306,14 @@ def _cmd_mut(root: Path, args: argparse.Namespace) -> int:
         for s in report.survivors:
             loc = f"{s.spec.module_name}:{s.spec.lineno} {s.spec.qualname}"
             print(f"  SURVIVED {loc} ({s.spec.description})")
+        if int(args.slowest) > 0:
+            print(f"\nTop {int(args.slowest)} slowest tests:")
+            for st in report.slow_tests[: int(args.slowest)]:
+                fx = ", ".join(st.fixtures) or "none"
+                print(
+                    f"  {st.duration_ms:7.1f}ms | {st.nodeid} "
+                    f"| fixtures=[{fx}] -> {st.suggested_scope}"
+                )
     return 0
 
 

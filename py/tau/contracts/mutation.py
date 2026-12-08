@@ -58,6 +58,14 @@ class CacheEntry:
 
 
 @dataclass(frozen=True)
+class SlowTestStat:
+    nodeid: str
+    duration_ms: float
+    fixtures: tuple[str, ...] = ()
+    suggested_scope: str = "function"
+
+
+@dataclass(frozen=True)
 class MutationReport:
     total: int
     killed: int
@@ -71,6 +79,7 @@ class MutationReport:
     p50_ms: float = 0.0
     p95_ms: float = 0.0
     max_ms: float = 0.0
+    slow_tests: tuple[SlowTestStat, ...] = ()
 
     @property
     def kill_rate_pct(self) -> float:
