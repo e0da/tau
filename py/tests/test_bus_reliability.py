@@ -210,3 +210,68 @@ def test_b2_ack_pending_reported_separately_and_redelivered_after_ack_wait(leaf:
     assert waiting_now == 1
     assert in_flight == 1
     assert [e.body for e in redelivered] == ["stuck"]
+
+
+def test_b1_slow_handler_outlasting_ack_wait_delivers_once(leaf: str) -> None:
+    """PR 86 round 3: handler outlasting ack_wait sends in_progress + renews lease (no double)."""
+    del leaf
+    member = str(TypeID("member"))
+    topic = "room.slow"
+    seen_bodies: list[str] = []
+
+    def slow_handler(envs: tuple[Envelope, ...]) -> None:
+        time.sleep(1.5)
+        seen_bodies.extend(e.body for e in envs)
+
+    async def scenario() -> tuple[Envelope, ...]:
+        async with connect(bus.settings()) as nb1, connect(bus.settings()) as nb2:
+            await nb1.subscribe(member, topic, ack_wait=0.5)
+            await nb1.publish(
+                Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "slow-once")
+            )
+            await _wait_until(lambda: _gte(nb1.waiting(member), 1))
+
+            async def second_drainer() -> tuple[Envelope, ...]:
+                await asyncio.sleep(0.8)
+                return await nb2.fetch(member, timeout=0.3)
+
+            _, second = await asyncio.gather(
+                nb1.fetch(member, timeout=0.3, on_messages=slow_handler),
+                second_drainer(),
+            )
+            return second
+
+    second = asyncio.run(scenario())
+    assert seen_bodies == ["slow-once"]
+    assert second == ()
+
+
+def test_b1_repeated_crash_deadletters_after_cap(leaf: str) -> None:
+    """PR 86 round 3: after MAX_CRASH_DELIVERIES crashes, message is dead-lettered and termed."""
+    from tau.adapters.bus_nats import MAX_CRASH_DELIVERIES
+
+    del leaf
+    member = str(TypeID("member"))
+    topic = "room.cap"
+
+    def boom(_m: tuple[Envelope, ...]) -> None:
+        raise RuntimeError("crash")
+
+    async def scenario() -> tuple[tuple[Envelope, ...], int]:
+        async with connect(bus.settings()) as nb:
+            await nb.subscribe(member, topic, ack_wait=0.2)
+            await nb.publish(
+                Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "crasher")
+            )
+            for _ in range(MAX_CRASH_DELIVERIES):
+                await _wait_until(lambda: _gte(nb.waiting(member), 1))
+                with pytest.raises(RuntimeError):
+                    await nb.fetch(member, timeout=0.3, on_messages=boom)
+            await _wait_until(lambda: _gte(nb.waiting(member), 1))
+            final = await nb.fetch(member, timeout=0.3)
+            await asyncio.sleep(0.1)
+            return final, await nb.waiting(member)
+
+    final, remaining = asyncio.run(scenario())
+    assert final == ()
+    assert remaining == 0
