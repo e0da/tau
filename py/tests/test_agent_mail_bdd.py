@@ -160,3 +160,49 @@ def _reminds(ctx: Ctx) -> None:
 @then("the hook allows going idle")
 def _allows(ctx: Ctx) -> None:
     assert ctx.answer == {}
+
+
+def _call_agy(
+    ctx: Ctx,
+    event: str,
+    *,
+    continuing: bool = False,
+    reason: str = "NO_TOOL_CALL",
+) -> None:
+    payload: dict[str, object] = {
+        "hookEventName": event,
+        "continuationActive": continuing,
+        "terminationReason": reason,
+    }
+    ctx.answer = json.loads(mail.hook("gemini", "antigravity", json.dumps(payload), root=ctx.root))
+
+
+@when("gemini's antigravity harness calls PreInvocation")
+def _agy_pre(ctx: Ctx) -> None:
+    _call_agy(ctx, "PreInvocation")
+
+
+@when("gemini's antigravity harness calls Stop")
+def _agy_stop(ctx: Ctx) -> None:
+    _call_agy(ctx, "Stop")
+
+
+@when(parsers.parse("gemini's antigravity harness calls Stop with reason {reason}"))
+def _agy_stop_reason(ctx: Ctx, reason: str) -> None:
+    _call_agy(ctx, "Stop", reason=reason)
+
+
+@then(parsers.parse('the antigravity hook injects "{body}"'))
+def _agy_injects(ctx: Ctx, body: str) -> None:
+    steps = ctx.answer["injectSteps"]
+    assert isinstance(steps, list) and body in steps[0]["systemMessage"]["systemMessage"]
+
+
+@then(parsers.parse('the antigravity hook continues with "{body}"'))
+def _agy_continues(ctx: Ctx, body: str) -> None:
+    assert ctx.answer["decision"] == "continue" and body in str(ctx.answer["reason"])
+
+
+@then(parsers.re(r'^(?P<agent>\S+) reads "(?P<body>[^"]+)"$'))
+def _reads_one(ctx: Ctx, agent: str, body: str) -> None:
+    assert ctx.read == [body]

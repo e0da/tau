@@ -49,6 +49,7 @@ class HookInput:
 
     event: Literal["pre", "stop"]
     continuing: bool
+    passthrough: bool = False
 
 
 class HookCodec(Protocol):

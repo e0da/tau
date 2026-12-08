@@ -48,13 +48,21 @@ def render(messages: Sequence[Message]) -> str:
 
 
 def hook_decision(
-    event: HookEvent, unread: Sequence[Message], *, listener_armed: bool, continuing: bool
+    event: HookEvent,
+    unread: Sequence[Message],
+    *,
+    listener_armed: bool,
+    continuing: bool,
+    passthrough: bool = False,
 ) -> HookDecision:
     """Steer on every hook; at stop, refuse idle while mail is unread or no listener is armed.
 
     `continuing` (the harness already re-entered once for this stop) waives only the
     listener reminder, so a missing listener cannot loop; new mail always re-enters.
+    `passthrough` lets terminal stop reasons exit without blocking or injecting.
     """
+    if passthrough:
+        return HookDecision()
     if unread:
         return HookDecision(inject=render(unread), block_idle=event == "stop")
     if event == "stop" and not listener_armed and not continuing:
