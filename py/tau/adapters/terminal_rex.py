@@ -1,17 +1,19 @@
-"""Rex pane driver: the pane is its Rex block, read from $REX_BLOCK."""
+"""Rex terminal driver: a pane is its Rex block, read from $REX_BLOCK."""
 
 from __future__ import annotations
 
 import re
 import subprocess
+from uuid import UUID
 
 from tau.adapters.config import config, subprocess_env
+from tau.domain.bus import member_id
 
 _BLOCK_RE = re.compile(r"^block:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 
 
-class RexPane:
-    """PaneHost backed by Rex: identity is the block UUID; rename sets the block label."""
+class RexTerminal:
+    """Terminal backed by Rex: identity is the member id over the block UUID; rename labels it."""
 
     def _block(self) -> str:
         raw = config.get("rex.block")
@@ -21,7 +23,7 @@ class RexPane:
         return match.group(1)
 
     def identity(self) -> str:
-        return self._block()
+        return member_id(UUID(self._block()))
 
     def rename(self, label: str) -> None:
         subprocess.run(

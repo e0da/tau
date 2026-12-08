@@ -13,7 +13,7 @@ from tau.contracts.bus import BusError
 
 def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
     bus_sub = bus_parser.add_subparsers(dest="bus_action", required=True)
-    join_parser = bus_sub.add_parser("join", help="Make this pane an endpoint")
+    join_parser = bus_sub.add_parser("join", help="Make this pane a member")
     join_parser.add_argument("--label", default=None)
     bus_sub.add_parser("leave", help="Remove every subscription of this pane")
     for verb in ("subscribe", "unsubscribe"):

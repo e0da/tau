@@ -9,12 +9,12 @@ import socket
 import subprocess
 import threading
 import time
-import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
+from typeid import TypeID
 
 from tau.adapters import env
 from tau.adapters.bus_nats import NatsBus, connect
@@ -72,14 +72,14 @@ def leaf(tmp_path: Path) -> Iterator[str]:
 
 class World:
     def __init__(self) -> None:
-        self.endpoints: dict[str, str] = {}  # "alpha" -> uuid
+        self.members: dict[str, str] = {}  # "alpha" -> uuid
         self.labels: dict[str, str] = {}  # label -> uuid
         self.error: BusError | None = None
         self.watched: bool | None = None
         self.last_env: bus.Envelope | None = None
 
     def ep(self, name: str) -> str:
-        return self.labels.get(name) or self.endpoints[name]
+        return self.labels.get(name) or self.members[name]
 
 
 @pytest.fixture
@@ -88,22 +88,22 @@ def world() -> World:
 
 
 class _Quiet:
-    """A pane host for tests: a fixed identity and no terminal to label."""
+    """A terminal for tests: a fixed identity and no terminal to label."""
 
-    def __init__(self, endpoint: str) -> None:
-        self._endpoint = endpoint
+    def __init__(self, member: str) -> None:
+        self._member = member
 
     def identity(self) -> str:
-        return self._endpoint
+        return self._member
 
     def rename(self, label: str) -> None:
         del label
 
 
 def _join(world: World, name: str, label: str) -> None:
-    endpoint = world.endpoints.setdefault(name, str(uuid.uuid4()))
-    bus.join(endpoint, label, host=_Quiet(endpoint))
-    world.labels[label] = endpoint
+    member = world.members.setdefault(name, str(TypeID(prefix="member")))
+    bus.join(member, label, host=_Quiet(member))
+    world.labels[label] = member
 
 
 @given("a running NATS leaf")
@@ -111,12 +111,12 @@ def _running(leaf: str) -> None:
     assert leaf.startswith("nats://")
 
 
-@given(parsers.parse('endpoint "{name}" has joined with label "{label}"'))
+@given(parsers.parse('member "{name}" has joined with label "{label}"'))
 def _joined(world: World, name: str, label: str) -> None:
     _join(world, name, label)
 
 
-@when(parsers.parse('endpoint "{name}" joins with label "{label}"'))
+@when(parsers.parse('member "{name}" joins with label "{label}"'))
 def _joins(world: World, name: str, label: str) -> None:
     try:
         _join(world, name, label)
@@ -206,7 +206,7 @@ def _subscribes_racing(
     world: World, who: str, first: str, second: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """If subscribing reads the subscription list, the second subscribe runs inside that read."""
-    endpoint = world.ep(who)
+    member = world.ep(who)
     original = NatsBus.subscriptions
     fired: list[bool] = []
 
@@ -214,16 +214,16 @@ def _subscribes_racing(
         seen = await original(self, member)
         if not fired:
             fired.append(True)
-            other = threading.Thread(target=bus.subscribe, args=(endpoint, second))
+            other = threading.Thread(target=bus.subscribe, args=(member, second))
             other.start()
             other.join()
         return seen
 
     monkeypatch.setattr(NatsBus, "subscriptions", interleaved)
-    bus.subscribe(endpoint, first)
+    bus.subscribe(member, first)
     monkeypatch.setattr(NatsBus, "subscriptions", original)
     if not fired:  # subscribing never reads the list, so there is no window to race in
-        bus.subscribe(endpoint, second)
+        bus.subscribe(member, second)
 
 
 @then(parsers.parse('the subscriptions of "{who}" include "{first}" and "{second}"'))
