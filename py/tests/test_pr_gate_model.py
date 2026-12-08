@@ -31,6 +31,8 @@ class FakePR:
     mergeable: str = "MERGEABLE"
     is_draft: bool = True
     checks_green: bool = True
+    unresolved_threads: int = 0
+    open_alerts: int = 0
     comments: list[dict[str, object]] = field(default_factory=list)
     merged_sha: str | None = None
     ready_sha: str | None = None
@@ -62,6 +64,12 @@ class FakeGh:
 
     def checks_green(self, pr_number: int) -> bool:
         return self.prs[pr_number].checks_green
+
+    def unresolved_threads(self, pr_number: int) -> int:
+        return self.prs[pr_number].unresolved_threads
+
+    def open_code_scanning_alerts(self, pr_number: int) -> int:
+        return self.prs[pr_number].open_alerts
 
     def stack_prs(self, pr_number: int) -> list[int]:
         if self.fail_stack_lookup:
@@ -147,6 +155,23 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
     assert ready_pr_guarded(14, gh=gh_stuck) == 1
     assert stuck.is_draft is False
     assert "FAILED to revert" in capsys.readouterr().err
+
+
+def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
+    """PR 88 CodeQL hill-climb: unresolved review threads or open alerts block ready & merge."""
+    for threads, alerts in ((1, 0), (0, 1)):
+        pr = FakePR(
+            number=30,
+            is_draft=True,
+            unresolved_threads=threads,
+            open_alerts=alerts,
+            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        )
+        assert ready_pr_guarded(30, gh=FakeGh({30: pr})) == 1
+        assert pr.is_draft is True
+        pr.is_draft = False
+        assert merge_stack_guarded(30, gh=FakeGh({30: pr})) == 1
+        assert pr.merged_sha is None
 
 
 def test_real_tau_bold_colon_receipt_format_accepted() -> None:
@@ -297,6 +322,15 @@ class PRGateMachine(RuleBasedStateMachine):
             else:
                 self.approved[num].discard(pr.head_sha)
 
+    @rule(
+        num=st.sampled_from([1, 2]),
+        threads=st.integers(min_value=0, max_value=2),
+        alerts=st.integers(min_value=0, max_value=2),
+    )
+    def set_threads_and_alerts(self, num: int, threads: int, alerts: int) -> None:
+        self.prs[num].unresolved_threads = threads
+        self.prs[num].open_alerts = alerts
+
     @rule(num=st.sampled_from([1, 2]))
     def try_ready(self, num: int) -> None:
         pr = self.prs[num]
@@ -305,6 +339,7 @@ class PRGateMachine(RuleBasedStateMachine):
         if ready_pr_guarded(num, gh=self.gh) == 0:
             assert pr.head_sha in self.approved[num]
             assert pr.checks_green and pr.mergeable == "MERGEABLE"
+            assert pr.unresolved_threads == 0 and pr.open_alerts == 0
 
     @rule(race_push=st.booleans(), conflict_upper=st.booleans())
     def try_merge_stack(self, race_push: bool, conflict_upper: bool) -> None:
@@ -330,6 +365,8 @@ class PRGateMachine(RuleBasedStateMachine):
                     or not pr.checks_green
                     or pr.mergeable != "MERGEABLE"
                     or pr.is_draft
+                    or pr.unresolved_threads > 0
+                    or pr.open_alerts > 0
                 ):
                     self.invalid_merge = True
 

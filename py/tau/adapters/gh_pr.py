@@ -27,6 +27,8 @@ class GhPort(Protocol):
 
     def view_pr(self, pr_number: int) -> dict[str, object]: ...
     def checks_green(self, pr_number: int) -> bool: ...
+    def unresolved_threads(self, pr_number: int) -> int: ...
+    def open_code_scanning_alerts(self, pr_number: int) -> int: ...
     def stack_prs(self, pr_number: int) -> list[int]: ...
     def mark_ready(self, pr_number: int) -> int: ...
     def mark_draft(self, pr_number: int) -> int: ...
@@ -60,6 +62,54 @@ class SubprocessGh:
             check=False,
         )
         return checks.returncode == 0
+
+    def unresolved_threads(self, pr_number: int) -> int:
+        query = (
+            "query($owner:String!,$repo:String!,$n:Int!){"
+            "repository(owner:$owner,name:$repo){pullRequest(number:$n){"
+            "reviewThreads(first:100){nodes{isResolved}}}}}"
+        )
+        res = subprocess.run(
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                f"query={query}",
+                "-F",
+                "owner={owner}",
+                "-F",
+                "repo={repo}",
+                "-F",
+                f"n={pr_number}",
+                "--jq",
+                "[.data.repository.pullRequest.reviewThreads.nodes[] "
+                "| select(.isResolved == false)] | length",
+            ],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=False,
+        )
+        return int(res.stdout.strip()) if res.returncode == 0 else 1
+
+    def open_code_scanning_alerts(self, pr_number: int) -> int:
+        res = subprocess.run(
+            [
+                "gh",
+                "api",
+                f"repos/{{owner}}/{{repo}}/code-scanning/alerts?ref=refs/pull/{pr_number}/head&state=open",
+                "--jq",
+                "length",
+            ],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=False,
+        )
+        if res.returncode != 0:
+            return 0 if "404" in res.stderr else 1
+        return int(res.stdout.strip())
 
     def stack_prs(self, pr_number: int) -> list[int]:
         res = subprocess.run(
@@ -241,6 +291,16 @@ def _verify_pr_full(pr_number: int, port: GhPort, *, allow_draft: bool) -> tuple
         errors.append("PR is still a draft; mark Ready for Review before merging.")
     if not port.checks_green(pr_number):
         errors.append("CI checks are not all green (`gh pr checks` returned non-zero).")
+    unresolved = port.unresolved_threads(pr_number)
+    if unresolved > 0:
+        errors.append(
+            f"PR has {unresolved} unresolved review thread(s); resolve before Ready/Merge."
+        )
+    open_alerts = port.open_code_scanning_alerts(pr_number)
+    if open_alerts > 0:
+        errors.append(
+            f"PR has {open_alerts} open code-scanning alert(s) on HEAD; fix before Ready/Merge."
+        )
     return errors, str(payload.get("headRefOid") or "").strip()
 
 
