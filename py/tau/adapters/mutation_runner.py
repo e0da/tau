@@ -38,6 +38,7 @@ from tau.domain.mutation import (
     mutated_function_defaults,
     parse_no_mutate_pragmas,
     plan_changed_units,
+    rank_slow_tests,
     render_mutant_diff,
     schedule_tests,
     summarize_results,
@@ -164,6 +165,7 @@ def append_telemetry(
         "p50_ms": report.p50_ms,
         "p95_ms": report.p95_ms,
         "max_ms": report.max_ms,
+        "test_durations_ms": {s.nodeid: s.duration_ms for s in report.slow_tests},
     }
     tree_id = _git_tree_id(repo_root)
     record: dict[str, object] = {
@@ -486,6 +488,7 @@ class _MutationPytestPlugin:
         self.items: list[pytest.Item] = []
         self.item_by_id: dict[str, pytest.Item] = {}
         self.test_durations: dict[str, float] = {}
+        self.test_fixtures: dict[str, tuple[str, ...]] = {}
         self.line_to_tests: dict[tuple[str, int], set[str]] = defaultdict(set)
         self.test_executed_files: dict[str, set[str]] = defaultdict(set)
         self.cache_clearers: list[Callable[..., Any]] = []
@@ -556,6 +559,8 @@ class _MutationPytestPlugin:
         self._tool_id = None
 
     def _record_fixture_files(self, item: pytest.Item) -> None:
+        raw_names = getattr(item, "fixturenames", ())
+        self.test_fixtures[item.nodeid] = tuple(sorted(str(n) for n in raw_names))
         fixtureinfo: Any = getattr(item, "_fixtureinfo", None)
         name2defs: Any = getattr(fixtureinfo, "name2fixturedefs", None)
         if not isinstance(name2defs, dict):
@@ -707,6 +712,7 @@ class _MutationPytestPlugin:
             self.results,
             (time.perf_counter() - t0) * 1000.0,
             unmutatable=tuple(sorted(set(self.unmutatable))),
+            slow_tests=rank_slow_tests(self.test_durations, self.test_fixtures, limit=25),
         )
         return True
 

@@ -12,6 +12,7 @@ from tau.contracts.mutation import (
     MutantResult,
     MutantSpec,
     MutationReport,
+    SlowTestStat,
 )
 
 BINOP_SWAPS: dict[type[ast.operator], tuple[str, type[ast.operator]]] = {
@@ -544,10 +545,43 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
     return round(sorted_vals[idx], 2)
 
 
+SESSION_SCOPE_MS = 500.0
+MODULE_SCOPE_MS = 50.0
+
+
+def rank_slow_tests(
+    durations_s: dict[str, float],
+    test_fixtures: dict[str, tuple[str, ...]],
+    limit: int = 10,
+) -> tuple[SlowTestStat, ...]:
+    """Rank slowest tests descending and suggest fixture scope upgrades."""
+    ordered = sorted(durations_s.items(), key=lambda kv: kv[1], reverse=True)[:limit]
+    stats: list[SlowTestStat] = []
+    for nodeid, dur_s in ordered:
+        dur_ms = round(dur_s * 1000.0, 2)
+        fixtures = test_fixtures.get(nodeid, ())
+        if fixtures and dur_ms >= SESSION_SCOPE_MS:
+            scope = "session"
+        elif fixtures and dur_ms >= MODULE_SCOPE_MS:
+            scope = "module"
+        else:
+            scope = "function"
+        stats.append(
+            SlowTestStat(
+                nodeid=nodeid,
+                duration_ms=dur_ms,
+                fixtures=fixtures,
+                suggested_scope=scope,
+            )
+        )
+    return tuple(stats)
+
+
 def summarize_results(
     results: list[MutantResult],
     duration_ms: float,
     unmutatable: tuple[str, ...] = (),
+    slow_tests: tuple[SlowTestStat, ...] = (),
 ) -> MutationReport:
     killed = sum(1 for r in results if r.status in ("killed", "cached_killed"))
     survived = sum(1 for r in results if r.status in ("survived", "cached_survived"))
@@ -569,4 +603,5 @@ def summarize_results(
         p50_ms=_percentile(eval_ms, 50.0),
         p95_ms=_percentile(eval_ms, 95.0),
         max_ms=round(eval_ms[-1], 2) if eval_ms else 0.0,
+        slow_tests=slow_tests,
     )
