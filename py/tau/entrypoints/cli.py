@@ -50,7 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     pr_parser = sub.add_parser("pr", help="Guarded pull request operations")
     pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
     merge_parser = pr_sub.add_parser(
-        "merge", help="Verify independent Review Receipt, then squash-merge stack"
+        "merge",
+        help="Verify a PASS receipt (independence enforced by signed receipts, PR 91), then merge",
     )
     merge_parser.add_argument("pr_number", type=int)
     ready_parser = pr_sub.add_parser(

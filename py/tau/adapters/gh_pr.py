@@ -214,7 +214,10 @@ def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
 
 
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
-    """Verify PR title, mergeability, body, full headRefOid, and independent PASS Review Receipt."""
+    """Verify PR title, mergeability, body, full headRefOid, and a PASS receipt.
+
+    Reviewer independence is enforced by signed receipts (PR 91).
+    """
     errors, _ = _check_header(payload)
     head_sha = str(payload.get("headRefOid") or "").strip()
     if not head_sha:
@@ -249,7 +252,10 @@ def _revert_to_draft_confirmed(port: GhPort, pr_number: int) -> bool:
 
 
 def ready_pr_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
-    """Flip draft PR to ready only when mergeable, CI, body, and independent receipt all pass."""
+    """Flip draft PR to ready when mergeable, CI, body, and a PASS receipt all pass.
+
+    Reviewer independence is enforced by signed receipts (PR 91).
+    """
     port = gh or SubprocessGh()
     errors, checked_sha = _verify_pr_full(pr_number, port, allow_draft=True)
     if errors:

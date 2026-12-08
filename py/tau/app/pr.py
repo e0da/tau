@@ -6,7 +6,7 @@ from tau.adapters.gh_pr import merge_stack_guarded, ready_pr_guarded
 
 
 def merge(pr_number: int) -> int:
-    """Verify independent Review Receipt, then squash-merge stack."""
+    """Verify a PASS receipt (independence enforced by signed receipts, PR 91), then merge stack."""
     return merge_stack_guarded(pr_number)
 
 
