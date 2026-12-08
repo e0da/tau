@@ -49,12 +49,12 @@ def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
             "comments": [
                 {
                     "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "Two-Axis PR Review Receipt (abcdef1): Verdict: PASS",
+                    "body": "Two-Axis PR Review Receipt (abcdef1234567): Verdict: PASS",
                 },
                 {
                     "createdAt": "2026-12-07T02:00:00Z",
                     "body": (
-                        "Two-Axis PR Review Receipt (abcdef1): "
+                        "Two-Axis PR Review Receipt (abcdef1234567): "
                         "Verdict: FAIL (fix blockers before PASS)"
                     ),
                 },
@@ -73,12 +73,12 @@ def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fai
             "comments": [
                 {
                     "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "Two-Axis PR Review Receipt (abcdef1): Verdict: FAIL",
+                    "body": "Two-Axis PR Review Receipt (abcdef1234567): Verdict: FAIL",
                 },
                 {
                     "createdAt": "2026-12-07T02:00:00Z",
                     "body": (
-                        "Two-Axis PR Review Receipt (abcdef1)\n"
+                        "Two-Axis PR Review Receipt (abcdef1234567)\n"
                         "- Note: previously saw FAIL on earlier check; fixed.\n"
                         "- **Verdict:** **PASS**"
                     ),
@@ -98,7 +98,7 @@ def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_
             "comments": [
                 {
                     "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "## Review Receipt\n- SHA: abcdef1\n- Verdict: PASS",
+                    "body": "## Review Receipt\n- SHA: abcdef1234567\n- Verdict: PASS",
                 }
             ],
         }
@@ -113,7 +113,7 @@ def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_
             "comments": [
                 {
                     "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "## Review Receipt\n- SHA: abcdef1\n- Verdict: PASS",
+                    "body": "## Review Receipt\n- SHA: abcdef1234567\n- Verdict: PASS",
                 }
             ],
         }
@@ -129,7 +129,7 @@ def _passing(title: str) -> dict[str, object]:
         "comments": [
             {
                 "createdAt": "2026-12-08T01:00:00Z",
-                "body": "## Review Receipt\nabcdef1\nVerdict: PASS",
+                "body": "## Review Receipt\nabcdef1234567\nVerdict: PASS",
             }
         ],
     }
