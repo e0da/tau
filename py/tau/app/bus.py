@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -13,7 +14,15 @@ from tau.adapters.config import config
 from tau.adapters.pane_rex import RexPane
 from tau.contracts.bus import BusError
 from tau.contracts.pane import PaneHost
-from tau.domain.bus import Envelope, direct_topic, parse_endpoint, state_changed
+from tau.domain.bus import (
+    Envelope,
+    Json,
+    canonical_json,
+    direct_topic,
+    merge_patch,
+    parse_endpoint,
+    state_changed,
+)
 
 
 def settings() -> BusSettings:
@@ -56,8 +65,8 @@ def join(endpoint: str, label: str | None, host: PaneHost | None = None) -> None
             holder = await bus.claim_label(label, endpoint)
             if holder is not None:
                 raise BusError(f"label {label!r} is already held by endpoint {holder}")
-        current = await bus.subscriptions(endpoint)
-        await bus.set_subscriptions(endpoint, tuple(dict.fromkeys([*current, *topics])))
+        for topic in topics:
+            await bus.subscribe(endpoint, topic)
 
     _run(go)
     if label is not None:
@@ -66,7 +75,8 @@ def join(endpoint: str, label: str | None, host: PaneHost | None = None) -> None
 
 def leave(endpoint: str) -> None:
     async def go(bus: NatsBus) -> None:
-        await bus.set_subscriptions(endpoint, ())
+        for topic in await bus.subscriptions(endpoint):
+            await bus.unsubscribe(endpoint, topic)
         await bus.release_labels(endpoint)
 
     _run(go)
@@ -74,8 +84,7 @@ def leave(endpoint: str) -> None:
 
 def subscribe(endpoint: str, topic: str) -> None:
     async def go(bus: NatsBus) -> None:
-        current = await bus.subscriptions(endpoint)
-        await bus.set_subscriptions(endpoint, tuple(dict.fromkeys([*current, topic])))
+        await bus.subscribe(endpoint, topic)
         if topic.startswith("state."):  # a late subscriber gets the current value at once
             value, _ = await bus.state_get(topic.removeprefix("state."))
             if value is not None:
@@ -86,8 +95,7 @@ def subscribe(endpoint: str, topic: str) -> None:
 
 def unsubscribe(endpoint: str, topic: str) -> None:
     async def go(bus: NatsBus) -> None:
-        current = await bus.subscriptions(endpoint)
-        await bus.set_subscriptions(endpoint, tuple(t for t in current if t != topic))
+        await bus.unsubscribe(endpoint, topic)
 
     _run(go)
 
@@ -145,16 +153,30 @@ def get(key: str) -> str | None:
     return None if value is None else value.decode()
 
 
-def set_state(publisher: str, key: str, value: str) -> bool:
-    """Compare-and-set the key; publish a change on `state.<key>` only if the value differs."""
+def _parse(raw: str, what: str) -> Json:
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as err:
+        raise BusError(f"{what} is not JSON: {raw!r}") from err
+
+
+def set_state(publisher: str, key: str, patch: str) -> bool:
+    """Apply a JSON Merge Patch under compare-and-set; publish the whole value only on change.
+
+    A stale write re-reads and re-applies the patch, so concurrent updates to different fields
+    both land (model-0007 invariant 2).
+    """
+    change = _parse(patch, "patch")
 
     async def go(bus: NatsBus) -> bool:
         while True:
             current, revision = await bus.state_get(key)
-            if not state_changed(current, value.encode()):
+            before = None if current is None else _parse(current.decode(), f"stored {key!r}")
+            new = canonical_json(merge_patch(before, change)).encode()
+            if not state_changed(current, new):
                 return False
-            if await bus.state_put(key, value.encode(), revision):
-                await bus.publish(_envelope(f"state.{key}", publisher, value))
+            if await bus.state_put(key, new, revision):
+                await bus.publish(_envelope(f"state.{key}", publisher, new.decode()))
                 return True
 
     return _run(go)

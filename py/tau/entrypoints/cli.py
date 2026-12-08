@@ -27,9 +27,11 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
     )
     bus_watch.add_argument("--timeout", type=float, default=600.0)
     bus_sub.add_parser("get", help="Print a tracked value").add_argument("key")
-    set_parser = bus_sub.add_parser("set", help="Set a tracked value; publishes only on change")
+    set_parser = bus_sub.add_parser(
+        "set", help="Apply a JSON Merge Patch to a tracked value; publishes only on change"
+    )
     set_parser.add_argument("key")
-    set_parser.add_argument("value")
+    set_parser.add_argument("value", metavar="patch")
 
 
 def build_parser() -> argparse.ArgumentParser:

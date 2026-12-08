@@ -95,3 +95,24 @@ def subject_matches(pattern: str, subject: str) -> bool:
         if i >= len(sub) or (part not in ("*", sub[i])):
             return False
     return len(pat) == len(sub)
+
+
+type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
+
+
+def merge_patch(target: Json, patch: Json) -> Json:
+    """Apply a JSON Merge Patch (RFC 7396): objects merge, null removes, other values replace."""
+    if not isinstance(patch, dict):
+        return patch
+    result: dict[str, Json] = dict(target) if isinstance(target, dict) else {}
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        else:
+            result[key] = merge_patch(result.get(key), value)
+    return result
+
+
+def canonical_json(value: Json) -> str:
+    """The one stored form of a value: sorted keys, no spaces, so equal values compare equal."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

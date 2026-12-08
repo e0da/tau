@@ -59,13 +59,24 @@ Feature: The Bus
   Scenario: State changes are published only when the value changes
     Given endpoint "alpha" has joined with label "builder"
     And "builder" subscribes to "state.pr.70"
-    When "builder" sets "pr.70" to "open"
-    And "builder" sets "pr.70" to "open"
-    And "builder" sets "pr.70" to "merged"
-    Then "builder" drains "open" then "merged"
-    And getting "pr.70" yields "merged"
+    When "builder" updates "pr.70" with '{"status":"open"}'
+    And "builder" updates "pr.70" with '{"status":"open"}'
+    And "builder" updates "pr.70" with '{"status":"merged"}'
+    Then "builder" drains '{"status":"open"}' then '{"status":"merged"}'
+    And getting "pr.70" yields '{"status":"merged"}'
 
-  Scenario: A stale state write is retried, not lost
+  Scenario: Updates to different fields from the same revision both land
     Given endpoint "alpha" has joined with label "builder"
-    When two writers set "counter" from the same revision
-    Then both writes are reflected in the history of "counter"
+    When "builder" updates "pr.71" with '{"review":"pass"}' while another writer updates it with '{"ci":"green"}'
+    Then getting "pr.71" yields '{"ci":"green","review":"pass"}'
+
+  Scenario: A null in an update removes that field
+    Given endpoint "alpha" has joined with label "builder"
+    When "builder" updates "pr.72" with '{"review":"pass","ci":"green"}'
+    And "builder" updates "pr.72" with '{"ci":null}'
+    Then getting "pr.72" yields '{"review":"pass"}'
+
+  Scenario: Two subscribes at once both hold
+    Given endpoint "alpha" has joined with label "builder"
+    When "builder" subscribes to "room.a" while it also subscribes to "room.b"
+    Then the subscriptions of "builder" include "room.a" and "room.b"

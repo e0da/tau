@@ -9,7 +9,9 @@ import pytest
 from tau.domain.bus import (
     MAX_HOPS,
     Envelope,
+    canonical_json,
     direct_topic,
+    merge_patch,
     parse_endpoint,
     reply_hops,
     state_changed,
@@ -70,3 +72,26 @@ def test_subjects_match_like_nats() -> None:
     assert not subject_matches("bus.room.*", "bus.room.tau.x")
     assert not subject_matches("bus.room.tau", "bus.room")
     assert not subject_matches("bus.>", "bus")
+
+
+def test_a_merge_patch_follows_rfc_7396() -> None:
+    # Cases from RFC 7396 appendix A.
+    assert merge_patch({"a": "b"}, {"a": "c"}) == {"a": "c"}
+    assert merge_patch({"a": "b"}, {"b": "c"}) == {"a": "b", "b": "c"}
+    assert merge_patch({"a": "b"}, {"a": None}) == {}
+    assert merge_patch({"a": "b", "b": "c"}, {"a": None}) == {"b": "c"}
+    assert merge_patch({"a": ["b"]}, {"a": "c"}) == {"a": "c"}
+    assert merge_patch({"a": "c"}, {"a": ["b"]}) == {"a": ["b"]}
+    assert merge_patch({"a": {"b": "c"}}, {"a": {"b": "d", "c": None}}) == {"a": {"b": "d"}}
+    assert merge_patch({"a": [{"b": "c"}]}, {"a": [1]}) == {"a": [1]}
+    assert merge_patch(["a", "b"], ["c", "d"]) == ["c", "d"]
+    assert merge_patch({"a": "b"}, ["c"]) == ["c"]
+    assert merge_patch({"a": "foo"}, None) is None
+    assert merge_patch({"a": "foo"}, "bar") == "bar"
+    assert merge_patch({"e": None}, {"a": 1}) == {"e": None, "a": 1}
+    assert merge_patch([1, 2], {"a": "b", "c": None}) == {"a": "b"}
+    assert merge_patch({}, {"a": {"bb": {"ccc": None}}}) == {"a": {"bb": {}}}
+
+
+def test_canonical_json_sorts_keys_without_spaces() -> None:
+    assert canonical_json({"b": 1, "a": [True, None, "é"]}) == '{"a":[true,null,"é"],"b":1}'
