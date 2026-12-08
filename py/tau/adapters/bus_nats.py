@@ -44,9 +44,11 @@ from tau.domain.bus import Envelope, subject_matches
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
-DEFAULT_MAX_DELIVER = 5
 PREFIX = "bus."
+DLQ_PREFIX = "dlq."
 SEEN_TTL_S = 30 * 24 * 3600
+_SEEN_CLAIMED = b"claimed"
+_SEEN_ACKED = b"acked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +115,6 @@ class NatsBus:
             ack_policy=AckPolicy.EXPLICIT,
             deliver_policy=DeliverPolicy.NEW,
             ack_wait=ack_wait,
-            max_deliver=DEFAULT_MAX_DELIVER,
         )
         await self._hub.add_consumer(HUB_STREAM, config)
 
@@ -139,9 +140,9 @@ class NatsBus:
         )
 
     async def waiting(self, member: str) -> int:
-        """Count messages immediately ready to fetch (excludes in-flight ack-pending)."""
+        """Count messages ready to fetch or in-flight awaiting redelivery (B2)."""
         return sum(
-            info.num_pending or 0
+            (info.num_pending or 0) + (info.num_ack_pending or 0)
             for info in await self._consumers()
             if info.name.startswith(f"{member}_")
         )
@@ -196,7 +197,8 @@ class NatsBus:
         try:
             return Envelope.decode(msg.data)
         except (ValueError, KeyError, TypeError):
-            await self._leaf.publish(f"{PREFIX}deadletter.{member}", msg.data)
+            # Publish outside `bus.>` so a `>` subscriber never re-ingests dead letters.
+            await self._nc.publish(f"{DLQ_PREFIX}{member}", msg.data)
             await msg.term()
             return None
 
@@ -206,11 +208,11 @@ class NatsBus:
         member: str,
         decoded: list[tuple[Msg, Envelope]],
     ) -> tuple[list[tuple[Msg, Envelope]], list[Msg]]:
-        """Atomically claim each message id in `bus_seen` before delivering (model-0007 inv. 1)."""
+        """Claim each id in `bus_seen` before delivery; redeliveries recover crashed claims."""
         claimed: list[tuple[Msg, Envelope]] = []
         duplicates: list[Msg] = []
         for msg, env in decoded:
-            if await self._take_once(seen, member, env):
+            if await self._take_once(seen, member, env, msg):
                 claimed.append((msg, env))
             else:
                 duplicates.append(msg)
@@ -242,7 +244,8 @@ class NatsBus:
             except BaseException:
                 await self._rollback_claimed(seen, member, claimed)
                 raise
-        for msg, _ in claimed:
+        for msg, env in claimed:
+            await seen.put(f"{member}.{env.id}", _SEEN_ACKED)
             await msg.ack()
 
     async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
@@ -264,12 +267,19 @@ class NatsBus:
             return []  # the consumer is empty
 
     @staticmethod
-    async def _take_once(seen: KeyValue, member: str, env: Envelope) -> bool:
-        """Record the id as taken; False if it was taken before (model-0007 invariant 1)."""
+    async def _take_once(seen: KeyValue, member: str, env: Envelope, msg: Msg) -> bool:
+        """Claim id; allow redelivery (`num_delivered > 1`) if a prior claim crashed before ack."""
+        key = f"{member}.{env.id}"
         try:
-            await seen.create(f"{member}.{env.id}", b"1")
+            await seen.create(key, _SEEN_CLAIMED)
         except KeyWrongLastSequenceError:
-            return False  # a redelivery, or a delivery through another of its topics
+            if msg.metadata.num_delivered <= 1:
+                return False
+            with suppress(KeyNotFoundError):
+                if (await seen.get(key)).value == _SEEN_ACKED:
+                    return False
+            await seen.put(key, _SEEN_CLAIMED)
+            return True
         return True
 
     async def claim_label(self, label: str, member: str) -> str | None:

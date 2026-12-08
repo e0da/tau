@@ -6,6 +6,7 @@ import asyncio
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime
@@ -102,14 +103,14 @@ async def _gte(coro: Awaitable[int], n: int) -> bool:
 
 
 def test_b1_poison_message_is_deadlettered_and_never_jams_inbox(leaf: str) -> None:
-    """Finding #2: corrupt payload is dead-lettered + termed; 5 drain rounds stay clean."""
+    """Finding #2: corrupt payload is dead-lettered outside bus.> + termed; no DLQ loop or nak."""
     del leaf
     member = str(TypeID("member"))
     topic = "room.poison"
 
-    async def scenario() -> tuple[tuple[Envelope, ...], int]:
+    async def scenario() -> tuple[tuple[Envelope, ...], int, int, int]:
         async with connect(bus.settings()) as nb:
-            await nb.subscribe(member, topic)
+            await nb.subscribe(member, ">", ack_wait=0.3)
             good = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "valid")
             await nb.publish(good)
             await nb._leaf.publish(f"{PREFIX}{topic}", b"not-json")  # pyright: ignore[reportPrivateUsage]
@@ -117,11 +118,44 @@ def test_b1_poison_message_is_deadlettered_and_never_jams_inbox(leaf: str) -> No
             taken = await nb.fetch(member, timeout=0.2)
             for _ in range(5):
                 assert await nb.fetch(member, timeout=0.1) == ()
-            return taken, await nb.waiting(member)
+            stream_msgs = (await nb._hub.stream_info(HUB_STREAM)).state.messages  # pyright: ignore[reportPrivateUsage]
+            return taken, await nb.waiting(member), await nb.ack_pending(member), stream_msgs
 
-    taken, remaining = asyncio.run(scenario())
+    taken, remaining, in_flight, stream_msgs = asyncio.run(scenario())
     assert [e.body for e in taken] == ["valid"]
     assert remaining == 0
+    assert in_flight == 0
+    assert stream_msgs == 2
+
+
+def test_b1_crash_after_claim_os_exit_recovers_message(leaf: str) -> None:
+    """PR 86 re-check: subprocess os._exit inside on_messages must not lose the message."""
+    member = str(TypeID("member"))
+    topic = "room.crash"
+
+    async def setup() -> None:
+        async with connect(bus.settings()) as nb:
+            await nb.subscribe(member, topic, ack_wait=0.5)
+            msg = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "survive")
+            await nb.publish(msg)
+            await _wait_until(lambda: _gte(nb.waiting(member), 1))
+
+    asyncio.run(setup())
+    child_code = (
+        "import os\n"
+        "from tau.adapters import env\n"
+        "from tau.app import bus\n"
+        f"with env.scope({{'TAU_BUS_URL': {leaf!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
+        f"    bus.drain({member!r}, wait_s=0.3, on_messages=lambda _m: os._exit(9))\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", child_code], check=False)
+    assert proc.returncode == 9
+
+    recovered: tuple[Envelope, ...] = ()
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline and not recovered:
+        recovered = bus.drain(member, wait_s=0.2)
+    assert [e.body for e in recovered] == ["survive"]
 
 
 def test_b1_caller_failure_preserves_message_for_redelivery(leaf: str) -> None:
@@ -173,6 +207,6 @@ def test_b2_ack_pending_reported_separately_and_redelivered_after_ack_wait(leaf:
             return waiting_now, in_flight, redelivered
 
     waiting_now, in_flight, redelivered = asyncio.run(scenario())
-    assert waiting_now == 0
+    assert waiting_now == 1
     assert in_flight == 1
     assert [e.body for e in redelivered] == ["stuck"]
