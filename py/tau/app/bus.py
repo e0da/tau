@@ -124,9 +124,14 @@ def send(publisher: str, target: str, body: str) -> Envelope:
     return _run(go)
 
 
-def drain(member: str, *, wait_s: float = 0.5) -> tuple[Envelope, ...]:
+def drain(
+    member: str,
+    *,
+    wait_s: float = 0.5,
+    on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
+) -> tuple[Envelope, ...]:
     """Take every message delivered to the member, each at most once (model-0007)."""
-    return _run(lambda bus: bus.fetch(member, timeout=max(wait_s, 0.1)))
+    return _run(lambda bus: bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages))
 
 
 def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
