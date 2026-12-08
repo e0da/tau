@@ -65,6 +65,13 @@ Feature: The Bus
     Then "builder" drains '{"status":"open"}' then '{"status":"merged"}'
     And getting "pr.70" yields '{"status":"merged"}'
 
+  Scenario: A late subscriber gets the current value at once, on its state topic
+    Given member "alpha" has joined with label "builder"
+    And member "beta" has joined with label "reviewer"
+    And "builder" has updated "pr.71" with '{"status":"open"}' a while ago
+    When "reviewer" subscribes to "state.pr.71"
+    Then "reviewer" drains '{"status":"open"}' on "state.pr.71"
+
   Scenario: Updates to different fields from the same revision both land
     Given member "alpha" has joined with label "builder"
     When "builder" updates "pr.71" with '{"review":"pass"}' while another writer updates it with '{"ci":"green"}'

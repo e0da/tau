@@ -101,13 +101,16 @@ class NatsBus:
     async def _consumers(self) -> list[ConsumerInfo]:
         return list(await self._hub.consumers_info(HUB_STREAM))
 
-    async def subscribe(self, member: str, topic: str) -> None:
-        """Create the topic's consumer: one atomic operation, idempotent (model-0007 inv. 3)."""
+    async def subscribe(self, member: str, topic: str, *, replay_last: bool = False) -> None:
+        """Create the topic's consumer: one atomic operation, idempotent (model-0007 inv. 3).
+
+        With `replay_last`, it starts at the last message on each matching subject, then new ones.
+        """
         config = ConsumerConfig(
             durable_name=self._consumer(member, topic),
             filter_subject=f"{PREFIX}{topic}",
             ack_policy=AckPolicy.EXPLICIT,
-            deliver_policy=DeliverPolicy.NEW,
+            deliver_policy=DeliverPolicy.LAST_PER_SUBJECT if replay_last else DeliverPolicy.NEW,
         )
         await self._hub.add_consumer(HUB_STREAM, config)
 

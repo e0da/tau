@@ -33,7 +33,7 @@ evidence:
 ## Tracked state
 
 - `tau bus set <key> <patch>` applies a JSON Merge Patch (RFC 7396) to the key's current value: an object patch sets the fields it names and removes those set to `null`; any other patch replaces the value. It compare-and-sets on the revision it read, and a stale revision re-reads and re-applies the patch, so updates to different fields never overwrite each other (model-0007 invariant 2). Values are stored as canonical JSON (sorted keys, no spaces). It publishes the whole new value on `state.<key>` only if the value changed.
-- `tau bus get <key>` prints the current value; `tau bus subscribe state.<key>` delivers the current value at once, then each change.
+- `tau bus get <key>` prints the current value; `tau bus subscribe state.<key>` delivers the current value at once, then each change: the subscription starts at the last message on its topic (JetStream's last-per-subject delivery), so the current value arrives once, on `state.<key>`, never as a second copy.
 
 Triggers (a command run per message, with a hop limit) are specified in a later layer.
 

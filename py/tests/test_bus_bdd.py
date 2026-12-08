@@ -130,7 +130,11 @@ def _both_subscribe(world: World, a: str, b: str, topic: str) -> None:
         bus.subscribe(world.ep(who), topic)
 
 
-@given(parsers.parse('"{who}" subscribes to "{topic}"'))
+_SUBSCRIBES = parsers.re(r'^"(?P<who>[^"]+)" subscribes to "(?P<topic>[^"]+)"$')
+
+
+@given(_SUBSCRIBES)
+@when(_SUBSCRIBES)
 def _subscribes(world: World, who: str, topic: str) -> None:
     bus.subscribe(world.ep(who), topic)
 
@@ -169,6 +173,16 @@ def _watches(world: World, who: str, seconds: int) -> None:
 @when(parsers.parse('"{who}" leaves'))
 def _leaves(world: World, who: str) -> None:
     bus.leave(world.ep(who))
+
+
+@given(
+    parsers.re(
+        r"^\"(?P<who>[^\"]+)\" has updated \"(?P<key>[^\"]+)\" with '(?P<patch>[^']+)' a while ago$"
+    )
+)
+def _updated_earlier(world: World, who: str, key: str, patch: str) -> None:
+    bus.set_state(world.ep(who), key, patch)
+    time.sleep(1)  # the change has reached the hub before anyone else subscribes
 
 
 @when(parsers.re(r"^\"(?P<who>[^\"]+)\" updates \"(?P<key>[^\"]+)\" with '(?P<patch>[^']+)'$"))
@@ -251,6 +265,12 @@ def _drains(world: World, who: str, body: str) -> None:
 @then(parsers.re(r"^\"(?P<who>[^\"]+)\" drains '(?P<first>[^']+)' then '(?P<second>[^']+)'$"))
 def _drains_two(world: World, who: str, first: str, second: str) -> None:
     assert _drained(world, who) == [first, second]
+
+
+@then(parsers.re(r"^\"(?P<who>[^\"]+)\" drains '(?P<body>[^']+)' on \"(?P<topic>[^\"]+)\"$"))
+def _drains_on(world: World, who: str, body: str, topic: str) -> None:
+    time.sleep(0.5)  # sourcing from leaf to hub is asynchronous
+    assert [(e.topic, e.body) for e in bus.drain(world.ep(who), wait_s=2)] == [(topic, body)]
 
 
 @then(parsers.parse('draining "{who}" again yields nothing'))

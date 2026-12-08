@@ -80,11 +80,8 @@ def leave(member: str) -> None:
 
 def subscribe(member: str, topic: str) -> None:
     async def go(bus: NatsBus) -> None:
-        await bus.subscribe(member, topic)
-        if topic.startswith("state."):  # a late subscriber gets the current value at once
-            value, _ = await bus.state_get(topic.removeprefix("state."))
-            if value is not None:
-                await bus.publish(_envelope(f"member.{member}", member, value.decode()))
+        # a state subscriber gets each key's current value first, then every change
+        await bus.subscribe(member, topic, replay_last=topic.startswith("state."))
 
     _run(go)
 
