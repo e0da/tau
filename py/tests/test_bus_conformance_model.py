@@ -7,6 +7,7 @@ import contextlib
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Coroutine, Iterator
@@ -176,6 +177,30 @@ class RealBusConformance(RuleBasedStateMachine):
 
         self._run(go)
 
+    @rule()
+    def crash_after_claim(self) -> None:
+        if not self.patterns:
+            return
+        child_code = (
+            "import os\n"
+            "from tau.adapters import env\n"
+            "from tau.app import bus\n"
+            f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
+            f"    bus.drain({self.member!r}, wait_s=0.15, on_messages=lambda _m: os._exit(9))\n"
+        )
+        subprocess.run([sys.executable, "-c", child_code], check=False)
+
+    @rule()
+    def watch_check(self) -> None:
+        if not self.patterns:
+            return
+
+        async def go() -> int:
+            async with connect(self.cluster.settings) as nb:
+                return await nb.waiting(self.member)
+
+        assert self._run(go) >= 0
+
     @invariant()
     def at_most_once_per_member(self) -> None:
         assert not self.duplicates, f"duplicate deliveries: {self.duplicates}"
@@ -213,6 +238,6 @@ class RealBusConformance(RuleBasedStateMachine):
 
 
 RealBusConformance.TestCase.settings = settings(
-    max_examples=12, stateful_step_count=10, deadline=None
+    max_examples=12, stateful_step_count=10, derandomize=True, deadline=None
 )
 TestRealBusConformance = RealBusConformance.TestCase
