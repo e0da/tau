@@ -26,6 +26,7 @@
 | `retro-0006-semantic-config-and-async-policy` | `retro` | `active` | [Semantic Typed Config Surface, Async Policy, and Hermetic Test Gates Retrospective](retros/0006-semantic-config-and-async-policy-retro.md) | `adr-0003`, `model-0004-config-precedence`, `spec-config-surface`, `workflow-pr-review`, `workflow-worktrees` |
 | `retro-0007-api-and-entrypoints` | `retro` | `active` | [Resource-Oriented API & Declarative Entrypoints Retrospective](retros/0007-api-and-entrypoints-retro.md) | `adr-0003`, `standard-api-and-entrypoints`, `workflow-model-to-ship` |
 | `retro-0009-review-reads-and-polling` | `retro` | `active` | [Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync](retros/0009-review-reads-and-polling-retro.md) | `workflow-pr-review`, `workflow-git-and-github` |
+| `retro-0010-agent-first-slicing` | `retro` | `active` | [Design-First Slicing, Stacks Merged as Units, and Questions Checked Against What Is Settled](retros/0010-agent-first-slicing-retro.md) | `workflow-git-and-github`, `workflow-model-to-ship` |
 | `spec-agent-mail` | `spec` | `active` | [Agent Mail Mailbox and Listener Specification](specs/agent-mail.md) | `adr-0003`, `model-0006-agent-mail` |
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
