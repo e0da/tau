@@ -91,6 +91,7 @@ type = "forbidden"
 source_modules = ["tau.app"]
 forbidden_modules = ["tau.adapters"]
 ignore_imports = [
+    "tau.app.gate -> tau.adapters.gate_lock",
     "tau.app.mutation -> tau.adapters.mutation_runner",
     "tau.app.pr -> tau.adapters.gh_pr",
     "tau.app.pr -> tau.adapters.git_review",
