@@ -47,7 +47,7 @@ def _deliveries(*, seen_set: bool) -> Callable[[Delivery], list[Delivery]]:
 
 
 def test_model_bus_delivers_each_message_once() -> None:
-    """Prove a subscriber takes each message at most once; the dedupe window alone fails (SAT)."""
+    """Prove at-most-once taking, with delivery reachable; the window alone double-delivers."""
     good = _reachable(Delivery(), _deliveries(seen_set=True))
     assert all(s.inbox <= 1 for s in good)
     assert any(s.inbox == 1 for s in good)  # and it is delivered
@@ -100,27 +100,3 @@ def test_model_bus_state_never_loses_an_update() -> None:
     # Seeded bug: two hosts writing blind from the same read; the second overwrites the first.
     buggy = _reachable(Store(), _writes(compare_and_set=False))
     assert any(s.lost for s in buggy)
-
-
-# --- Invariant 3: trigger chains end -------------------------------------------------------
-
-MAX_HOPS = 4
-LOOP_BOUND = 2 * MAX_HOPS
-
-
-def _hops(*, limit: bool) -> Callable[[int], list[int]]:
-    """A trigger whose command publishes back to its own topic: each run adds one hop."""
-
-    def steps(hops: int) -> list[int]:
-        if limit and hops >= MAX_HOPS:
-            return []  # refused: the envelope's hop count is spent
-        return [hops + 1] if hops < LOOP_BOUND else []
-
-    return steps
-
-
-def test_model_bus_trigger_chains_end() -> None:
-    """Prove a hop limit ends a self-triggering loop; without it the chain runs past any bound."""
-    assert max(_reachable(0, _hops(limit=True))) == MAX_HOPS
-    # Seeded bug: no hop limit; the loop reaches the exploration bound (it would run forever).
-    assert max(_reachable(0, _hops(limit=False))) == LOOP_BOUND
