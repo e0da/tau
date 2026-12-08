@@ -1,4 +1,4 @@
-"""Red-first reliability tests for B1 (ack-after-delivery / bad payload) and B2 (ack-pending)."""
+"""Red-first reliability tests for B1 (at-most-once, dead-letter, ack-after-delivery) and B2."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -38,6 +38,15 @@ def _serve(conf: Path, port: int) -> subprocess.Popen[bytes]:
     raise RuntimeError(f"nats-server on {port} did not start")
 
 
+async def _wait_until(pred: Callable[[], Awaitable[bool]], *, timeout_s: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if await pred():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"condition not met within {timeout_s}s")
+
+
 @pytest.fixture
 def leaf(tmp_path: Path) -> Iterator[str]:
     """A throwaway hub and leaf on localhost."""
@@ -65,31 +74,58 @@ def leaf(tmp_path: Path) -> Iterator[str]:
             proc.wait(timeout=10)
 
 
-def test_b1_bad_payload_is_naked_and_does_not_lose_valid_messages(leaf: str) -> None:
-    """B1: a corrupt message is nak'd (never acked) and valid messages still reach the caller."""
+def test_b1_concurrent_fetches_on_overlapping_topics_deliver_at_most_once(leaf: str) -> None:
+    """Finding #1: two concurrent fetches on room.c and room.* deliver the message once total."""
     del leaf
     member = str(TypeID("member"))
-    topic = "room.b1"
+
+    async def scenario() -> list[tuple[Envelope, ...]]:
+        async with connect(bus.settings()) as nb1, connect(bus.settings()) as nb2:
+            await nb1.subscribe(member, "room.c")
+            await nb1.subscribe(member, "room.*")
+            msg = Envelope(new_message_id(), "room.c", member, datetime.now(tz=UTC), 0, "once")
+            await nb1.publish(msg)
+            await _wait_until(lambda: _gte(nb1.waiting(member), 2))
+            r1, r2 = await asyncio.gather(
+                nb1.fetch(member, timeout=0.3),
+                nb2.fetch(member, timeout=0.3),
+            )
+            return [r1, r2]
+
+    r1, r2 = asyncio.run(scenario())
+    delivered = [*r1, *r2]
+    assert [e.body for e in delivered] == ["once"]
+
+
+async def _gte(coro: Awaitable[int], n: int) -> bool:
+    return (await coro) >= n
+
+
+def test_b1_poison_message_is_deadlettered_and_never_jams_inbox(leaf: str) -> None:
+    """Finding #2: corrupt payload is dead-lettered + termed; 5 drain rounds stay clean."""
+    del leaf
+    member = str(TypeID("member"))
+    topic = "room.poison"
 
     async def scenario() -> tuple[tuple[Envelope, ...], int]:
         async with connect(bus.settings()) as nb:
             await nb.subscribe(member, topic)
             good = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "valid")
             await nb.publish(good)
-            # Publish a corrupt payload directly to the leaf stream.
-            await nb._leaf.publish(f"{PREFIX}{topic}", b"not-json")  # type: ignore[attr-defined]
-            await asyncio.sleep(0.3)
+            await nb._leaf.publish(f"{PREFIX}{topic}", b"not-json")  # pyright: ignore[reportPrivateUsage]
+            await _wait_until(lambda: _gte(nb.waiting(member), 2))
             taken = await nb.fetch(member, timeout=0.2)
-            remaining = await nb.waiting(member)
-            return taken, remaining
+            for _ in range(5):
+                assert await nb.fetch(member, timeout=0.1) == ()
+            return taken, await nb.waiting(member)
 
     taken, remaining = asyncio.run(scenario())
     assert [e.body for e in taken] == ["valid"]
-    assert remaining >= 1  # corrupt message was nak'd, never silently acked
+    assert remaining == 0
 
 
-def test_b1_caller_failure_does_not_mark_seen_or_ack_messages(leaf: str) -> None:
-    """B1: if the caller fails while receiving, messages are nak'd and redelivered intact."""
+def test_b1_caller_failure_preserves_message_for_redelivery(leaf: str) -> None:
+    """Finding #3: if on_messages raises, seen is purged, msg is nak'd, and next drain gets it."""
     del leaf
     member = str(TypeID("member"))
     topic = "room.b1fail"
@@ -102,7 +138,7 @@ def test_b1_caller_failure_does_not_mark_seen_or_ack_messages(leaf: str) -> None
             await nb.subscribe(member, topic)
             env1 = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "keep-me")
             await nb.publish(env1)
-            await asyncio.sleep(0.3)
+            await _wait_until(lambda: _gte(nb.waiting(member), 1))
             with pytest.raises(RuntimeError, match="caller crashed"):
                 await nb.fetch(member, timeout=0.2, on_messages=boom)
             return await nb.fetch(member, timeout=0.5)
@@ -111,31 +147,32 @@ def test_b1_caller_failure_does_not_mark_seen_or_ack_messages(leaf: str) -> None
     assert [e.body for e in recovered] == ["keep-me"]
 
 
-def test_b2_ack_pending_is_counted_and_redelivered_after_ack_wait(leaf: str) -> None:
-    """B2: a taken-but-unacked message stays visible to waiting() and redelivers after ack_wait."""
+def test_b2_ack_pending_reported_separately_and_redelivered_after_ack_wait(leaf: str) -> None:
+    """Finding #4 / B2: in-flight msg is in ack_pending and redelivers after ack_wait."""
     del leaf
     member = str(TypeID("member"))
     topic = "room.b2"
 
-    async def scenario() -> tuple[int, tuple[Envelope, ...]]:
+    async def scenario() -> tuple[int, int, tuple[Envelope, ...]]:
         async with connect(bus.settings()) as nb:
             await nb.subscribe(member, topic, ack_wait=0.5)
             env1 = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "stuck")
             await nb.publish(env1)
-            await asyncio.sleep(0.3)
-            # Pull without acking (simulates a crashed reader leaving message in num_ack_pending).
+            await _wait_until(lambda: _gte(nb.waiting(member), 1))
             consumer = nb._consumer(member, topic)  # pyright: ignore[reportPrivateUsage]
             sub = await nb._hub.pull_subscribe_bind(consumer, HUB_STREAM)  # pyright: ignore[reportPrivateUsage]
             msgs = await sub.fetch(batch=1, timeout=1.0)
             assert len(msgs) == 1
             await sub.unsubscribe()
-            # While unacked, waiting() must still report it (> 0).
-            while_unacked = await nb.waiting(member)
-            # After ack_wait expires, fetch() must see and redeliver it.
-            await asyncio.sleep(0.7)
-            redelivered = await nb.fetch(member, timeout=0.5)
-            return while_unacked, redelivered
+            waiting_now = await nb.waiting(member)
+            in_flight = await nb.ack_pending(member)
+            redelivered: tuple[Envelope, ...] = ()
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and not redelivered:
+                redelivered = await nb.fetch(member, timeout=0.2)
+            return waiting_now, in_flight, redelivered
 
-    while_unacked, redelivered = asyncio.run(scenario())
-    assert while_unacked >= 1
+    waiting_now, in_flight, redelivered = asyncio.run(scenario())
+    assert waiting_now == 0
+    assert in_flight == 1
     assert [e.body for e in redelivered] == ["stuck"]

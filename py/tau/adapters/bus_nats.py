@@ -43,6 +43,8 @@ from nats.js.kv import KeyValue
 from tau.domain.bus import Envelope, subject_matches
 
 HUB_STREAM = "BUS"
+DEFAULT_ACK_WAIT_S = 5.0
+DEFAULT_MAX_DELIVER = 5
 PREFIX = "bus."
 SEEN_TTL_S = 30 * 24 * 3600
 
@@ -101,7 +103,9 @@ class NatsBus:
     async def _consumers(self) -> list[ConsumerInfo]:
         return list(await self._hub.consumers_info(HUB_STREAM))
 
-    async def subscribe(self, member: str, topic: str, *, ack_wait: float | None = None) -> None:
+    async def subscribe(
+        self, member: str, topic: str, *, ack_wait: float = DEFAULT_ACK_WAIT_S
+    ) -> None:
         """Create the topic's consumer: one atomic operation, idempotent (model-0007 inv. 3)."""
         config = ConsumerConfig(
             durable_name=self._consumer(member, topic),
@@ -109,6 +113,7 @@ class NatsBus:
             ack_policy=AckPolicy.EXPLICIT,
             deliver_policy=DeliverPolicy.NEW,
             ack_wait=ack_wait,
+            max_deliver=DEFAULT_MAX_DELIVER,
         )
         await self._hub.add_consumer(HUB_STREAM, config)
 
@@ -133,13 +138,18 @@ class NatsBus:
             )
         )
 
-    @staticmethod
-    def _pending_count(info: ConsumerInfo) -> int:
-        return (info.num_pending or 0) + (info.num_ack_pending or 0)
-
     async def waiting(self, member: str) -> int:
+        """Count messages immediately ready to fetch (excludes in-flight ack-pending)."""
         return sum(
-            self._pending_count(info)
+            info.num_pending or 0
+            for info in await self._consumers()
+            if info.name.startswith(f"{member}_")
+        )
+
+    async def ack_pending(self, member: str) -> int:
+        """Count messages currently in-flight (taken but not yet acked)."""
+        return sum(
+            info.num_ack_pending or 0
             for info in await self._consumers()
             if info.name.startswith(f"{member}_")
         )
@@ -153,86 +163,86 @@ class NatsBus:
     ) -> tuple[Envelope, ...]:
         """Take every pending message once, across the member's consumers, oldest first.
 
-        Undecodable payloads are nak'd (never acked). Messages are marked seen and acked
-        only after all messages are decoded and `on_messages` (if given) succeeds.
+        Undecodable payloads are dead-lettered and termed (never jamming the inbox).
+        Ownership is claimed atomically in `bus_seen` before delivery; if `on_messages`
+        raises, claimed keys are purged and messages are nak'd so nothing is lost.
         """
         seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
         pending = [
             info.name
             for info in await self._consumers()
-            if info.name.startswith(f"{member}_") and self._pending_count(info)
+            if info.name.startswith(f"{member}_")
+            and ((info.num_pending or 0) + (info.num_ack_pending or 0)) > 0
         ]  # an empty consumer would only cost a fetch timeout
-        decoded = await self._pull_and_decode(pending, timeout)
-        unseen, duplicates = await self._partition_seen(seen, member, decoded)
-        envelopes = tuple(env for _, env in unseen)
-        await self._deliver_and_commit(seen, member, unseen, duplicates, envelopes, on_messages)
+        decoded = await self._pull_and_decode(member, pending, timeout)
+        claimed, duplicates = await self._claim_once(seen, member, decoded)
+        envelopes = tuple(env for _, env in claimed)
+        await self._deliver_and_commit(seen, member, claimed, duplicates, envelopes, on_messages)
         return envelopes
 
     async def _pull_and_decode(
-        self, consumers: list[str], timeout: float
+        self, member: str, consumers: list[str], timeout: float
     ) -> list[tuple[Msg, Envelope]]:
         decoded: list[tuple[Msg, Envelope]] = []
         for consumer in consumers:
             for msg in await self._read_all(consumer, timeout):
-                env = await self._decode_or_nak(msg)
+                env = await self._decode_or_deadletter(member, msg)
                 if env is not None:
                     decoded.append((msg, env))
         decoded.sort(key=lambda pair: pair[1].id)
         return decoded
 
-    @staticmethod
-    async def _decode_or_nak(msg: Msg) -> Envelope | None:
+    async def _decode_or_deadletter(self, member: str, msg: Msg) -> Envelope | None:
         try:
             return Envelope.decode(msg.data)
-        except (ValueError, KeyError):
-            await msg.nak()
+        except (ValueError, KeyError, TypeError):
+            await self._leaf.publish(f"{PREFIX}deadletter.{member}", msg.data)
+            await msg.term()
             return None
 
-    async def _partition_seen(
+    async def _claim_once(
         self,
         seen: KeyValue,
         member: str,
         decoded: list[tuple[Msg, Envelope]],
     ) -> tuple[list[tuple[Msg, Envelope]], list[Msg]]:
-        unseen: list[tuple[Msg, Envelope]] = []
+        """Atomically claim each message id in `bus_seen` before delivering (model-0007 inv. 1)."""
+        claimed: list[tuple[Msg, Envelope]] = []
         duplicates: list[Msg] = []
-        batch_ids: set[str] = set()
         for msg, env in decoded:
-            if env.id in batch_ids or await self._is_seen(seen, member, env.id):
-                duplicates.append(msg)
+            if await self._take_once(seen, member, env):
+                claimed.append((msg, env))
             else:
-                batch_ids.add(env.id)
-                unseen.append((msg, env))
-        return unseen, duplicates
+                duplicates.append(msg)
+        return claimed, duplicates
 
     @staticmethod
-    async def _is_seen(seen: KeyValue, member: str, msg_id: str) -> bool:
-        try:
-            await seen.get(f"{member}.{msg_id}")
-        except KeyNotFoundError:
-            return False
-        return True
+    async def _rollback_claimed(
+        seen: KeyValue, member: str, claimed: list[tuple[Msg, Envelope]]
+    ) -> None:
+        for msg, env in claimed:
+            with suppress(KeyNotFoundError):
+                await seen.purge(f"{member}.{env.id}")
+            await msg.nak()
 
     async def _deliver_and_commit(
         self,
         seen: KeyValue,
         member: str,
-        unseen: list[tuple[Msg, Envelope]],
+        claimed: list[tuple[Msg, Envelope]],
         duplicates: list[Msg],
         envelopes: tuple[Envelope, ...],
         on_messages: Callable[[tuple[Envelope, ...]], None] | None,
     ) -> None:
-        if on_messages is not None:
+        for msg in duplicates:
+            await msg.ack()
+        if on_messages is not None and envelopes:
             try:
                 on_messages(envelopes)
             except BaseException:
-                for msg, _ in unseen:
-                    await msg.nak()
+                await self._rollback_claimed(seen, member, claimed)
                 raise
-        for msg, env in unseen:
-            await self._take_once(seen, member, env)
-            await msg.ack()
-        for msg in duplicates:
+        for msg, _ in claimed:
             await msg.ack()
 
     async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
