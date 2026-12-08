@@ -26,7 +26,7 @@ depends_on:
 
 ## Queued Follow-Ups
 
-Options for the user to pick; none is built.
+The user picked both evals (options 2 and 4). Neither is built: tau has no agent-eval harness yet.
 
 1. **Unasked scope, rule:** add a Hard Guardrail to `AGENTS.md`: every proposal, section or edit serves the user's ask; anything beyond it is one line offering it, never a design. Weakest gate.
 2. **Unasked scope, eval:** an agent eval where the user asks a narrow question about a design; it fails if the answer proposes components the question didn't name.
