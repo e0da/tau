@@ -71,3 +71,25 @@ Feature: Agent Mail
     And claude's listener is running
     When claude's harness calls the stop hook
     Then the hook allows going idle
+
+  Scenario: Antigravity PreInvocation steers a busy agent with its unread mail
+    Given an empty mailbox
+    When claude sends "pivot now" to gemini
+    And gemini's antigravity harness calls PreInvocation
+    Then the antigravity hook injects "pivot now"
+    And gemini's inbox has no unread mail
+
+  Scenario: Antigravity Stop refuses idle while mail is unread
+    Given an empty mailbox
+    And gemini's listener is running
+    When claude sends "hold on" to gemini
+    And gemini's antigravity harness calls Stop
+    Then the antigravity hook continues with "hold on"
+
+  Scenario: Antigravity Stop on USER_CANCELED passes through without draining mail
+    Given an empty mailbox
+    When claude sends "for later" to gemini
+    And gemini's antigravity harness calls Stop with reason USER_CANCELED
+    Then the hook allows going idle
+    When gemini drains its inbox
+    Then gemini reads "for later"
