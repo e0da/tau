@@ -10,9 +10,10 @@ from datetime import UTC, datetime
 
 from tau.adapters.bus_nats import BusSettings, NatsBus, connect
 from tau.adapters.config import config
-from tau.adapters.rex import rename_block
+from tau.adapters.pane_rex import RexPane
 from tau.contracts.bus import BusError
-from tau.domain.bus import Envelope, direct_topic, endpoint_from_rex_block, state_changed
+from tau.contracts.pane import PaneHost
+from tau.domain.bus import Envelope, direct_topic, parse_endpoint, state_changed
 
 
 def settings() -> BusSettings:
@@ -28,9 +29,9 @@ def settings() -> BusSettings:
     )
 
 
-def me() -> str:
-    """This pane's endpoint, from $REX_BLOCK."""
-    return endpoint_from_rex_block(config.get("bus.endpoint"))
+def me(host: PaneHost | None = None) -> str:
+    """This pane's endpoint, from its pane host (Rex unless another is given)."""
+    return parse_endpoint((host or RexPane()).identity())
 
 
 def _new_id() -> str:
@@ -45,7 +46,7 @@ def _run[T](action: Callable[[NatsBus], Awaitable[T]]) -> T:
     return asyncio.run(go())
 
 
-def join(endpoint: str, label: str | None, rename: Callable[[str], None] = rename_block) -> None:
+def join(endpoint: str, label: str | None, host: PaneHost | None = None) -> None:
     """Make this pane an endpoint: its own topic, an optional unique label, the Rex block label."""
 
     async def go(bus: NatsBus) -> None:
@@ -60,7 +61,7 @@ def join(endpoint: str, label: str | None, rename: Callable[[str], None] = renam
 
     _run(go)
     if label is not None:
-        rename(label)
+        (host or RexPane()).rename(label)
 
 
 def leave(endpoint: str) -> None:

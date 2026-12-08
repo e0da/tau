@@ -18,7 +18,7 @@ evidence:
 
 ## Endpoints and topics
 
-- **Endpoint:** one subscriber, named by its pane's Rex block UUID (`$REX_BLOCK` without `block:`), unique across machines. A pane becomes an endpoint with `tau bus join [--label L]`, which subscribes it to `block.<uuid>` and, with a label, to `label.<L>` and sets the Rex block's label. `tau bus leave` removes every subscription of the endpoint. A label already held by another endpoint is refused at join, naming the holder; `leave` releases it.
+- **Endpoint:** one subscriber, named by a lowercase UUID its pane host supplies, unique across machines. The pane host is a port (`tau.contracts.pane.PaneHost`: `identity()` and `rename(label)`); the Rex driver (`tau.adapters.pane_rex`) gives the Rex block UUID from `$REX_BLOCK` and labels the block. Another terminal needs only another driver. A pane becomes an endpoint with `tau bus join [--label L]`, which subscribes it to `block.<uuid>` and, with a label, to `label.<L>` and shows the label on the pane through its host. `tau bus leave` removes every subscription of the endpoint. A label already held by another endpoint is refused at join, naming the holder; `leave` releases it.
 - **Topic:** a dot-separated NATS subject. `tau bus subscribe <topic>` / `unsubscribe <topic>`; `tau bus subscriptions` lists the endpoint's own.
 - **Direct message:** `tau bus send <label-or-block>` publishes to `label.<L>` or `block.<uuid>`. Sending to a label or block with no subscriber on any host fails, naming it. Publishing to any other topic with no subscriber succeeds.
 

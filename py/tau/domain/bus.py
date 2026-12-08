@@ -14,12 +14,11 @@ _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
-def endpoint_from_rex_block(rex_block: str) -> str:
-    """An endpoint is its pane's Rex block UUID, with the `block:` prefix stripped."""
-    uuid = rex_block.removeprefix("block:")
-    if not rex_block.startswith("block:") or not _UUID_RE.match(uuid):
-        raise ValueError(f"not a Rex block id: {rex_block!r}")
-    return uuid
+def parse_endpoint(endpoint: str) -> str:
+    """An endpoint is a lowercase UUID its pane host supplies (contracts.pane.PaneHost)."""
+    if not _UUID_RE.match(endpoint):
+        raise ValueError(f"not an endpoint (a lowercase UUID): {endpoint!r}")
+    return endpoint
 
 
 def direct_topic(target: str) -> str:

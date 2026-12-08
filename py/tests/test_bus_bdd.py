@@ -86,9 +86,22 @@ def world() -> World:
     return World()
 
 
+class _Quiet:
+    """A pane host for tests: a fixed identity and no terminal to label."""
+
+    def __init__(self, endpoint: str) -> None:
+        self._endpoint = endpoint
+
+    def identity(self) -> str:
+        return self._endpoint
+
+    def rename(self, label: str) -> None:
+        del label
+
+
 def _join(world: World, name: str, label: str) -> None:
     endpoint = world.endpoints.setdefault(name, str(uuid.uuid4()))
-    bus.join(endpoint, label, rename=lambda _label: None)
+    bus.join(endpoint, label, host=_Quiet(endpoint))
     world.labels[label] = endpoint
 
 

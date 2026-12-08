@@ -104,6 +104,14 @@ ignore_imports = ["tau.adapters.bus_nats -> nats"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
+name = "tau reaches the Rex pane driver only from tau.app.bus"
+type = "forbidden"
+source_modules = ["tau"]
+forbidden_modules = ["tau.adapters.pane_rex"]
+ignore_imports = ["tau.app.bus -> tau.adapters.pane_rex"]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
 name = "tau forbids third-party network libs outside tau.adapters.cdp"
 type = "forbidden"
 source_modules = ["tau"]
