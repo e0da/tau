@@ -4,11 +4,32 @@ from __future__ import annotations
 
 from tau.adapters.gh_pr import evaluate_pr_merge_payload
 
+SHA = "a" * 40
+
+
+def _receipt(sha: str = SHA, reviewer: str = "gemini", verdict: str = "PASS") -> str:
+    return (
+        f"## Review Receipt\n- Reviewed SHA: `{sha}`\n- Reviewer: {reviewer}\n- Verdict: {verdict}"
+    )
+
+
+def _passing(title: str = "docs(repo): x") -> dict[str, object]:
+    return {
+        "title": title,
+        "mergeable": "MERGEABLE",
+        "body": (
+            "## Summary\nReal PR body\n\n"
+            "## Verification & Red-Green Receipt\n- green\nAuthor: claude"
+        ),
+        "headRefOid": SHA,
+        "comments": [{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt()}],
+    }
+
 
 def test_evaluate_pr_merge_payload_rejects_empty_or_null_body_and_missing_head() -> None:
     for body in ("   ", None):
         errors = evaluate_pr_merge_payload(
-            {"body": body, "headRefOid": "abcdef1234567", "comments": []}
+            {"body": body, "mergeable": "MERGEABLE", "headRefOid": SHA, "comments": []}
         )
         assert any("PR body is empty" in e for e in errors)
         assert any("no independent Review Receipt" in e for e in errors)
@@ -16,123 +37,50 @@ def test_evaluate_pr_merge_payload_rejects_empty_or_null_body_and_missing_head()
     no_head = evaluate_pr_merge_payload(
         {
             "title": "docs(repo): x",
+            "mergeable": "MERGEABLE",
             "body": "## Summary\nValid\n\n## Receipts\n- green",
             "headRefOid": "",
-            "comments": [{"body": "Two-Axis PR Review Receipt: Verdict: PASS"}],
+            "comments": [{"body": _receipt()}],
         }
     )
     assert len(no_head) == 1 and "missing headRefOid" in no_head[0]
 
 
 def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
-    valid_body = "## Summary\nReal PR body\n\n## Receipts\n- mise run check green"
-    stale = evaluate_pr_merge_payload(
-        {
-            "title": "docs(repo): x",
-            "body": valid_body,
-            "headRefOid": "abcdef1234567",
-            "comments": [
-                {
-                    "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "Two-Axis PR Review Receipt (0000000): Verdict: PASS",
-                }
-            ],
-        }
-    )
-    assert len(stale) == 1 and "stale" in stale[0]
+    stale = _passing()
+    stale["comments"] = [{"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(sha="0" * 40)}]
+    errors_stale = evaluate_pr_merge_payload(stale)
+    assert len(errors_stale) == 1 and "stale" in errors_stale[0]
 
-    revoked = evaluate_pr_merge_payload(
-        {
-            "title": "docs(repo): x",
-            "body": valid_body,
-            "headRefOid": "abcdef1234567",
-            "comments": [
-                {
-                    "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "Two-Axis PR Review Receipt (abcdef1234567): Verdict: PASS",
-                },
-                {
-                    "createdAt": "2026-12-07T02:00:00Z",
-                    "body": (
-                        "Two-Axis PR Review Receipt (abcdef1234567): "
-                        "Verdict: FAIL (fix blockers before PASS)"
-                    ),
-                },
-            ],
-        }
-    )
-    assert len(revoked) == 1 and "Verdict: PASS" in revoked[0]
+    revoked = _passing()
+    revoked["comments"] = [
+        {"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(verdict="PASS")},
+        {"createdAt": "2026-12-07T02:00:00Z", "body": _receipt(verdict="FAIL")},
+    ]
+    errors_revoked = evaluate_pr_merge_payload(revoked)
+    assert len(errors_revoked) == 1 and "Verdict: PASS" in errors_revoked[0]
 
 
 def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fail() -> None:
-    errors = evaluate_pr_merge_payload(
+    payload = _passing()
+    payload["comments"] = [
+        {"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(verdict="FAIL")},
         {
-            "title": "docs(repo): x",
-            "body": "## Summary\nReal PR body\n\n## Verification & Red-Green Receipt\n- green",
-            "headRefOid": "abcdef1234567",
-            "comments": [
-                {
-                    "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "Two-Axis PR Review Receipt (abcdef1234567): Verdict: FAIL",
-                },
-                {
-                    "createdAt": "2026-12-07T02:00:00Z",
-                    "body": (
-                        "Two-Axis PR Review Receipt (abcdef1234567)\n"
-                        "- Note: previously saw FAIL on earlier check; fixed.\n"
-                        "- **Verdict:** **PASS**"
-                    ),
-                },
-            ],
-        }
-    )
-    assert errors == []
+            "createdAt": "2026-12-07T02:00:00Z",
+            "body": (
+                f"## Review Receipt\n- Reviewed SHA: `{SHA}`\n- Reviewer: gemini\n"
+                "- Note: previously saw FAIL; fixed.\n- **Verdict:** **PASS**"
+            ),
+        },
+    ]
+    assert evaluate_pr_merge_payload(payload) == []
 
 
 def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_receipt() -> None:
-    missing_receipt = evaluate_pr_merge_payload(
-        {
-            "title": "docs(repo): x",
-            "body": "## Summary\nMissing verification section",
-            "headRefOid": "abcdef1234567",
-            "comments": [
-                {
-                    "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "## Review Receipt\n- SHA: abcdef1234567\n- Verdict: PASS",
-                }
-            ],
-        }
-    )
-    assert any("Verification/Receipts" in err for err in missing_receipt)
-
-    accepted = evaluate_pr_merge_payload(
-        {
-            "title": "docs(repo): x",
-            "body": "## Summary\nComplete PR\n\n## Receipts\n- Red -> Green verified",
-            "headRefOid": "abcdef1234567",
-            "comments": [
-                {
-                    "createdAt": "2026-12-07T01:00:00Z",
-                    "body": "## Review Receipt\n- SHA: abcdef1234567\n- Verdict: PASS",
-                }
-            ],
-        }
-    )
-    assert accepted == []
-
-
-def _passing(title: str) -> dict[str, object]:
-    return {
-        "title": title,
-        "body": "## Summary\nReal PR body\n\n## Verification & Red-Green Receipt\n- green",
-        "headRefOid": "abcdef1234567",
-        "comments": [
-            {
-                "createdAt": "2026-12-08T01:00:00Z",
-                "body": "## Review Receipt\nabcdef1234567\nVerdict: PASS",
-            }
-        ],
-    }
+    missing = _passing()
+    missing["body"] = "## Summary\nMissing verification section"
+    assert any("Verification/Receipts" in err for err in evaluate_pr_merge_payload(missing))
+    assert evaluate_pr_merge_payload(_passing()) == []
 
 
 def test_evaluate_pr_merge_payload_requires_a_conventional_commit_title() -> None:

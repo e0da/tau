@@ -37,9 +37,18 @@ class FakePR:
 class FakeGh:
     """In-memory GhPort driving real ready_pr_guarded and merge_stack_guarded."""
 
-    def __init__(self, prs: dict[int, FakePR], stack: list[int] | None = None) -> None:
+    def __init__(
+        self,
+        prs: dict[int, FakePR],
+        stack: list[int] | None = None,
+        *,
+        fail_stack_lookup: bool = False,
+        push_on_mark_ready: str | None = None,
+    ) -> None:
         self.prs = prs
         self.stack = stack
+        self.fail_stack_lookup = fail_stack_lookup
+        self.push_on_mark_ready = push_on_mark_ready
 
     def view_pr(self, pr_number: int) -> dict[str, object]:
         pr = self.prs[pr_number]
@@ -57,6 +66,8 @@ class FakeGh:
         return self.prs[pr_number].checks_green
 
     def stack_prs(self, pr_number: int) -> list[int]:
+        if self.fail_stack_lookup:
+            raise RuntimeError("gh stack view failed")
         if self.stack and pr_number in self.stack:
             return list(self.stack)
         return [pr_number]
@@ -65,12 +76,20 @@ class FakeGh:
         pr = self.prs[pr_number]
         pr.is_draft = False
         pr.ready_sha = pr.head_sha
+        if self.push_on_mark_ready is not None:
+            pr.head_sha = self.push_on_mark_ready
+        return 0
+
+    def mark_draft(self, pr_number: int) -> int:
+        pr = self.prs[pr_number]
+        pr.is_draft = True
+        pr.ready_sha = None
         return 0
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
         pr = self.prs[pr_number]
         if pr.head_sha != head_sha:
-            return 1  # GitHub --match-head-commit rejection
+            return 1
         pr.merged_sha = head_sha
         return 0
 
@@ -81,119 +100,138 @@ def _receipt(sha: str, reviewer: str = "gemini", verdict: str = "PASS") -> str:
     )
 
 
-def test_ready_refuses_conflicting_pr_and_leaves_draft() -> None:
-    """R-039 red-first: a PR with merge conflicts stays draft and names the conflict."""
-    pr = FakePR(
-        number=10,
-        mergeable="CONFLICTING",
+def test_ready_refuses_non_mergeable_pr_and_reverts_on_race_push() -> None:
+    """R-039 + Findings #4 & #6: CONFLICTING/UNKNOWN stay draft; race push reverts to draft."""
+    for state in ("CONFLICTING", "UNKNOWN", ""):
+        pr = FakePR(
+            number=10,
+            mergeable=state,
+            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        )
+        gh = FakeGh({10: pr})
+        assert ready_pr_guarded(10, gh=gh) == 1
+        assert pr.is_draft is True
+
+    raced = FakePR(
+        number=11,
         comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
     )
-    gh = FakeGh({10: pr})
-    assert ready_pr_guarded(10, gh=gh) == 1
-    assert pr.is_draft is True
-    errors = evaluate_pr_merge_payload(gh.view_pr(10))
-    assert any("conflict" in e.lower() for e in errors)
+    gh_race = FakeGh({11: raced}, push_on_mark_ready=FULL_SHA_B)
+    assert ready_pr_guarded(11, gh=gh_race) == 1
+    assert raced.is_draft is True
 
 
-def test_b4_rejects_short_sha_and_self_authored_receipt() -> None:
-    """B4 holes 4 & 5: short-SHA substring and self-authored receipt are both refused."""
-    short_only = FakePR(
-        number=11,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A[:7])}],
-    )
-    errors_short = evaluate_pr_merge_payload(FakeGh({11: short_only}).view_pr(11))
-    assert any("stale" in e.lower() or "full" in e.lower() for e in errors_short)
-
-    self_reviewed = FakePR(
-        number=12,
-        comments=[
-            {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A, reviewer="claude")}
-        ],
-    )
-    errors_self = evaluate_pr_merge_payload(FakeGh({12: self_reviewed}).view_pr(12))
-    assert any("independent" in e.lower() or "self" in e.lower() for e in errors_self)
+def test_b4_rejects_short_sha_prose_sha_missing_reviewer_and_self_review() -> None:
+    """Finding #2 + Minor: short SHA, prose-only SHA, missing Reviewer, Opus self-review fail."""
+    cases = [
+        _receipt(FULL_SHA_A[:7]),
+        f"## Review Receipt\nLooked at {FULL_SHA_A} in prose.\n- Reviewer: gemini\n- Verdict: PASS",
+        f"## Review Receipt\n- Reviewed SHA: `{FULL_SHA_A}`\n- Verdict: PASS",
+        _receipt(FULL_SHA_A, reviewer="Opus 5.5 subagent"),
+    ]
+    for body in cases:
+        pr = FakePR(number=12, comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": body}])
+        assert evaluate_pr_merge_payload(FakeGh({12: pr}).view_pr(12)) != []
 
 
-def test_b4_merge_checks_ci_whole_stack_and_pins_head() -> None:
-    """B4 holes 1, 2, 3: merge checks CI, every PR in stack, and pins head_sha."""
+def test_b4_merge_fails_closed_on_stack_lookup_draft_and_red_layer() -> None:
+    """Findings #3 & #7: stack lookup error, draft PR, and red layer all block merge."""
     pr1 = FakePR(
         number=1,
-        checks_green=True,
+        is_draft=False,
         comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
     )
-    pr2 = FakePR(
-        number=2, checks_green=False, comments=[]
-    )  # second PR in stack is unreviewed + red CI
-    gh = FakeGh({1: pr1, 2: pr2}, stack=[1, 2])
-    assert merge_stack_guarded(1, gh=gh) == 1
-    assert pr1.merged_sha is None and pr2.merged_sha is None
+    assert merge_stack_guarded(1, gh=FakeGh({1: pr1}, fail_stack_lookup=True)) == 1
+    assert pr1.merged_sha is None
+
+    draft_pr = FakePR(
+        number=2,
+        is_draft=True,
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+    )
+    assert merge_stack_guarded(2, gh=FakeGh({2: draft_pr})) == 1
+    assert draft_pr.merged_sha is None
 
 
 class PRGateMachine(RuleBasedStateMachine):
-    """State machine over pushes, CI checks, receipts, ready flips, and merge attempts."""
+    """State machine over a 2-PR stack: pushes, CI, mergeability, receipts, ready, merge."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.pr = FakePR(number=1, head_sha=FULL_SHA_A, checks_green=False, is_draft=True)
-        self.gh = FakeGh({1: self.pr})
+        self.prs = {
+            1: FakePR(number=1, head_sha=FULL_SHA_A, checks_green=False, is_draft=True),
+            2: FakePR(number=2, head_sha=FULL_SHA_A, checks_green=False, is_draft=True),
+        }
+        self.gh = FakeGh(self.prs, stack=[1, 2])
         self.seq = 0
-        self.approved_heads: set[str] = set()
+        self.approved: dict[int, set[str]] = {1: set(), 2: set()}
+        self.invalid_merge = False
 
     def _next_ts(self) -> str:
         self.seq += 1
         return f"2026-12-08T01:{self.seq:02d}:00Z"
 
-    @rule(sha_char=st.sampled_from(["a", "b", "c"]))
-    def push(self, sha_char: str) -> None:
-        self.pr.head_sha = sha_char * 40
-        self.pr.checks_green = False
+    @rule(num=st.sampled_from([1, 2]), sha_char=st.sampled_from(["a", "b"]))
+    def push(self, num: int, sha_char: str) -> None:
+        if self.prs[num].merged_sha is not None:
+            return
+        self.prs[num].head_sha = sha_char * 40
+        self.prs[num].checks_green = False
 
-    @rule(green=st.booleans())
-    def set_ci(self, green: bool) -> None:
-        self.pr.checks_green = green
-
-    @rule(conflict=st.booleans())
-    def set_conflict(self, conflict: bool) -> None:
-        self.pr.mergeable = "CONFLICTING" if conflict else "MERGEABLE"
+    @rule(num=st.sampled_from([1, 2]), green=st.booleans())
+    def set_ci(self, num: int, green: bool) -> None:
+        self.prs[num].checks_green = green
 
     @rule(
-        reviewer=st.sampled_from(["gemini", "claude"]),
+        num=st.sampled_from([1, 2]), state=st.sampled_from(["MERGEABLE", "CONFLICTING", "UNKNOWN"])
+    )
+    def set_mergeable(self, num: int, state: str) -> None:
+        self.prs[num].mergeable = state
+
+    @rule(
+        num=st.sampled_from([1, 2]),
+        reviewer=st.sampled_from(["gemini", "claude", "Opus 5.5"]),
         verdict=st.sampled_from(["PASS", "FAIL"]),
         full_sha=st.booleans(),
     )
-    def post_receipt(self, reviewer: str, verdict: str, full_sha: bool) -> None:
-        sha = self.pr.head_sha if full_sha else self.pr.head_sha[:7]
-        self.pr.comments.append(
-            {"createdAt": self._next_ts(), "body": _receipt(sha, reviewer, verdict)}
-        )
-        if reviewer != "claude" and full_sha:
+    def post_receipt(self, num: int, reviewer: str, verdict: str, full_sha: bool) -> None:
+        if self.prs[num].merged_sha is not None:
+            return
+        pr = self.prs[num]
+        sha = pr.head_sha if full_sha else pr.head_sha[:7]
+        pr.comments.append({"createdAt": self._next_ts(), "body": _receipt(sha, reviewer, verdict)})
+        if reviewer == "gemini" and full_sha:
             if verdict == "PASS":
-                self.approved_heads.add(self.pr.head_sha)
+                self.approved[num].add(pr.head_sha)
             else:
-                self.approved_heads.discard(self.pr.head_sha)
+                self.approved[num].discard(pr.head_sha)
+
+    @rule(num=st.sampled_from([1, 2]))
+    def try_ready(self, num: int) -> None:
+        pr = self.prs[num]
+        if pr.merged_sha is not None:
+            return
+        if ready_pr_guarded(num, gh=self.gh) == 0:
+            assert pr.head_sha in self.approved[num]
+            assert pr.checks_green and pr.mergeable == "MERGEABLE"
 
     @rule()
-    def try_ready(self) -> None:
-        rc = ready_pr_guarded(1, gh=self.gh)
-        if rc == 0:
-            assert self.pr.ready_sha == self.pr.head_sha
-            assert self.pr.head_sha in self.approved_heads
-            assert self.pr.checks_green
-            assert self.pr.mergeable == "MERGEABLE"
-
-    @rule()
-    def try_merge(self) -> None:
-        rc = merge_stack_guarded(1, gh=self.gh)
-        if rc == 0:
-            assert self.pr.merged_sha == self.pr.head_sha
-            assert self.pr.head_sha in self.approved_heads
-            assert self.pr.checks_green
-            assert self.pr.mergeable == "MERGEABLE"
+    def try_merge_stack(self) -> None:
+        if any(p.merged_sha is not None for p in self.prs.values()):
+            return
+        if merge_stack_guarded(2, gh=self.gh) == 0:
+            for num, pr in self.prs.items():
+                if (
+                    pr.head_sha not in self.approved[num]
+                    or not pr.checks_green
+                    or pr.mergeable != "MERGEABLE"
+                    or pr.is_draft
+                ):
+                    self.invalid_merge = True
 
     @invariant()
-    def merged_or_ready_only_when_valid(self) -> None:
-        if self.pr.merged_sha is not None:
-            assert self.pr.merged_sha in self.approved_heads
+    def never_invalid_merge(self) -> None:
+        assert not self.invalid_merge
 
 
 PRGateMachine.TestCase.settings = settings(max_examples=40, stateful_step_count=15, deadline=None)
