@@ -12,7 +12,9 @@ buckets, written with create or compare-and-set.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -44,10 +46,12 @@ from tau.domain.bus import Envelope, subject_matches
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
+MAX_CRASH_DELIVERIES = 5
 PREFIX = "bus."
 DLQ_PREFIX = "dlq."
 SEEN_TTL_S = 30 * 24 * 3600
-_SEEN_CLAIMED = b"claimed"
+_LEASE_S = 2.0
+_FETCH_BATCH = 256
 _SEEN_ACKED = b"acked"
 
 
@@ -208,14 +212,21 @@ class NatsBus:
         member: str,
         decoded: list[tuple[Msg, Envelope]],
     ) -> tuple[list[tuple[Msg, Envelope]], list[Msg]]:
-        """Claim each id in `bus_seen` before delivery; redeliveries recover crashed claims."""
+        """Claim each id in `bus_seen` with a lease; dead-letter after MAX_CRASH_DELIVERIES."""
         claimed: list[tuple[Msg, Envelope]] = []
         duplicates: list[Msg] = []
         for msg, env in decoded:
-            if await self._take_once(seen, member, env, msg):
+            if msg.metadata.num_delivered > MAX_CRASH_DELIVERIES:
+                await self._nc.publish(f"{DLQ_PREFIX}{member}", msg.data)
+                await msg.term()
+                continue
+            status = await self._take_once(seen, member, env, msg)
+            if status == "claimed":
                 claimed.append((msg, env))
-            else:
+            elif status == "acked":
                 duplicates.append(msg)
+            else:
+                await msg.nak(delay=_LEASE_S / 2)
         return claimed, duplicates
 
     @staticmethod
@@ -226,6 +237,15 @@ class NatsBus:
             with suppress(KeyNotFoundError):
                 await seen.purge(f"{member}.{env.id}")
             await msg.nak()
+
+    @staticmethod
+    async def _heartbeat(seen: KeyValue, member: str, claimed: list[tuple[Msg, Envelope]]) -> None:
+        while True:
+            await asyncio.sleep(_LEASE_S / 4)
+            lease = f"claimed:{time.time() + _LEASE_S:.3f}".encode()
+            for msg, env in claimed:
+                await msg.in_progress()
+                await seen.put(f"{member}.{env.id}", lease)
 
     async def _deliver_and_commit(
         self,
@@ -239,22 +259,31 @@ class NatsBus:
         for msg in duplicates:
             await msg.ack()
         if on_messages is not None and envelopes:
+            hb = asyncio.create_task(self._heartbeat(seen, member, claimed))
             try:
-                on_messages(envelopes)
+                await asyncio.to_thread(on_messages, envelopes)
             except BaseException:
+                hb.cancel()
+                with suppress(asyncio.CancelledError):
+                    await hb
                 await self._rollback_claimed(seen, member, claimed)
                 raise
+            hb.cancel()
+            with suppress(asyncio.CancelledError):
+                await hb
         for msg, env in claimed:
             await seen.put(f"{member}.{env.id}", _SEEN_ACKED)
             await msg.ack()
 
     async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
-        """Every message waiting on one consumer: fetch batches until one times out."""
+        """Every message waiting on one consumer: fetch batches until a partial or empty batch."""
         sub = await self._hub.pull_subscribe_bind(consumer, HUB_STREAM)
         msgs: list[Msg] = []
         try:
             while batch := await self._batch(sub, timeout):
                 msgs.extend(batch)
+                if len(batch) < _FETCH_BATCH:
+                    break
         finally:
             await sub.unsubscribe()
         return msgs
@@ -262,25 +291,28 @@ class NatsBus:
     @staticmethod
     async def _batch(sub: JetStreamContext.PullSubscription, timeout: float) -> list[Msg]:
         try:
-            return await sub.fetch(batch=256, timeout=timeout)
+            return await sub.fetch(batch=_FETCH_BATCH, timeout=timeout)
         except TimeoutError:
             return []  # the consumer is empty
 
     @staticmethod
-    async def _take_once(seen: KeyValue, member: str, env: Envelope, msg: Msg) -> bool:
-        """Claim id; allow redelivery (`num_delivered > 1`) if a prior claim crashed before ack."""
+    async def _take_once(seen: KeyValue, member: str, env: Envelope, msg: Msg) -> str:
+        """Return 'claimed', 'acked' (true duplicate), or 'busy' (active lease held)."""
         key = f"{member}.{env.id}"
+        lease = f"claimed:{time.time() + _LEASE_S:.3f}".encode()
         try:
-            await seen.create(key, _SEEN_CLAIMED)
+            await seen.create(key, lease)
         except KeyWrongLastSequenceError:
             if msg.metadata.num_delivered <= 1:
-                return False
+                return "acked"
             with suppress(KeyNotFoundError):
-                if (await seen.get(key)).value == _SEEN_ACKED:
-                    return False
-            await seen.put(key, _SEEN_CLAIMED)
-            return True
-        return True
+                val = (await seen.get(key)).value or b""
+                if val == _SEEN_ACKED:
+                    return "acked"
+                if val.startswith(b"claimed:") and time.time() < float(val.split(b":", 1)[1]):
+                    return "busy"
+            await seen.put(key, lease)
+        return "claimed"
 
     async def claim_label(self, label: str, member: str) -> str | None:
         """Claim a label; return the member already holding it, if any."""
