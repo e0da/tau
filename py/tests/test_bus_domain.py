@@ -10,7 +10,7 @@ from tau.domain.bus import (
     MAX_HOPS,
     Envelope,
     direct_topic,
-    endpoint_from_rex_block,
+    parse_endpoint,
     reply_hops,
     state_changed,
     take_once,
@@ -19,11 +19,11 @@ from tau.domain.bus import (
 UUID = "01a253ed-aa52-7e25-bc07-1cfcc564b4a1"
 
 
-def test_an_endpoint_is_the_rex_block_without_its_prefix() -> None:
-    assert endpoint_from_rex_block(f"block:{UUID}") == UUID
-    for bad in ("", "block:", "window:01a2", "block:../etc"):
-        with pytest.raises(ValueError, match="Rex block"):
-            endpoint_from_rex_block(bad)
+def test_an_endpoint_is_a_lowercase_uuid() -> None:
+    assert parse_endpoint(UUID) == UUID
+    for bad in ("", f"block:{UUID}", UUID.upper(), "../etc", "label-name"):
+        with pytest.raises(ValueError, match="endpoint"):
+            parse_endpoint(bad)
 
 
 def test_a_direct_message_goes_to_a_block_or_a_label_topic() -> None:

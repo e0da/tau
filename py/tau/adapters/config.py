@@ -27,8 +27,9 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("password", "TAU_BUS_PASSWORD"),
     ("domain", "TAU_BUS_DOMAIN"),
     ("hub_domain", "TAU_BUS_HUB_DOMAIN"),
-    ("endpoint", "REX_BLOCK"),
 )
+
+_REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
 
 MANAGED_ENV_KEYS: tuple[str, ...] = (
     "XDG_CONFIG_HOME",
@@ -36,6 +37,7 @@ MANAGED_ENV_KEYS: tuple[str, ...] = (
     "CHATGPT_EXPORT_OUT",
     *(env_key for _, env_key in _CI_ENV_KEYS),
     *(env_key for _, env_key in _BUS_ENV_KEYS),
+    *(env_key for _, env_key in _REX_ENV_KEYS),
 )
 
 
@@ -75,6 +77,9 @@ def _env_layer() -> ConfigMap:
     bus = {field: val for field, key in _BUS_ENV_KEYS if (val := get_env(key)) is not None}
     if bus:
         layer["bus"] = bus
+    rex = {field: val for field, key in _REX_ENV_KEYS if (val := get_env(key)) is not None}
+    if rex:
+        layer["rex"] = rex
 
     return layer
 
@@ -129,8 +134,8 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "password": "",
             "domain": "",
             "hub_domain": "hub",
-            "endpoint": "",
         },
+        "rex": {"block": ""},
     }
 
 
