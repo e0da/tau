@@ -15,9 +15,9 @@ RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:", "## Review Receipt")
 _VERDICT_RE = re.compile(r"(?im)\bverdict\b[^\n]*?\b(PASS|FAIL)\b")
 _VERIFICATION_HEADING_RE = re.compile(r"(?im)^#{1,3}\s+.*(?:verification|receipts?)\b")
 _REVIEWED_SHA_RE = re.compile(
-    r"(?im)^\s*[-*]?\s*(?:\*\*)?(?:reviewed\s+)?sha(?:\*\*)?:\s*`?([0-9a-f]+)`?"
+    r"(?im)^\s*[-*]?\s*(?:\*\*)?(?:reviewed\s+)?sha(?:\*\*)?:(?:\*\*)?\s*`?([0-9a-f]+)`?"
 )
-_REVIEWER_RE = re.compile(r"(?im)^\s*[-*]?\s*(?:\*\*)?reviewer(?:\*\*)?:\s*(.+)$")
+_REVIEWER_RE = re.compile(r"(?im)^\s*[-*]?\s*(?:\*\*)?reviewer(?:\*\*)?:(?:\*\*)?\s*(.+)$")
 NOT_IN_STACK_EXIT = 2
 _DRAFT_REVERT_ATTEMPTS = 3
 

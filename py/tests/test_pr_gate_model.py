@@ -149,6 +149,23 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
     assert "FAILED to revert" in capsys.readouterr().err
 
 
+def test_real_tau_bold_colon_receipt_format_accepted() -> None:
+    """Real tau receipts put the colon inside bold: `- **Reviewed SHA:** <sha>`."""
+    real_sha = "e265d5860d70967332065be87cba8f6788d5854b"
+    real_receipt = (
+        "## Review Receipt\n\n"
+        f"- **Reviewed SHA:** `{real_sha}`\n"
+        "- **Reviewer:** Claude (Opus 5.5, independent cold review)\n"
+        "- **Verdict:** PASS\n"
+    )
+    pr = FakePR(
+        number=88,
+        head_sha=real_sha,
+        comments=[{"createdAt": "2026-12-08T23:22:00Z", "body": real_receipt}],
+    )
+    assert evaluate_pr_merge_payload(FakeGh({88: pr}).view_pr(88)) == []
+
+
 def test_b4_rejects_short_sha_prose_sha_two_shas_and_missing_reviewer() -> None:
     """Item #4 + B4: short SHA, prose-only SHA, two SHA fields, and missing Reviewer fail."""
     cases = [
