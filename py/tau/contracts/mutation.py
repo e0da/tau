@@ -19,6 +19,7 @@ class MutationOptions:
     repo_root: Path | None = None
     telemetry_path: Path | None = None
     kill_matrix_path: Path | None = None
+    survivors_out_path: Path | None = None
     operators: Literal["core", "full"] = "full"
 
 
@@ -44,6 +45,8 @@ class MutantResult:
     status: MutantStatus
     killed_by: str | None = None
     killing_tests: tuple[str, ...] = ()
+    passed_tests: tuple[str, ...] = ()
+    covering_tests: tuple[str, ...] = ()
     duration_ms: float = 0.0
     tests_run: int = 0
 

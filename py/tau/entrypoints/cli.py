@@ -37,6 +37,10 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
 
 
 def _add_mut_parser(mut_parser: argparse.ArgumentParser) -> None:
+    mut_parser.add_argument(
+        "action", nargs="?", choices=("run", "show", "check-pragmas"), default="run"
+    )
+    mut_parser.add_argument("mutant", nargs="?", default=None)
     mut_parser.add_argument("--tests", default="py/tests")
     mut_parser.add_argument("--target", default="py/tau/domain")
     mut_parser.add_argument("--prefix", default="tau.domain.")
@@ -44,6 +48,9 @@ def _add_mut_parser(mut_parser: argparse.ArgumentParser) -> None:
     mut_parser.add_argument("--diff", default=None, help="Only mutate files changed vs git ref")
     mut_parser.add_argument(
         "--kill-matrix", default=None, help="Write full JSONL kill matrix (no stop on first kill)"
+    )
+    mut_parser.add_argument(
+        "--survivors-out", default=None, help="Write survivors as D-094 JSONL miss records"
     )
     mut_parser.add_argument(
         "--operators", choices=("core", "full"), default="full", help="Operator set (default: full)"
@@ -179,18 +186,56 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mut_show(root: Path, cache_path: Path | None, mutant: str) -> int:
+    from tau.app import mutation
+
+    results_path = (
+        cache_path.with_name("mut-last-run.json")
+        if cache_path is not None
+        else root / ".tau-cache" / "mut-last-run.json"
+    )
+    rec = mutation.show_recorded_mutant(results_path, mutant)
+    if rec is None:
+        print(f"ERROR: mutant not found in {results_path}: {mutant}", file=sys.stderr)
+        return 1
+    print(rec["diff"])
+    killers = set(rec["killing_tests"])
+    passed = set(rec.get("passed_tests", ()))
+    for tid in rec["covering_tests"]:
+        if tid in killers:
+            outcome = "FAILED (killed)"
+        elif tid in passed:
+            outcome = "PASSED"
+        else:
+            outcome = "NOT RUN"
+        print(f"  {outcome:15s} {tid}")
+    print(f"status: {rec['status']}")
+    return 0
+
+
 def _cmd_mut(root: Path, args: argparse.Namespace) -> int:
     from tau.app import mutation
     from tau.contracts.mutation import MutationOptions
 
+    if args.action == "check-pragmas":
+        errors = mutation.check_pragmas(root / str(args.target))
+        for err in errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        return 1 if errors else 0
+
     cache_path = None if str(args.cache) == "none" else root / str(args.cache)
+    if args.action == "show" and args.mutant:
+        return _cmd_mut_show(root, cache_path, str(args.mutant))
+
     km_path = Path(str(args.kill_matrix)) if args.kill_matrix else None
+    surv_path = Path(str(args.survivors_out)) if args.survivors_out else None
     options = MutationOptions(
         cache_path=cache_path,
         fast_only=bool(args.fast_only),
         diff_base=args.diff,
         repo_root=root,
         kill_matrix_path=km_path,
+        survivors_out_path=surv_path,
         operators=args.operators,
     )
     report = mutation.run(

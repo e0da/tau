@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import ast
 import copy
+import difflib
 import hashlib
+import re
 from types import CodeType
 
 from tau.contracts.mutation import (
@@ -298,6 +300,60 @@ def _first_exec_lineno(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> int
     return func_node.lineno
 
 
+_PRAGMA_RE = re.compile(r"#\s*pragma:\s*no\s+mutate(?:\s*-\s*(.*))?$", re.IGNORECASE)
+
+
+def parse_no_mutate_pragmas(source: str) -> tuple[dict[int, str], list[int]]:
+    """Return (valid_line_to_reason, bare_pragma_lines) for `# pragma: no mutate` comments."""
+    valid: dict[int, str] = {}
+    bare: list[int] = []
+    for lineno, line in enumerate(source.splitlines(), start=1):
+        match = _PRAGMA_RE.search(line)
+        if not match:
+            continue
+        reason = (match.group(1) or "").strip()
+        if reason:
+            valid[lineno] = reason
+        else:
+            bare.append(lineno)
+    return valid, bare
+
+
+def render_mutant_diff(source: str, spec: MutantSpec) -> str:
+    """Return a unified diff of the mutated function vs original."""
+    orig_tree = ast.parse(source, filename=spec.filename)
+    mut_tree = copy.deepcopy(orig_tree)
+    orig_fn: ast.AST | None = None
+    mut_fn: ast.AST | None = None
+    for node in ast.walk(orig_tree):
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.lineno == spec.func_lineno
+        ):
+            orig_fn = node
+            break
+    for node in ast.walk(mut_tree):
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.lineno == spec.func_lineno
+        ):
+            _mutate_function_node(node, spec)
+            mut_fn = node
+            break
+    if orig_fn is None or mut_fn is None:
+        return ""
+    before = ast.unparse(orig_fn).splitlines(keepends=True)
+    after = ast.unparse(mut_fn).splitlines(keepends=True)
+    return "".join(
+        difflib.unified_diff(
+            before,
+            after,
+            fromfile=f"{spec.module_name}:{spec.qualname} (orig)",
+            tofile=f"{spec.module_name}:{spec.qualname} ({spec.description})",
+        )
+    )
+
+
 def _specs_for_function(
     func_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
@@ -354,12 +410,21 @@ def generate_mutant_specs(
     operators: str = "full",
 ) -> list[MutantSpec]:
     """Generate MutantSpecs purely in memory from Python source."""
+    valid_pragmas, bare_pragmas = parse_no_mutate_pragmas(source)
+    if bare_pragmas:
+        raise ValueError(
+            f"Bare '# pragma: no mutate' without '- <reason>' in {filename} at lines {bare_pragmas}"
+        )
     tree = ast.parse(source, filename=filename)
     specs: list[MutantSpec] = []
     next_id = start_id
     meta = (module_name, filename, operators)
     for qualname, func_node in _iter_function_nodes(tree):
-        fn_specs = _specs_for_function(func_node, qualname, meta, next_id)
+        fn_specs = [
+            s
+            for s in _specs_for_function(func_node, qualname, meta, next_id)
+            if s.lineno not in valid_pragmas
+        ]
         specs.extend(fn_specs)
         next_id += len(fn_specs)
     return specs

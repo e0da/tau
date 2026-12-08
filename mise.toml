@@ -80,6 +80,14 @@ run = "uv --directory py run tau mut --fast-only"
 description = "Run fast in-memory mutation testing on files changed vs main"
 run = "uv --directory py run tau mut --fast-only --diff main"
 
+[tasks."mut:pragmas"]
+description = "Fail if any bare `# pragma: no mutate` lacks a `- <reason>`"
+run = "uv --directory py run tau mut check-pragmas --target py/tau"
+
+[tasks."mut:nightly"]
+description = "Run full mutation suite and write survivors as D-094 JSONL miss records"
+run = "uv --directory py run tau mut --survivors-out .tau-cache/nightly-survivors.jsonl"
+
 [tasks.lock]
 description = "Re-resolve Python workspace lockfile intentionally"
 run = "uv --directory py lock"
@@ -120,7 +128,7 @@ run = "gitleaks dir --no-banner ."
 
 [tasks.check]
 description = "Run repo-wide verification checks"
-depends = ["lock:check", "schemas:export", "docs:check", "ci:lint", "lint", "typecheck", "boundaries", "secrets", "test"]
+depends = ["lock:check", "schemas:export", "docs:check", "ci:lint", "lint", "typecheck", "boundaries", "secrets", "mut:pragmas", "test"]
 run = """
 #!/bin/sh
 set -eu
