@@ -88,7 +88,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 ## 6. The tau API Model
 
-Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically (`tau <namespace> <resource> <verb>`), with shortcuts only for the hottest agent paths (`tau bus send|drain|watch`). Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), repeatable `--where field=value|pattern` (filter), `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
+Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically by `cyclopts`, from each action's typed signature and docstring (`tau <namespace> <resource> <verb>`), so no hand-written argument parsing or dispatch table exists, with shortcuts only for the hottest agent paths (`tau bus send|drain|watch`). Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
 
 | Namespace.resource | Verbs |
 | :--- | :--- |
@@ -103,12 +103,12 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `bus.member` | `join`, `leave`, `get`, `list` |
 | `bus.label` | `get` |
 | `bus.subscription` | `create`, `delete`, `list` |
-| `bus.message` | `publish`, `send` |
+| `bus.message` | `publish`, `send`, `export` (message log, JSONL) |
 | `bus.inbox` | `drain`, `watch` |
-| `bus.log` | `export` (message log, JSONL) |
 | `bus.state` | `get`, `update` (Merge Patch + CAS), `list`, `export` (history, JSONL) |
-| `bus.trigger` | `create`, `delete`, `list`, `run`; `bus.trigger.log` `export` (run log, JSONL) |
-| `hook` | `run` (harness JSON in → decision out); `hook.log` `export` (decisions, JSONL) |
+| `bus.trigger` | `create`, `delete`, `list` |
+| `bus.run` | `run` (one trigger run), `list`, `export` (run log, JSONL) |
+| `hook` | `run` (harness JSON in → decision out), `export` (decision log, JSONL) |
 
 Identity is an argument: each `bus.*` action takes the acting member, resolved once per process from the terminal (a pane) or derived from the host (the trigger runner).
 
