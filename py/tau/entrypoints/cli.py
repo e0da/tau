@@ -43,6 +43,11 @@ def build_parser() -> argparse.ArgumentParser:
     watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
     watch_parser.add_argument("--agent", required=True)
     watch_parser.add_argument("--timeout", type=float, default=600.0, help="Seconds")
+    hook_parser = mail_sub.add_parser(
+        "hook", help="Answer a harness hook (stdin JSON to stdout JSON)"
+    )
+    hook_parser.add_argument("--agent", required=True)
+    hook_parser.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
     rel_parser = sub.add_parser("release", help="Plan SemVer releases and changelog rollups")
     rel_sub = rel_parser.add_subparsers(dest="rel_action", required=True)
     plan_parser = rel_sub.add_parser("plan", help="Compute next SemVer and release notes")
@@ -119,6 +124,9 @@ def _cmd_mail(args: argparse.Namespace) -> int:
     if args.mail_action == "drain":
         for message in mail.drain(str(args.agent), root=root):
             print(f"=== {message.name} from {message.sender}\n{message.body}")
+        return 0
+    if args.mail_action == "hook":
+        print(mail.hook(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
         return 0
     result = mail.watch(str(args.agent), timeout_s=float(args.timeout), root=root)
     for peer in result.silent_peers:
