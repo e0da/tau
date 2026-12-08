@@ -1,9 +1,25 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-from tau.adapters.mutation_runner import execute_mutation_run, plan_diff_scope
+from tau.adapters.mutation_runner import (
+    check_bare_pragmas_in_dir,
+    execute_mutation_run,
+    find_recorded_mutant,
+    plan_diff_scope,
+)
 from tau.contracts.mutation import MutationOptions, MutationReport
+
+
+def check_pragmas(target_dir: Path) -> list[str]:
+    """Validate that no bare `# pragma: no mutate` exists under target_dir."""
+    return check_bare_pragmas_in_dir(target_dir)
+
+
+def show_recorded_mutant(results_path: Path, target: str) -> dict[str, Any] | None:
+    """Look up a recorded mutant (killed or survived) without re-running the suite."""
+    return find_recorded_mutant(results_path, target)
 
 
 def run_mutation_suite(

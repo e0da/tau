@@ -35,7 +35,9 @@ from tau.domain.mutation import (
     generate_mutant_specs,
     make_cache_key,
     mutated_function_defaults,
+    parse_no_mutate_pragmas,
     plan_changed_units,
+    render_mutant_diff,
     schedule_tests,
     summarize_results,
 )
@@ -181,6 +183,92 @@ def append_telemetry(
 MAX_DECORATOR_LINE_DELTA = 2
 
 
+def check_bare_pragmas_in_dir(target_dir: Path) -> list[str]:
+    """Scan all .py files under target_dir and return errors for bare `# pragma: no mutate`."""
+    errors: list[str] = []
+    for path in sorted(target_dir.rglob("*.py")):
+        _, bare_lines = parse_no_mutate_pragmas(path.read_text(encoding="utf-8"))
+        for lineno in bare_lines:
+            errors.append(f"{path}:{lineno}: bare '# pragma: no mutate' without '- <reason>'")
+    return errors
+
+
+def write_last_run_results(results_path: Path, results: list[MutantResult]) -> None:
+    source_cache: dict[str, str] = {}
+    records: list[dict[str, object]] = []
+    for res in results:
+        if res.spec.filename not in source_cache:
+            source_cache[res.spec.filename] = Path(res.spec.filename).read_text(encoding="utf-8")
+        diff = render_mutant_diff(source_cache[res.spec.filename], res.spec)
+        records.append(
+            {
+                "id": f"{res.spec.module_name}:{res.spec.lineno}:{res.spec.mutant_id}",
+                "module": res.spec.module_name,
+                "function": res.spec.qualname,
+                "line": res.spec.lineno,
+                "status": res.status,
+                "description": res.spec.description,
+                "covering_tests": list(res.covering_tests),
+                "killing_tests": list(res.killing_tests),
+                "passed_tests": list(res.passed_tests),
+                "diff": diff,
+            }
+        )
+    results_path.parent.mkdir(parents=True, exist_ok=True)
+    results_path.write_text(json.dumps(records, indent=2), encoding="utf-8")
+
+
+def find_recorded_mutant(results_path: Path, target: str) -> dict[str, Any] | None:
+    if not results_path.exists():
+        return None
+    records: list[dict[str, Any]] = json.loads(results_path.read_text(encoding="utf-8"))
+    for rec in records:
+        short_key = f"{rec['module']}:{rec['line']}"
+        if target in (rec["id"], short_key, rec["function"]):
+            return rec
+    return None
+
+
+def write_survivors_jsonl(
+    out_path: Path, report: MutationReport, repo_root: Path | None = None
+) -> None:
+    now_utc = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    tree_id = _git_tree_id(repo_root)
+    tree_ref = {"id": f"tree_{tree_id}", "sha": _canonical_sha(tree_id), "at": now_utc}
+    engine_ref = {
+        "id": f"tau_mut_{OPERATOR_VERSION}",
+        "sha": _canonical_sha(OPERATOR_VERSION),
+        "at": now_utc,
+    }
+    source_cache: dict[str, str] = {}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as fh:
+        for s in report.survivors:
+            if s.spec.filename not in source_cache:
+                source_cache[s.spec.filename] = Path(s.spec.filename).read_text(encoding="utf-8")
+            diff = render_mutant_diff(source_cache[s.spec.filename], s.spec)
+            body = {
+                "module": s.spec.module_name,
+                "function": s.spec.qualname,
+                "line": s.spec.lineno,
+                "operator_class": s.spec.operator_class,
+                "description": s.spec.description,
+                "covering_tests": list(s.covering_tests),
+                "diff": diff,
+            }
+            record = {
+                **body,
+                "survivor": {
+                    "id": f"surv_{s.spec.mutant_id}_{s.spec.func_ast_hash[:8]}",
+                    "sha": _canonical_sha(body),
+                    "at": now_utc,
+                },
+                "tree": tree_ref,
+                "engine": engine_ref,
+            }
+            fh.write(json.dumps(record, sort_keys=True) + "\n")
+
+
 def write_kill_matrix(matrix_path: Path, results: list[MutantResult]) -> None:
     matrix_path.parent.mkdir(parents=True, exist_ok=True)
     with matrix_path.open("w", encoding="utf-8") as fh:
@@ -275,16 +363,19 @@ def _run_item_in_process(item: pytest.Item, timeout_s: float) -> bool:
 
 def _run_items_for_mutant(
     items: list[pytest.Item], timeout_s: float, stop_on_first_kill: bool
-) -> tuple[list[str], int]:
+) -> tuple[list[str], list[str], int]:
     killers: list[str] = []
+    passed: list[str] = []
     tests_run = 0
     for item in items:
         tests_run += 1
-        if not _run_item_in_process(item, timeout_s=timeout_s):
+        if _run_item_in_process(item, timeout_s=timeout_s):
+            passed.append(item.nodeid)
+        else:
             killers.append(item.nodeid)
             if stop_on_first_kill:
                 break
-    return killers, tests_run
+    return killers, passed, tests_run
 
 
 def _evaluate_compiled_mutant(
@@ -303,7 +394,7 @@ def _evaluate_compiled_mutant(
     try:
         for clear_fn in cache_clearers:
             clear_fn()
-        killers, tests_run = _run_items_for_mutant(items, timeout_s, stop_on_first_kill)
+        killers, passed, tests_run = _run_items_for_mutant(items, timeout_s, stop_on_first_kill)
         dt_ms = (time.perf_counter() - t0) * 1000.0
         if killers:
             return MutantResult(
@@ -311,12 +402,16 @@ def _evaluate_compiled_mutant(
                 status="killed",
                 killed_by=killers[0],
                 killing_tests=tuple(killers),
+                passed_tests=tuple(passed),
+                covering_tests=tuple(it.nodeid for it in items),
                 duration_ms=round(dt_ms, 2),
                 tests_run=tests_run,
             )
         return MutantResult(
             spec=compiled.spec,
             status="survived",
+            passed_tests=tuple(passed),
+            covering_tests=tuple(it.nodeid for it in items),
             duration_ms=round(dt_ms, 2),
             tests_run=tests_run,
         )
@@ -642,4 +737,8 @@ def execute_mutation_run(
         append_telemetry(opts.telemetry_path, plugin.report, repo_root=opts.repo_root)
     if opts.kill_matrix_path is not None:
         write_kill_matrix(opts.kill_matrix_path, plugin.results)
+    if opts.survivors_out_path is not None:
+        write_survivors_jsonl(opts.survivors_out_path, plugin.report, repo_root=opts.repo_root)
+    if opts.cache_path is not None:
+        write_last_run_results(opts.cache_path.with_name("mut-last-run.json"), plugin.results)
     return plugin.report
