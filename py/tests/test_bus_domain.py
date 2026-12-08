@@ -1,0 +1,61 @@
+"""Unit tests for the bus's pure rules (tau.domain.bus)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from tau.domain.bus import (
+    MAX_HOPS,
+    Envelope,
+    direct_topic,
+    endpoint_from_rex_block,
+    reply_hops,
+    state_changed,
+    take_once,
+)
+
+UUID = "01a253ed-aa52-7e25-bc07-1cfcc564b4a1"
+
+
+def test_an_endpoint_is_the_rex_block_without_its_prefix() -> None:
+    assert endpoint_from_rex_block(f"block:{UUID}") == UUID
+    for bad in ("", "block:", "window:01a2", "block:../etc"):
+        with pytest.raises(ValueError, match="Rex block"):
+            endpoint_from_rex_block(bad)
+
+
+def test_a_direct_message_goes_to_a_block_or_a_label_topic() -> None:
+    assert direct_topic(UUID) == f"block.{UUID}"
+    assert direct_topic("reviewer") == "label.reviewer"
+    for bad in ("", "Two Words", "a.b", "*", ">"):
+        with pytest.raises(ValueError, match="label"):
+            direct_topic(bad)
+
+
+def test_an_envelope_round_trips_and_rejects_another_version() -> None:
+    sent = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
+    env = Envelope("01JF0000000000000000000000", "room.tau", UUID, sent, 0, "hello")
+    assert Envelope.decode(env.encode()) == env
+    with pytest.raises(ValueError, match="version"):
+        Envelope.decode(env.encode().replace(b'"v": 1', b'"v": 2'))
+
+
+def test_a_message_is_taken_once_by_id() -> None:
+    taken, seen = take_once(frozenset(), "id-1")
+    assert taken and seen == {"id-1"}
+    again, same = take_once(seen, "id-1")
+    assert not again and same == seen
+
+
+def test_a_triggered_publish_carries_one_more_hop_and_stops_at_the_limit() -> None:
+    assert reply_hops(0) == 1
+    assert reply_hops(MAX_HOPS - 1) == MAX_HOPS
+    assert reply_hops(MAX_HOPS) is None
+
+
+def test_state_changes_only_when_the_value_differs() -> None:
+    assert state_changed(None, b"open")
+    assert not state_changed(b"open", b"open")
+    assert state_changed(b"open", b"merged")
