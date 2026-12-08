@@ -32,3 +32,16 @@ Feature: Agent Mail
     When gemini sends "are you there" to claude
     And gemini watches its inbox with a 0 second timeout
     Then the watch raises an alarm for claude
+
+  Scenario: A heartbeat still being written is ignored
+    Given an empty mailbox
+    And claude's heartbeat is still being written
+    When gemini sends "are you there" to claude
+    And gemini watches its inbox with a 0 second timeout
+    Then the watch raises an alarm for claude
+
+  Scenario: Two readers draining at once deliver each message once
+    Given an empty mailbox
+    When claude sends "only once" to gemini
+    And another reader takes gemini's mail first
+    Then gemini's inbox has no unread mail

@@ -28,25 +28,30 @@ class FsMailbox:
             return ()
         return tuple(sorted(p.name for p in inbox.glob("*.md") if not p.name.startswith(".")))
 
-    def take(self, agent: str, name: str) -> str:
-        source = self._inbox(agent) / name
-        body = source.read_text(encoding="utf-8")
+    def take(self, agent: str, name: str) -> str | None:
         read = self._root / "read"
         read.mkdir(parents=True, exist_ok=True)
-        source.rename(read / name)
-        return body
+        try:
+            (self._inbox(agent) / name).rename(read / name)  # atomic: one reader wins
+        except FileNotFoundError:
+            return None  # another reader took it first
+        return (read / name).read_text(encoding="utf-8")
 
     def beat(self, agent: str, at: datetime) -> None:
         beats = self._root / "heartbeat"
         beats.mkdir(parents=True, exist_ok=True)
-        (beats / agent).write_text(at.isoformat(), encoding="utf-8")
+        tmp = beats / f".{agent}.tmp"
+        tmp.write_text(at.isoformat(), encoding="utf-8")
+        tmp.rename(beats / agent)  # atomic: a reader never sees a partial beat
 
     def heartbeats(self) -> dict[str, datetime]:
         beats = self._root / "heartbeat"
         if not beats.is_dir():
             return {}
         return {
-            p.name: datetime.fromisoformat(p.read_text(encoding="utf-8")) for p in beats.iterdir()
+            p.name: datetime.fromisoformat(p.read_text(encoding="utf-8"))
+            for p in beats.iterdir()
+            if not p.name.startswith(".")
         }
 
     def agents(self) -> tuple[str, ...]:

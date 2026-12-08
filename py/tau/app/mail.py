@@ -26,9 +26,12 @@ def send(sender: str, recipient: str, body: str, *, root: Path | None = None) ->
 def drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:
     """Read every unread message, oldest first, moving each to read/."""
     box = _box(root)
-    return tuple(
-        Message(name, sender_of(name), box.take(agent, name)) for name in box.unread(agent)
-    )
+    messages: list[Message] = []
+    for name in box.unread(agent):
+        body = box.take(agent, name)
+        if body is not None:  # another reader took it first
+            messages.append(Message(name, sender_of(name), body))
+    return tuple(messages)
 
 
 def watch(

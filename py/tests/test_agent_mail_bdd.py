@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from tau.adapters.mail_fs import FsMailbox
 from tau.app import mail
 from tau.contracts.mail import WatchResult
 
@@ -96,3 +97,18 @@ def _heartbeat(ctx: Ctx, agent: str) -> None:
 @then(parsers.parse("the watch raises an alarm for {agent}"))
 def _alarm(ctx: Ctx, agent: str) -> None:
     assert ctx.watched is not None and ctx.watched.silent_peers == (agent,)
+
+
+@given(parsers.parse("{agent}'s heartbeat is still being written"))
+def _partial_heartbeat(ctx: Ctx, agent: str) -> None:
+    beats = ctx.root / "heartbeat"
+    beats.mkdir(parents=True)
+    (beats / f".{agent}.tmp").write_text("2026-12", encoding="utf-8")
+
+
+@when(parsers.parse("another reader takes {agent}'s mail first"))
+def _race(ctx: Ctx, agent: str) -> None:
+    box = FsMailbox(ctx.root)
+    (name,) = box.unread(agent)
+    assert box.take(agent, name) == "only once"
+    assert box.take(agent, name) is None
