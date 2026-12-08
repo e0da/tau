@@ -9,10 +9,12 @@ import socket
 import subprocess
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from pathlib import Path
 
+import nats
 import pytest
+from nats.aio.client import Client as NatsClient
 from pytest_bdd import given, parsers, scenarios, then, when
 from typeid import TypeID
 
@@ -43,9 +45,30 @@ def _serve(conf: Path, port: int) -> subprocess.Popen[bytes]:
     raise RuntimeError(f"nats-server on {port} did not start")
 
 
-@pytest.fixture
-def leaf(tmp_path: Path) -> Iterator[str]:
-    """A hub (domain `hub`) and one leaf (domain `t1`) joined by a leafnode link."""
+_server_state: dict[str, int] = {"starts": 0}
+
+
+async def _delete_domain_streams(nc: NatsClient, domain: str) -> None:
+    js = nc.jetstream(domain=domain)
+    for info in await js.streams_info():
+        if info.config.name:
+            await js.delete_stream(info.config.name)
+
+
+async def _reset_jetstream(url: str) -> None:
+    nc = await nats.connect(url)
+    try:
+        for domain in ("t1", "hub"):
+            await _delete_domain_streams(nc, domain)
+    finally:
+        await nc.close()
+
+
+@pytest.fixture(scope="session")
+def nats_cluster(tmp_path_factory: pytest.TempPathFactory) -> Generator[str]:
+    """One shared hub (domain `hub`) + leaf (domain `t1`) per test session."""
+    _server_state["starts"] += 1
+    tmp_path = tmp_path_factory.mktemp("nats-cluster")
     hub_port, leaf_link, leaf_port = _port(), _port(), _port()
     hub_conf, leaf_conf = tmp_path / "hub.conf", tmp_path / "leaf.conf"
     hub_conf.write_text(
@@ -60,14 +83,26 @@ def leaf(tmp_path: Path) -> Iterator[str]:
     )
     hub = _serve(hub_conf, hub_port)
     node = _serve(leaf_conf, leaf_port)
-    time.sleep(1.0)  # let the leaf link come up
+    time.sleep(1.0)  # let the leaf link come up once per session
     try:
-        with env.scope({"TAU_BUS_URL": f"nats://127.0.0.1:{leaf_port}", "TAU_BUS_DOMAIN": "t1"}):
-            yield f"nats://127.0.0.1:{leaf_port}"
+        yield f"nats://127.0.0.1:{leaf_port}"
     finally:
         for proc in (node, hub):
             proc.terminate()
             proc.wait(timeout=10)
+
+
+@pytest.fixture
+def leaf(nats_cluster: str) -> Generator[str]:
+    """Per-test clean JetStream state on the shared session NATS cluster."""
+    asyncio.run(_reset_jetstream(nats_cluster))
+    with env.scope({"TAU_BUS_URL": nats_cluster, "TAU_BUS_DOMAIN": "t1"}):
+        yield nats_cluster
+
+
+def test_nats_cluster_starts_once_per_session(nats_cluster: str) -> None:
+    assert nats_cluster.startswith("nats://")
+    assert _server_state["starts"] == 1
 
 
 class World:
