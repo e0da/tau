@@ -59,12 +59,15 @@ class SubprocessGh:
 
     def unresolved_threads(self, pr_number: int) -> int:
         query = (
-            "query($owner:String!,$repo:String!,$n:Int!){"
+            "query($owner:String!,$repo:String!,$n:Int!,$cursor:String){"
             "repository(owner:$owner,name:$repo){pullRequest(number:$n){"
-            "reviewThreads(first:100){nodes{isResolved}}}}}"
+            "reviewThreads(first:100,after:$cursor){"
+            "pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
         )
-        res = subprocess.run(
-            [
+        total = 0
+        cursor: str | None = None
+        while True:
+            cmd = [
                 "gh",
                 "api",
                 "graphql",
@@ -76,23 +79,24 @@ class SubprocessGh:
                 "repo={repo}",
                 "-F",
                 f"n={pr_number}",
-                "--jq",
-                "[.data.repository.pullRequest.reviewThreads.nodes[] "
-                "| select(.isResolved == false)] | length",
-            ],
-            text=True,
-            capture_output=True,
-            env=_gh_env(),
-            check=False,
-        )
-        return int(res.stdout.strip()) if res.returncode == 0 else 1
+            ]
+            if cursor is not None:
+                cmd.extend(["-f", f"cursor={cursor}"])
+            res = subprocess.run(cmd, text=True, capture_output=True, env=_gh_env(), check=False)
+            if res.returncode != 0:
+                raise RuntimeError(f"reviewThreads lookup failed (exit {res.returncode})")
+            rt = json.loads(res.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]
+            total += sum(1 for n in rt["nodes"] if not n.get("isResolved"))
+            if not rt["pageInfo"]["hasNextPage"]:
+                return total
+            cursor = str(rt["pageInfo"]["endCursor"])
 
     def open_code_scanning_alerts(self, pr_number: int) -> int:
         res = subprocess.run(
             [
                 "gh",
                 "api",
-                f"repos/{{owner}}/{{repo}}/code-scanning/alerts?ref=refs/pull/{pr_number}/head&state=open",
+                f"repos/{{owner}}/{{repo}}/code-scanning/alerts?ref=refs/pull/{pr_number}/merge&state=open",
                 "--jq",
                 "length",
             ],
@@ -102,7 +106,12 @@ class SubprocessGh:
             check=False,
         )
         if res.returncode != 0:
-            return 0 if "404" in res.stderr else 1
+            reason = (
+                "no analysis yet or code scanning off (404)"
+                if "404" in res.stderr
+                else res.stderr.strip()
+            )
+            raise RuntimeError(f"code-scanning alerts lookup failed: {reason}")
         return int(res.stdout.strip())
 
     def stack_prs(self, pr_number: int) -> list[int]:

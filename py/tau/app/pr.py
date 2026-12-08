@@ -17,6 +17,30 @@ def verify_pr_merge_gates(pr_number: int, *, gh: GhPort | None = None) -> list[s
     return evaluate_pr_merge_payload(port.view_pr(pr_number))
 
 
+def _check_threads_and_alerts(pr_number: int, port: GhPort) -> list[str]:
+    errors: list[str] = []
+    try:
+        unresolved = port.unresolved_threads(pr_number)
+    except (RuntimeError, ValueError, KeyError) as err:
+        errors.append(f"Cannot verify review threads ({err}); failing closed.")
+    else:
+        if unresolved > 0:
+            errors.append(
+                f"PR has {unresolved} unresolved review thread(s); resolve before Ready/Merge."
+            )
+    try:
+        open_alerts = port.open_code_scanning_alerts(pr_number)
+    except (RuntimeError, ValueError) as err:
+        errors.append(f"Cannot verify code-scanning alerts ({err}); failing closed.")
+    else:
+        if open_alerts > 0:
+            errors.append(
+                f"PR has {open_alerts} open code-scanning alert(s) on merge ref; "
+                "fix before Ready/Merge."
+            )
+    return errors
+
+
 def _verify_pr_full(pr_number: int, port: GhPort, *, allow_draft: bool) -> tuple[list[str], str]:
     payload = port.view_pr(pr_number)
     errors = evaluate_pr_merge_payload(payload)
@@ -24,16 +48,7 @@ def _verify_pr_full(pr_number: int, port: GhPort, *, allow_draft: bool) -> tuple
         errors.append("PR is still a draft; mark Ready for Review before merging.")
     if not port.checks_green(pr_number):
         errors.append("CI checks are not all green (`gh pr checks` returned non-zero).")
-    unresolved = port.unresolved_threads(pr_number)
-    if unresolved > 0:
-        errors.append(
-            f"PR has {unresolved} unresolved review thread(s); resolve before Ready/Merge."
-        )
-    open_alerts = port.open_code_scanning_alerts(pr_number)
-    if open_alerts > 0:
-        errors.append(
-            f"PR has {open_alerts} open code-scanning alert(s) on HEAD; fix before Ready/Merge."
-        )
+    errors.extend(_check_threads_and_alerts(pr_number, port))
     return errors, str(payload.get("headRefOid") or "").strip()
 
 

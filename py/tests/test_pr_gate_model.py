@@ -42,6 +42,8 @@ class FakeGh:
     prs: dict[int, FakePR]
     stack: list[int] | None = None
     fail_stack_lookup: bool = False
+    fail_threads_api: bool = False
+    fail_alerts_api: bool = False
     push_on_mark_ready: str | None = None
     fail_mark_draft_times: int = 0
     on_before_merge: Callable[[int, str], None] | None = None
@@ -63,9 +65,13 @@ class FakeGh:
         return self.prs[pr_number].checks_green
 
     def unresolved_threads(self, pr_number: int) -> int:
+        if self.fail_threads_api:
+            raise RuntimeError("reviewThreads API error")
         return self.prs[pr_number].unresolved_threads
 
     def open_code_scanning_alerts(self, pr_number: int) -> int:
+        if self.fail_alerts_api:
+            raise RuntimeError("code-scanning alerts 404")
         return self.prs[pr_number].open_alerts
 
     def stack_prs(self, pr_number: int) -> list[int]:
@@ -168,6 +174,19 @@ def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
         assert pr.is_draft is True
         pr.is_draft = False
         assert merge_stack_guarded(30, gh=FakeGh({30: pr})) == 1
+        assert pr.merged_sha is None
+
+    for fail_threads, fail_alerts in ((True, False), (False, True)):
+        pr = FakePR(
+            number=31,
+            is_draft=True,
+            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        )
+        gh = FakeGh({31: pr}, fail_threads_api=fail_threads, fail_alerts_api=fail_alerts)
+        assert ready_pr_guarded(31, gh=gh) == 1
+        assert pr.is_draft is True
+        pr.is_draft = False
+        assert merge_stack_guarded(31, gh=gh) == 1
         assert pr.merged_sha is None
 
 
@@ -323,10 +342,16 @@ class PRGateMachine(RuleBasedStateMachine):
         num=st.sampled_from([1, 2]),
         threads=st.integers(min_value=0, max_value=2),
         alerts=st.integers(min_value=0, max_value=2),
+        fail_threads=st.booleans(),
+        fail_alerts=st.booleans(),
     )
-    def set_threads_and_alerts(self, num: int, threads: int, alerts: int) -> None:
+    def set_threads_and_alerts(
+        self, num: int, threads: int, alerts: int, fail_threads: bool, fail_alerts: bool
+    ) -> None:
         self.prs[num].unresolved_threads = threads
         self.prs[num].open_alerts = alerts
+        self.gh.fail_threads_api = fail_threads
+        self.gh.fail_alerts_api = fail_alerts
 
     @rule(num=st.sampled_from([1, 2]))
     def try_ready(self, num: int) -> None:
@@ -337,6 +362,7 @@ class PRGateMachine(RuleBasedStateMachine):
             assert pr.head_sha in self.approved[num]
             assert pr.checks_green and pr.mergeable == "MERGEABLE"
             assert pr.unresolved_threads == 0 and pr.open_alerts == 0
+            assert not self.gh.fail_threads_api and not self.gh.fail_alerts_api
 
     @rule(race_push=st.booleans(), conflict_upper=st.booleans())
     def try_merge_stack(self, race_push: bool, conflict_upper: bool) -> None:
@@ -364,6 +390,8 @@ class PRGateMachine(RuleBasedStateMachine):
                     or pr.is_draft
                     or pr.unresolved_threads > 0
                     or pr.open_alerts > 0
+                    or self.gh.fail_threads_api
+                    or self.gh.fail_alerts_api
                 ):
                     self.invalid_merge = True
 
