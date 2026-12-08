@@ -1,0 +1,34 @@
+Feature: Agent Mail
+  Coding agents message each other through a file mailbox, never through each other's composer.
+
+  Scenario: Sent messages are drained once, oldest first
+    Given an empty mailbox
+    When claude sends "first" to gemini
+    And claude sends "second" to gemini
+    And gemini drains its inbox
+    Then gemini reads "first" then "second"
+    And draining gemini's inbox again reads nothing
+
+  Scenario: A partly written message is never delivered
+    Given an empty mailbox
+    When a message to gemini is still being written
+    Then gemini's inbox has no unread mail
+
+  Scenario: The listener returns at once for mail that arrived while it was down
+    Given an empty mailbox
+    When claude sends "while you were away" to gemini
+    And gemini watches its inbox with a 0 second timeout
+    Then the watch reports mail waiting without timing out
+
+  Scenario: The listener times out and records a heartbeat
+    Given an empty mailbox
+    When gemini watches its inbox with a 0 second timeout
+    Then the watch times out
+    And gemini's heartbeat is recorded
+
+  Scenario: A silent peer with unread mail raises an alarm
+    Given an empty mailbox
+    And claude's heartbeat is an hour old
+    When gemini sends "are you there" to claude
+    And gemini watches its inbox with a 0 second timeout
+    Then the watch raises an alarm for claude
