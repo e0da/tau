@@ -1,4 +1,4 @@
-"""Pure bus rules: endpoints, direct topics, the envelope, take-once and hop limits (model-0007)."""
+"""Pure bus rules: members, direct topics, the envelope, take-once and hop limits (model-0007)."""
 
 from __future__ import annotations
 
@@ -6,33 +6,64 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
+
+from typeid import TypeID
+from typeid.codecs import base32
+from typeid.errors import TypeIDException
 
 ENVELOPE_VERSION = 1
 MAX_HOPS = 4
 
-_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+MEMBER_PREFIX = "member"
+MESSAGE_PREFIX = "msg"
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
-def parse_endpoint(endpoint: str) -> str:
-    """An endpoint is a lowercase UUID its pane host supplies (contracts.pane.PaneHost)."""
-    if not _UUID_RE.match(endpoint):
-        raise ValueError(f"not an endpoint (a lowercase UUID): {endpoint!r}")
-    return endpoint
+def parse_member(member: str) -> str:
+    """A member id is a `member_` TypeID (a UUID with its type prefix, glossary: Id)."""
+    try:
+        prefix, _, suffix = member.rpartition("_")
+        typeid = TypeID(prefix=prefix, suffix=suffix)
+    except TypeIDException as err:
+        raise ValueError(f"not a member id (member_<base32>): {member!r}") from err
+    if typeid.prefix != MEMBER_PREFIX:
+        raise ValueError(f"not a member id (member_<base32>): {member!r}")
+    return member
+
+
+def member_id(uuid: UUID) -> str:
+    """The member id over a UUID a terminal supplies, such as a Rex block's UUIDv7."""
+    return str(TypeID(prefix=MEMBER_PREFIX, suffix=base32.encode(uuid.bytes)))
+
+
+def new_message_id() -> str:
+    """A fresh `msg_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
+    return str(TypeID(prefix=MESSAGE_PREFIX))
 
 
 def direct_topic(target: str) -> str:
-    """The topic a direct message to a block UUID or a label is published on."""
-    if _UUID_RE.match(target):
-        return f"block.{target}"
-    if not _LABEL_RE.match(target):
-        raise ValueError(f"not a label (lowercase letters, digits, hyphens): {target!r}")
+    """The topic a direct message to a member id or a label is published on."""
+    if target.startswith(f"{MEMBER_PREFIX}_"):
+        return f"member.{parse_member(target)}"
+    if not _LABEL_RE.match(target) or _is_uuid(target):
+        raise ValueError(
+            f"not a label (lowercase letters, digits, hyphens; not a bare UUID): {target!r}"
+        )
     return f"label.{target}"
+
+
+def _is_uuid(text: str) -> bool:
+    try:
+        UUID(text)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass(frozen=True, slots=True)
 class Envelope:
-    """One message as it travels: id, topic, publisher endpoint, time, hops, body."""
+    """One message as it travels: id, topic, publisher member, time, hops, body."""
 
     id: str
     topic: str

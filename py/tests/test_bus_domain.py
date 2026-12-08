@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -12,28 +13,44 @@ from tau.domain.bus import (
     canonical_json,
     direct_topic,
     merge_patch,
-    parse_endpoint,
+    new_message_id,
+    parse_member,
     reply_hops,
     state_changed,
     take_once,
 )
 
 UUID = "01a253ed-aa52-7e25-bc07-1cfcc564b4a1"
+MEMBER = "member_01m99yvajjfrjvr1rwzk2p9d51"  # the TypeID over UUID
 
 
-def test_an_endpoint_is_a_lowercase_uuid() -> None:
-    assert parse_endpoint(UUID) == UUID
-    for bad in ("", f"block:{UUID}", UUID.upper(), "../etc", "label-name"):
-        with pytest.raises(ValueError, match="endpoint"):
-            parse_endpoint(bad)
+def test_a_member_is_a_member_typeid() -> None:
+    assert parse_member(MEMBER) == MEMBER
+    for bad in (
+        "",
+        UUID,
+        f"block:{UUID}",
+        MEMBER.upper(),
+        "msg_01m99yvajjfrjvr1rwzk2p9d51",
+        "reviewer",
+    ):
+        with pytest.raises(ValueError, match="member"):
+            parse_member(bad)
 
 
-def test_a_direct_message_goes_to_a_block_or_a_label_topic() -> None:
-    assert direct_topic(UUID) == f"block.{UUID}"
+def test_a_direct_message_goes_to_a_member_or_a_label_topic() -> None:
+    assert direct_topic(MEMBER) == f"member.{MEMBER}"
     assert direct_topic("reviewer") == "label.reviewer"
-    for bad in ("", "Two Words", "a.b", "*", ">"):
+    for bad in ("", "Two Words", "a.b", "*", ">", "under_score", UUID):
         with pytest.raises(ValueError, match="label"):
             direct_topic(bad)
+
+
+def test_message_ids_are_msg_typeids_ordered_by_creation() -> None:
+    ids = [new_message_id() for _ in range(50)]
+    assert all(re.fullmatch(r"msg_[0-9a-hjkmnp-tv-z]{26}", i) for i in ids)
+    assert ids == sorted(ids)
+    assert len(set(ids)) == len(ids)
 
 
 def test_an_envelope_round_trips_and_rejects_another_version() -> None:

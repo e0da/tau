@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
     "nats-py>=2.17",
+    "typeid-python>=0.3.7",
     "websockets>=17.4",
 ]
 
@@ -107,8 +108,8 @@ unmatched_ignore_imports_alerting = "error"
 name = "tau reaches the Rex pane driver only from tau.app.bus"
 type = "forbidden"
 source_modules = ["tau"]
-forbidden_modules = ["tau.adapters.pane_rex"]
-ignore_imports = ["tau.app.bus -> tau.adapters.pane_rex"]
+forbidden_modules = ["tau.adapters.terminal_rex"]
+ignore_imports = ["tau.app.bus -> tau.adapters.terminal_rex"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]

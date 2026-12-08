@@ -4,23 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import json
-import secrets
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from tau.adapters.bus_nats import BusSettings, NatsBus, connect
 from tau.adapters.config import config
-from tau.adapters.pane_rex import RexPane
+from tau.adapters.terminal_rex import RexTerminal
 from tau.contracts.bus import BusError
-from tau.contracts.pane import PaneHost
+from tau.contracts.terminal import Terminal
 from tau.domain.bus import (
     Envelope,
     Json,
     canonical_json,
     direct_topic,
     merge_patch,
-    parse_endpoint,
+    new_message_id,
+    parse_member,
     state_changed,
 )
 
@@ -38,13 +38,9 @@ def settings() -> BusSettings:
     )
 
 
-def me(host: PaneHost | None = None) -> str:
-    """This pane's endpoint, from its pane host (Rex unless another is given)."""
-    return parse_endpoint((host or RexPane()).identity())
-
-
-def _new_id() -> str:
-    return f"{time.time_ns():020d}{secrets.token_hex(4)}"
+def me(host: Terminal | None = None) -> str:
+    """This pane's member, from its terminal (Rex unless another is given)."""
+    return parse_member((host or RexTerminal()).identity())
 
 
 def _run[T](action: Callable[[NatsBus], Awaitable[T]]) -> T:
@@ -55,57 +51,57 @@ def _run[T](action: Callable[[NatsBus], Awaitable[T]]) -> T:
     return asyncio.run(go())
 
 
-def join(endpoint: str, label: str | None, host: PaneHost | None = None) -> None:
-    """Make this pane an endpoint: its own topic, an optional unique label, the Rex block label."""
+def join(member: str, label: str | None, host: Terminal | None = None) -> None:
+    """Make this pane a member: its own topic, an optional unique label, the Rex block label."""
 
     async def go(bus: NatsBus) -> None:
-        topics = [f"block.{endpoint}"]
+        topics = [f"member.{member}"]
         if label is not None:
             topics.append(direct_topic(label))
-            holder = await bus.claim_label(label, endpoint)
+            holder = await bus.claim_label(label, member)
             if holder is not None:
-                raise BusError(f"label {label!r} is already held by endpoint {holder}")
+                raise BusError(f"label {label!r} is already held by member {holder}")
         for topic in topics:
-            await bus.subscribe(endpoint, topic)
+            await bus.subscribe(member, topic)
 
     _run(go)
     if label is not None:
-        (host or RexPane()).rename(label)
+        (host or RexTerminal()).rename(label)
 
 
-def leave(endpoint: str) -> None:
+def leave(member: str) -> None:
     async def go(bus: NatsBus) -> None:
-        for topic in await bus.subscriptions(endpoint):
-            await bus.unsubscribe(endpoint, topic)
-        await bus.release_labels(endpoint)
+        for topic in await bus.subscriptions(member):
+            await bus.unsubscribe(member, topic)
+        await bus.release_labels(member)
 
     _run(go)
 
 
-def subscribe(endpoint: str, topic: str) -> None:
+def subscribe(member: str, topic: str) -> None:
     async def go(bus: NatsBus) -> None:
-        await bus.subscribe(endpoint, topic)
+        await bus.subscribe(member, topic)
         if topic.startswith("state."):  # a late subscriber gets the current value at once
             value, _ = await bus.state_get(topic.removeprefix("state."))
             if value is not None:
-                await bus.publish(_envelope(f"block.{endpoint}", endpoint, value.decode()))
+                await bus.publish(_envelope(f"member.{member}", member, value.decode()))
 
     _run(go)
 
 
-def unsubscribe(endpoint: str, topic: str) -> None:
+def unsubscribe(member: str, topic: str) -> None:
     async def go(bus: NatsBus) -> None:
-        await bus.unsubscribe(endpoint, topic)
+        await bus.unsubscribe(member, topic)
 
     _run(go)
 
 
-def subscriptions(endpoint: str) -> tuple[str, ...]:
-    return _run(lambda bus: bus.subscriptions(endpoint))
+def subscriptions(member: str) -> tuple[str, ...]:
+    return _run(lambda bus: bus.subscriptions(member))
 
 
 def _envelope(topic: str, publisher: str, body: str, hops: int = 0) -> Envelope:
-    return Envelope(_new_id(), topic, publisher, datetime.now(tz=UTC), hops, body)
+    return Envelope(new_message_id(), topic, publisher, datetime.now(tz=UTC), hops, body)
 
 
 def publish(publisher: str, topic: str, body: str, *, hops: int = 0) -> Envelope:
@@ -115,12 +111,12 @@ def publish(publisher: str, topic: str, body: str, *, hops: int = 0) -> Envelope
 
 
 def send(publisher: str, target: str, body: str) -> Envelope:
-    """A direct message: fails, naming the target, when no endpoint subscribes to it."""
+    """A direct message: fails, naming the target, when no member subscribes to it."""
     topic = direct_topic(target)
 
     async def go(bus: NatsBus) -> Envelope:
         if not await bus.subscribers(topic):
-            raise BusError(f"no endpoint is subscribed to {target!r}")
+            raise BusError(f"no member is subscribed to {target!r}")
         env = _envelope(topic, publisher, body)
         await bus.publish(env)
         return env
@@ -128,18 +124,18 @@ def send(publisher: str, target: str, body: str) -> Envelope:
     return _run(go)
 
 
-def drain(endpoint: str, *, wait_s: float = 0.5) -> tuple[Envelope, ...]:
-    """Take every message delivered to the endpoint, each at most once (model-0007)."""
-    return _run(lambda bus: bus.fetch(endpoint, timeout=max(wait_s, 0.1)))
+def drain(member: str, *, wait_s: float = 0.5) -> tuple[Envelope, ...]:
+    """Take every message delivered to the member, each at most once (model-0007)."""
+    return _run(lambda bus: bus.fetch(member, timeout=max(wait_s, 0.1)))
 
 
-def watch(endpoint: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
-    """Poll the endpoint's pending count (ADR-0005): True when messages wait, False on timeout."""
+def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
+    """Poll the member's pending count (ADR-0005): True when messages wait, False on timeout."""
 
     async def go(bus: NatsBus) -> bool:
         deadline = time.monotonic() + timeout_s
         while True:
-            if await bus.waiting(endpoint):
+            if await bus.waiting(member):
                 return True
             if time.monotonic() >= deadline:
                 return False

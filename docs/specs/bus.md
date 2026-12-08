@@ -16,19 +16,19 @@ evidence:
 
 `tau bus` is publish/subscribe for agents and tools across machines, on NATS JetStream (ADR-0006). Every client talks only to its own machine's NATS leaf. Agent mail is one use: a direct message is a publish to the recipient's own topic.
 
-## Endpoints and topics
+## Members and topics
 
-- **Endpoint:** one subscriber, named by a lowercase UUID its pane host supplies, unique across machines. The pane host is a port (`tau.contracts.pane.PaneHost`: `identity()` and `rename(label)`); the Rex driver (`tau.adapters.pane_rex`) gives the Rex block UUID from `$REX_BLOCK` and labels the block. Another terminal needs only another driver. A pane becomes an endpoint with `tau bus join [--label L]`, which subscribes it to `block.<uuid>` and, with a label, to `label.<L>` and shows the label on the pane through its host. `tau bus leave` removes every subscription of the endpoint. A label already held by another endpoint is refused at join, naming the holder; `leave` releases it.
-- **Topic:** a dot-separated NATS subject. `tau bus subscribe <topic>` / `unsubscribe <topic>`; `tau bus subscriptions` lists the endpoint's own. Each subscription is its own durable consumer, created or deleted atomically, so concurrent subscribes never lose one (model-0007 invariant 3).
-- **Direct message:** `tau bus send <label-or-block>` publishes to `label.<L>` or `block.<uuid>`. Sending to a label or block with no subscriber on any host fails, naming it. Publishing to any other topic with no subscriber succeeds.
+- **Member:** one subscriber, named by a member id: a `member_` TypeID over the UUID its terminal supplies, unique across machines. The terminal is a port (`tau.contracts.terminal.Terminal`: `identity()` and `rename(label)`); the Rex driver (`tau.adapters.terminal_rex`) gives the member id over the Rex block UUID from `$REX_BLOCK` and labels the block. Another terminal needs only another driver. A pane becomes a member with `tau bus join [--label L]`, which subscribes it to `member.<member-id>` and, with a label, to `label.<L>` and shows the label on the pane through its host. `tau bus leave` removes every subscription of the member. A label already held by another member is refused at join, naming the holder; `leave` releases it.
+- **Topic:** a dot-separated NATS subject. `tau bus subscribe <topic>` / `unsubscribe <topic>`; `tau bus subscriptions` lists the member's own. Each subscription is its own durable consumer, created or deleted atomically, so concurrent subscribes never lose one (model-0007 invariant 3).
+- **Direct message:** `tau bus send <label-or-member>` publishes to `label.<L>` or `member.<member-id>`. A label is lowercase letters, digits and hyphens, and never a bare UUID, so it can't be mistaken for a member. Sending to a label or member with no subscriber on any host fails, naming it. Publishing to any other topic with no subscriber succeeds.
 
 ## Messages
 
-- **Envelope:** id (ULID), topic, publisher endpoint, time, hop count, body. `tau bus publish <topic>` reads the body from stdin.
-- **Where messages live:** a publish lands in this machine's leaf stream, so it succeeds while the hub is down; the hub's stream sources every leaf's stream; an endpoint is one durable hub consumer filtered to its topics, read through the local leaf's connection.
-- **Delivery:** `tau bus drain` prints every message delivered to the endpoint, oldest first, and acknowledges it; `tau bus watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
-- **At most once per endpoint:** the endpoint records ids it has taken; a redelivered id is acknowledged and skipped (model-0007 invariant 1).
-- **Steering and silent-stop freedom:** model-0006 applies per endpoint; hooks (a later layer) inject undrained messages mid-turn and gate going idle.
+- **Envelope:** id (ULID), topic, publisher member, time, hop count, body. `tau bus publish <topic>` reads the body from stdin.
+- **Where messages live:** a publish lands in this machine's leaf stream, so it succeeds while the hub is down; the hub's stream sources every leaf's stream; each subscription of a member is one durable hub consumer filtered to its topic, read through the local leaf's connection.
+- **Delivery:** `tau bus drain` prints every message delivered to the member, oldest first, and acknowledges it; `tau bus watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
+- **At most once per member:** the member records ids it has taken; a redelivered id is acknowledged and skipped (model-0007 invariant 1).
+- **Steering and silent-stop freedom:** model-0006 applies per member; hooks (a later layer) inject undrained messages mid-turn and gate going idle.
 
 ## Tracked state
 

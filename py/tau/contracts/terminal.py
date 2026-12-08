@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Protocol
 
 
-class PaneHost(Protocol):
+class Terminal(Protocol):
     """Names this pane and labels it where humans and agents can see."""
 
     def identity(self) -> str:
-        """This pane's endpoint: a lowercase UUID, stable for the pane's life, unique everywhere."""
+        """This pane's member id (a `member_` TypeID), stable for its life, unique everywhere."""
         ...
 
     def rename(self, label: str) -> None:
-        """Show the endpoint's label on the pane."""
+        """Show the member's label on the pane."""
         ...
