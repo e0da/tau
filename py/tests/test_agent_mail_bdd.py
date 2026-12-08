@@ -203,6 +203,6 @@ def _agy_continues(ctx: Ctx, body: str) -> None:
     assert ctx.answer["decision"] == "continue" and body in str(ctx.answer["reason"])
 
 
-@then(parsers.parse('{agent} reads "{body}"'))
+@then(parsers.re(r'^(?P<agent>\S+) reads "(?P<body>[^"]+)"$'))
 def _reads_one(ctx: Ctx, agent: str, body: str) -> None:
     assert ctx.read == [body]

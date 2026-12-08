@@ -67,10 +67,14 @@ def hook(agent: str, harness: str, raw: str, *, root: Path | None = None) -> str
     """Answer one harness hook call: inject unread mail, and gate going idle."""
     codec = CODECS[harness]
     call = codec.parse(raw)
-    if call.passthrough:
-        return "{}"
     beat = _box(root).heartbeats().get(agent)
     armed = beat is not None and datetime.now(tz=UTC) - beat <= LISTENER_FRESH
-    unread = drain(agent, root=root)
-    decision = hook_decision(call.event, unread, listener_armed=armed, continuing=call.continuing)
+    unread = () if call.passthrough else drain(agent, root=root)
+    decision = hook_decision(
+        call.event,
+        unread,
+        listener_armed=armed,
+        continuing=call.continuing,
+        passthrough=call.passthrough,
+    )
     return codec.render(call.event, decision)

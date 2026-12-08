@@ -7,6 +7,7 @@ from typing import Literal
 
 from tau.contracts.mail import HookDecision, HookInput
 
+# Antigravity Stop hook ExecutorTerminationReason values that must never be blocked.
 TERMINAL_REASONS = frozenset(
     {
         "USER_CANCELED",

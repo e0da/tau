@@ -80,3 +80,24 @@ class AgentMail(RuleBasedStateMachine):
 
 AgentMail.TestCase.settings = settings(max_examples=50, stateful_step_count=20, deadline=None)
 TestAgentMail = AgentMail.TestCase
+
+
+class AntigravityAgentMail(AgentMail):
+    """Same model-0006 invariants verified through the Antigravity CLI hook codec."""
+
+    def _hook(self, event: str, *, continuing: bool = False) -> dict[str, object]:
+        agy_event = "Stop" if event == "Stop" else "PreInvocation"
+        raw = json.dumps(
+            {
+                "hookEventName": agy_event,
+                "continuationActive": continuing,
+                "terminationReason": "NO_TOOL_CALL",
+            }
+        )
+        return json.loads(mail.hook("claude", "antigravity", raw, root=self.root))
+
+
+AntigravityAgentMail.TestCase.settings = settings(
+    max_examples=50, stateful_step_count=20, deadline=None
+)
+TestAntigravityAgentMail = AntigravityAgentMail.TestCase
