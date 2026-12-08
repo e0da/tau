@@ -23,9 +23,9 @@ entrypoints/  ──►  app/  ──►  adapters/  ──►  domain/  ──�
 - **`app/` (Application / Action Layer):** Composes `adapters/` and `domain/` into named, resource-oriented actions. Owns session/resource lifecycles, adapter sequencing, and typed return values. **Zero** `argparse`, `print()`, `input()`, `sys.exit`, or ANSI formatting.
 - **`entrypoints/` (Inbound Surfaces):** Strictly declarative. Enforced by `import-linter` (and equivalent runtime boundary gates): **`entrypoints/` must never import `adapters/` or raw IO libraries directly.**
 
-## 2. Resource-Oriented Naming (`<resource>.<verb>` & `<domain>.<resource>.<verb>`)
+## 2. Resource-Oriented Naming (`<resource>.<verb>` & `<namespace>.<resource>.<verb>`)
 
-Organize `app/` by domain noun/resource first, then use the canonical verbs from [GLOSSARY.md](../../GLOSSARY.md#standard-api-verb-vocabulary-appresourceverb) (`get`, `list`, `search`, `create`, `update`, `delete`, `check`, `plan`, `render`, `export`, `bundle`, `sync`, `login`):
+Organize `app/` by resource first, then use the canonical verbs from [GLOSSARY.md](../../GLOSSARY.md#standard-api-verb-vocabulary-appresourceverb) (standard: `get`, `list`, `search`, `create`, `update`, `delete`, `check`, `watch`, `run`, `export`; registered: `plan`, `render`, `sync`, `build`, `login`, `ready`, `merge`, `join`, `leave`, `publish`, `send`, `drain`):
 
 - **Prefer:** `chatgpt.conversation.list(...)`, `chatgpt.conversation.export(...)`, `release.plan(...)`
 - **Avoid:** flat `list_conversations(...)`, `search_conversations(...)`, `export_conversation(...)`
@@ -35,8 +35,8 @@ Because verb semantics are uniform across namespaces, `contracts/` protocols (`L
 ### Namespace Grouping & Nesting Rules
 
 - **Flat by default (`app/<resource>.py` → `<resource>.<verb>`):** Use top-level resource modules for repo/platform-wide, unambiguous nouns (`docs.check`, `ci.stats`, `pr.merge`, `release.plan`).
-- **Nest one level (`app/<domain>/<resource>.py` → `<domain>.<resource>.<verb>`):** Nest under a domain/provider folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`auth`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/auth.py` and `app/chatgpt/conversation.py`).
-- **Max depth = 2:** Never nest deeper than `<domain>/<resource>` (no `app/integrations/providers/openai/v1/...`). Split by sibling resources instead of deeper hierarchies (*Minimize Reader Load*).
+- **Nest one level (`app/<namespace>/<resource>.py` → `<namespace>.<resource>.<verb>`):** Nest under a namespace folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`auth`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/auth.py` and `app/chatgpt/conversation.py`).
+- **Max depth = 2:** Never nest deeper than `<namespace>/<resource>` (no `app/integrations/providers/openai/v1/...`). Split by sibling resources instead of deeper hierarchies (*Minimize Reader Load*).
 
 ## 3. The Four Allowed Responsibilities of an Entrypoint
 
@@ -86,15 +86,31 @@ def _cmd_list(args: argparse.Namespace) -> int:
     return EXIT_OK
 ```
 
-## 6. Candidate Use Cases Across `tau`
+## 6. The tau API Model
 
-| Use Case | Archetype | `app/` Namespaces & Verbs |
-| :--- | :--- | :--- |
-| **`chatgpt-export`** | `tool` | `chatgpt.auth.login`, `chatgpt.conversation.list`, `chatgpt.conversation.search`, `chatgpt.conversation.export`, `chatgpt.conversation.bundle` |
-| **`tau-gov`** | `tool` | `docs.check`, `docs.index`, `ci.stats`, `ci.emit`, `pr.merge`, `release.plan`, `release.formula` |
-| **Media / batch CLI** (e.g., `vidcut`) | `tool` | `media.probe`, `media.cut`, `media.render` |
-| **Daemon / control plane** | `service` | `channel.get`, `channel.set`, `<resource>.<verb>` (shared by CLI, HTTP, and control socket) |
-| **Single-command utility** | `tool` | `<resource>.<verb>` (1 function in `app/` + thin entrypoint; no wrapper classes) |
+Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically (`tau <namespace> <resource> <verb>`), with shortcuts only for the hottest agent paths (`tau bus send|drain|watch`). Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), repeatable `--where field=value|pattern` (filter), `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
+
+| Namespace.resource | Verbs |
+| :--- | :--- |
+| `docs` | `check`; `docs.index` `render` |
+| `ci.run` | `list` (stats), `create` (emit telemetry), `export` (telemetry log, JSONL) |
+| `pr` | `check` (gates, read-only), `ready`, `merge` |
+| `release` | `plan`, `build`; `release.formula` `render` |
+| `config` | `get`, `list`, `check` |
+| `channel` | `get`, `list`, `update` |
+| `chatgpt.auth` | `login`, `check` |
+| `chatgpt.conversation` | `list`, `search`, `export` (`format=json\|bundle`) |
+| `bus.member` | `join`, `leave`, `get`, `list` |
+| `bus.label` | `get` |
+| `bus.subscription` | `create`, `delete`, `list` |
+| `bus.message` | `publish`, `send` |
+| `bus.inbox` | `drain`, `watch` |
+| `bus.log` | `export` (message log, JSONL) |
+| `bus.state` | `get`, `update` (Merge Patch + CAS), `list`, `export` (history, JSONL) |
+| `bus.trigger` | `create`, `delete`, `list`, `run`; `bus.trigger.log` `export` (run log, JSONL) |
+| `hook` | `run` (harness JSON in → decision out); `hook.log` `export` (decisions, JSONL) |
+
+Identity is an argument: each `bus.*` action takes the acting member, resolved once per process from the terminal (a pane) or derived from the host (the trigger runner).
 
 ## 7. Polyglot Mapping
 
