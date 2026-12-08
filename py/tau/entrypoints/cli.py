@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from tau.app import bus, mail
 from tau.contracts.bus import BusError
@@ -62,6 +63,13 @@ def _add_gate_parser(gate_parser: argparse.ArgumentParser) -> None:
         gp.add_argument("--gate-dir", default=None)
         if name in ("run", "check"):
             gp.add_argument("--tree", default=None)
+        if name == "run":
+            gp.add_argument("--force", action="store_true")
+
+
+def _add_mut_and_gate_parsers(sub: Any) -> None:
+    _add_mut_parser(sub.add_parser("mut", help="Fast in-memory mutation testing"))
+    _add_gate_parser(sub.add_parser("gate", help="Machine-locked background mutation gate"))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,6 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
     docs_parser.add_argument("action", choices=("check", "index"))
+    _add_mut_and_gate_parsers(sub)
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
     ci_sub = ci_parser.add_subparsers(dest="ci_action", required=True)
     stats_parser = ci_sub.add_parser("stats", help="Summarize recent CI telemetry artifacts")
@@ -126,8 +135,6 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--out-dir", default="dist")
     build_parser.add_argument("--notes-out", default="release-notes.md")
     build_parser.add_argument("--repo", default="e0da/tau")
-    _add_mut_parser(sub.add_parser("mut", help="Fast in-memory mutation testing"))
-    _add_gate_parser(sub.add_parser("gate", help="Machine-locked background mutation gate"))
     return parser
 
 
@@ -317,14 +324,21 @@ def _cmd_gate(root: Path, args: argparse.Namespace) -> int:
         return 0
     if args.gate_action == "run":
         tree = str(args.tree) if args.tree else None
-        verdict = gate.run_gate_for_tree(root, tree_sha=tree, gate_dir=gate_dir)
+        verdict = gate.run_gate_for_tree(
+            root, tree_sha=tree, gate_dir=gate_dir, force=bool(args.force)
+        )
         print(
             f"gate {verdict.status} tree={verdict.tree_sha[:12]} "
             f"killed={verdict.killed} survived={verdict.survived}"
         )
+        for surv in verdict.survivors:
+            print(f"  SURVIVED {surv}", file=sys.stderr)
         return 0 if verdict.status == "passed" else 1
     tree = str(args.tree) if args.tree else None
-    allowed, verdict = gate.check_gate_for_push(root, gate_dir=gate_dir, tree_sha=tree)
+    stdin_text = None if sys.stdin.isatty() else sys.stdin.read()
+    allowed, verdict = gate.check_gate_for_push(
+        root, gate_dir=gate_dir, tree_sha=tree, stdin_text=stdin_text
+    )
     if allowed and verdict is not None:
         print(f"gate passed tree={verdict.tree_sha[:12]} run={verdict.run.id}")
         return 0

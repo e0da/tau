@@ -22,6 +22,7 @@ class GateVerdict:
     engine: D094Ref
     killed: int = 0
     survived: int = 0
+    survivors: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
