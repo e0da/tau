@@ -30,5 +30,5 @@ The cross-runtime lessons from a session grooming feature work into tickets in a
 ## Queued Follow-Ups
 
 1. **Slicing rule in `model-to-ship.md`:** slice along the design's real boundaries, one design unit a reviewer reads in one pass per PR, reusable components first; estimate after slicing and raise cost or scope only if the design looks too costly on reflection.
-2. **Stack rule in `git-and-github.md`:** never hold dependent work for a merge; stack it, and restack after any merge below.
+2. **Stack rule in `git-and-github.md`:** never hold dependent work for a merge; stack it, and restack after any merge below. A project runs as its own trunk: a short stack that merges into main from the bottom while work continues on top. Bring one PR to ready before opening the next, and merge downstack PRs as soon as they are viable, to carry as little unmerged code as possible.
 3. **Question rule:** before raising a planning question, check it against recorded decisions and the release model.
