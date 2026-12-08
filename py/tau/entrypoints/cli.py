@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from tau.app import ci, docs, pr, release, repo
+from tau.app import ci, docs, mail, pr, release, repo
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -32,6 +32,17 @@ def build_parser() -> argparse.ArgumentParser:
         "ready", help="Verify PR body, fresh PASS Review Receipt, and green CI, then mark Ready"
     )
     ready_parser.add_argument("pr_number", type=int)
+    mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
+    mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
+    mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
+    send_parser = mail_sub.add_parser("send", help="Send stdin as one message")
+    send_parser.add_argument("--from", dest="sender", required=True)
+    send_parser.add_argument("--to", dest="recipient", required=True)
+    drain_parser = mail_sub.add_parser("drain", help="Print and file every unread message")
+    drain_parser.add_argument("--agent", required=True)
+    watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
+    watch_parser.add_argument("--agent", required=True)
+    watch_parser.add_argument("--timeout", type=float, default=600.0, help="Seconds")
     rel_parser = sub.add_parser("release", help="Plan SemVer releases and changelog rollups")
     rel_sub = rel_parser.add_subparsers(dest="rel_action", required=True)
     plan_parser = rel_sub.add_parser("plan", help="Compute next SemVer and release notes")
@@ -100,6 +111,21 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mail(args: argparse.Namespace) -> int:
+    root: Path | None = args.root
+    if args.mail_action == "send":
+        print(mail.send(str(args.sender), str(args.recipient), sys.stdin.read(), root=root))
+        return 0
+    if args.mail_action == "drain":
+        for message in mail.drain(str(args.agent), root=root):
+            print(f"=== {message.name} from {message.sender}\n{message.body}")
+        return 0
+    result = mail.watch(str(args.agent), timeout_s=float(args.timeout), root=root)
+    for peer in result.silent_peers:
+        print(f"ALARM {peer} is silent with unread mail")
+    return 0 if result.mail_waiting else 3
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
@@ -116,6 +142,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(pr.merge(int(args.pr_number)))
     if args.command == "pr" and args.pr_action == "ready":
         raise SystemExit(pr.ready(int(args.pr_number)))
+    if args.command == "mail":
+        raise SystemExit(_cmd_mail(args))
     if args.command == "release":
         raise SystemExit(_cmd_release(repo.find_root(), args))
 
