@@ -12,6 +12,7 @@ buckets, written with create or compare-and-set.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from nats.aio.client import Client
 from nats.js.api import (
     AckPolicy,
     ConsumerConfig,
+    ConsumerInfo,
     DeliverPolicy,
     ExternalStream,
     KeyValueConfig,
@@ -90,59 +92,81 @@ class NatsBus:
         headers = {"Nats-Msg-Id": transport_id or env.id}
         await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
 
-    async def set_subscriptions(self, endpoint: str, topics: tuple[str, ...]) -> None:
-        if not topics:
-            with suppress(NotFoundError):
-                await self._hub.delete_consumer(HUB_STREAM, endpoint)
-            return
+    @staticmethod
+    def _consumer(endpoint: str, topic: str) -> str:
+        """One durable consumer per subscription: `<endpoint>_<hash of its topic>`."""
+        return f"{endpoint}_{hashlib.sha256(topic.encode()).hexdigest()[:16]}"
+
+    async def _consumers(self) -> list[ConsumerInfo]:
+        return list(await self._hub.consumers_info(HUB_STREAM))
+
+    async def subscribe(self, endpoint: str, topic: str) -> None:
+        """Create the topic's consumer: one atomic operation, idempotent (model-0007 inv. 3)."""
         config = ConsumerConfig(
-            durable_name=endpoint,
-            filter_subjects=[f"{PREFIX}{t}" for t in topics],
+            durable_name=self._consumer(endpoint, topic),
+            filter_subject=f"{PREFIX}{topic}",
             ack_policy=AckPolicy.EXPLICIT,
             deliver_policy=DeliverPolicy.NEW,
         )
         await self._hub.add_consumer(HUB_STREAM, config)
 
+    async def unsubscribe(self, endpoint: str, topic: str) -> None:
+        with suppress(NotFoundError):
+            await self._hub.delete_consumer(HUB_STREAM, self._consumer(endpoint, topic))
+
     async def subscriptions(self, endpoint: str) -> tuple[str, ...]:
-        try:
-            info = await self._hub.consumer_info(HUB_STREAM, endpoint)
-        except NotFoundError:
-            return ()
-        return tuple(f.removeprefix(PREFIX) for f in info.config.filter_subjects or [])
+        return tuple(
+            (info.config.filter_subject or "").removeprefix(PREFIX)
+            for info in await self._consumers()
+            if info.name.startswith(f"{endpoint}_")
+        )
 
     async def subscribers(self, topic: str) -> tuple[str, ...]:
         subject = f"{PREFIX}{topic}"
         return tuple(
-            info.name
-            for info in await self._hub.consumers_info(HUB_STREAM)
-            if any(subject_matches(f, subject) for f in info.config.filter_subjects or [])
+            dict.fromkeys(
+                info.name.split("_", 1)[0]
+                for info in await self._consumers()
+                if subject_matches(info.config.filter_subject or "", subject)
+            )
         )
 
     async def waiting(self, endpoint: str) -> int:
-        try:
-            return (await self._hub.consumer_info(HUB_STREAM, endpoint)).num_pending or 0
-        except NotFoundError:
-            return 0
+        return sum(
+            info.num_pending or 0
+            for info in await self._consumers()
+            if info.name.startswith(f"{endpoint}_")
+        )
 
     async def fetch(self, endpoint: str, *, timeout: float) -> tuple[Envelope, ...]:
-        """Take every pending message once: ack each, skip any id taken before."""
-        sub = await self._hub.pull_subscribe_bind(endpoint, HUB_STREAM)
+        """Take every pending message once, across the endpoint's consumers, oldest first.
+
+        A message two of its topics match arrives twice and is taken once (`bus_seen`); each
+        consumer is read until it is empty.
+        """
         seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
         taken: list[Envelope] = []
-        try:
-            msgs = await sub.fetch(batch=256, timeout=timeout)
-        except TimeoutError:
-            msgs = []
-        for msg in msgs:
-            env = Envelope.decode(msg.data)
+        for info in await self._consumers():
+            if not info.name.startswith(f"{endpoint}_") or not info.num_pending:
+                continue  # an empty consumer would only cost a fetch timeout
+            sub = await self._hub.pull_subscribe_bind(info.name, HUB_STREAM)
             try:
-                await seen.create(f"{endpoint}.{env.id}", b"1")
-                taken.append(env)
-            except KeyWrongLastSequenceError:
-                pass  # model-0007 invariant 1: taken before, redelivered after the dedupe window
-            await msg.ack()
-        await sub.unsubscribe()
-        return tuple(taken)
+                while True:
+                    try:
+                        msgs = await sub.fetch(batch=256, timeout=timeout)
+                    except TimeoutError:
+                        break
+                    for msg in msgs:
+                        env = Envelope.decode(msg.data)
+                        try:
+                            await seen.create(f"{endpoint}.{env.id}", b"1")
+                            taken.append(env)
+                        except KeyWrongLastSequenceError:
+                            pass  # taken before: a redelivery, or another of its topics
+                        await msg.ack()
+            finally:
+                await sub.unsubscribe()
+        return tuple(sorted(taken, key=lambda env: env.id))
 
     async def claim_label(self, label: str, endpoint: str) -> str | None:
         """Claim a label; return the endpoint already holding it, if any."""

@@ -7,6 +7,7 @@ import asyncio
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -16,7 +17,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from tau.adapters import env
-from tau.adapters.bus_nats import connect
+from tau.adapters.bus_nats import NatsBus, connect
 from tau.app import bus
 from tau.contracts.bus import BusError
 
@@ -170,21 +171,64 @@ def _leaves(world: World, who: str) -> None:
     bus.leave(world.ep(who))
 
 
-@when(parsers.parse('"{who}" sets "{key}" to "{value}"'))
-def _sets(world: World, who: str, key: str, value: str) -> None:
-    bus.set_state(world.ep(who), key, value)
+@when(parsers.re(r"^\"(?P<who>[^\"]+)\" updates \"(?P<key>[^\"]+)\" with '(?P<patch>[^']+)'$"))
+def _updates(world: World, who: str, key: str, patch: str) -> None:
+    bus.set_state(world.ep(who), key, patch)
 
 
-@when(parsers.parse('two writers set "{key}" from the same revision'))
-def _race(world: World, key: str) -> None:
-    async def race() -> None:
-        async with connect(bus.settings()) as nb:
-            _, rev = await nb.state_get(key)
-            assert await nb.state_put(key, b"first", rev)
-            assert not await nb.state_put(key, b"second", rev)  # stale: must re-read
+@when(
+    parsers.re(
+        r"^\"(?P<who>[^\"]+)\" updates \"(?P<key>[^\"]+)\" with '(?P<patch>[^']+)' "
+        r"while another writer updates it with '(?P<other>[^']+)'$"
+    )
+)
+def _updates_racing(
+    world: World, who: str, key: str, patch: str, other: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other writer's update lands between this writer's read and its write."""
+    original = NatsBus.state_put
+    fired: list[bool] = []
 
-    asyncio.run(race())
-    bus.set_state(world.ep("builder"), key, "second")  # the retry path re-reads and lands
+    async def interleaved(self: NatsBus, key_: str, value: bytes, revision: int) -> bool:
+        if not fired:
+            fired.append(True)
+            _, current = await self.state_get(key_)
+            assert await original(self, key_, other.encode(), current)  # key starts empty
+        return await original(self, key_, value, revision)
+
+    monkeypatch.setattr(NatsBus, "state_put", interleaved)
+    bus.set_state(world.ep(who), key, patch)
+    assert fired, "the other writer never ran"
+
+
+@when(parsers.parse('"{who}" subscribes to "{first}" while it also subscribes to "{second}"'))
+def _subscribes_racing(
+    world: World, who: str, first: str, second: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If subscribing reads the subscription list, the second subscribe runs inside that read."""
+    endpoint = world.ep(who)
+    original = NatsBus.subscriptions
+    fired: list[bool] = []
+
+    async def interleaved(self: NatsBus, member: str) -> tuple[str, ...]:
+        seen = await original(self, member)
+        if not fired:
+            fired.append(True)
+            other = threading.Thread(target=bus.subscribe, args=(endpoint, second))
+            other.start()
+            other.join()
+        return seen
+
+    monkeypatch.setattr(NatsBus, "subscriptions", interleaved)
+    bus.subscribe(endpoint, first)
+    monkeypatch.setattr(NatsBus, "subscriptions", original)
+    if not fired:  # subscribing never reads the list, so there is no window to race in
+        bus.subscribe(endpoint, second)
+
+
+@then(parsers.parse('the subscriptions of "{who}" include "{first}" and "{second}"'))
+def _subscriptions_hold(world: World, who: str, first: str, second: str) -> None:
+    assert {first, second} <= set(bus.subscriptions(world.ep(who)))
 
 
 def _drained(world: World, who: str) -> list[str]:
@@ -204,7 +248,7 @@ def _drains(world: World, who: str, body: str) -> None:
     assert _drained(world, who) == [body]
 
 
-@then(parsers.parse('"{who}" drains "{first}" then "{second}"'))
+@then(parsers.re(r"^\"(?P<who>[^\"]+)\" drains '(?P<first>[^']+)' then '(?P<second>[^']+)'$"))
 def _drains_two(world: World, who: str, first: str, second: str) -> None:
     assert _drained(world, who) == [first, second]
 
@@ -235,15 +279,6 @@ def _waiting(world: World) -> None:
     assert world.watched is True
 
 
-@then(parsers.parse('getting "{key}" yields "{value}"'))
+@then(parsers.re(r"^getting \"(?P<key>[^\"]+)\" yields '(?P<value>[^']+)'$"))
 def _get(world: World, key: str, value: str) -> None:
     assert bus.get(key) == value
-
-
-@then(parsers.parse('both writes are reflected in the history of "{key}"'))
-def _history(world: World, key: str) -> None:
-    async def history() -> tuple[bytes, ...]:
-        async with connect(bus.settings()) as nb:
-            return await nb.state_history(key)
-
-    assert asyncio.run(history()) == (b"first", b"second")
