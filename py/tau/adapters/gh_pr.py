@@ -9,6 +9,7 @@ import sys
 from typing import cast
 
 from tau.adapters.config import subprocess_env
+from tau.domain.release import is_conventional_title
 
 RECEIPT_MARKERS = ("Two-Axis PR Review", "Review Receipt:", "## Review Receipt")
 _VERDICT_RE = re.compile(r"(?im)\bverdict\b[^\n]*?\b(PASS|FAIL)\b")
@@ -44,6 +45,12 @@ def _extract_verdict(receipt_body: str) -> str | None:
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
     """Verify non-empty PR body, headRefOid, and latest Review Receipt PASS verdict for HEAD."""
     errors: list[str] = []
+    title = str(payload.get("title") or "").strip()
+    if not is_conventional_title(title):
+        errors.append(
+            f"PR title {title!r} is not Conventional Commits "
+            "(<type>(<scope>): <summary>, summary <= 72 chars); it becomes the squash commit."
+        )
     body_text = str(payload.get("body") or "").strip()
     if not body_text:
         errors.append("PR body is empty; populate Summary, Principles, and Verification first.")
@@ -82,7 +89,7 @@ def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
 
 def verify_pr_merge_gates(pr_number: int) -> list[str]:
     result = subprocess.run(
-        ["gh", "pr", "view", str(pr_number), "--json", "body,headRefOid,comments,reviews"],
+        ["gh", "pr", "view", str(pr_number), "--json", "title,body,headRefOid,comments,reviews"],
         text=True,
         capture_output=True,
         env=_gh_env(),

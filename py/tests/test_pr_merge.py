@@ -15,6 +15,7 @@ def test_evaluate_pr_merge_payload_rejects_empty_or_null_body_and_missing_head()
 
     no_head = evaluate_pr_merge_payload(
         {
+            "title": "docs(repo): x",
             "body": "## Summary\nValid\n\n## Receipts\n- green",
             "headRefOid": "",
             "comments": [{"body": "Two-Axis PR Review Receipt: Verdict: PASS"}],
@@ -27,6 +28,7 @@ def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
     valid_body = "## Summary\nReal PR body\n\n## Receipts\n- mise run check green"
     stale = evaluate_pr_merge_payload(
         {
+            "title": "docs(repo): x",
             "body": valid_body,
             "headRefOid": "abcdef1234567",
             "comments": [
@@ -41,6 +43,7 @@ def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
 
     revoked = evaluate_pr_merge_payload(
         {
+            "title": "docs(repo): x",
             "body": valid_body,
             "headRefOid": "abcdef1234567",
             "comments": [
@@ -64,6 +67,7 @@ def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
 def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fail() -> None:
     errors = evaluate_pr_merge_payload(
         {
+            "title": "docs(repo): x",
             "body": "## Summary\nReal PR body\n\n## Verification & Red-Green Receipt\n- green",
             "headRefOid": "abcdef1234567",
             "comments": [
@@ -88,6 +92,7 @@ def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fai
 def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_receipt() -> None:
     missing_receipt = evaluate_pr_merge_payload(
         {
+            "title": "docs(repo): x",
             "body": "## Summary\nMissing verification section",
             "headRefOid": "abcdef1234567",
             "comments": [
@@ -102,6 +107,7 @@ def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_
 
     accepted = evaluate_pr_merge_payload(
         {
+            "title": "docs(repo): x",
             "body": "## Summary\nComplete PR\n\n## Receipts\n- Red -> Green verified",
             "headRefOid": "abcdef1234567",
             "comments": [
@@ -113,3 +119,26 @@ def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_
         }
     )
     assert accepted == []
+
+
+def _passing(title: str) -> dict[str, object]:
+    return {
+        "title": title,
+        "body": "## Summary\nReal PR body\n\n## Verification & Red-Green Receipt\n- green",
+        "headRefOid": "abcdef1234567",
+        "comments": [
+            {
+                "createdAt": "2026-12-08T01:00:00Z",
+                "body": "## Review Receipt\nabcdef1\nVerdict: PASS",
+            }
+        ],
+    }
+
+
+def test_evaluate_pr_merge_payload_requires_a_conventional_commit_title() -> None:
+    """The PR title becomes the squash commit title, so it must be a Conventional Commit."""
+    assert evaluate_pr_merge_payload(_passing("docs(models): add model-0007")) == []
+    assert evaluate_pr_merge_payload(_passing("feat(tau-core)!: drop the old mail CLI")) == []
+    for bad in ("model bus", "Docs: model", "docs(models) missing colon", "feat: " + "x" * 73, ""):
+        errors = evaluate_pr_merge_payload(_passing(bad))
+        assert any("Conventional Commits" in err for err in errors), bad
