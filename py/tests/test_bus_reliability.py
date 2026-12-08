@@ -275,3 +275,40 @@ def test_b1_repeated_crash_deadletters_after_cap(leaf: str) -> None:
     final, remaining = asyncio.run(scenario())
     assert final == ()
     assert remaining == 0
+
+
+def test_b1_cas_expired_lease_reclaim_wins_once_and_dead_heartbeat_does_not_fail(leaf: str) -> None:
+    """PR 86 r5: two drainers racing an expired lease reclaim once; dead heartbeat is suppressed."""
+    del leaf
+    member = str(TypeID("member"))
+    topic = "room.caslease"
+
+    async def scenario() -> tuple[list[str], tuple[Envelope, ...]]:
+        async with connect(bus.settings()) as nb:
+            seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
+            key = f"{member}.msg_expired"
+            await seen.create(key, b"claimed:0.000:0")
+            r1, r2 = await asyncio.gather(
+                nb._reclaim_expired(seen, key),  # pyright: ignore[reportPrivateUsage]
+                nb._reclaim_expired(seen, key),  # pyright: ignore[reportPrivateUsage]
+            )
+            await nb.subscribe(member, topic, ack_wait=0.5)
+            await nb.publish(
+                Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "hb-ok")
+            )
+            await _wait_until(lambda: _gte(nb.waiting(member), 1))
+
+            async def dead_hb(*_args: object) -> None:
+                raise RuntimeError("heartbeat died")
+
+            orig_hb = nb._heartbeat  # pyright: ignore[reportPrivateUsage]
+            nb._heartbeat = dead_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                taken = await nb.fetch(member, timeout=0.3, on_messages=lambda _m: None)
+            finally:
+                nb._heartbeat = orig_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            return sorted([r1, r2]), taken
+
+    outcomes, taken = asyncio.run(scenario())
+    assert outcomes.count("claimed") == 1
+    assert [e.body for e in taken] == ["hb-ok"]

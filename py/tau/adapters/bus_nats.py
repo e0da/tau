@@ -212,21 +212,21 @@ class NatsBus:
         member: str,
         decoded: list[tuple[Msg, Envelope]],
     ) -> tuple[list[tuple[Msg, Envelope]], list[Msg]]:
-        """Claim each id in `bus_seen` with a lease; dead-letter after MAX_CRASH_DELIVERIES."""
+        """Claim each id with a CAS lease; dead-letter after MAX_CRASH_DELIVERIES real crashes."""
         claimed: list[tuple[Msg, Envelope]] = []
         duplicates: list[Msg] = []
         for msg, env in decoded:
-            if msg.metadata.num_delivered > MAX_CRASH_DELIVERIES:
-                await self._nc.publish(f"{DLQ_PREFIX}{member}", msg.data)
-                await msg.term()
-                continue
             status = await self._take_once(seen, member, env, msg)
             if status == "claimed":
                 claimed.append((msg, env))
             elif status == "acked":
                 duplicates.append(msg)
+            elif status == "deadletter":
+                await self._nc.publish(f"{DLQ_PREFIX}{member}", msg.data)
+                await msg.term()
             else:
-                await msg.nak(delay=_LEASE_S / 2)
+                delay = float(status.split(":", 1)[1]) if ":" in status else _LEASE_S / 2
+                await msg.nak(delay=max(delay, 0.05))
         return claimed, duplicates
 
     @staticmethod
@@ -234,18 +234,24 @@ class NatsBus:
         seen: KeyValue, member: str, claimed: list[tuple[Msg, Envelope]]
     ) -> None:
         for msg, env in claimed:
+            key = f"{member}.{env.id}"
+            crashes = 0
             with suppress(KeyNotFoundError):
-                await seen.purge(f"{member}.{env.id}")
+                _, crashes = NatsBus._parse_claim((await seen.get(key)).value or b"")
+            await seen.put(key, f"claimed:0.000:{crashes}".encode())
             await msg.nak()
 
     @staticmethod
     async def _heartbeat(seen: KeyValue, member: str, claimed: list[tuple[Msg, Envelope]]) -> None:
         while True:
             await asyncio.sleep(_LEASE_S / 4)
-            lease = f"claimed:{time.time() + _LEASE_S:.3f}".encode()
             for msg, env in claimed:
+                key = f"{member}.{env.id}"
+                crashes = 0
+                with suppress(KeyNotFoundError):
+                    _, crashes = NatsBus._parse_claim((await seen.get(key)).value or b"")
                 await msg.in_progress()
-                await seen.put(f"{member}.{env.id}", lease)
+                await seen.put(key, f"claimed:{time.time() + _LEASE_S:.3f}:{crashes}".encode())
 
     async def _deliver_and_commit(
         self,
@@ -264,12 +270,12 @@ class NatsBus:
                 await asyncio.to_thread(on_messages, envelopes)
             except BaseException:
                 hb.cancel()
-                with suppress(asyncio.CancelledError):
+                with suppress(Exception, asyncio.CancelledError):
                     await hb
                 await self._rollback_claimed(seen, member, claimed)
                 raise
             hb.cancel()
-            with suppress(asyncio.CancelledError):
+            with suppress(Exception, asyncio.CancelledError):
                 await hb
         for msg, env in claimed:
             await seen.put(f"{member}.{env.id}", _SEEN_ACKED)
@@ -296,22 +302,46 @@ class NatsBus:
             return []  # the consumer is empty
 
     @staticmethod
+    def _parse_claim(raw: bytes) -> tuple[float, int]:
+        parts = raw.decode().split(":")
+        if len(parts) < 3:  # noqa: PLR2004
+            return (float(parts[1]) if len(parts) > 1 else 0.0), 0
+        return float(parts[1]), int(parts[2])
+
+    @staticmethod
+    async def _reclaim_expired(seen: KeyValue, key: str) -> str:
+        try:
+            entry = await seen.get(key)
+        except KeyNotFoundError:
+            await seen.create(key, f"claimed:{time.time() + _LEASE_S:.3f}:0".encode())
+            return "claimed"
+        val = entry.value or b""
+        expiry, crashes = NatsBus._parse_claim(val)
+        remaining = expiry - time.time()
+        if val == _SEEN_ACKED or remaining > 0 or crashes + 1 >= MAX_CRASH_DELIVERIES:
+            return (
+                "acked"
+                if val == _SEEN_ACKED
+                else (f"busy:{remaining:.3f}" if remaining > 0 else "deadletter")
+            )
+        new_lease = f"claimed:{time.time() + _LEASE_S:.3f}:{crashes + 1}".encode()
+        try:
+            await seen.update(key, new_lease, last=entry.revision or 0)
+        except KeyWrongLastSequenceError:
+            return f"busy:{_LEASE_S / 2:.3f}"
+        return "claimed"
+
+    @staticmethod
     async def _take_once(seen: KeyValue, member: str, env: Envelope, msg: Msg) -> str:
-        """Return 'claimed', 'acked' (true duplicate), or 'busy' (active lease held)."""
+        """Return 'claimed', 'acked', 'deadletter', or 'busy:<remaining>'."""
         key = f"{member}.{env.id}"
-        lease = f"claimed:{time.time() + _LEASE_S:.3f}".encode()
+        lease = f"claimed:{time.time() + _LEASE_S:.3f}:0".encode()
         try:
             await seen.create(key, lease)
         except KeyWrongLastSequenceError:
             if msg.metadata.num_delivered <= 1:
                 return "acked"
-            with suppress(KeyNotFoundError):
-                val = (await seen.get(key)).value or b""
-                if val == _SEEN_ACKED:
-                    return "acked"
-                if val.startswith(b"claimed:") and time.time() < float(val.split(b":", 1)[1]):
-                    return "busy"
-            await seen.put(key, lease)
+            return await NatsBus._reclaim_expired(seen, key)
         return "claimed"
 
     async def claim_label(self, label: str, member: str) -> str | None:
