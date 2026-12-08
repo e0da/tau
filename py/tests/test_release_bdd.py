@@ -32,7 +32,17 @@ def _repo_exposes_script(cli_name: str) -> None:
 
 
 @when(parsers.parse('I build a release for tag "{tag}"'))
-def _build_release(release_ctx: dict[str, object], tag: str) -> None:
+def _build_release(
+    release_ctx: dict[str, object],
+    tag: str,
+    built_chatgpt_release: tuple[Path, Path, Path, int],
+) -> None:
+    if tag == "chatgpt-export/v0.1.0":
+        out_dir, notes_out, formula_path, _ = built_chatgpt_release
+        release_ctx["out_dir"] = out_dir
+        release_ctx["notes_out"] = notes_out
+        release_ctx["formula_path"] = formula_path
+        return
     out_dir = release_ctx["out_dir"]
     notes_out = release_ctx["notes_out"]
     assert isinstance(out_dir, Path) and isinstance(notes_out, Path)

@@ -83,6 +83,21 @@ def _start_cluster(
 _server_state: dict[str, int] = {"starts": 0}
 
 
+async def _wait_for_leaf_ready(url: str, timeout_s: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            nc = await nats.connect(url, connect_timeout=0.2)
+            try:
+                await nc.jetstream(domain="hub").streams_info()
+                return
+            finally:
+                await nc.close()
+        except Exception:
+            await asyncio.sleep(0.05)
+    raise RuntimeError(f"NATS leaf link on {url} did not become ready")
+
+
 async def _delete_domain_streams(nc: NatsClient, domain: str) -> None:
     js = nc.jetstream(domain=domain)
     for info in await js.streams_info():
@@ -105,9 +120,10 @@ def nats_cluster(tmp_path_factory: pytest.TempPathFactory) -> Generator[str]:
     _server_state["starts"] += 1
     tmp_path = tmp_path_factory.mktemp("nats-cluster")
     hub, node, leaf_port = _start_cluster(tmp_path)
-    time.sleep(1.0)  # let the leaf link come up once per session
+    leaf_url = f"nats://127.0.0.1:{leaf_port}"
+    asyncio.run(_wait_for_leaf_ready(leaf_url))
     try:
-        yield f"nats://127.0.0.1:{leaf_port}"
+        yield leaf_url
     finally:
         for proc in (node, hub):
             proc.terminate()
@@ -219,8 +235,7 @@ def _redeliver(world: World) -> None:
 
 @when(parsers.parse('"{who}" watches with a {seconds:d} second timeout'))
 def _watches(world: World, who: str, seconds: int) -> None:
-    time.sleep(0.5)  # sourcing from leaf to hub is asynchronous
-    world.watched = bus.watch(world.ep(who), timeout_s=seconds, poll_s=0.1)
+    world.watched = bus.watch(world.ep(who), timeout_s=max(seconds, 1.0), poll_s=0.02)
 
 
 @when(parsers.parse('"{who}" leaves'))
@@ -288,32 +303,54 @@ def _subscriptions_hold(world: World, who: str, first: str, second: str) -> None
     assert {first, second} <= set(bus.subscriptions(world.ep(who)))
 
 
-def _drained(world: World, who: str) -> list[str]:
-    deadline = time.monotonic() + 5
+async def _consumer_pending_counts(url: str) -> tuple[int, int]:
+    nc = await nats.connect(url)
+    try:
+        js = nc.jetstream(domain="hub")
+        pending = 0
+        ack_pending = 0
+        consumer_count = 0
+        for s_info in await js.streams_info():
+            if not s_info.config.name:
+                continue
+            for c_info in await js.consumers_info(s_info.config.name):
+                consumer_count += 1
+                pending += c_info.num_pending or 0
+                ack_pending += c_info.num_ack_pending or 0
+        assert consumer_count > 0, "expected at least one hub consumer"
+        return pending, ack_pending
+    finally:
+        await nc.close()
+
+
+def _drained(world: World, who: str, expected_count: int = 1) -> list[str]:
+    deadline = time.monotonic() + 3.0
     got: list[str] = []
-    while time.monotonic() < deadline:
-        got += [e.body for e in bus.drain(world.ep(who), wait_s=0.3)]
-        if got:
-            time.sleep(0.5)
-            got += [e.body for e in bus.drain(world.ep(who), wait_s=0.3)]
-            return got
+    while time.monotonic() < deadline and len(got) < expected_count:
+        batch = [e.body for e in bus.drain(world.ep(who), wait_s=0.05)]
+        if batch:
+            got.extend(batch)
+        else:
+            time.sleep(0.02)
+    # Always drain once more to catch unexpected duplicate deliveries
+    got.extend(e.body for e in bus.drain(world.ep(who), wait_s=0.05))
     return got
 
 
 @then(parsers.re(r'^"(?P<who>[^"]+)" drains "(?P<body>[^"]+)"$'))
 def _drains(world: World, who: str, body: str) -> None:
-    assert _drained(world, who) == [body]
+    assert _drained(world, who, expected_count=1) == [body]
 
 
 @then(parsers.re(r"^\"(?P<who>[^\"]+)\" drains '(?P<first>[^']+)' then '(?P<second>[^']+)'$"))
 def _drains_two(world: World, who: str, first: str, second: str) -> None:
-    assert _drained(world, who) == [first, second]
+    assert _drained(world, who, expected_count=2) == [first, second]
 
 
 @then(parsers.parse('draining "{who}" again yields nothing'))
-def _empty(world: World, who: str) -> None:
-    time.sleep(0.5)
-    assert bus.drain(world.ep(who), wait_s=0.3) == ()
+def _empty(world: World, who: str, leaf: str) -> None:
+    assert asyncio.run(_consumer_pending_counts(leaf)) == (0, 0)
+    assert bus.drain(world.ep(who), wait_s=0.05) == ()
 
 
 @then(parsers.parse('the send fails naming "{name}"'))

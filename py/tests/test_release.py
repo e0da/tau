@@ -76,19 +76,14 @@ def test_parse_release_tag_valid_and_invalid() -> None:
             parse_release_tag(bad)
 
 
-def test_build_python_release_bdd_scenarios(tmp_path: Path) -> None:
+def test_build_python_release_bdd_scenarios(
+    tmp_path: Path, built_chatgpt_release: tuple[Path, Path, Path, int]
+) -> None:
     repo_root = Path(__file__).resolve().parents[2]
-    out_dir = tmp_path / "dist"
-    notes_out = tmp_path / "release-notes.md"
+    out_dir, notes_out, formula_path, build_count = built_chatgpt_release
+    written_notes = notes_out
 
     # Scenario 1: valid exposed CLI builds wheel, sdist, formula, and notes
-    formula_path, written_notes = build_python_release(
-        repo_root,
-        tag="chatgpt-export/v0.1.0",
-        out_dir=out_dir,
-        notes_out=notes_out,
-        repo="e0da/tau",
-    )
     assert formula_path == out_dir / "chatgpt-export.rb"
     assert written_notes == notes_out
     assert list(out_dir.glob("*.whl"))
@@ -97,6 +92,8 @@ def test_build_python_release_bdd_scenarios(tmp_path: Path) -> None:
     assert "class ChatgptExport < Formula" in rb_text
     assert 'shell_output("#{bin}/chatgpt-export --version")' in rb_text
     assert "# chatgpt-export v0.1.0" in notes_out.read_text(encoding="utf-8")
+
+    assert build_count == 1
 
     # Scenario 2: unknown CLI target is rejected before building
     with pytest.raises(ValueError, match="Unknown CLI target"):
