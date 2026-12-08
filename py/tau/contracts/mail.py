@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,3 +33,26 @@ class Mailbox(Protocol):
     def beat(self, agent: str, at: datetime) -> None: ...
     def heartbeats(self) -> dict[str, datetime]: ...
     def agents(self) -> tuple[str, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class HookDecision:
+    """A harness hook's answer: mail to inject, and whether to refuse going idle."""
+
+    inject: str = ""
+    block_idle: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class HookInput:
+    """A harness hook call, normalized: steer ("pre") or about to idle ("stop")."""
+
+    event: Literal["pre", "stop"]
+    continuing: bool
+
+
+class HookCodec(Protocol):
+    """Port: translate one harness's hook JSON to and from the normalized form."""
+
+    def parse(self, raw: str) -> HookInput: ...
+    def render(self, event: Literal["pre", "stop"], decision: HookDecision) -> str: ...

@@ -45,3 +45,29 @@ Feature: Agent Mail
     When claude sends "only once" to gemini
     And another reader takes gemini's mail first
     Then gemini's inbox has no unread mail
+  Scenario: A tool step steers a busy agent with its unread mail
+    Given an empty mailbox
+    When gemini sends "change course" to claude
+    And claude's harness calls the steering hook
+    Then the hook injects "change course"
+    And claude's inbox has no unread mail
+
+  Scenario: Going idle is refused while mail is unread
+    Given an empty mailbox
+    And claude's listener is running
+    When gemini sends "one more thing" to claude
+    And claude's harness calls the stop hook
+    Then the hook refuses to go idle and injects "one more thing"
+
+  Scenario: Going idle without a listener is refused once
+    Given an empty mailbox
+    When claude's harness calls the stop hook
+    Then the hook refuses to go idle and reminds claude to start its listener
+    When claude's harness calls the stop hook again while already continuing
+    Then the hook allows going idle
+
+  Scenario: Going idle with a listener and no mail is allowed
+    Given an empty mailbox
+    And claude's listener is running
+    When claude's harness calls the stop hook
+    Then the hook allows going idle

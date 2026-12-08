@@ -7,9 +7,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from tau.adapters.config import config
+from tau.adapters.mail_claude import ClaudeCodec
 from tau.adapters.mail_fs import FsMailbox
-from tau.contracts.mail import Mailbox, Message, WatchResult
-from tau.domain.mail import message_name, sender_of, silent_peers
+from tau.contracts.mail import HookCodec, Mailbox, Message, WatchResult
+from tau.domain.mail import hook_decision, message_name, sender_of, silent_peers
+
+# A running watch beats every poll; a beat older than this means no listener is armed.
+LISTENER_FRESH = timedelta(seconds=10)
+CODECS: dict[str, HookCodec] = {"claude": ClaudeCodec()}
 
 
 def _box(root: Path | None) -> Mailbox:
@@ -52,3 +57,14 @@ def watch(
         datetime.now(tz=UTC), timedelta(seconds=timeout_s), box.heartbeats(), peers
     )
     return WatchResult(mail_waiting=False, silent_peers=stale)
+
+
+def hook(agent: str, harness: str, raw: str, *, root: Path | None = None) -> str:
+    """Answer one harness hook call: inject unread mail, and gate going idle."""
+    codec = CODECS[harness]
+    call = codec.parse(raw)
+    beat = _box(root).heartbeats().get(agent)
+    armed = beat is not None and datetime.now(tz=UTC) - beat <= LISTENER_FRESH
+    unread = drain(agent, root=root)
+    decision = hook_decision(call.event, unread, listener_armed=armed, continuing=call.continuing)
+    return codec.render(call.event, decision)

@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -22,6 +24,7 @@ class Ctx:
         self.root = root
         self.read: list[str] = []
         self.watched: WatchResult | None = None
+        self.answer: dict[str, Any] = {}
 
 
 @pytest.fixture
@@ -112,3 +115,48 @@ def _race(ctx: Ctx, agent: str) -> None:
     (name,) = box.unread(agent)
     assert box.take(agent, name) == "only once"
     assert box.take(agent, name) is None
+
+
+@given(parsers.parse("{agent}'s listener is running"))
+def _listener(ctx: Ctx, agent: str) -> None:
+    mail.watch(agent, timeout_s=0, root=ctx.root, poll_s=0.01)
+
+
+def _call(ctx: Ctx, event: str, *, continuing: bool = False) -> None:
+    raw = json.dumps({"hook_event_name": event, "stop_hook_active": continuing})
+    ctx.answer = json.loads(mail.hook("claude", "claude", raw, root=ctx.root))
+
+
+@when("claude's harness calls the steering hook")
+def _steer(ctx: Ctx) -> None:
+    _call(ctx, "PostToolUse")
+
+
+@when("claude's harness calls the stop hook")
+def _stop(ctx: Ctx) -> None:
+    _call(ctx, "Stop")
+
+
+@when("claude's harness calls the stop hook again while already continuing")
+def _stop_again(ctx: Ctx) -> None:
+    _call(ctx, "Stop", continuing=True)
+
+
+@then(parsers.parse('the hook injects "{body}"'))
+def _injects(ctx: Ctx, body: str) -> None:
+    assert body in ctx.answer["hookSpecificOutput"]["additionalContext"]
+
+
+@then(parsers.parse('the hook refuses to go idle and injects "{body}"'))
+def _refuses_with(ctx: Ctx, body: str) -> None:
+    assert ctx.answer["decision"] == "block" and body in ctx.answer["reason"]
+
+
+@then("the hook refuses to go idle and reminds claude to start its listener")
+def _reminds(ctx: Ctx) -> None:
+    assert ctx.answer["decision"] == "block" and "tau mail watch" in ctx.answer["reason"]
+
+
+@then("the hook allows going idle")
+def _allows(ctx: Ctx) -> None:
+    assert ctx.answer == {}
