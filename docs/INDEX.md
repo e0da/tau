@@ -9,12 +9,14 @@
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adr/0003-architecture-and-governance-invariants.md) | — |
 | `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adr/0004-mcp-adoption-criteria.md) | `adr-0003` |
 | `adr-0005` | `adr` | `accepted` | [Agent Mail Listeners Poll the Mailbox Instead of Waiting on File Events](adr/0005-agent-mail-polls.md) | `adr-0003`, `model-0006-agent-mail`, `spec-agent-mail` |
+| `adr-0006` | `adr` | `accepted` | [The Bus Runs on NATS JetStream, Hub on an Always-On Host, Leaf Node per Machine](adr/0006-bus-on-nats.md) | `adr-0003`, `adr-0005`, `model-0007-bus` |
 | `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0002-release-pipeline` | `model` | `active` | [Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants](models/0002-release-pipeline.md) | `adr-0003`, `workflow-model-to-ship`, `workflow-releases-and-deprecation` |
 | `model-0003-chatgpt-export` | `model` | `active` | [Formal Model of ChatGPT Export DAG Linearization and Atomic Bundles](models/0003-chatgpt-export.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0004-config-precedence` | `model` | `active` | [Formal Model of Semantic Config Precedence, Derived Coherence, and Task Isolation](models/0004-config-precedence.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0005-causal-graph` | `model` | `active` | [Formal Model of the Causal Graph, Breakage Propagation, and Pinned Provenance](models/0005-causal-graph.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Silent-Stop Freedom](models/0006-agent-mail.md) | `adr-0003`, `workflow-model-to-ship` |
+| `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `workflow-model-to-ship`, `model-0006-agent-mail` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Computational Impedance Matching](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
