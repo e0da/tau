@@ -27,6 +27,7 @@ MEMBER = "member_01m99yvajjfrjvr1rwzk2p9d51"  # the TypeID over UUID
 def test_a_member_is_a_member_typeid() -> None:
     assert parse_member(MEMBER) == MEMBER
     for bad in (
+        "member_",
         "",
         UUID,
         f"block:{UUID}",

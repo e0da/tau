@@ -27,7 +27,7 @@ def parse_member(member: str) -> str:
         typeid = TypeID(prefix=prefix, suffix=suffix)
     except TypeIDException as err:
         raise ValueError(f"not a member id (member_<base32>): {member!r}") from err
-    if typeid.prefix != MEMBER_PREFIX:
+    if typeid.prefix != MEMBER_PREFIX or str(typeid) != member:  # "member_" would mint a suffix
         raise ValueError(f"not a member id (member_<base32>): {member!r}")
     return member
 
