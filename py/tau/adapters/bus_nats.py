@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 import nats
 from nats.aio.client import Client
+from nats.aio.msg import Msg
 from nats.js.api import (
     AckPolicy,
     ConsumerConfig,
@@ -145,28 +146,46 @@ class NatsBus:
         consumer is read until it is empty.
         """
         seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
+        pending = [
+            info.name
+            for info in await self._consumers()
+            if info.name.startswith(f"{endpoint}_") and info.num_pending
+        ]  # an empty consumer would only cost a fetch timeout
         taken: list[Envelope] = []
-        for info in await self._consumers():
-            if not info.name.startswith(f"{endpoint}_") or not info.num_pending:
-                continue  # an empty consumer would only cost a fetch timeout
-            sub = await self._hub.pull_subscribe_bind(info.name, HUB_STREAM)
-            try:
-                while True:
-                    try:
-                        msgs = await sub.fetch(batch=256, timeout=timeout)
-                    except TimeoutError:
-                        break
-                    for msg in msgs:
-                        env = Envelope.decode(msg.data)
-                        try:
-                            await seen.create(f"{endpoint}.{env.id}", b"1")
-                            taken.append(env)
-                        except KeyWrongLastSequenceError:
-                            pass  # taken before: a redelivery, or another of its topics
-                        await msg.ack()
-            finally:
-                await sub.unsubscribe()
+        for consumer in pending:
+            for msg in await self._read_all(consumer, timeout):
+                env = Envelope.decode(msg.data)
+                if await self._take_once(seen, endpoint, env):
+                    taken.append(env)
+                await msg.ack()
         return tuple(sorted(taken, key=lambda env: env.id))
+
+    async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
+        """Every message waiting on one consumer: fetch batches until one times out."""
+        sub = await self._hub.pull_subscribe_bind(consumer, HUB_STREAM)
+        msgs: list[Msg] = []
+        try:
+            while batch := await self._batch(sub, timeout):
+                msgs.extend(batch)
+        finally:
+            await sub.unsubscribe()
+        return msgs
+
+    @staticmethod
+    async def _batch(sub: JetStreamContext.PullSubscription, timeout: float) -> list[Msg]:
+        try:
+            return await sub.fetch(batch=256, timeout=timeout)
+        except TimeoutError:
+            return []  # the consumer is empty
+
+    @staticmethod
+    async def _take_once(seen: KeyValue, endpoint: str, env: Envelope) -> bool:
+        """Record the id as taken; False if it was taken before (model-0007 invariant 1)."""
+        try:
+            await seen.create(f"{endpoint}.{env.id}", b"1")
+        except KeyWrongLastSequenceError:
+            return False  # a redelivery, or a delivery through another of its topics
+        return True
 
     async def claim_label(self, label: str, endpoint: str) -> str | None:
         """Claim a label; return the endpoint already holding it, if any."""

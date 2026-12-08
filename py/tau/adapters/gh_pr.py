@@ -23,18 +23,21 @@ def _gh_env() -> dict[str, str]:
 
 def _collect_entries(payload: dict[str, object]) -> list[tuple[str, str]]:
     """Collect (timestamp_iso, body) tuples from PR comments and reviews in chronological order."""
-    entries_out: list[tuple[str, str]] = []
-    for field, ts_key in (("comments", "createdAt"), ("reviews", "submittedAt")):
-        entries = payload.get(field)
-        if isinstance(entries, list):
-            for idx, item in enumerate(cast(list[object], entries)):
-                if isinstance(item, dict):
-                    item_dict = cast(dict[str, object], item)
-                    ts = str(item_dict.get(ts_key) or f"{idx:06d}")
-                    body = str(item_dict.get("body") or "")
-                    entries_out.append((ts, body))
+    entries_out = [
+        (str(item.get(ts_key) or f"{idx:06d}"), str(item.get("body") or ""))
+        for field, ts_key in (("comments", "createdAt"), ("reviews", "submittedAt"))
+        for idx, item in enumerate(_dicts(payload.get(field)))
+    ]
     entries_out.sort(key=lambda pair: pair[0])
     return entries_out
+
+
+def _dicts(value: object) -> list[dict[str, object]]:
+    """The dict items of a JSON list; anything else yields none."""
+    if not isinstance(value, list):
+        return []
+    items = cast(list[object], value)
+    return [cast(dict[str, object], item) for item in items if isinstance(item, dict)]
 
 
 def _extract_verdict(receipt_body: str) -> str | None:

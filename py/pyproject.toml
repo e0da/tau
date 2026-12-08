@@ -26,6 +26,11 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "C90", "PLR", "TID", "RUF", "S"]
+# Preview rules run only when named in extend-select. PLR1702 (too-many-nested-blocks)
+# was added after a review flagged deep nesting in the bus fetch (PR #78).
+preview = true
+explicit-preview-rules = true
+extend-select = ["PLR1702"]
 ignore = ["S603", "S607"]
 unfixable = ["B007", "ERA001", "F841", "RUF100"]
 
@@ -42,6 +47,7 @@ max-complexity = 8
 max-args = 6
 max-branches = 10
 max-returns = 4
+max-nested-blocks = 3
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["PLR2004", "S101"]

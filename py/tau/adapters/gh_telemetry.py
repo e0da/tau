@@ -62,26 +62,30 @@ def fetch_recent_telemetry(repo: str, limit: int) -> list[CITelemetryEvent]:
         for a in payload.get("artifacts", [])
         if str(a.get("name", "")).startswith("ci-telemetry-") and not a.get("expired", False)
     ]
-    events: list[CITelemetryEvent] = []
-    for url in urls:
-        raw = subprocess.run(["gh", "api", url], capture_output=True, check=True)
-        with zipfile.ZipFile(io.BytesIO(raw.stdout)) as zf:
-            for name in zf.namelist():
-                if not name.endswith(".jsonl"):
-                    continue
-                for line in zf.read(name).decode("utf-8").splitlines():
-                    if not line.strip():
-                        continue
-                    d = json.loads(line)
-                    events.append(
-                        CITelemetryEvent(
-                            run_id=str(d["run_id"]),
-                            workflow=str(d["workflow"]),
-                            job=str(d["job"]),
-                            tier=str(d["tier"]),
-                            outcome=str(d["outcome"]),
-                            duration_ms=int(d["duration_ms"]),
-                            timestamp=str(d["timestamp"]),
-                        )
-                    )
-    return events
+    return [event for url in urls for event in _artifact_events(url)]
+
+
+def _artifact_events(url: str) -> list[CITelemetryEvent]:
+    """Every telemetry event in one downloaded artifact's JSONL files."""
+    raw = subprocess.run(["gh", "api", url], capture_output=True, check=True)
+    with zipfile.ZipFile(io.BytesIO(raw.stdout)) as zf:
+        lines = [
+            line
+            for name in zf.namelist()
+            if name.endswith(".jsonl")
+            for line in zf.read(name).decode("utf-8").splitlines()
+            if line.strip()
+        ]
+    return [_event(json.loads(line)) for line in lines]
+
+
+def _event(d: dict[str, object]) -> CITelemetryEvent:
+    return CITelemetryEvent(
+        run_id=str(d["run_id"]),
+        workflow=str(d["workflow"]),
+        job=str(d["job"]),
+        tier=str(d["tier"]),
+        outcome=str(d["outcome"]),
+        duration_ms=int(str(d["duration_ms"])),
+        timestamp=str(d["timestamp"]),
+    )
