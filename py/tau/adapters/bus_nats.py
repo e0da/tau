@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import nats
 from nats.aio.client import Client
 from nats.aio.msg import Msg
+from nats.errors import NoRespondersError
 from nats.js.api import (
     AckPolicy,
     ConsumerConfig,
@@ -39,6 +40,7 @@ from nats.js.errors import (
     KeyNotFoundError,
     KeyWrongLastSequenceError,
     NotFoundError,
+    ServiceUnavailableError,
 )
 from nats.js.kv import KeyValue
 
@@ -53,6 +55,7 @@ SEEN_TTL_S = 30 * 24 * 3600
 _LEASE_S = 2.0
 _FETCH_BATCH = 256
 _SEEN_ACKED = b"acked"
+_HUB_UNREACHABLE = (ServiceUnavailableError, NoRespondersError, TimeoutError)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,30 +75,42 @@ class NatsBus:
         self._s = settings
         self._leaf: JetStreamContext = nc.jetstream(domain=settings.domain)
         self._hub: JetStreamContext = nc.jetstream(domain=settings.hub_domain)
+        self._hub_ensured = False
 
     async def _bucket(self, name: str, *, history: int = 1, ttl: float | None = None) -> KeyValue:
+        await self._ensure_hub()
         try:
             return await self._hub.key_value(name)
         except BucketNotFoundError:
             config = KeyValueConfig(bucket=name, history=history, ttl=ttl, storage=StorageType.FILE)
             return await self._hub.create_key_value(config)
 
+    async def _ensure_hub(self) -> None:
+        if self._hub_ensured:
+            return
+        local = f"{HUB_STREAM}_{self._s.domain}"
+        source = StreamSource(name=local, external=ExternalStream(api=f"$JS.{self._s.domain}.API"))
+        try:
+            info = await self._hub.stream_info(HUB_STREAM)
+        except NotFoundError:
+            await self._hub.add_stream(StreamConfig(name=HUB_STREAM, sources=[source]))
+            self._hub_ensured = True
+            return
+        hub = info.config
+        if all(s.name != local for s in hub.sources or []):
+            hub.sources = [*(hub.sources or []), source]
+            await self._hub.update_stream(hub)
+        self._hub_ensured = True
+
     async def ensure(self) -> None:
-        """Create this leaf's stream and make the hub's stream source it (idempotent)."""
+        """Ensure this leaf's stream locally; defer hub sourcing if the hub is unreachable."""
         local = f"{HUB_STREAM}_{self._s.domain}"
         try:
             await self._leaf.stream_info(local)
         except NotFoundError:
             await self._leaf.add_stream(StreamConfig(name=local, subjects=[f"{PREFIX}>"]))
-        source = StreamSource(name=local, external=ExternalStream(api=f"$JS.{self._s.domain}.API"))
-        try:
-            hub = (await self._hub.stream_info(HUB_STREAM)).config
-        except NotFoundError:
-            await self._hub.add_stream(StreamConfig(name=HUB_STREAM, sources=[source]))
-            return
-        if all(s.name != local for s in hub.sources or []):
-            hub.sources = [*(hub.sources or []), source]
-            await self._hub.update_stream(hub)
+        with suppress(*_HUB_UNREACHABLE):
+            await self._ensure_hub()
 
     async def publish(self, env: Envelope, *, transport_id: str | None = None) -> None:
         headers = {"Nats-Msg-Id": transport_id or env.id}
@@ -107,12 +122,14 @@ class NatsBus:
         return f"{member}_{hashlib.sha256(topic.encode()).hexdigest()[:16]}"
 
     async def _consumers(self) -> list[ConsumerInfo]:
+        await self._ensure_hub()
         return list(await self._hub.consumers_info(HUB_STREAM))
 
     async def subscribe(
         self, member: str, topic: str, *, ack_wait: float = DEFAULT_ACK_WAIT_S
     ) -> None:
         """Create the topic's consumer: one atomic operation, idempotent (model-0007 inv. 3)."""
+        await self._ensure_hub()
         config = ConsumerConfig(
             durable_name=self._consumer(member, topic),
             filter_subject=f"{PREFIX}{topic}",
@@ -123,6 +140,7 @@ class NatsBus:
         await self._hub.add_consumer(HUB_STREAM, config)
 
     async def unsubscribe(self, member: str, topic: str) -> None:
+        await self._ensure_hub()
         with suppress(NotFoundError):
             await self._hub.delete_consumer(HUB_STREAM, self._consumer(member, topic))
 
@@ -145,18 +163,24 @@ class NatsBus:
 
     async def waiting(self, member: str) -> int:
         """Count messages ready to fetch or in-flight awaiting redelivery (B2)."""
+        try:
+            consumers = await self._consumers()
+        except _HUB_UNREACHABLE:
+            return 0
         return sum(
             (info.num_pending or 0) + (info.num_ack_pending or 0)
-            for info in await self._consumers()
+            for info in consumers
             if info.name.startswith(f"{member}_")
         )
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""
+        try:
+            consumers = await self._consumers()
+        except _HUB_UNREACHABLE:
+            return 0
         return sum(
-            info.num_ack_pending or 0
-            for info in await self._consumers()
-            if info.name.startswith(f"{member}_")
+            info.num_ack_pending or 0 for info in consumers if info.name.startswith(f"{member}_")
         )
 
     async def fetch(
@@ -171,11 +195,16 @@ class NatsBus:
         Undecodable payloads are dead-lettered and termed (never jamming the inbox).
         Ownership is claimed atomically in `bus_seen` before delivery; if `on_messages`
         raises, claimed keys are purged and messages are nak'd so nothing is lost.
+        Returns empty when the hub is unreachable.
         """
-        seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
+        try:
+            seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
+            consumers = await self._consumers()
+        except _HUB_UNREACHABLE:
+            return ()
         pending = [
             info.name
-            for info in await self._consumers()
+            for info in consumers
             if info.name.startswith(f"{member}_")
             and ((info.num_pending or 0) + (info.num_ack_pending or 0)) > 0
         ]  # an empty consumer would only cost a fetch timeout

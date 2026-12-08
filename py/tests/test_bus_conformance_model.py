@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, rule
+from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 from typeid import TypeID
 
 from tau.adapters import bus_nats, env
@@ -65,7 +65,11 @@ class _LocalNatsCluster:
             f'jetstream {{ store_dir: "{root}/leaf", domain: t1 }}\n'
             f'leafnodes {{ remotes = [ {{ url: "nats-leaf://127.0.0.1:{leaf_link}" }} ] }}\n'
         )
-        self._hub = _serve(root / "hub.conf", hub_port)
+        self._hub_conf = root / "hub.conf"
+        self._hub_port = hub_port
+        self._hub = _serve(self._hub_conf, hub_port)
+        self.hub_up = True
+        self.hub_restarted = False
         self._leaf = _serve(root / "leaf.conf", leaf_port)
         self.url = f"nats://127.0.0.1:{leaf_port}"
         self.settings = BusSettings(
@@ -73,10 +77,37 @@ class _LocalNatsCluster:
         )
         time.sleep(1.0)
 
+    def stop_hub(self) -> None:
+        if not self.hub_up:
+            return
+        self._hub.terminate()
+        self._hub.wait(timeout=10)
+        self.hub_up = False
+        self.hub_restarted = True
+
+    def start_hub(self) -> None:
+        if self.hub_up:
+            return
+        self._hub = _serve(self._hub_conf, self._hub_port)
+        self.hub_up = True
+
+        async def wait_for_link() -> None:
+            deadline = time.monotonic() + 10.0
+            while time.monotonic() < deadline:
+                async with connect(self.settings) as nb:
+                    if nb._hub_ensured:  # pyright: ignore[reportPrivateUsage]
+                        return
+                await asyncio.sleep(0.1)
+            raise RuntimeError("leaf did not reconnect to hub")
+
+        asyncio.run(wait_for_link())
+
     def close(self) -> None:
-        for proc in (self._leaf, self._hub):
-            proc.terminate()
-            proc.wait(timeout=10)
+        self._leaf.terminate()
+        self._leaf.wait(timeout=10)
+        if self.hub_up:
+            self._hub.terminate()
+            self._hub.wait(timeout=10)
         self._tmp.cleanup()
 
 
@@ -129,6 +160,7 @@ class RealBusConformance(RuleBasedStateMachine):
             self._run(go)
             self.patterns.add(topic)
 
+    @precondition(lambda self: self.cluster.hub_up)
     @rule(suffix=st.sampled_from(["a", "b", "*"]))
     def subscribe(self, suffix: str) -> None:
         topic = f"{self.prefix}{suffix}"
@@ -232,6 +264,16 @@ class RealBusConformance(RuleBasedStateMachine):
         else:
             assert got is False, "watch() returned True with no pending messages"
 
+    @precondition(lambda self: self.cluster.hub_up)
+    @rule()
+    def hub_down(self) -> None:
+        self.cluster.stop_hub()
+
+    @precondition(lambda self: not self.cluster.hub_up)
+    @rule()
+    def hub_recover(self) -> None:
+        self.cluster.start_hub()
+
     @invariant()
     def at_most_once_per_member(self) -> None:
         dups = [mid for mid, row in self.model.items() if row[1] > 1]
@@ -258,6 +300,8 @@ class RealBusConformance(RuleBasedStateMachine):
     def teardown(self) -> None:
         """Final drain within recovery deadline: every expected message delivered once."""
         try:
+            if not self.cluster.hub_up:
+                self.cluster.start_hub()
             if not self.patterns:
                 return
             final_batch, remaining = self._run(self._drain_all)
@@ -274,3 +318,35 @@ RealBusConformance.TestCase.settings = settings(
     max_examples=12, stateful_step_count=10, derandomize=True, deadline=None
 )
 TestRealBusConformance = RealBusConformance.TestCase
+
+
+def test_offline_publish_and_drain_recover_when_hub_returns() -> None:
+    """With hub stopped: leaf stream ensured locally, publish & drain work, hub catches up."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "offline.b3"
+    msg = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "hello-offline")
+
+    async def pub_and_drain_offline() -> tuple[Envelope, ...]:
+        async with connect(cluster.settings) as nb:
+            await nb.publish(msg)
+            return await nb.fetch(member, timeout=0.15)
+
+    async def wait_hub_sourced() -> int:
+        async with connect(cluster.settings) as nb:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+                if info.state.messages >= 1:
+                    return info.state.messages
+                await asyncio.sleep(0.1)
+            return (await nb._hub.stream_info("BUS")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        cluster.stop_hub()
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            assert asyncio.run(pub_and_drain_offline()) == ()
+            cluster.start_hub()
+            assert asyncio.run(wait_hub_sourced()) >= 1
+    finally:
+        cluster.close()
