@@ -51,6 +51,19 @@ def _add_mut_parser(mut_parser: argparse.ArgumentParser) -> None:
     mut_parser.add_argument("--json", action="store_true", dest="as_json")
 
 
+def _add_gate_parser(gate_parser: argparse.ArgumentParser) -> None:
+    gate_sub = gate_parser.add_subparsers(dest="gate_action", required=True)
+    for name, help_text in (
+        ("start", "Start background gate for current HEAD tree (post-commit)"),
+        ("run", "Run gate synchronously under machine lock for a tree SHA"),
+        ("check", "Verify verdict for HEAD tree, waiting if in progress (pre-push)"),
+    ):
+        gp = gate_sub.add_parser(name, help=help_text)
+        gp.add_argument("--gate-dir", default=None)
+        if name in ("run", "check"):
+            gp.add_argument("--tree", default=None)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -114,6 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--notes-out", default="release-notes.md")
     build_parser.add_argument("--repo", default="e0da/tau")
     _add_mut_parser(sub.add_parser("mut", help="Fast in-memory mutation testing"))
+    _add_gate_parser(sub.add_parser("gate", help="Machine-locked background mutation gate"))
     return parser
 
 
@@ -293,6 +307,31 @@ def _cmd_pr(args: argparse.Namespace) -> int:
     return pr.ready(int(args.pr_number))
 
 
+def _cmd_gate(root: Path, args: argparse.Namespace) -> int:
+    from tau.app import gate
+
+    gate_dir = Path(str(args.gate_dir)) if args.gate_dir else None
+    if args.gate_action == "start":
+        tree, pid = gate.start_gate_background(root, gate_dir=gate_dir)
+        print(f"gate started pid={pid} tree={tree[:12]}")
+        return 0
+    if args.gate_action == "run":
+        tree = str(args.tree) if args.tree else None
+        verdict = gate.run_gate_for_tree(root, tree_sha=tree, gate_dir=gate_dir)
+        print(
+            f"gate {verdict.status} tree={verdict.tree_sha[:12]} "
+            f"killed={verdict.killed} survived={verdict.survived}"
+        )
+        return 0 if verdict.status == "passed" else 1
+    tree = str(args.tree) if args.tree else None
+    allowed, verdict = gate.check_gate_for_push(root, gate_dir=gate_dir, tree_sha=tree)
+    if allowed and verdict is not None:
+        print(f"gate passed tree={verdict.tree_sha[:12]} run={verdict.run.id}")
+        return 0
+    print("ERROR: no passing gate verdict for HEAD tree.", file=sys.stderr)
+    return 1
+
+
 def main(argv: list[str] | None = None) -> None:
     from tau.app import repo
 
@@ -309,6 +348,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_release(repo.find_root(), args))
     if args.command == "mut":
         raise SystemExit(_cmd_mut(repo.find_root(), args))
+    if args.command == "gate":
+        raise SystemExit(_cmd_gate(repo.find_root(), args))
 
 
 if __name__ == "__main__":
