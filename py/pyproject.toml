@@ -5,6 +5,7 @@ description = "e0da/tau flat Python monorepo tools and libraries"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.29.0",
+    "nats-py>=2.17",
     "websockets>=17.4",
 ]
 
@@ -92,6 +93,14 @@ type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["tau.adapters.env"]
 ignore_imports = ["tau.adapters.config -> tau.adapters.env"]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
+name = "tau forbids nats outside tau.adapters.bus_nats"
+type = "forbidden"
+source_modules = ["tau"]
+forbidden_modules = ["nats"]
+ignore_imports = ["tau.adapters.bus_nats -> nats"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]

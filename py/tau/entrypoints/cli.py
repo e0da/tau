@@ -4,9 +4,32 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
-from tau.app import ci, docs, mail, pr, release, repo
+from tau.app import bus, ci, docs, mail, pr, release, repo
+from tau.contracts.bus import BusError
+
+
+def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
+    bus_sub = bus_parser.add_subparsers(dest="bus_action", required=True)
+    join_parser = bus_sub.add_parser("join", help="Make this pane an endpoint")
+    join_parser.add_argument("--label", default=None)
+    bus_sub.add_parser("leave", help="Remove every subscription of this pane")
+    for verb in ("subscribe", "unsubscribe"):
+        bus_sub.add_parser(verb, help=f"{verb.title()} this pane to a topic").add_argument("topic")
+    bus_sub.add_parser("subscriptions", help="List this pane's topics")
+    bus_sub.add_parser("publish", help="Publish stdin to a topic").add_argument("topic")
+    bus_sub.add_parser("send", help="Send stdin to a label or block").add_argument("target")
+    bus_sub.add_parser("drain", help="Print and take every message delivered here")
+    bus_watch = bus_sub.add_parser(
+        "watch", help="Wait for messages: exit 0 on messages, 3 on timeout"
+    )
+    bus_watch.add_argument("--timeout", type=float, default=600.0)
+    bus_sub.add_parser("get", help="Print a tracked value").add_argument("key")
+    set_parser = bus_sub.add_parser("set", help="Set a tracked value; publishes only on change")
+    set_parser.add_argument("key")
+    set_parser.add_argument("value")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,6 +71,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     hook_parser.add_argument("--agent", required=True)
     hook_parser.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
+    _add_bus_parser(
+        sub.add_parser("bus", help="Publish, subscribe and track state across machines")
+    )
     rel_parser = sub.add_parser("release", help="Plan SemVer releases and changelog rollups")
     rel_sub = rel_parser.add_subparsers(dest="rel_action", required=True)
     plan_parser = rel_sub.add_parser("plan", help="Compute next SemVer and release notes")
@@ -134,6 +160,42 @@ def _cmd_mail(args: argparse.Namespace) -> int:
     return 0 if result.mail_waiting else 3
 
 
+def _bus_print(text: str) -> int:
+    print(text)
+    return 0
+
+
+_BUS_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
+    "join": lambda me, a: bus.join(me, a.label) or 0,
+    "leave": lambda me, _a: bus.leave(me) or 0,
+    "subscribe": lambda me, a: bus.subscribe(me, str(a.topic)) or 0,
+    "unsubscribe": lambda me, a: bus.unsubscribe(me, str(a.topic)) or 0,
+    "subscriptions": lambda me, _a: _bus_print("\n".join(bus.subscriptions(me))),
+    "publish": lambda me, a: _bus_print(bus.publish(me, str(a.topic), sys.stdin.read()).id),
+    "send": lambda me, a: _bus_print(bus.send(me, str(a.target), sys.stdin.read()).id),
+    "drain": lambda me, _a: _bus_print(
+        "\n".join(
+            f"=== {e.topic} from {e.publisher} at {e.sent_at.isoformat()}\n{e.body}"
+            for e in bus.drain(me)
+        )
+    ),
+    "watch": lambda me, a: 0 if bus.watch(me, timeout_s=float(a.timeout)) else 3,
+    "set": lambda me, a: bus.set_state(me, str(a.key), str(a.value)) and 0,
+}
+
+
+def _cmd_bus(args: argparse.Namespace) -> int:
+    """Run one bus verb; a BusError prints and exits 1."""
+    try:
+        if args.bus_action == "get":
+            value = bus.get(str(args.key))
+            return 1 if value is None else _bus_print(value)
+        return _BUS_VERBS[str(args.bus_action)](bus.me(), args)
+    except BusError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
@@ -150,8 +212,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(pr.merge(int(args.pr_number)))
     if args.command == "pr" and args.pr_action == "ready":
         raise SystemExit(pr.ready(int(args.pr_number)))
-    if args.command == "mail":
-        raise SystemExit(_cmd_mail(args))
+    if args.command in ("mail", "bus"):
+        raise SystemExit(_cmd_mail(args) if args.command == "mail" else _cmd_bus(args))
     if args.command == "release":
         raise SystemExit(_cmd_release(repo.find_root(), args))
 

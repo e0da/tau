@@ -59,3 +59,14 @@ def test_state_changes_only_when_the_value_differs() -> None:
     assert state_changed(None, b"open")
     assert not state_changed(b"open", b"open")
     assert state_changed(b"open", b"merged")
+
+
+def test_subjects_match_like_nats() -> None:
+    from tau.domain.bus import subject_matches
+
+    assert subject_matches("bus.room.tau", "bus.room.tau")
+    assert subject_matches("bus.room.*", "bus.room.tau")
+    assert subject_matches("bus.>", "bus.room.tau")
+    assert not subject_matches("bus.room.*", "bus.room.tau.x")
+    assert not subject_matches("bus.room.tau", "bus.room")
+    assert not subject_matches("bus.>", "bus")

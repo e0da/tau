@@ -85,3 +85,14 @@ def reply_hops(hops: int) -> int | None:
 def state_changed(current: bytes | None, new: bytes) -> bool:
     """A state write publishes a change only when the value differs."""
     return current != new
+
+
+def subject_matches(pattern: str, subject: str) -> bool:
+    """NATS subject matching: `*` matches one token, a trailing `>` one or more."""
+    pat, sub = pattern.split("."), subject.split(".")
+    for i, part in enumerate(pat):
+        if part == ">":
+            return len(sub) > i
+        if i >= len(sub) or (part not in ("*", sub[i])):
+            return False
+    return len(pat) == len(sub)
