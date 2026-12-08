@@ -8,6 +8,7 @@
 | `adr-0002` | `adr` | `accepted` | [Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats](adr/0002-substrate-and-toolchain-stack.md) | — |
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adr/0003-architecture-and-governance-invariants.md) | — |
 | `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adr/0004-mcp-adoption-criteria.md) | `adr-0003` |
+| `adr-0005` | `adr` | `accepted` | [Agent Mail Listeners Poll the Mailbox Instead of Waiting on File Events](adr/0005-agent-mail-polls.md) | `adr-0003`, `model-0006-agent-mail`, `spec-agent-mail` |
 | `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0002-release-pipeline` | `model` | `active` | [Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants](models/0002-release-pipeline.md) | `adr-0003`, `workflow-model-to-ship`, `workflow-releases-and-deprecation` |
 | `model-0003-chatgpt-export` | `model` | `active` | [Formal Model of ChatGPT Export DAG Linearization and Atomic Bundles](models/0003-chatgpt-export.md) | `adr-0003`, `workflow-model-to-ship` |
