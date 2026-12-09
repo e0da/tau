@@ -2,19 +2,52 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import subprocess
+import tempfile
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
+from tau.adapters.config import config
+from tau.adapters.ssh_sign import format_author_receipt, format_review_receipt
 from tau.app.pr import merge_stack_guarded, ready_pr_guarded
 from tau.domain.pr_gate import evaluate_pr_merge_payload
 
 FULL_SHA_A = "a" * 40
 FULL_SHA_B = "b" * 40
+_KEYS: dict[str, Path] = {}
+_SIG_CACHE: dict[tuple[str, str, str, str], str] = {}
+
+
+def _gen_key(root: Path, principal: str) -> tuple[Path, str]:
+    key = root / f"{principal}_ed25519"
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    pub = (root / f"{principal}_ed25519.pub").read_text(encoding="utf-8").strip()
+    return key, f"{principal} {pub}"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _throwaway_signers() -> Iterator[None]:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        claude_key, claude_line = _gen_key(root, "claude")
+        gemini_key, gemini_line = _gen_key(root, "gemini")
+        rogue_key, _ = _gen_key(root, "rogue")
+        signers = root / "allowed_signers"
+        signers.write_text(f"{claude_line}\n{gemini_line}\n", encoding="utf-8")
+        _KEYS["claude"] = claude_key
+        _KEYS["gemini"] = gemini_key
+        _KEYS["rogue"] = rogue_key
+        _SIG_CACHE.clear()
+        with config.scope({"pr": {"allowed_signers": str(signers)}}):
+            yield
+        _KEYS.clear()
+        _SIG_CACHE.clear()
 
 
 @dataclass
@@ -116,10 +149,49 @@ class FakeGh:
         return 0
 
 
-def _receipt(sha: str, reviewer: str = "gemini", verdict: str = "PASS") -> str:
-    return (
-        f"## Review Receipt\n- Reviewed SHA: `{sha}`\n- Reviewer: {reviewer}\n- Verdict: {verdict}"
-    )
+def _author_receipt(sha: str, author: str = "claude") -> str:
+    key = ("author", author, sha, "")
+    if key not in _SIG_CACHE:
+        _SIG_CACHE[key] = format_author_receipt(author=author, head_sha=sha, key_path=_KEYS[author])
+    return _SIG_CACHE[key]
+
+
+def _receipt(
+    sha: str,
+    reviewer: str = "gemini",
+    verdict: str = "PASS",
+    *,
+    signed: bool = True,
+    signed_sha: str | None = None,
+    key_name: str | None = None,
+) -> str:
+    if not signed:
+        return (
+            f"## Review Receipt\n- Reviewed SHA: `{sha}`\n"
+            f"- Reviewer: {reviewer}\n- Verdict: {verdict}"
+        )
+    actual_sha = signed_sha or sha
+    signing_key = key_name or reviewer
+    key = ("review", f"{reviewer}:{signing_key}", actual_sha, verdict)
+    if key not in _SIG_CACHE:
+        _SIG_CACHE[key] = format_review_receipt(
+            reviewer=reviewer,
+            head_sha=actual_sha,
+            verdict=verdict,
+            at="2026-12-08T01:00:00Z",
+            key_path=_KEYS[signing_key],
+        )
+    text = _SIG_CACHE[key]
+    if actual_sha != sha:
+        text = text.replace(f"- Reviewed SHA: `{actual_sha}`", f"- Reviewed SHA: `{sha}`")
+    return text
+
+
+def _signed_comments(sha: str = FULL_SHA_A) -> list[dict[str, object]]:
+    return [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt(sha)},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(sha)},
+    ]
 
 
 def test_ready_refuses_non_mergeable_pr_and_reverts_on_race_push() -> None:
@@ -128,7 +200,7 @@ def test_ready_refuses_non_mergeable_pr_and_reverts_on_race_push() -> None:
         pr = FakePR(
             number=10,
             mergeable=state,
-            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+            comments=_signed_comments(FULL_SHA_A),
         )
         gh = FakeGh({10: pr})
         assert ready_pr_guarded(10, gh=gh) == 1
@@ -136,7 +208,7 @@ def test_ready_refuses_non_mergeable_pr_and_reverts_on_race_push() -> None:
 
     raced = FakePR(
         number=11,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=_signed_comments(FULL_SHA_A),
     )
     gh_race = FakeGh({11: raced}, push_on_mark_ready=FULL_SHA_B)
     assert ready_pr_guarded(11, gh=gh_race) == 1
@@ -149,7 +221,7 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
     """Item #2: ready retries mark_draft on race push and reports state if revert fails."""
     flaky = FakePR(
         number=13,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=_signed_comments(FULL_SHA_A),
     )
     gh_flaky = FakeGh({13: flaky}, push_on_mark_ready=FULL_SHA_B, fail_mark_draft_times=1)
     assert ready_pr_guarded(13, gh=gh_flaky) == 1
@@ -158,7 +230,7 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
 
     stuck = FakePR(
         number=14,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=_signed_comments(FULL_SHA_A),
     )
     gh_stuck = FakeGh({14: stuck}, push_on_mark_ready=FULL_SHA_B, fail_mark_draft_times=5)
     assert ready_pr_guarded(14, gh=gh_stuck) == 1
@@ -191,7 +263,7 @@ def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
             is_draft=True,
             unresolved_threads=threads,
             open_alerts=alerts,
-            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+            comments=_signed_comments(FULL_SHA_A),
         )
         assert ready_pr_guarded(30, gh=FakeGh({30: pr})) == 1
         assert pr.is_draft is True
@@ -203,7 +275,7 @@ def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
         pr = FakePR(
             number=31,
             is_draft=True,
-            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+            comments=_signed_comments(FULL_SHA_A),
         )
         gh = FakeGh({31: pr}, fail_threads_api=fail_threads, fail_alerts_api=fail_alerts)
         assert ready_pr_guarded(31, gh=gh) == 1
@@ -213,21 +285,14 @@ def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
         assert pr.merged_sha is None
 
 
-def test_real_tau_bold_colon_receipt_format_accepted() -> None:
-    """Real tau receipts put the colon inside bold: `- **Reviewed SHA:** <sha>`."""
-    real_sha = "e265d5860d70967332065be87cba8f6788d5854b"
-    real_receipt = (
-        "## Review Receipt\n\n"
-        f"- **Reviewed SHA:** `{real_sha}`\n"
-        "- **Reviewer:** Claude (Opus 5.5, independent cold review)\n"
-        "- **Verdict:** PASS\n"
-    )
-    pr = FakePR(
-        number=88,
-        head_sha=real_sha,
-        comments=[{"createdAt": "2026-12-08T23:22:00Z", "body": real_receipt}],
-    )
-    assert evaluate_pr_merge_payload(FakeGh({88: pr}).view_pr(88)) == []
+def test_ready_and_merge_refuse_red_ci() -> None:
+    """PR 91 r6: red CI must block both ready_pr_guarded and merge_stack_guarded."""
+    pr = FakePR(number=15, checks_green=False, is_draft=True, comments=_signed_comments(FULL_SHA_A))
+    assert ready_pr_guarded(15, gh=FakeGh({15: pr})) == 1
+    assert pr.is_draft is True
+    pr.is_draft = False
+    assert merge_stack_guarded(15, gh=FakeGh({15: pr})) == 1
+    assert pr.merged_sha is None
 
 
 def test_b4_rejects_short_sha_prose_sha_two_shas_and_missing_reviewer() -> None:
@@ -253,7 +318,7 @@ def test_b4_merge_pinned_head_and_half_merged_stack_reporting(
     pr_raced = FakePR(
         number=20,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=_signed_comments(FULL_SHA_A),
     )
 
     def push_mid_merge(num: int, _sha: str) -> None:
@@ -267,12 +332,12 @@ def test_b4_merge_pinned_head_and_half_merged_stack_reporting(
     pr1 = FakePR(
         number=21,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=_signed_comments(FULL_SHA_A),
     )
     pr2 = FakePR(
         number=22,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=_signed_comments(FULL_SHA_A),
     )
 
     def conflict_upper(num: int) -> None:
@@ -314,11 +379,12 @@ class PRGateMachine(RuleBasedStateMachine):
     def __init__(self) -> None:
         super().__init__()
         self.prs = {
-            1: FakePR(number=1, head_sha=FULL_SHA_A, checks_green=False, is_draft=True),
-            2: FakePR(number=2, head_sha=FULL_SHA_A, checks_green=False, is_draft=True),
+            1: FakePR(number=1, head_sha=FULL_SHA_A, checks_green=True, is_draft=True),
+            2: FakePR(number=2, head_sha=FULL_SHA_A, checks_green=True, is_draft=True),
         }
         self.gh = FakeGh(self.prs, stack=[1, 2])
-        self.seq = 0
+        self.seq = 1
+        self.authored: dict[int, set[str]] = {1: set(), 2: set()}
         self.approved: dict[int, set[str]] = {1: set(), 2: set()}
         self.invalid_merge = False
 
@@ -330,8 +396,27 @@ class PRGateMachine(RuleBasedStateMachine):
     def push(self, num: int, sha_char: str) -> None:
         if self.prs[num].merged_sha is not None:
             return
-        self.prs[num].head_sha = sha_char * 40
+        new_sha = sha_char * 40
+        self.prs[num].head_sha = new_sha
         self.prs[num].checks_green = False
+
+    @rule(
+        num=st.sampled_from([1, 2]),
+        mode=st.sampled_from(["valid", "valid", "valid", "wrong_sha", "unsigned"]),
+    )
+    def post_author_receipt(self, num: int, mode: str) -> None:
+        if self.prs[num].merged_sha is not None:
+            return
+        pr = self.prs[num]
+        other_sha = FULL_SHA_B if pr.head_sha == FULL_SHA_A else FULL_SHA_A
+        if mode == "unsigned":
+            body = f"## Author Receipt\n- Author: claude\n- SHA: `{pr.head_sha}`"
+        elif mode == "wrong_sha":
+            body = _author_receipt(other_sha)
+        else:
+            body = _author_receipt(pr.head_sha)
+            self.authored[num].add(pr.head_sha)
+        pr.comments.append({"createdAt": self._next_ts(), "body": body})
 
     @rule(num=st.sampled_from([1, 2]), green=st.booleans())
     def set_ci(self, num: int, green: bool) -> None:
@@ -345,21 +430,39 @@ class PRGateMachine(RuleBasedStateMachine):
 
     @rule(
         num=st.sampled_from([1, 2]),
-        reviewer=st.sampled_from(["gemini", "claude"]),
-        verdict=st.sampled_from(["PASS", "FAIL"]),
-        full_sha=st.booleans(),
+        mutation=st.sampled_from(
+            [
+                "valid",
+                "valid",
+                "valid",
+                "self_signed",
+                "fail_verdict",
+                "unsigned",
+                "wrong_sha",
+                "wrong_key",
+            ]
+        ),
     )
-    def post_receipt(self, num: int, reviewer: str, verdict: str, full_sha: bool) -> None:
+    def post_receipt(self, num: int, mutation: str) -> None:
         if self.prs[num].merged_sha is not None:
             return
         pr = self.prs[num]
-        sha = pr.head_sha if full_sha else pr.head_sha[:7]
-        pr.comments.append({"createdAt": self._next_ts(), "body": _receipt(sha, reviewer, verdict)})
-        if full_sha:
-            if verdict == "PASS":
-                self.approved[num].add(pr.head_sha)
-            else:
-                self.approved[num].discard(pr.head_sha)
+        other_sha = FULL_SHA_B if pr.head_sha == FULL_SHA_A else FULL_SHA_A
+        reviewer = "claude" if mutation == "self_signed" else "gemini"
+        verdict = "FAIL" if mutation == "fail_verdict" else "PASS"
+        body = _receipt(
+            pr.head_sha,
+            reviewer,
+            verdict,
+            signed=mutation != "unsigned",
+            signed_sha=other_sha if mutation == "wrong_sha" else None,
+            key_name="rogue" if mutation == "wrong_key" else None,
+        )
+        pr.comments.append({"createdAt": self._next_ts(), "body": body})
+        if mutation == "valid":
+            self.approved[num].add(pr.head_sha)
+        elif mutation == "fail_verdict":
+            self.approved[num].discard(pr.head_sha)
 
     @rule(
         num=st.sampled_from([1, 2]),
@@ -382,6 +485,7 @@ class PRGateMachine(RuleBasedStateMachine):
         if pr.merged_sha is not None:
             return
         if ready_pr_guarded(num, gh=self.gh) == 0:
+            assert pr.head_sha in self.authored[num]
             assert pr.head_sha in self.approved[num]
             assert pr.checks_green and pr.mergeable == "MERGEABLE"
             assert pr.unresolved_threads == 0 and pr.open_alerts == 0
@@ -407,7 +511,8 @@ class PRGateMachine(RuleBasedStateMachine):
         if rc == 0:
             for num, pr in self.prs.items():
                 if (
-                    pr.head_sha not in self.approved[num]
+                    pr.head_sha not in self.authored[num]
+                    or pr.head_sha not in self.approved[num]
                     or not pr.checks_green
                     or pr.mergeable != "MERGEABLE"
                     or pr.is_draft
@@ -427,3 +532,113 @@ PRGateMachine.TestCase.settings = settings(
     max_examples=100, stateful_step_count=20, derandomize=True, deadline=None
 )
 TestPRGateMachine = PRGateMachine.TestCase
+
+
+def _tamper_sig(body: str) -> str:
+    return body.replace("-----BEGIN SSH SIGNATURE-----\n", "-----BEGIN SSH SIGNATURE-----\nX")
+
+
+def _cached_receipt(kind: str, signer: str, sha: str, verdict: str = "") -> str:
+    k = (kind, signer, sha, verdict)
+    if k not in _SIG_CACHE:
+        _SIG_CACHE[k] = (
+            format_author_receipt(author=signer, head_sha=sha, key_path=_KEYS[signer])
+            if kind == "author"
+            else format_review_receipt(
+                reviewer=signer,
+                head_sha=sha,
+                verdict=verdict,
+                at="2026-12-08T02:00:00Z",
+                key_path=_KEYS[signer],
+            )
+        )
+    return _SIG_CACHE[k]
+
+
+def _truth_case_comments(
+    sig_state: str, rev_key: str, rev_sha: str, verdict: str, author_state: str
+) -> list[dict[str, object]]:
+    comments: list[dict[str, object]] = []
+    if author_state != "absent":
+        author_sha = FULL_SHA_B if author_state == "old_sha" else FULL_SHA_A
+        author_body = _cached_receipt("author", "claude", author_sha)
+        if author_state == "invalid":
+            author_body = _tamper_sig(author_body)
+        comments.append({"createdAt": "2026-12-08T01:00:00Z", "body": author_body})
+    review_body = _cached_receipt("review", rev_key, rev_sha, verdict)
+    if sig_state == "tampered":
+        review_body = _tamper_sig(review_body)
+    comments.append({"createdAt": "2026-12-08T02:00:00Z", "body": review_body})
+    return comments
+
+
+def test_signed_receipt_exhaustive_truth_table() -> None:
+    """Exhaustive product over receipt validity dimensions; ready iff every condition holds."""
+    import itertools
+
+    product = itertools.product(
+        ("valid", "tampered"),
+        ("claude", "gemini", "rogue"),
+        (FULL_SHA_A, FULL_SHA_B),
+        ("PASS", "FAIL"),
+        ("absent", "valid", "old_sha", "invalid"),
+        ("green", "pending", "red"),
+    )
+    passed_cases = 0
+    for sig_state, rev_key, rev_sha, verdict, author_state, ci_state in product:
+        comments = _truth_case_comments(sig_state, rev_key, rev_sha, verdict, author_state)
+        pr = FakePR(
+            number=1, head_sha=FULL_SHA_A, checks_green=(ci_state == "green"), comments=comments
+        )
+        rc = ready_pr_guarded(1, gh=FakeGh({1: pr}))
+        expected_ok = (
+            sig_state == "valid"
+            and rev_key == "gemini"
+            and rev_sha == FULL_SHA_A
+            and verdict == "PASS"
+            and author_state == "valid"
+            and ci_state == "green"
+        )
+        assert (rc == 0) is expected_ok
+        passed_cases += int(expected_ok)
+    assert passed_cases == 1
+
+
+def test_signed_payload_disagreement_with_visible_text_rejected() -> None:
+    """Visible PASS or head SHA cannot override a signed FAIL verdict or signed old SHA."""
+    author: dict[str, object] = {
+        "createdAt": "2026-12-08T01:00:00Z",
+        "body": _cached_receipt("author", "claude", FULL_SHA_A),
+    }
+    signed_fail_visible_pass = _cached_receipt("review", "gemini", FULL_SHA_A, "FAIL").replace(
+        "- Verdict: FAIL", "- Verdict: PASS"
+    )
+    pr_verdict = FakePR(
+        number=1,
+        head_sha=FULL_SHA_A,
+        checks_green=True,
+        comments=[author, {"createdAt": "2026-12-08T02:00:00Z", "body": signed_fail_visible_pass}],
+    )
+    assert ready_pr_guarded(1, gh=FakeGh({1: pr_verdict})) == 1
+
+    signed_fail_appended_pass = (
+        _cached_receipt("review", "gemini", FULL_SHA_A, "FAIL") + "\nFinal verdict: PASS\n"
+    )
+    pr_appended = FakePR(
+        number=3,
+        head_sha=FULL_SHA_A,
+        checks_green=True,
+        comments=[author, {"createdAt": "2026-12-08T02:00:00Z", "body": signed_fail_appended_pass}],
+    )
+    assert ready_pr_guarded(3, gh=FakeGh({3: pr_appended})) == 1
+
+    signed_old_visible_head = _cached_receipt("review", "gemini", FULL_SHA_B, "PASS").replace(
+        f"- Reviewed SHA: `{FULL_SHA_B}`", f"- Reviewed SHA: `{FULL_SHA_A}`"
+    )
+    pr_sha = FakePR(
+        number=2,
+        head_sha=FULL_SHA_A,
+        checks_green=True,
+        comments=[author, {"createdAt": "2026-12-08T02:00:00Z", "body": signed_old_visible_head}],
+    )
+    assert ready_pr_guarded(2, gh=FakeGh({2: pr_sha})) == 1

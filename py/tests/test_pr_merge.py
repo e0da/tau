@@ -1,32 +1,92 @@
-"""Unit tests for tau.adapters.gh_pr merge and ready gates."""
+"""Unit tests for tau.adapters.gh_pr merge and ready gates (with D-095 signed receipts)."""
 
 from __future__ import annotations
 
-from tau.domain.pr_gate import evaluate_pr_merge_payload
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from tau.adapters.config import config
+from tau.adapters.gh_pr import verify_reviewer_independent
+from tau.adapters.ssh_sign import format_author_receipt, format_review_receipt
+from tau.domain.pr_gate import evaluate_pr_merge_payload as _eval_domain
+
+
+def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
+    return _eval_domain(payload, verify_receipt=verify_reviewer_independent)
+
 
 SHA = "a" * 40
+SHA_OTHER = "b" * 40
+_KEYS: dict[str, Path] = {}
 
 
-def _receipt(sha: str = SHA, reviewer: str = "gemini", verdict: str = "PASS") -> str:
-    return (
-        f"## Review Receipt\n- Reviewed SHA: `{sha}`\n- Reviewer: {reviewer}\n- Verdict: {verdict}"
+def _gen_key(root: Path, principal: str) -> tuple[Path, str]:
+    key = root / f"{principal}_ed25519"
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+        check=True,
     )
+    pub = (root / f"{principal}_ed25519.pub").read_text(encoding="utf-8").strip()
+    return key, f"{principal} {pub}"
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _throwaway_signers() -> Iterator[None]:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        claude_key, claude_line = _gen_key(root, "claude")
+        gemini_key, gemini_line = _gen_key(root, "gemini")
+        rogue_key, _ = _gen_key(root, "rogue")
+        signers = root / "allowed_signers"
+        signers.write_text(f"{claude_line}\n{gemini_line}\n", encoding="utf-8")
+        _KEYS["claude"] = claude_key
+        _KEYS["gemini"] = gemini_key
+        _KEYS["rogue"] = rogue_key
+        _KEYS["_root"] = root
+        with config.scope({"pr": {"allowed_signers": str(signers)}}):
+            yield
+        _KEYS.clear()
+
+
+def _receipt(
+    sha: str = SHA, reviewer: str = "gemini", verdict: str = "PASS", *, signed: bool = True
+) -> str:
+    if not signed:
+        return (
+            f"## Review Receipt\n- Reviewed SHA: `{sha}`\n"
+            f"- Reviewer: {reviewer}\n- Verdict: {verdict}"
+        )
+    return format_review_receipt(
+        reviewer=reviewer,
+        head_sha=sha,
+        verdict=verdict,
+        at="2026-12-08T01:00:00Z",
+        key_path=_KEYS[reviewer],
+    )
+
+
+def _author_receipt(sha: str = SHA, author: str = "claude") -> str:
+    return format_author_receipt(author=author, head_sha=sha, key_path=_KEYS[author])
 
 
 def _passing(title: str = "docs(repo): x") -> dict[str, object]:
     return {
         "title": title,
         "mergeable": "MERGEABLE",
-        "body": (
-            "## Summary\nReal PR body\n\n"
-            "## Verification & Red-Green Receipt\n- green\nAuthor: claude"
-        ),
+        "body": "## Summary\nReal PR body\n\n## Verification & Red-Green Receipt\n- green",
         "headRefOid": SHA,
         "statusCheckRollup": [
             {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
             {"name": "CodeQL", "status": "COMPLETED", "conclusion": "SUCCESS"},
         ],
-        "comments": [{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt()}],
+        "comments": [
+            {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
+            {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt()},
+        ],
     }
 
 
@@ -52,30 +112,128 @@ def test_evaluate_pr_merge_payload_rejects_empty_or_null_body_and_missing_head()
 
 def test_evaluate_pr_merge_payload_rejects_stale_and_revoked_receipt() -> None:
     stale = _passing()
-    stale["comments"] = [{"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(sha="0" * 40)}]
+    stale["comments"] = [
+        {"createdAt": "2026-12-07T00:59:00Z", "body": _author_receipt()},
+        {"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(sha="0" * 40)},
+    ]
     errors_stale = evaluate_pr_merge_payload(stale)
     assert len(errors_stale) == 1 and "stale" in errors_stale[0]
 
     revoked = _passing()
     revoked["comments"] = [
+        {"createdAt": "2026-12-07T00:59:00Z", "body": _author_receipt()},
         {"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(verdict="PASS")},
         {"createdAt": "2026-12-07T02:00:00Z", "body": _receipt(verdict="FAIL")},
     ]
     errors_revoked = evaluate_pr_merge_payload(revoked)
-    assert len(errors_revoked) == 1 and "Verdict: PASS" in errors_revoked[0]
+    assert len(errors_revoked) == 1
 
 
-def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fail() -> None:
-    payload = _passing()
-    payload["comments"] = [
-        {"createdAt": "2026-12-07T01:00:00Z", "body": _receipt(verdict="FAIL")},
+def test_evaluate_pr_merge_payload_rejects_unsigned_self_signed_and_wrong_sha_sig() -> None:
+    """D-095 seeded-bug checks: unsigned, author-signed, wrong-SHA-signed, missing author fail."""
+    unsigned = _passing()
+    unsigned["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(signed=False)},
+    ]
+    assert evaluate_pr_merge_payload(unsigned) != []
+
+    self_signed = _passing()
+    self_signed["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt(author="claude")},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(reviewer="claude")},
+    ]
+    assert evaluate_pr_merge_payload(self_signed) != []
+
+    wrong_sha_body = _receipt(sha=SHA_OTHER).replace(
+        f"- Reviewed SHA: `{SHA_OTHER}`", f"- Reviewed SHA: `{SHA}`"
+    )
+    wrong_sha = _passing()
+    wrong_sha["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": wrong_sha_body},
+    ]
+    assert evaluate_pr_merge_payload(wrong_sha) != []
+
+    no_author = _passing()
+    no_author["comments"] = [{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt()}]
+    assert evaluate_pr_merge_payload(no_author) != []
+
+    wrong_key = _passing()
+    wrong_key["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
         {
-            "createdAt": "2026-12-07T02:00:00Z",
-            "body": (
-                f"## Review Receipt\n- Reviewed SHA: `{SHA}`\n- Reviewer: gemini\n"
-                "- Note: previously saw FAIL; fixed.\n- **Verdict:** **PASS**"
+            "createdAt": "2026-12-08T01:00:00Z",
+            "body": format_review_receipt(
+                reviewer="gemini",
+                head_sha=SHA,
+                verdict="PASS",
+                at="2026-12-08T01:00:00Z",
+                key_path=_KEYS["rogue"],
             ),
         },
+    ]
+    assert evaluate_pr_merge_payload(wrong_key) != []
+
+    wrong_author_sha = _passing()
+    wrong_author_sha["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt(sha=SHA_OTHER)},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt()},
+    ]
+    assert evaluate_pr_merge_payload(wrong_author_sha) != []
+
+
+def test_shared_key_under_two_principals_and_wildcard_principal_rejected() -> None:
+    """PR 91 finding #2: independence compares public keys and refuses wildcard principals."""
+    root = _KEYS["_root"]
+    claude_pub = (root / "claude_ed25519.pub").read_text(encoding="utf-8").strip()
+    shared_signers = root / "shared_signers"
+    shared_signers.write_text(f"claude {claude_pub}\ngemini {claude_pub}\n", encoding="utf-8")
+    payload = _passing()
+    payload["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt(author="claude")},
+        {
+            "createdAt": "2026-12-08T01:00:00Z",
+            "body": format_review_receipt(
+                reviewer="gemini",
+                head_sha=SHA,
+                verdict="PASS",
+                at="2026-12-08T01:00:00Z",
+                key_path=_KEYS["claude"],
+            ),
+        },
+    ]
+    with config.scope({"pr": {"allowed_signers": str(shared_signers)}}):
+        assert evaluate_pr_merge_payload(payload) != []
+
+    rogue_pub = (root / "rogue_ed25519.pub").read_text(encoding="utf-8").strip()
+    wildcard_signers = root / "wildcard_signers"
+    wildcard_signers.write_text(f"claude {claude_pub}\n* {rogue_pub}\n", encoding="utf-8")
+    wildcard_payload = _passing()
+    wildcard_payload["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt(author="claude")},
+        {
+            "createdAt": "2026-12-08T01:00:00Z",
+            "body": format_review_receipt(
+                reviewer="gemini",
+                head_sha=SHA,
+                verdict="PASS",
+                at="2026-12-08T01:00:00Z",
+                key_path=_KEYS["rogue"],
+            ),
+        },
+    ]
+    with config.scope({"pr": {"allowed_signers": str(wildcard_signers)}}):
+        assert evaluate_pr_merge_payload(wildcard_payload) != []
+
+
+def test_unsigned_later_review_receipt_does_not_dos_valid_signed_pass() -> None:
+    """PR 91 finding #3: an unsigned later Review Receipt cannot block a valid signed PASS."""
+    payload = _passing()
+    payload["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(verdict="PASS")},
+        {"createdAt": "2026-12-08T01:05:00Z", "body": _receipt(verdict="FAIL", signed=False)},
     ]
     assert evaluate_pr_merge_payload(payload) == []
 

@@ -30,6 +30,7 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
 )
 
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
+_PR_ENV_KEYS: tuple[tuple[str, str], ...] = (("allowed_signers", "TAU_PR_ALLOWED_SIGNERS"),)
 
 MANAGED_ENV_KEYS: tuple[str, ...] = (
     "XDG_CONFIG_HOME",
@@ -38,6 +39,7 @@ MANAGED_ENV_KEYS: tuple[str, ...] = (
     *(env_key for _, env_key in _CI_ENV_KEYS),
     *(env_key for _, env_key in _BUS_ENV_KEYS),
     *(env_key for _, env_key in _REX_ENV_KEYS),
+    *(env_key for _, env_key in _PR_ENV_KEYS),
 )
 
 
@@ -74,12 +76,10 @@ def _env_layer() -> ConfigMap:
     if ci_run:
         layer["ci"] = {"run": ci_run}
 
-    bus = {field: val for field, key in _BUS_ENV_KEYS if (val := get_env(key)) is not None}
-    if bus:
-        layer["bus"] = bus
-    rex = {field: val for field, key in _REX_ENV_KEYS if (val := get_env(key)) is not None}
-    if rex:
-        layer["rex"] = rex
+    for section, keys in (("bus", _BUS_ENV_KEYS), ("rex", _REX_ENV_KEYS), ("pr", _PR_ENV_KEYS)):
+        values = {field: val for field, key in keys if (val := get_env(key)) is not None}
+        if values:
+            layer[section] = values
 
     return layer
 
@@ -136,6 +136,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "hub_domain": "hub",
         },
         "rex": {"block": ""},
+        "pr": {"allowed_signers": ""},
     }
 
 

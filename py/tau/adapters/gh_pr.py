@@ -5,10 +5,18 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import cast
 
-from tau.adapters.config import subprocess_env
+from tau.adapters.config import config, subprocess_env
+from tau.adapters.ssh_sign import (
+    canonical_payload,
+    extract_signed_block,
+    principal_keys,
+    verify_payload,
+)
 from tau.contracts.pr import PRPayload
+from tau.domain.pr_gate import _collect_entries  # pyright: ignore[reportPrivateUsage]
 
 NOT_IN_STACK_EXIT = 2
 
@@ -178,3 +186,70 @@ class SubprocessGh:
             check=False,
         )
         return res.returncode
+
+
+def _resolve_allowed_signers(allowed_signers: Path | None) -> Path | None:
+    if allowed_signers is not None:
+        return allowed_signers if allowed_signers.is_file() else None
+    configured = str(config.get("pr.allowed_signers") or "").strip()
+    if not configured:
+        return None
+    path = Path(configured).expanduser()
+    return path if path.is_file() else None
+
+
+def _verified_review_receipt(receipt: str, head_sha: str, signers: Path) -> tuple[str, str] | None:
+    """Verify a signed review receipt for `head_sha`; return `(reviewer, verdict)` or None."""
+    extracted = extract_signed_block(receipt)
+    if extracted is None:
+        return None
+    data, sig = extracted
+    if (
+        set(data.keys()) != {"reviewer", "head_sha", "verdict", "at"}
+        or data["head_sha"] != head_sha
+    ):
+        return None
+    reviewer = data["reviewer"].strip()
+    verdict = data["verdict"].strip().upper()
+    ok = (
+        bool(reviewer)
+        and verdict in ("PASS", "FAIL")
+        and verify_payload(
+            canonical_payload(data), sig, principal=reviewer, allowed_signers=signers
+        )
+    )
+    return (reviewer, verdict) if ok else None
+
+
+def _verified_author_principal(pr: dict[str, object], head_sha: str, signers: Path) -> str | None:
+    candidates = [str(pr.get("body") or ""), *(body for _, body in _collect_entries(pr))]
+    for text in reversed(candidates):
+        extracted = extract_signed_block(text)
+        if extracted is None:
+            continue
+        data, sig = extracted
+        if set(data.keys()) != {"author", "head_sha"} or data["head_sha"] != head_sha:
+            continue
+        author = data["author"].strip()
+        if author and verify_payload(
+            canonical_payload(data), sig, principal=author, allowed_signers=signers
+        ):
+            return author
+    return None
+
+
+def verify_reviewer_independent(
+    receipt: str, pr: dict[str, object], *, allowed_signers: Path | None = None
+) -> bool:
+    """Verify SSH-signed review & author receipts with disjoint public keys (D-095)."""
+    signers = _resolve_allowed_signers(allowed_signers)
+    head_sha = str(pr.get("headRefOid") or "").strip()
+    if signers is None or not head_sha:
+        return False
+    verified = _verified_review_receipt(receipt, head_sha, signers)
+    author = _verified_author_principal(pr, head_sha, signers)
+    if verified is None or author is None or verified[1] != "PASS":
+        return False
+    rev_keys = principal_keys(signers, verified[0])
+    auth_keys = principal_keys(signers, author)
+    return bool(rev_keys) and bool(auth_keys) and rev_keys.isdisjoint(auth_keys)

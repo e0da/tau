@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import cast
 
 from tau.domain.release import is_conventional_title
@@ -78,18 +79,36 @@ def _check_header(payload: dict[str, object]) -> tuple[list[str], str]:
     return errors, body_text
 
 
-def _check_latest_receipt(latest: str, payload: dict[str, object]) -> str | None:
+def _check_latest_receipt(
+    latest: str,
+    payload: dict[str, object],
+    *,
+    verify_receipt: Callable[[str, dict[str, object]], bool] | None = None,
+) -> str | None:
     match = _REVIEWER_RE.search(latest)
     if match is None or not match.group(1).strip():
         return "Review Receipt must declare a structured Reviewer: field."
+    if verify_receipt is not None:
+        return (
+            None
+            if verify_receipt(latest, payload)
+            else "Review Receipt failed signed independence or PASS verdict verification."
+        )
     if not verify_reviewer_independent(latest, payload):
         return "Review Receipt failed reviewer independence verification."
-    if _extract_verdict(latest) != "PASS":
-        return "Latest Review Receipt for HEAD does not record Verdict: PASS."
-    return None
+    return (
+        None
+        if _extract_verdict(latest) == "PASS"
+        else "Latest Review Receipt for HEAD does not record Verdict: PASS."
+    )
 
 
-def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
+def _check_receipts(
+    payload: dict[str, object],
+    head_sha: str,
+    *,
+    verify_receipt: Callable[[str, dict[str, object]], bool] | None = None,
+) -> str | None:
     receipts = [
         body
         for _, body in _collect_entries(payload)
@@ -103,7 +122,11 @@ def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
             f"Review Receipt is stale: none reference full HEAD {head_sha} "
             "in a single Reviewed SHA field."
         )
-    return _check_latest_receipt(fresh[-1], payload)
+    if verify_receipt is not None:
+        signed = [body for body in fresh if "-----BEGIN SSH SIGNATURE-----" in body]
+        if signed:
+            fresh = signed
+    return _check_latest_receipt(fresh[-1], payload, verify_receipt=verify_receipt)
 
 
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -149,10 +172,14 @@ def _check_status_rollup(payload: dict[str, object]) -> list[str]:
     return errors
 
 
-def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
+def evaluate_pr_merge_payload(
+    payload: dict[str, object],
+    *,
+    verify_receipt: Callable[[str, dict[str, object]], bool] | None = None,
+) -> list[str]:
     """Verify PR title, mergeability, body, full headRefOid, CI checks, and a PASS receipt.
 
-    Reviewer independence is enforced by signed receipts (PR 91).
+    Reviewer independence and signed verdict are enforced by signed receipts (PR 91).
     """
     errors, _ = _check_header(payload)
     head_sha = str(payload.get("headRefOid") or "").strip()
@@ -160,7 +187,7 @@ def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
         errors.append("PR payload is missing headRefOid; cannot verify review freshness.")
         return errors
     errors.extend(_check_status_rollup(payload))
-    receipt_err = _check_receipts(payload, head_sha)
+    receipt_err = _check_receipts(payload, head_sha, verify_receipt=verify_receipt)
     if receipt_err is not None:
         errors.append(receipt_err)
     return errors
