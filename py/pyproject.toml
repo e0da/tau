@@ -78,7 +78,11 @@ name = "tau entrypoints forbid direct adapter imports"
 type = "forbidden"
 source_modules = ["tau.entrypoints"]
 forbidden_modules = ["tau.adapters"]
-allow_indirect_imports = true
+allow_indirect_imports = false
+ignore_imports = [
+    "tau.app.** -> tau.adapters.*",
+    "tau.compose -> tau.adapters.*",
+]
 
 [[tool.importlinter.contracts]]
 name = "tau app forbids direct adapter imports"
