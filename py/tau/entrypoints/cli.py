@@ -370,7 +370,11 @@ def _cmd_gate(root: Path, args: argparse.Namespace) -> int:
     if allowed and verdict is not None:
         print(f"gate passed tree={verdict.tree_sha[:12]} run={verdict.run.id}")
         return 0
-    print("ERROR: no passing gate verdict for HEAD tree.", file=sys.stderr)
+    ref_label = verdict.tree_sha[:12] if verdict is not None else (tree[:12] if tree else "HEAD")
+    print(f"ERROR: no passing gate verdict for ref={ref_label}.", file=sys.stderr)
+    if verdict is not None:
+        for surv in verdict.survivors:
+            print(f"  SURVIVED {surv}", file=sys.stderr)
     return 1
 
 

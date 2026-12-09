@@ -229,37 +229,42 @@ def load_verdict(store_dir: Path, tree_sha: str) -> GateVerdict | None:
         return None
 
 
-def resolve_diff_base(root: Path, remote_sha: str | None = None) -> str | None:
+def resolve_diff_base(
+    root: Path, remote_sha: str | None = None, target_ref: str = "HEAD"
+) -> str | None:
     """Resolve merge-base commit for diff-scoped gating (remote_sha -> origin/main -> main)."""
     git_clean = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
     head_proc = subprocess.run(
-        [*git_clean, "-C", str(root), "rev-parse", "HEAD"],
+        [*git_clean, "-C", str(root), "rev-parse", target_ref],
         capture_output=True,
         text=True,
         check=False,
     )
-    head_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
-    candidates = [c for c in (remote_sha, "origin/main", "main") if c]
-    for ref in candidates:
+    target_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
+    for ref, allow_same in ((remote_sha, True), ("origin/main", True), ("main", False)):
+        if not ref:
+            continue
         proc = subprocess.run(
-            [*git_clean, "-C", str(root), "merge-base", "HEAD", ref],
+            [*git_clean, "-C", str(root), "merge-base", target_ref, ref],
             capture_output=True,
             text=True,
             check=False,
         )
         mb = proc.stdout.strip()
-        if proc.returncode == 0 and mb and mb != head_sha:
+        if proc.returncode == 0 and mb and (allow_same or mb != target_sha):
             return mb
     return None
 
 
-def has_mutable_changes(repo_root: Path, diff_base: str | None) -> bool:
-    """Return True if any .py file under py/tau/domain changed since diff_base (or no base)."""
+def has_mutable_changes(
+    repo_root: Path, diff_base: str | None, target_ref: str = "HEAD"
+) -> bool:
+    """Return True if any .py file under py/tau/domain changed in diff_base..target_ref."""
     if not diff_base:
         return True
     git_clean = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
     proc = subprocess.run(
-        [*git_clean, "-C", str(repo_root), "diff", "--name-only", f"{diff_base}..HEAD"],
+        [*git_clean, "-C", str(repo_root), "diff", "--name-only", f"{diff_base}..{target_ref}"],
         capture_output=True,
         text=True,
         check=False,

@@ -11,6 +11,7 @@ from tau.adapters.gate_lock import (
     acquire_gate_lock,
     export_tree_to_tempdir,
     git_tree_sha,
+    has_mutable_changes,
     load_verdict,
     now_utc_iso,
     repo_cache_dir,
@@ -117,13 +118,33 @@ def check_gate_for_push(
     """Pre-push entry: judge each pushed ref's tree (or HEAD), waiting if gate holds lock."""
     resolved_dir = gate_dir or DEFAULT_GATE_DIR
     store_dir = repo_cache_dir(resolved_dir, root) / "verdicts"
-    targets: list[tuple[str, str | None]] = (
-        [(git_tree_sha(root, local), remote) for local, remote in parse_pre_push_ranges(stdin_text)]
+    targets: list[tuple[str, str, str | None]] = (
+        [
+            (local, git_tree_sha(root, local), remote)
+            for local, remote in parse_pre_push_ranges(stdin_text)
+        ]
         if stdin_text is not None and stdin_text.strip()
-        else [(git_tree_sha(root, tree_sha) if tree_sha else git_tree_sha(root), None)]
+        else [
+            (
+                tree_sha or "HEAD",
+                git_tree_sha(root, tree_sha) if tree_sha else git_tree_sha(root),
+                None,
+            )
+        ]
     )
     last_verdict: GateVerdict | None = None
-    for t_sha, _remote in targets:
+    for local_ref, t_sha, remote_sha in targets:
+        diff_base = resolve_diff_base(root, remote_sha=remote_sha, target_ref=local_ref)
+        if not has_mutable_changes(root, diff_base, target_ref=local_ref):
+            last_verdict = build_verdict(
+                tree_sha=t_sha,
+                status="passed",
+                engine_version=OPERATOR_VERSION,
+                run_id=f"mutrun_{uuid4().hex[:12]}",
+                at_utc=now_utc_iso(),
+                counts=(0, 0),
+            )
+            continue
         verdict = load_verdict(store_dir, t_sha)
         if not verdict_allows_push(verdict, t_sha):
             with acquire_gate_lock(resolved_dir / "gate.lock", t_sha, on_wait=sys.stderr):
