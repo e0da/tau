@@ -936,3 +936,65 @@ def test_apply_retention_enforces_discard_new_on_existing_leaf_stream() -> None:
     finally:
         cluster.close()
     assert discard == DiscardPolicy.NEW
+
+
+def test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal() -> None:
+    """20 concurrent leaves all register; leave_domain removes one; lock lease renews past TTL."""
+    from tau.contracts.bus import BusError
+
+    cluster = _LocalNatsCluster()
+    domains = [f"leaf{i}" for i in range(20)]
+
+    async def scenario() -> tuple[set[str], set[str], list[str]]:
+        async with connect(cluster.settings) as nb:
+            await asyncio.gather(*(nb._register_source_cas(d) for d in domains))  # pyright: ignore[reportPrivateUsage]
+            kv = await nb._raw_bucket("bus_sources")  # pyright: ignore[reportPrivateUsage]
+            await nb._reconcile_hub_sources(kv)  # pyright: ignore[reportPrivateUsage]
+            after_join = {
+                s.name
+                for s in (await nb._hub.stream_info("BUS")).config.sources or []  # pyright: ignore[reportPrivateUsage]
+            }
+            await nb.leave_domain("leaf0")
+            after_leave = {
+                s.name
+                for s in (await nb._hub.stream_info("BUS")).config.sources or []  # pyright: ignore[reportPrivateUsage]
+            }
+
+            # Lease renewal: writer A holds lock past TTL (0.3s); writer B must wait until A exits.
+            events: list[str] = []
+
+            async def writer_a() -> None:
+                async with nb._hub_sources_lock(ttl=0.3) as check_alive:  # pyright: ignore[reportPrivateUsage]
+                    events.append("A-in")
+                    await asyncio.sleep(0.55)
+                    check_alive()
+                    events.append("A-out")
+
+            async def writer_b() -> None:
+                await asyncio.sleep(0.1)
+                async with nb._hub_sources_lock(ttl=0.3) as check_alive:  # pyright: ignore[reportPrivateUsage]
+                    events.append("B-in")
+                    check_alive()
+                    events.append("B-out")
+
+            await asyncio.gather(writer_a(), writer_b())
+
+            # Lost lease: if lock key is overwritten, check_alive() aborts with BusError.
+            lock_kv = await nb._raw_bucket("bus_sources_lock", ttl=0.3)  # pyright: ignore[reportPrivateUsage]
+            with pytest.raises(BusError, match="lease lost"):
+                async with nb._hub_sources_lock(ttl=0.3) as check_alive:  # pyright: ignore[reportPrivateUsage]
+                    await lock_kv.put("hub-sources-lock", b"stolen")
+                    await asyncio.sleep(0.15)
+                    check_alive()
+
+            return after_join, after_leave, events
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            after_join, after_leave, events = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert {f"BUS_{d}" for d in domains} <= after_join
+    assert "BUS_leaf0" not in after_leave
+    assert "BUS_leaf1" in after_leave
+    assert events == ["A-in", "A-out", "B-in", "B-out"]
