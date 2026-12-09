@@ -4,12 +4,36 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime
+from pathlib import Path
 
 from tau.adapters.gh_pr import SubprocessGh, verify_signed_receipt
+from tau.adapters.ssh_sign import format_review_receipt as _sign_review_receipt
 from tau.contracts.pr import GhPort
-from tau.domain.pr_gate import evaluate_pr_merge_payload
+from tau.domain.pr_gate import evaluate_pr_merge_payload, validate_receipt_inputs
 
 _DRAFT_REVERT_ATTEMPTS = 3
+
+
+def create_review_receipt(
+    *,
+    sha: str,
+    reviewer: str,
+    verdict: str,
+    key_path: Path,
+    body: str = "",
+    at: str | None = None,
+) -> str:
+    """Validate inputs and format an SSH-signed PR Review Receipt."""
+    validate_receipt_inputs(sha, reviewer, verdict, body)
+    if not key_path.is_file():
+        raise ValueError(f"signing key not found: {key_path}")
+    timestamp = at or datetime.now(tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    signed = _sign_review_receipt(
+        reviewer=reviewer, head_sha=sha, verdict=verdict, at=timestamp, key_path=key_path
+    )
+    extra = body.strip()
+    return f"{signed}\n\n{extra}\n" if extra else f"{signed}\n"
 
 
 def verify_pr_merge_gates(pr_number: int, *, gh: GhPort | None = None) -> list[str]:

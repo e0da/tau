@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from tau.app import bus, ci, docs, mail, pr, release, repo
 from tau.contracts.bus import BusError
@@ -34,6 +35,33 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
     set_parser.add_argument("value", metavar="patch")
 
 
+def _add_receipt_parser(sub: Any) -> None:
+    receipt_p = sub.add_parser("receipt", help="Format an SSH-signed PR Review Receipt")
+    receipt_p.add_argument("--sha", required=True, help="Full 40-hex headRefOid commit SHA")
+    receipt_p.add_argument("--reviewer", required=True, help="Single-line reviewer principal")
+    receipt_p.add_argument("--verdict", required=True, choices=["PASS", "FAIL"], help="Verdict")
+    receipt_p.add_argument("--key", type=Path, required=True, help="SSH private key path")
+    receipt_p.add_argument("--at", default=None, help="Optional UTC ISO-8601 timestamp")
+
+
+def _cmd_receipt(args: argparse.Namespace) -> int:
+    body = "" if sys.stdin.isatty() else sys.stdin.read()
+    try:
+        rendered = pr.create_review_receipt(
+            sha=str(args.sha),
+            reviewer=str(args.reviewer),
+            verdict=str(args.verdict),
+            key_path=Path(args.key),
+            body=body,
+            at=None if args.at is None else str(args.at),
+        )
+    except (ValueError, OSError, RuntimeError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    print(rendered, end="")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -58,6 +86,7 @@ def build_parser() -> argparse.ArgumentParser:
         "ready", help="Verify PR body, fresh PASS Review Receipt, and green CI, then mark Ready"
     )
     ready_parser.add_argument("pr_number", type=int)
+    _add_receipt_parser(sub)
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -217,8 +246,12 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(pr.ready(int(args.pr_number)))
     if args.command in ("mail", "bus"):
         raise SystemExit(_cmd_mail(args) if args.command == "mail" else _cmd_bus(args))
-    if args.command == "release":
-        raise SystemExit(_cmd_release(repo.find_root(), args))
+    if args.command in ("release", "receipt"):
+        raise SystemExit(
+            _cmd_release(repo.find_root(), args)
+            if args.command == "release"
+            else _cmd_receipt(args)
+        )
 
 
 if __name__ == "__main__":

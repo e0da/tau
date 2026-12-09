@@ -178,6 +178,24 @@ def _check_status_rollup(payload: dict[str, object]) -> list[str]:
     return errors
 
 
+_FULL_HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_FORBIDDEN_BODY_LINE_RE = re.compile(
+    r"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?(?:verdict|(?:reviewed\s+)?sha)\b[^:\n]*:"
+)
+
+
+def validate_receipt_inputs(sha: str, reviewer: str, verdict: str, body: str = "") -> None:
+    """Validate receipt CLI inputs before signing; raises ValueError on any malformed input."""
+    if not _FULL_HEX_SHA_RE.fullmatch(sha):
+        raise ValueError(f"sha must be exactly 40 lowercase hex characters: {sha!r}")
+    if not reviewer.strip() or "\n" in reviewer or "\r" in reviewer:
+        raise ValueError(f"reviewer must be a non-empty single line: {reviewer!r}")
+    if verdict not in ("PASS", "FAIL"):
+        raise ValueError(f"verdict must be PASS or FAIL: {verdict!r}")
+    if _FORBIDDEN_BODY_LINE_RE.search(body):
+        raise ValueError("receipt body must not contain Verdict or SHA fields")
+
+
 def evaluate_pr_merge_payload(
     payload: dict[str, object],
     *,
