@@ -987,6 +987,12 @@ def test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal() -> None:
                     await asyncio.sleep(0.15)
                     check_alive()
 
+            # Blocked event loop past TTL: local monotonic deadline must abort before writing.
+            with pytest.raises(BusError, match="lease lost"):
+                async with nb._hub_sources_lock(ttl=0.25) as check_alive:  # pyright: ignore[reportPrivateUsage]
+                    time.sleep(0.3)
+                    check_alive()
+
             return after_join, after_leave, events
 
     try:

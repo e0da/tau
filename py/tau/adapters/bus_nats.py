@@ -179,9 +179,12 @@ class NatsBus:
         owner = f"{self._s.domain}:{secrets.token_hex(6)}".encode()
         rev_box = [0]
         lost = [False]
+        deadline = [0.0]
+        margin = ttl * 0.15
         for attempt in range(max_retries):
             try:
                 rev_box[0] = int(await lock_kv.create("hub-sources-lock", owner))
+                deadline[0] = time.monotonic() + ttl - margin
                 break
             except KeyWrongLastSequenceError:
                 jitter = 0.5 + (secrets.randbelow(1000) / 1000.0)
@@ -196,12 +199,13 @@ class NatsBus:
                     rev_box[0] = int(
                         await lock_kv.update("hub-sources-lock", owner, last=rev_box[0])
                     )
+                    deadline[0] = time.monotonic() + ttl - margin
                 except (KeyWrongLastSequenceError, KeyNotFoundError, BadRequestError):
                     lost[0] = True
                     return
 
         def check_alive() -> None:
-            if lost[0]:
+            if lost[0] or time.monotonic() >= deadline[0]:
                 raise BusError("hub-sources-lock lease lost during HUB_STREAM update")
 
         renew_task = asyncio.create_task(_renew())
