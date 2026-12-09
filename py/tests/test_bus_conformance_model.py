@@ -166,6 +166,9 @@ class RealBusConformance(RuleBasedStateMachine):
             self._run(go)
             self.patterns.add(topic)
         self.publish("a")
+        if _run_seq[0] == 2:
+            self.hub_down()
+            self.publish("b")
 
     @precondition(lambda self: self.cluster.hub_up)
     @rule(suffix=st.sampled_from(["a", "b", "*"]))
@@ -296,25 +299,12 @@ class RealBusConformance(RuleBasedStateMachine):
     async def _drain_all(self) -> tuple[list[Envelope], int]:
         collected: list[Envelope] = []
         async with connect(self.cluster.settings) as nb:
-            deadline = time.monotonic() + _RECOVERY_DEADLINE_S
+            wait_s = 50.0 if self.hub_restarted else _RECOVERY_DEADLINE_S
+            deadline = time.monotonic() + wait_s
             while time.monotonic() < deadline:
                 collected.extend(await nb.fetch(self.member, timeout=0.15))
                 got_ids = {e.id for e in collected}
                 if self._unacked_expected() <= got_ids and await nb.waiting(self.member) == 0:
-                    break
-                await asyncio.sleep(0.05)
-            return collected, await nb.waiting(self.member)
-
-    async def _drain_all(self) -> tuple[list[Envelope], int]:
-        collected: list[Envelope] = []
-        async with connect(self.cluster.settings) as nb:
-            wait_s = 50.0 if self.hub_restarted else 2.0
-            deadline = time.monotonic() + wait_s
-            while time.monotonic() < deadline:
-                batch = await nb.fetch(self.member, timeout=0.15)
-                collected.extend(batch)
-                seen_all = set(self.delivered_ids) | {e.id for e in collected} >= self.expected_ids
-                if seen_all and await nb.waiting(self.member) == 0:
                     break
                 await asyncio.sleep(0.05)
             return collected, await nb.waiting(self.member)
@@ -376,6 +366,45 @@ def test_offline_publish_recovers_when_hub_returns() -> None:
             asyncio.run(pub_offline())
             cluster.start_hub()
             assert asyncio.run(wait_hub_sourced()) >= 1
+    finally:
+        cluster.close()
+
+
+def test_offline_hub_down_publish_fetch_recover_delivers_all() -> None:
+    """Deterministic hub-down contract: subscribe, stop hub, publish, fetch=(), restart, deliver."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "offline.det.a"
+    msg = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "det-offline")
+
+    async def sub_online() -> None:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic, ack_wait=0.3)
+
+    async def pub_and_fetch_offline() -> tuple[Envelope, ...]:
+        async with connect(cluster.settings) as nb:
+            await nb.publish(msg)
+            return await nb.fetch(member, timeout=0.15)
+
+    async def drain_after_recover() -> list[Envelope]:
+        collected: list[Envelope] = []
+        async with connect(cluster.settings) as nb:
+            deadline = time.monotonic() + 50.0
+            while time.monotonic() < deadline:
+                collected.extend(await nb.fetch(member, timeout=0.15))
+                if any(e.id == msg.id for e in collected) and await nb.waiting(member) == 0:
+                    return collected
+                await asyncio.sleep(0.05)
+        return collected
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            asyncio.run(sub_online())
+            cluster.stop_hub()
+            assert asyncio.run(pub_and_fetch_offline()) == ()
+            cluster.start_hub()
+            delivered = asyncio.run(drain_after_recover())
+            assert [e.id for e in delivered] == [msg.id]
     finally:
         cluster.close()
 
