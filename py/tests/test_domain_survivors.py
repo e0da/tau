@@ -11,9 +11,11 @@ from tau.contracts.chatgpt import (
     ResourceRecord,
     ResourceRef,
 )
-from tau.domain.chatgpt import linearize_conversation, render_transcript_markdown
+from tau.domain.chatgpt import linearize_conversation, render_transcript_markdown, slugify_title
 from tau.domain.ci_stats import CITelemetryEvent, summarize_events
+from tau.domain.config import ConfigStore
 from tau.domain.docs import GovernedDoc, extract_frontmatter, validate_graph
+from tau.domain.homebrew import collect_lock_resources
 from tau.domain.mail import silent_peers
 from tau.domain.release import (
     MAX_SUMMARY,
@@ -87,6 +89,8 @@ def test_docs_frontmatter_empty_block_and_model_evidence_requires_both_prefix_an
     )
     errs = validate_graph([bad_prefix, bad_suffix])
     assert len(errs) == 2
+    assert any("docs/models/0001.md" in e and "test_*_model.py" in e for e in errs)
+    assert any("docs/models/0002.md" in e and "test_*_model.py" in e for e in errs)
 
 
 def test_chatgpt_uploaded_png_renders_as_markdown_image() -> None:
@@ -122,3 +126,14 @@ def test_chatgpt_uploaded_png_renders_as_markdown_image() -> None:
         linearize_conversation(conv), (rec,), exported_at="2026-12-08T00:00:00Z"
     )
     assert "![chart.png](assets/chart.png)" in md
+
+
+def test_uncovered_domain_edge_cases() -> None:
+    # chatgpt.slugify_title truncation & trailing-dash stripping
+    assert slugify_title("hello-world-extra", max_len=6) == "hello"
+    # config traversal through a non-mapping scalar falls through to lower layer
+    store = ConfigStore({"a": "scalar"}, {"a": {"b": "fallback"}})
+    assert store.get("a.b") == "fallback"
+    # homebrew collect_lock_resources skips non-dict dependency entries
+    lock_data: dict[str, object] = {"package": [{"name": "tau", "dependencies": ["not-a-dict"]}]}
+    assert collect_lock_resources(lock_data, "tau") == ()
