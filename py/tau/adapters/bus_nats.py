@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from datetime import datetime
+from typing import cast
 
 import nats
 from nats.aio.client import Client
@@ -178,37 +181,58 @@ class NatsBus:
         with suppress(*_HUB_UNREACHABLE):
             await self._ensure_hub()
 
-    async def _record_confirmed_leaf_seq(self, local: str, seq: int) -> None:
-        """Persist positively-observed `Nats-Stream-Source` leaf seq so empty INTEREST hubs remember."""
+    @staticmethod
+    def _decode_leaf_acked(raw: bytes | None) -> tuple[str, int]:
+        if not raw:
+            return "", 0
+        try:
+            data: object = json.loads(raw.decode())
+            if isinstance(data, dict):
+                mapping = cast("dict[str, object]", data)
+                created = mapping.get("created")
+                seq = mapping.get("seq")
+                if isinstance(created, str) and isinstance(seq, int):
+                    return created, seq
+        except (ValueError, TypeError):
+            pass
+        return "", 0
+
+    async def _record_confirmed_leaf_seq(self, local: str, seq: int, created: str) -> None:
+        """Persist positively-observed `Nats-Stream-Source` leaf seq scoped to leaf `created`."""
+        payload = json.dumps({"created": created, "seq": seq}).encode()
         try:
             kv = await self._bucket("bus_leaf_acked")
             try:
                 entry = await kv.get(local)
-                prev = int((entry.value or b"0").decode())
-                if seq <= prev:
+                prev_created, prev_seq = self._decode_leaf_acked(entry.value)
+                if prev_created == created and seq <= prev_seq:
                     return
-                await kv.update(local, str(seq).encode(), last=entry.revision or 0)
+                await kv.update(local, payload, last=entry.revision or 0)
             except KeyNotFoundError:
-                await kv.create(local, str(seq).encode())
+                await kv.create(local, payload)
         except (*_HUB_UNREACHABLE, KeyWrongLastSequenceError):
             return
 
-    async def _confirmed_leaf_seq(self, local: str, observed: int = 0) -> int:
-        """Return highest leaf seq positively proven to be on HUB_STREAM (never uses lag)."""
+    async def _confirmed_leaf_seq(self, local: str, created: datetime, *, observed: int = 0) -> int:
+        """Return highest leaf seq positively proven on HUB_STREAM for this leaf incarnation."""
         best = observed
+        created_iso = created.isoformat()
         try:
             kv = await self._bucket("bus_leaf_acked")
             entry = await kv.get(local)
-            best = max(best, int((entry.value or b"0").decode()))
+            prev_created, prev_seq = self._decode_leaf_acked(entry.value)
+            if prev_created == created_iso:
+                best = max(best, prev_seq)
         except (*_HUB_UNREACHABLE, KeyNotFoundError):
             pass
         try:
             hub_info = await self._hub.stream_info(HUB_STREAM)
             if hub_info.state.messages > 0:
                 last_msg = await self._hub.get_msg(HUB_STREAM, seq=hub_info.state.last_seq)
-                src_hdr = (last_msg.headers or {}).get("Nats-Stream-Source", "")
+                headers = cast("dict[str, str]", last_msg.headers or {})
+                src_hdr = headers.get("Nats-Stream-Source", "")
                 parsed = _parse_source_seq(src_hdr, local)
-                if parsed is not None:
+                if parsed is not None and last_msg.time is not None and last_msg.time >= created:
                     best = max(best, parsed)
         except (*_HUB_UNREACHABLE, NotFoundError):
             pass
@@ -222,11 +246,13 @@ class NatsBus:
             leaf_info = await self._leaf.stream_info(local)
         except (*_HUB_UNREACHABLE, NotFoundError):
             return False
-        if leaf_info.state.messages == 0:
+        if (
+            leaf_info.created is None
+            or leaf_info.state.messages == 0
+            or (not force and leaf_info.state.messages < max(1, self._s.max_msgs // 2))
+        ):
             return False
-        if not force and leaf_info.state.messages < max(1, self._s.max_msgs // 2):
-            return False
-        confirmed = await self._confirmed_leaf_seq(local, observed=observed)
+        confirmed = await self._confirmed_leaf_seq(local, leaf_info.created, observed=observed)
         if confirmed >= leaf_info.state.first_seq:
             await self._leaf.purge_stream(local, seq=confirmed + 1)
             return True
@@ -349,11 +375,24 @@ class NatsBus:
         envelopes = tuple(env for _, env in claimed)
         await self._deliver_and_commit(seen, member, claimed, duplicates, envelopes, on_messages)
         local = f"{HUB_STREAM}_{self._s.domain}"
+        with suppress(*_HUB_UNREACHABLE, NotFoundError):
+            await self._record_and_reclaim_leaf(local, claimed)
+        return envelopes
+
+    async def _record_and_reclaim_leaf(
+        self, local: str, claimed: list[tuple[Msg, Envelope]]
+    ) -> None:
+        if not claimed:
+            return
+        leaf_info = await self._leaf.stream_info(local)
+        if leaf_info.created is None:
+            return
         observed = max(
             (
                 seq
                 for msg, _ in claimed
-                if (
+                if msg.metadata.timestamp >= leaf_info.created
+                and (
                     seq := _parse_source_seq(
                         (msg.headers or {}).get("Nats-Stream-Source", ""), local
                     )
@@ -363,10 +402,8 @@ class NatsBus:
             default=0,
         )
         if observed > 0:
-            with suppress(*_HUB_UNREACHABLE):
-                await self._record_confirmed_leaf_seq(local, observed)
-                await self._reclaim_sourced_leaf(local, observed=observed)
-        return envelopes
+            await self._record_confirmed_leaf_seq(local, observed, leaf_info.created.isoformat())
+            await self._reclaim_sourced_leaf(local, observed=observed)
 
     async def _pull_and_decode(
         self, member: str, consumers: list[str], timeout: float

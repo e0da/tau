@@ -22,7 +22,7 @@ from nats.js.api import DiscardPolicy
 from typeid import TypeID
 
 from tau.adapters import bus_nats, env
-from tau.adapters.bus_nats import PREFIX, BusSettings, connect
+from tau.adapters.bus_nats import PREFIX, BusSettings, NatsBus, connect
 from tau.app import bus
 from tau.domain.bus import Envelope, new_message_id, subject_matches, validate_retention
 
@@ -621,6 +621,50 @@ def test_reclaim_sourced_leaf_never_purges_concurrent_publish() -> None:
     assert remaining_on_leaf >= 1
 
 
+def test_recreate_leaf_never_purges_unsourced_messages() -> None:
+    """Recreating a leaf stream restarts seq at 1; stale bus_leaf_acked must not purge new msgs."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.recreate"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            for i in range(5):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
+                )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 5:
+                await asyncio.sleep(0.05)
+            await nb.fetch(member, timeout=0.5)
+
+            # Recreate the leaf stream (sequences restart at 1) without hub sourcing the new msgs.
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            hub_info.config.sources = []
+            await nb._hub.update_stream(hub_info.config)  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+            await nb._leaf.delete_stream("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            await nb._leaf.add_stream(  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+                name="BUS_t1",
+                subjects=[f"{PREFIX}>"],
+                max_msgs=50,
+            )
+
+            for i in range(2):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"new-{i}")
+                )
+            await nb._reclaim_sourced_leaf("BUS_t1", force=True)  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining == 2
+
+
 def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
     """3x40 publish+drain cycles against max_msgs=50 deliver all 120; 30 offline publishes fit."""
     cluster = _LocalNatsCluster()
@@ -678,6 +722,20 @@ def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
     assert offline_count == 30
 
 
+async def _publish_with_retry(nb_pub: NatsBus, env_item: Envelope) -> None:
+    from tau.contracts.bus import BusError
+
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            await nb_pub.publish(env_item)
+            return
+        except BusError:
+            if time.monotonic() >= deadline:
+                raise
+            await asyncio.sleep(0.02)
+
+
 def test_three_hundred_message_burst_delivers_all() -> None:
     """A 300-message burst against max_msgs=50 with a live drainer delivers every message."""
     cluster = _LocalNatsCluster()
@@ -699,21 +757,11 @@ def test_three_hundred_message_burst_delivers_all() -> None:
             await nb_sub.subscribe(member, topic)
 
             async def publisher() -> None:
-                from tau.contracts.bus import BusError
-
                 for i in range(300):
                     env_item = Envelope(
                         new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"b-{i}"
                     )
-                    deadline = time.monotonic() + 5.0
-                    while True:
-                        try:
-                            await nb_pub.publish(env_item)
-                            break
-                        except BusError:
-                            if time.monotonic() >= deadline:
-                                raise
-                            await asyncio.sleep(0.02)
+                    await _publish_with_retry(nb_pub, env_item)
 
             async def drainer() -> None:
                 deadline = time.monotonic() + 15.0
