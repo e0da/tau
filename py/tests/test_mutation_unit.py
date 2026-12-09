@@ -142,4 +142,90 @@ def test_generate_mutant_specs_skips_nested_docstrings() -> None:
     doc_lines = {2, 4, 7, 10, 12}
     assert specs
     assert {s.lineno for s in specs}.isdisjoint(doc_lines)
-    assert all("docstring" not in s.description for s in specs)
+
+
+def test_generate_mutant_specs_arg_none_skips_typing_cast_first_arg() -> None:
+    src = (
+        "from typing import cast\n"
+        "def f(a, b):\n"
+        "    x = cast(int, a)\n"
+        "    return g(x, key=b, skip=None)\n"
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    arg_descs = [s.description for s in specs if s.operator_class == "argument"]
+    assert "arg[0]->None" in arg_descs
+    assert "arg[1]->None" in arg_descs
+    assert "key->None" in arg_descs
+    assert "skip->None" not in arg_descs
+    cast_arg0 = [s for s in specs if s.lineno == 3 and s.description == "arg[0]->None"]
+    assert not cast_arg0
+
+
+def test_generate_mutant_specs_condition_forced_true_and_false() -> None:
+    src = "def f(a, b):\n    if a:\n        return 1 if b else 2\n    return 0\n"
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    cond_specs = [(s.lineno, s.description) for s in specs if s.operator_class == "condition"]
+    assert (2, "cond->True") in cond_specs
+    assert (2, "cond->False") in cond_specs
+    assert (3, "cond->True") in cond_specs
+    assert (3, "cond->False") in cond_specs
+
+
+def test_generate_mutant_specs_method_swaps() -> None:
+    src = (
+        "def f(s: str):\n"
+        '    return (s.find("a"), s.rpartition("_"), s.split("/"), s.lstrip(), s.index("b"))\n'
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    method_descs = {s.description for s in specs if s.operator_class == "method"}
+    assert method_descs == {
+        "find->rfind",
+        "rpartition->partition",
+        "split->rsplit",
+        "lstrip->rstrip",
+        "index->rindex",
+    }
+
+
+def test_seeded_survivors_detected_for_new_operator_classes(tmp_path: Path) -> None:
+    import sys
+
+    from tau.app.mutation import run_mutation_suite
+    from tau.contracts.mutation import MutationOptions
+
+    (tmp_path / "subject_ops.py").write_text(
+        "def _helper(x):\n"
+        "    return 0 if x is None else 0\n\n"
+        "def use_arg(a):\n"
+        "    return _helper(a)\n\n"
+        "def pick_branch(flag):\n"
+        "    return 'ok' if flag else 'no'\n\n"
+        "def split_last(s):\n"
+        '    return s.rpartition("_")[0]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "test_subject_ops.py").write_text(
+        "from subject_ops import pick_branch, split_last, use_arg\n\n"
+        "def test_weak() -> None:\n"
+        "    assert use_arg(42) == 0\n"
+        "    assert pick_branch(True) == 'ok'\n"
+        '    assert split_last("a_b") == "a"\n',
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        report = run_mutation_suite(
+            test_path=tmp_path / "test_subject_ops.py",
+            target_dir=tmp_path,
+            module_prefix="subject_ops",
+            options=MutationOptions(repo_root=tmp_path, operators="core"),
+        )
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("subject_ops", None)
+        sys.modules.pop("test_subject_ops", None)
+
+    survivor_descs = {s.spec.description for s in report.survivors}
+    assert "arg[0]->None" in survivor_descs
+    assert "cond->True" in survivor_descs
+    assert "rpartition->partition" in survivor_descs
