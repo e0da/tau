@@ -17,12 +17,17 @@ from pathlib import Path
 import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
+from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, rule
 from typeid import TypeID
 
-from tau.adapters import env
+from tau.adapters import bus_nats, env
 from tau.adapters.bus_nats import PREFIX, BusSettings, connect
+from tau.app import bus
 from tau.domain.bus import Envelope, new_message_id, subject_matches
+
+_TEST_LEASE_S = 0.3
+_TEST_ACK_WAIT_S = 0.5
+_RECOVERY_DEADLINE_S = 2.5
 
 
 def _port() -> int:
@@ -102,14 +107,27 @@ class RealBusConformance(RuleBasedStateMachine):
         self.member = str(TypeID("member"))
         self.prefix = f"c{_run_seq[0]}."
         self.patterns: set[str] = set()
-        self.all_published_ids: set[str] = set()
-        self.expected_ids: set[str] = set()
-        self.delivered_ids: list[str] = []
-        self.duplicates: list[str] = []
+        self._orig_lease = bus_nats._LEASE_S  # pyright: ignore[reportPrivateUsage]
+        bus_nats._LEASE_S = _TEST_LEASE_S  # pyright: ignore[reportPrivateUsage]
+        self.model: dict[str, list[int]] = {}
+        self.has_poison = False
 
     def _run[T](self, coro_fn: Callable[[], Coroutine[object, object, T]]) -> T:
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
             return asyncio.run(coro_fn())
+
+    @initialize()
+    def init_overlapping_subscriptions(self) -> None:
+        """Start every example with overlapping subscriptions so dedupe & crash rules fire."""
+        for suffix in ("a", "*"):
+            topic = f"{self.prefix}{suffix}"
+
+            async def go(t: str = topic) -> None:
+                async with connect(self.cluster.settings) as nb:
+                    await nb.subscribe(self.member, t, ack_wait=_TEST_ACK_WAIT_S)
+
+            self._run(go)
+            self.patterns.add(topic)
 
     @rule(suffix=st.sampled_from(["a", "b", "*"]))
     def subscribe(self, suffix: str) -> None:
@@ -117,7 +135,7 @@ class RealBusConformance(RuleBasedStateMachine):
 
         async def go() -> None:
             async with connect(self.cluster.settings) as nb:
-                await nb.subscribe(self.member, topic, ack_wait=0.3)
+                await nb.subscribe(self.member, topic, ack_wait=_TEST_ACK_WAIT_S)
 
         self._run(go)
         self.patterns.add(topic)
@@ -132,9 +150,8 @@ class RealBusConformance(RuleBasedStateMachine):
                 await nb.publish(msg)
 
         self._run(go)
-        self.all_published_ids.add(msg.id)
-        if any(subject_matches(p, topic) for p in self.patterns):
-            self.expected_ids.add(msg.id)
+        expected = int(any(subject_matches(p, topic) for p in self.patterns))
+        self.model[msg.id] = [expected, 0, 0]
 
     @rule()
     def publish_poison(self) -> None:
@@ -145,6 +162,17 @@ class RealBusConformance(RuleBasedStateMachine):
                 await nb._leaf.publish(f"{PREFIX}{topic}", b"not-json")  # pyright: ignore[reportPrivateUsage]
 
         self._run(go)
+        if any(subject_matches(p, topic) for p in self.patterns):
+            self.has_poison = True
+
+    def _record_delivered(self, envs: list[Envelope]) -> None:
+        for item in envs:
+            assert item.id in self.model, f"phantom message: {item.id}"
+            self.model[item.id][1] += 1
+            self.model[item.id][2] = 1
+
+    def _unacked_expected(self) -> set[str]:
+        return {mid for mid, row in self.model.items() if row[0] == 1 and row[2] == 0}
 
     @rule()
     def concurrent_fetch(self) -> None:
@@ -159,11 +187,8 @@ class RealBusConformance(RuleBasedStateMachine):
                 )
                 return [*r1, *r2]
 
-        taken: list[Envelope] = self._run(go)
-        for env_item in taken:
-            if env_item.id in self.delivered_ids:
-                self.duplicates.append(env_item.id)
-            self.delivered_ids.append(env_item.id)
+        self._record_delivered(self._run(go))
+        self.has_poison = False
 
     @rule()
     def failing_fetch(self) -> None:
@@ -183,58 +208,66 @@ class RealBusConformance(RuleBasedStateMachine):
             return
         child_code = (
             "import os\n"
-            "from tau.adapters import env\n"
+            "from tau.adapters import bus_nats, env\n"
             "from tau.app import bus\n"
+            f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
             f"    bus.drain({self.member!r}, wait_s=0.15, on_messages=lambda _m: os._exit(9))\n"
         )
         subprocess.run([sys.executable, "-c", child_code], check=False)
+        if self._unacked_expected():
+            with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+                assert bus.watch(self.member, timeout_s=0.35, poll_s=0.05) is True, (
+                    "watch() returned False while crashed-claim message is unacked"
+                )
 
     @rule()
     def watch_check(self) -> None:
-        if not self.patterns:
+        if not self.patterns or self.has_poison:
             return
-
-        async def go() -> int:
-            async with connect(self.cluster.settings) as nb:
-                return await nb.waiting(self.member)
-
-        assert self._run(go) >= 0
+        with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            got = bus.watch(self.member, timeout_s=0.25, poll_s=0.05)
+        if self._unacked_expected():
+            assert got is True, "watch() returned False with unacked expected messages"
+        else:
+            assert got is False, "watch() returned True with no pending messages"
 
     @invariant()
     def at_most_once_per_member(self) -> None:
-        assert not self.duplicates, f"duplicate deliveries: {self.duplicates}"
+        dups = [mid for mid, row in self.model.items() if row[1] > 1]
+        assert not dups, f"duplicate deliveries: {dups}"
 
     @invariant()
-    def no_phantom_messages(self) -> None:
-        assert set(self.delivered_ids) <= self.all_published_ids
+    def acked_messages_are_delivered(self) -> None:
+        for mid, row in self.model.items():
+            if row[2] == 1:
+                assert row[1] == 1, f"acked message {mid} delivered {row[1]} times"
+
+    async def _drain_all(self) -> tuple[list[Envelope], int]:
+        collected: list[Envelope] = []
+        async with connect(self.cluster.settings) as nb:
+            deadline = time.monotonic() + _RECOVERY_DEADLINE_S
+            while time.monotonic() < deadline:
+                collected.extend(await nb.fetch(self.member, timeout=0.15))
+                got_ids = {e.id for e in collected}
+                if self._unacked_expected() <= got_ids and await nb.waiting(self.member) == 0:
+                    break
+                await asyncio.sleep(0.05)
+            return collected, await nb.waiting(self.member)
 
     def teardown(self) -> None:
-        """Final drain: every expected message is delivered (no message lost) and inbox is clean."""
-        if not self.patterns:
-            return
-
-        async def drain_all() -> tuple[list[Envelope], int]:
-            collected: list[Envelope] = []
-            async with connect(self.cluster.settings) as nb:
-                deadline = time.monotonic() + 2.0
-                while time.monotonic() < deadline:
-                    batch = await nb.fetch(self.member, timeout=0.15)
-                    collected.extend(batch)
-                    seen_all = (
-                        set(self.delivered_ids) | {e.id for e in collected} >= self.expected_ids
-                    )
-                    if seen_all and await nb.waiting(self.member) == 0:
-                        break
-                    await asyncio.sleep(0.05)
-                return collected, await nb.waiting(self.member)
-
-        final_batch, remaining = self._run(drain_all)
-        for env_item in final_batch:
-            assert env_item.id not in self.delivered_ids, f"duplicate on final drain: {env_item.id}"
-            self.delivered_ids.append(env_item.id)
-        assert self.expected_ids <= set(self.delivered_ids) <= self.all_published_ids
-        assert remaining == 0
+        """Final drain within recovery deadline: every expected message delivered once."""
+        try:
+            if not self.patterns:
+                return
+            final_batch, remaining = self._run(self._drain_all)
+            self._record_delivered(final_batch)
+            self.at_most_once_per_member()
+            missing = self._unacked_expected()
+            assert not missing, f"lost expected messages: {missing}"
+            assert remaining == 0, f"expected 0 remaining, got {remaining}"
+        finally:
+            bus_nats._LEASE_S = self._orig_lease  # pyright: ignore[reportPrivateUsage]
 
 
 RealBusConformance.TestCase.settings = settings(
