@@ -55,6 +55,8 @@ DEFAULT_ACK_WAIT_S = 5.0
 MAX_CRASH_DELIVERIES = 5
 PREFIX = "bus."
 DLQ_PREFIX = "dlq."
+# Bound `bus_seen` to rate * 7d keys while outliving overlapping-topic redeliveries.
+SEEN_TTL_S = 7 * 24 * 3600
 _LEASE_S = 2.0
 _FETCH_BATCH = 256
 _SEEN_ACKED = b"acked"
@@ -162,17 +164,28 @@ class NatsBus:
                 await self._leaf.update_stream(info.config)
         with suppress(*_HUB_UNREACHABLE):
             await self._ensure_hub()
+            await self._reclaim_sourced_leaf(local)
 
     async def _reclaim_sourced_leaf(self, local: str) -> bool:
-        """Purge `local` only if the hub has already sourced every message (lag == 0)."""
+        """Purge `local` up to the hub-confirmed sourced sequence (never drops unsourced msgs)."""
         try:
             hub_info = await self._hub.stream_info(HUB_STREAM)
+            leaf_info = await self._leaf.stream_info(local)
         except (*_HUB_UNREACHABLE, NotFoundError):
             return False
+        if leaf_info.state.messages == 0:
+            return False
         for src in hub_info.sources or []:
-            if src.name == local and src.lag == 0 and src.active is not None and src.active >= 0:
-                await self._leaf.purge_stream(local)
-                return True
+            if (
+                src.name == local
+                and src.active is not None
+                and src.active >= 0
+                and src.lag is not None
+            ):
+                confirmed = leaf_info.state.last_seq - src.lag
+                if confirmed >= leaf_info.state.first_seq:
+                    await self._leaf.purge_stream(local, seq=confirmed + 1)
+                    return True
         return False
 
     async def publish(self, env: Envelope, *, transport_id: str | None = None) -> None:
@@ -277,7 +290,7 @@ class NatsBus:
         Returns empty when the hub is unreachable.
         """
         try:
-            seen = await self._bucket("bus_seen")
+            seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
             consumers = await self._consumers()
         except _HUB_UNREACHABLE:
             return ()
@@ -291,6 +304,8 @@ class NatsBus:
         claimed, duplicates = await self._claim_once(seen, member, decoded)
         envelopes = tuple(env for _, env in claimed)
         await self._deliver_and_commit(seen, member, claimed, duplicates, envelopes, on_messages)
+        with suppress(*_HUB_UNREACHABLE):
+            await self._reclaim_sourced_leaf(f"{HUB_STREAM}_{self._s.domain}")
         return envelopes
 
     async def _pull_and_decode(
@@ -388,8 +403,6 @@ class NatsBus:
         for msg, env in claimed:
             await seen.put(f"{member}.{env.id}", _SEEN_ACKED)
             await msg.ack()
-            with suppress(KeyNotFoundError):
-                await seen.purge(f"{member}.{env.id}")
 
     async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
         """Every message waiting on one consumer: fetch batches until a partial or empty batch."""

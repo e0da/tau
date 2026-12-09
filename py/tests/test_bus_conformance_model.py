@@ -474,7 +474,7 @@ def test_stream_retention_limits_enforced_on_leaf_and_hub() -> None:
             assert leaf_info.config.max_age == 0.0
             await nb.fetch("m1", timeout=0.1)
             seen_info = await nb._hub.stream_info("KV_bus_seen")  # pyright: ignore[reportPrivateUsage]
-            assert seen_info.config.max_age == 0.0
+            assert seen_info.config.max_age == 7 * 24 * 3600
 
     async def check_offline_full() -> None:
         async with connect(short_settings) as nb_off:
@@ -509,10 +509,8 @@ def test_stream_retention_limits_enforced_on_leaf_and_hub() -> None:
         cluster.close()
 
 
-def test_publish_and_ack_past_max_msgs_and_bus_seen_cleanup() -> None:
-    """Acked messages are reclaimed (never locking up at max_msgs) and bus_seen does not leak."""
-    from nats.js.errors import NoKeysError
-
+def test_publish_and_ack_past_max_msgs_offline_headroom_and_no_double_delivery() -> None:
+    """Acked msgs reclaim past max_msgs, leave offline headroom, and never double-deliver."""
     cluster = _LocalNatsCluster()
     small = BusSettings(
         url=cluster.url,
@@ -524,30 +522,52 @@ def test_publish_and_ack_past_max_msgs_and_bus_seen_cleanup() -> None:
         max_msgs=3,
     )
     member = str(TypeID("member"))
-    topic = "ret.loop"
 
-    async def scenario() -> tuple[list[str], int]:
+    async def online_phase() -> tuple[list[str], list[str]]:
         received: list[str] = []
+        overlap_seen: list[str] = []
         async with connect(small) as nb:
-            await nb.subscribe(member, topic)
+            await nb.subscribe(member, "ret.loop")
             for i in range(6):
                 await nb.publish(
-                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"m-{i}")
+                    Envelope(
+                        new_message_id(), "ret.loop", member, datetime.now(tz=UTC), 0, f"m-{i}"
+                    )
                 )
                 deadline = time.monotonic() + 2.0
                 while time.monotonic() < deadline and len(received) <= i:
                     received.extend(e.body for e in await nb.fetch(member, timeout=0.15))
-            seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
-            try:
-                keys = await seen.keys()  # pyright: ignore[reportUnknownMemberType]
-            except NoKeysError:
-                keys = []
-            return received, len(keys)
+
+            # Overlapping subscriptions (room.d + room.*) with concurrent fetches deliver once.
+            m2 = str(TypeID("member"))
+            await nb.subscribe(m2, "room.d")
+            await nb.subscribe(m2, "room.*")
+            for i in range(3):
+                await nb.publish(
+                    Envelope(new_message_id(), "room.d", m2, datetime.now(tz=UTC), 0, f"o-{i}")
+                )
+            await asyncio.sleep(0.2)
+            b1, b2 = await asyncio.gather(nb.fetch(m2, timeout=0.2), nb.fetch(m2, timeout=0.2))
+            overlap_seen.extend(e.body for e in (*b1, *b2))
+        return received, overlap_seen
+
+    async def offline_phase() -> int:
+        async with connect(small) as nb:
+            for i in range(3):
+                await nb.publish(
+                    Envelope(
+                        new_message_id(), "ret.loop", member, datetime.now(tz=UTC), 0, f"off-{i}"
+                    )
+                )
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
 
     try:
         with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            received, remaining_keys = asyncio.run(scenario())
+            received, overlap_seen = asyncio.run(online_phase())
+            cluster.stop_hub()
+            offline_stored = asyncio.run(offline_phase())
     finally:
         cluster.close()
     assert received == [f"m-{i}" for i in range(6)]
-    assert remaining_keys == 0
+    assert sorted(overlap_seen) == [f"o-{i}" for i in range(3)]
+    assert offline_stored == 3
