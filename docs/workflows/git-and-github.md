@@ -41,7 +41,7 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/substrate rationale when applicable), Red-Green receipt, Defense receipt, and Principles cited.
 - **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until all three gates pass: PR receipts are filled out, CI checks are green, and the independent cold Two-Axis Review has posted a fresh SHA-stamped `Verdict: PASS` receipt (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which mechanically verifies body, fresh `PASS` receipt, and green CI) as the handoff signal for human spot-check or `mise run pr:merge`.
-- Verify no secrets, unencrypted `.env` files, work IP, or private `theta`/`psi`/`ops` references appear in the diff before pushing.
+- Verify no secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets appear in the diff before pushing. tau can't know overlay names, so an overlay may supply its own deny-list to tau's checks.
 
 ## Releases & Tags
 

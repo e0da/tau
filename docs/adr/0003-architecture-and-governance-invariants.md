@@ -40,5 +40,5 @@ applies_to: repo
 - **4-tier cadence:** Agent post-edit hooks + local/pre-push → PR affected-only gate → Merge to `main` → Nightly/pre-release (including free GitHub `CodeQL` on public `tau`, `jscpd` duplication check, SemVer API diffing, and anti-defensive `ast-grep` rules).
 - **Linter litmus test:** Enforce statically only when mechanically decidable, <5% false positives, real violation cost, and tier-fast.
 - **Cross-runtime parity:** Tracked via a Capability Matrix, shared conformance fixtures in `schemas/conformance/`, scope-tagged hill-climb misses, and a JIT runtime activation checklist.
-- **CI telemetry:** Emit public-safe `ci-telemetry.jsonl` workflow artifacts queried locally via DuckDB (`mise run ci:stats`), with a swappable sink adapter to graduate to Cloudflare R2 or `illmatic` OTel later.
+- **CI telemetry:** Emit public-safe `ci-telemetry.jsonl` workflow artifacts queried locally via DuckDB (`mise run ci:stats`), with a swappable sink adapter to graduate to Cloudflare R2 or a self-hosted OTel sink later.
 - **Docs-as-Data:** Root `AGENTS.md` (`CLAUDE.md` symlink) + nested `<ws>/AGENTS.md` for automatic progressive disclosure; lean CUE-validated YAML front matter; commit only tiny sorted registries (`docs/INDEX.md`, flag/deprecation registries); generate deep AST/API views on demand.

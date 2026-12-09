@@ -4,7 +4,7 @@
 
 | ID | Kind | Status | Title | Depends On |
 | :--- | :--- | :--- | :--- | :--- |
-| `adr-0001` | `adr` | `accepted` | [Repository Charter, Ecosystem Boundaries, and Distribution](adr/0001-repo-charter-and-ecosystem.md) | — |
+| `adr-0001` | `adr` | `accepted` | [Repository Charter, Layering Boundaries, and Distribution](adr/0001-repo-charter-and-ecosystem.md) | — |
 | `adr-0002` | `adr` | `accepted` | [Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats](adr/0002-substrate-and-toolchain-stack.md) | — |
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adr/0003-architecture-and-governance-invariants.md) | — |
 | `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adr/0004-mcp-adoption-criteria.md) | `adr-0003` |
@@ -19,7 +19,6 @@
 | `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Silent-Stop Freedom](models/0006-agent-mail.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `workflow-model-to-ship`, `model-0006-agent-mail` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Computational Impedance Matching](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
-| `principle-zen-of-tau` | `principle` | `proposed` | [The Zen of Tau](principles/zen-of-tau.md) | `principle-engineering` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
 | `retro-0003-chatgpt-export-flat-layout` | `retro` | `active` | [ChatGPT Export & Flat Layout Retrospective](retros/0003-chatgpt-export-and-flat-layout-retro.md) | `adr-0003`, `spec-chatgpt-export`, `workflow-model-to-ship` |

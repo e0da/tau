@@ -1,6 +1,6 @@
 # Glossary
 
-Canonical vocabulary for `e0da/tau` (and private overlay `e0da/theta`). Use one exact term per concept across code, ADRs, specs, and PRs. Sections run in the order a reader needs them: how code is shaped, how it is called, what it runs on, the bus, how it ships, and how work is checked.
+Canonical vocabulary for `e0da/tau`. Use one exact term per concept across code, ADRs, specs, and PRs. Sections run in the order a reader needs them: how code is shaped, how it is called, what it runs on, the bus, how it ships, and how work is checked.
 
 ## Architecture (Hexagonal)
 
@@ -180,7 +180,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Module** | Cohesive unit inside a package following Ousterhout's deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Formula bundle** | Composable Homebrew meta-formula installing a curated set of artifacts for a seat or role. |
-| **Private overlay** | `e0da/theta` — thin private plugin/overlay repo on top of `e0da/tau` for private software; inherits `tau` standards and consumes tag-pinned `tau` without duplicating guidance or config. Personal config and data live in `e0da/psi`. |
+| **Overlay** | A layer, public or private, that plugs into `e0da/tau` and may extend or override its behavior. It knows tau; tau never names it ([ADR-0001](docs/adr/0001-repo-charter-and-ecosystem.md)). |
 | **Schema / Interchange IR** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and deterministically exported to JSON Schema (2020-12) Intermediate Representation (IR) for cross-runtime validation and codegen. |
 | **Provenance / Attestation** | Cryptographic binding (`git tag -s`, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact. |
 | **Deprecation** | Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero. |

@@ -42,8 +42,8 @@ depends_on:
 6. **`fix/chatgpt-export-parity`:** Restore contract-local `manifest.json` CUE schema, adopt `ConfigStore` + `scope(...)`, fix review notes (zero-match `--search` → exit `1`, remove dead `system` branch in `_is_visible_message`, align `ConversationNode` → `MessageNode`), verify live against Chrome CDP, then update `~/.agents/skills/chatgpt-export/SKILL.md`.
 7. **`chore/tau-hygiene`:** Add `slots=True` to remaining frozen dataclasses (`release.py`, `ci_stats.py`), filter PEP 508 `marker` fields in `tau.domain.homebrew`, extract shared `gh_cli.py` helper + unit tests for `git_release.py` / `cli.py`, and inspect the missed comment on merged PR #25.
 8. **`feat/homebrew-tap-rollout`:** Incremental `e0da/homebrew-tap` rollout (minimal `README.md` → manual `brew install e0da/tap/chatgpt-export` verification → automated formula & composable meta-bundle publishing from `release.yml`).
-9. **`feat/theta-and-actions`:** Tag `tau/v0.1.0`, bootstrap `e0da/theta` thin private overlay (`e0da/homebrew-theta`, SOPS+age, OSS `semgrep`), and move shared GitHub workflows to `e0da/actions`.
+9. **Overlay and actions layer:** Tag `tau/v0.1.0` so an overlay can consume it by tag, and move shared GitHub workflows to `e0da/actions`.
 
 ### Explicitly Rejected / Deferred (Do Not Build Speculatively)
 - **Rejected:** `e0da/agency`, `mattpocock/skills`, and `poteto/pstack`.
-- **JIT Only:** `docs/standards/service-runtime.md` (on first `service`), non-Python workspaces (`ex/`, `rs/`, `js/`, `sh/`), contextual `Brewfile`s, Stage 2 R2/`illmatic` telemetry sink, and opportunistic legacy repo migration (`dots`/`ops`/`actions`).
+- **JIT Only:** `docs/standards/service-runtime.md` (on first `service`), non-Python workspaces (`ex/`, `rs/`, `js/`, `sh/`), contextual `Brewfile`s, Stage 2 R2 telemetry sink, and opportunistic legacy repo migration.

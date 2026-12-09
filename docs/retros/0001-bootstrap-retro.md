@@ -49,4 +49,4 @@ depends_on:
 1. Add unit/contract tests for `tau-gov` adapters (`gh_pr.py` checking `stderr` on exit 2, `git_release.py`) + shared `gh_cli.py` helper + minor/major rollup tag lookups in `release:plan`.
 2. Cache downloaded CI telemetry artifacts in `.tau-cache/` by artifact ID so `mise run ci:stats` runs in <1s.
 3. Add declarative `schemas/registry.cue` for `schemas:export` and wire diff-scoped `mutmut` on `domain/`.
-4. Tag `tau-gov/v0.1.0` & `tau-core/v0.1.0` and bootstrap `e0da/theta` as a thin private overlay consuming them by tag.
+4. Tag `tau-gov/v0.1.0` & `tau-core/v0.1.0` so an overlay can consume them by tag.
