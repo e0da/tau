@@ -65,7 +65,8 @@ def test_generate_mutant_specs_respects_core_vs_full_operators() -> None:
     core_classes = {
         s.operator_class for s in generate_mutant_specs(src, "m", "m.py", operators="core")
     }
-    assert "docstring" in full_classes
+    assert "docstring" not in full_classes
+    assert "string" in full_classes
     assert "docstring" not in core_classes
     assert "string" not in core_classes
     assert "arithmetic" in core_classes
@@ -111,3 +112,11 @@ def test_mutant_runs_only_covering_tests(tmp_path: Path) -> None:
     assert report.killed == report.total and report.total >= 2
     # 1 baseline + 2 mutants of `other` (*->/, 2->3); 0 runs from `covered`'s 2 mutants.
     assert int(counter.read_text()) == 3
+
+
+def test_generate_mutant_specs_skips_docstrings() -> None:
+    src = 'def f(x: int) -> int:\n    """Return x plus one."""\n    return x + 1\n'
+    specs = generate_mutant_specs(src, "m", "m.py", operators="full")
+    assert specs
+    assert all(s.operator_class != "docstring" for s in specs)
+    assert all("docstring" not in s.description for s in specs)
