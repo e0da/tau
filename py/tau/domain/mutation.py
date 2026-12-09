@@ -269,7 +269,11 @@ def _specs_for_function(
     specs: list[MutantSpec] = []
     next_id = start_id
     for idx, node in enumerate(ast.walk(func_node)):
-        lineno = getattr(node, "lineno", func_node.lineno)
+        lineno = (
+            getattr(node.test, "lineno", func_node.lineno)
+            if isinstance(node, (ast.If, ast.IfExp))
+            else getattr(node, "lineno", func_node.lineno)
+        )
         for op_kind, op_target, desc, op_class in _node_mutations(
             node, is_docstring=id(node) in doc_ids
         ):
