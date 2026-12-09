@@ -188,9 +188,27 @@ def _call_mutations(node: ast.Call) -> list[tuple[str, str, str, str]]:
     return result
 
 
+SPLIT_MAXSPLIT_POS_ARGS = 2
+
+
+def _equiv_split_attr_ids(root: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for node in ast.walk(root):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr in ("split", "rsplit")
+            and len(node.args) < SPLIT_MAXSPLIT_POS_ARGS
+            and not any(kw.arg == "maxsplit" for kw in node.keywords)
+        ):
+            ids.add(id(node.func))
+    return ids
+
+
 def _node_mutations(
     node: ast.AST,
     is_docstring: bool = False,
+    skip_method: bool = False,
 ) -> list[tuple[str, str, str, str]]:
     result: list[tuple[str, str, str, str]] = []
     if isinstance(node, ast.BinOp) and type(node.op) in BINOP_SWAPS:
@@ -216,7 +234,7 @@ def _node_mutations(
             ("cond_const", "True", "cond->True", "condition"),
             ("cond_const", "False", "cond->False", "condition"),
         ]
-    elif isinstance(node, ast.Attribute) and node.attr in METHOD_SWAPS:
+    elif isinstance(node, ast.Attribute) and node.attr in METHOD_SWAPS and not skip_method:
         target = METHOD_SWAPS[node.attr]
         result = [("method_swap", target, f"{node.attr}->{target}", "method")]
     return result
@@ -290,6 +308,7 @@ def _specs_for_function(
     f_hash = ast_hash(func_node)
     doc_ids = _docstring_node_ids(func_node)
     default_ids = _default_arg_node_ids(func_node)
+    skip_method_ids = _equiv_split_attr_ids(func_node)
     first_lineno = _first_exec_lineno(func_node)
     specs: list[MutantSpec] = []
     next_id = start_id
@@ -301,7 +320,9 @@ def _specs_for_function(
         else:
             lineno = getattr(node, "lineno", func_node.lineno)
         for op_kind, op_target, desc, op_class in _node_mutations(
-            node, is_docstring=id(node) in doc_ids
+            node,
+            is_docstring=id(node) in doc_ids,
+            skip_method=id(node) in skip_method_ids,
         ):
             if operators == "core" and op_class not in CORE_OPERATOR_CLASSES:
                 continue
@@ -386,6 +407,55 @@ def _mutate_function_node(func_node: ast.AST, spec: MutantSpec) -> None:
         if idx == spec.node_index:
             _apply_mutation(node, spec.op_kind, spec.op_target)
             return
+
+
+def _eval_literal_or_keep(expr: ast.AST, fallback: object) -> object:
+    try:
+        return ast.literal_eval(expr)
+    except ValueError:
+        return fallback
+
+
+def _find_func_node(
+    tree: ast.AST, func_lineno: int
+) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.lineno == func_lineno:
+            return node
+    return None
+
+
+def _eval_kwdefaults(
+    func_node: ast.FunctionDef | ast.AsyncFunctionDef,
+    orig_kwdefaults: dict[str, object] | None,
+) -> dict[str, object] | None:
+    if orig_kwdefaults is None:
+        return None
+    new_kwdefaults = dict(orig_kwdefaults)
+    for arg, expr in zip(func_node.args.kwonlyargs, func_node.args.kw_defaults, strict=True):
+        if expr is not None and arg.arg in new_kwdefaults:
+            new_kwdefaults[arg.arg] = _eval_literal_or_keep(expr, new_kwdefaults[arg.arg])
+    return new_kwdefaults
+
+
+def mutated_function_defaults(
+    source: str,
+    spec: MutantSpec,
+    orig_defaults: tuple[object, ...] | None,
+    orig_kwdefaults: dict[str, object] | None,
+) -> tuple[tuple[object, ...] | None, dict[str, object] | None]:
+    """Return mutated (__defaults__, __kwdefaults__) for a spec, or the originals."""
+    func_node = _find_func_node(ast.parse(source, filename=spec.filename), spec.func_lineno)
+    if func_node is None:
+        return orig_defaults, orig_kwdefaults
+    _mutate_function_node(func_node, spec)
+    new_defaults = orig_defaults
+    if orig_defaults is not None and len(func_node.args.defaults) == len(orig_defaults):
+        new_defaults = tuple(
+            _eval_literal_or_keep(expr, orig)
+            for expr, orig in zip(func_node.args.defaults, orig_defaults, strict=True)
+        )
+    return new_defaults, _eval_kwdefaults(func_node, orig_kwdefaults)
 
 
 def compile_mutated_module(source: str, spec: MutantSpec) -> CodeType:
