@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
 
 from tau.adapters import env
 from tau.adapters.config import MANAGED_ENV_KEYS, reload_config
+
+GIT_HOOK_ENV_KEYS = frozenset({"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"})
+
+
+def clean_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return an env dict with git hook variables stripped so temp-repo tests work in hooks."""
+    source = env.snapshot() if base is None else base
+    return {k: v for k, v in source.items() if k not in GIT_HOOK_ENV_KEYS}
+
+
+@pytest.fixture
+def git_env() -> dict[str, str]:
+    return clean_git_env()
 
 
 @pytest.fixture(autouse=True)
