@@ -65,6 +65,19 @@ DEFAULT_MAX_MSGS = 100_000
 _HUB_UNREACHABLE = (ServiceUnavailableError, NoRespondersError, TimeoutError)
 
 
+def _parse_source_seq(header: str, local: str) -> int | None:
+    """Parse leaf sequence from NATS `Nats-Stream-Source` header (`<stream>[:id] <seq> ...`)."""
+    parts = header.split()
+    if len(parts) < 2:  # noqa: PLR2004
+        return None
+    if parts[0].split(":", 1)[0] != local:
+        return None
+    try:
+        return int(parts[1])
+    except ValueError:
+        return None
+
+
 @dataclass(frozen=True, slots=True)
 class BusSettings:
     url: str
@@ -164,29 +177,38 @@ class NatsBus:
                 await self._leaf.update_stream(info.config)
         with suppress(*_HUB_UNREACHABLE):
             await self._ensure_hub()
-            await self._reclaim_sourced_leaf(local)
 
-    async def _reclaim_sourced_leaf(self, local: str) -> bool:
-        """Purge `local` up to the hub-confirmed sourced sequence (never drops unsourced msgs)."""
+    async def _confirmed_leaf_seq(self, local: str, observed: int = 0) -> int:
+        """Return highest leaf seq positively proven to be on HUB_STREAM (never uses lag)."""
+        best = observed
         try:
-            # Read leaf_info BEFORE hub_info so `last_seq - lag` is a conservative lower bound.
-            leaf_info = await self._leaf.stream_info(local)
-            if leaf_info.state.messages == 0:
-                return False
             hub_info = await self._hub.stream_info(HUB_STREAM)
+            if hub_info.state.messages > 0:
+                last_msg = await self._hub.get_msg(HUB_STREAM, seq=hub_info.state.last_seq)
+                src_hdr = (last_msg.headers or {}).get("Nats-Stream-Source", "")
+                parsed = _parse_source_seq(src_hdr, local)
+                if parsed is not None:
+                    best = max(best, parsed)
+        except (*_HUB_UNREACHABLE, NotFoundError):
+            pass
+        return best
+
+    async def _reclaim_sourced_leaf(
+        self, local: str, *, observed: int = 0, force: bool = False
+    ) -> bool:
+        """Purge `local` up to positively-confirmed hub seq when leaf is near full (or forced)."""
+        try:
+            leaf_info = await self._leaf.stream_info(local)
         except (*_HUB_UNREACHABLE, NotFoundError):
             return False
-        for src in hub_info.sources or []:
-            if (
-                src.name == local
-                and src.active is not None
-                and src.active >= 0
-                and src.lag is not None
-            ):
-                confirmed = leaf_info.state.last_seq - src.lag
-                if confirmed >= leaf_info.state.first_seq:
-                    await self._leaf.purge_stream(local, seq=confirmed + 1)
-                    return True
+        if leaf_info.state.messages == 0:
+            return False
+        if not force and leaf_info.state.messages < max(1, self._s.max_msgs // 2):
+            return False
+        confirmed = await self._confirmed_leaf_seq(local, observed=observed)
+        if confirmed >= leaf_info.state.first_seq:
+            await self._leaf.purge_stream(local, seq=confirmed + 1)
+            return True
         return False
 
     async def publish(self, env: Envelope, *, transport_id: str | None = None) -> None:
@@ -195,7 +217,7 @@ class NatsBus:
         try:
             await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
         except APIError as err:
-            if await self._reclaim_sourced_leaf(local):
+            if await self._reclaim_sourced_leaf(local, force=True):
                 try:
                     await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
                 except APIError as retry_err:
@@ -305,8 +327,23 @@ class NatsBus:
         claimed, duplicates = await self._claim_once(seen, member, decoded)
         envelopes = tuple(env for _, env in claimed)
         await self._deliver_and_commit(seen, member, claimed, duplicates, envelopes, on_messages)
-        with suppress(*_HUB_UNREACHABLE):
-            await self._reclaim_sourced_leaf(f"{HUB_STREAM}_{self._s.domain}")
+        local = f"{HUB_STREAM}_{self._s.domain}"
+        observed = max(
+            (
+                seq
+                for msg, _ in claimed
+                if (
+                    seq := _parse_source_seq(
+                        (msg.headers or {}).get("Nats-Stream-Source", ""), local
+                    )
+                )
+                is not None
+            ),
+            default=0,
+        )
+        if observed > 0:
+            with suppress(*_HUB_UNREACHABLE):
+                await self._reclaim_sourced_leaf(local, observed=observed)
         return envelopes
 
     async def _pull_and_decode(
