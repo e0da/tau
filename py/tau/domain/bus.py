@@ -69,6 +69,11 @@ def _is_uuid(text: str) -> bool:
     return True
 
 
+def state_event_id(key: str, revision: int) -> str:
+    """Deterministic idempotent event id derived from the KV key and revision."""
+    return f"state.{key}.{revision}"
+
+
 def take_once(seen: frozenset[str], message_id: str) -> tuple[bool, frozenset[str]]:
     """Take a message unless its id was taken before (model-0007 invariant 1)."""
     if message_id in seen:
