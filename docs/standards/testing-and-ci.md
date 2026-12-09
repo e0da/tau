@@ -44,3 +44,8 @@ Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) b
 2. **Conformance Fixtures (`schemas/conformance/`):** Language-agnostic golden fixtures shared across all runtime implementations.
 3. **Scope-Tagged Hill-Climb Misses:** Tag every miss `package` | `runtime` | `cross-runtime`; promote cross-runtime rules to `ast-grep`.
 4. **JIT Runtime Activation:** Wire deferred repo-wide invariants the moment the first package in a new runtime is created.
+
+## Secret-Scanning Test Fixtures
+
+- `gitleaks` ignores some low-entropy strings and well-known documentation examples (e.g. `AKIAIOSFODNN7EXAMPLE`), so any new secret-scanning test fixture must be **confirmed as flagged** (non-zero exit from `gitleaks dir`) before relying on it.
+- Construct synthetic secrets at runtime with `"".join(...)` rather than a literal or `+` concatenation so neither the test source nor Python's `.pyc` constant-folder trips `mise run secrets` (e.g. `fake_aws_key = "".join(["AKIA", "Q3J7K5M2", "P4R6T7V2"])` in `py/tests/test_secrets_gate.py`).
