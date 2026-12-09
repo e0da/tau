@@ -735,17 +735,15 @@ class NatsBus:
             return None, 0
         return entry.value, entry.revision or 0
 
-    async def state_put(self, key: str, value: bytes, revision: int) -> bool:
-        """Compare-and-set: False when the key moved past `revision` (re-read and retry)."""
+    async def state_put(self, key: str, value: bytes, revision: int) -> int | None:
+        """CAS put: returns the new KV revision, or None when the key moved past `revision`."""
         state = await self._bucket("bus_state", history=16)
         try:
             if revision == 0:
-                await state.create(key, value)
-            else:
-                await state.update(key, value, last=revision)
+                return int(await state.create(key, value))
+            return int(await state.update(key, value, last=revision))
         except KeyWrongLastSequenceError:
-            return False
-        return True
+            return None
 
     async def state_history(self, key: str) -> tuple[bytes, ...]:
         state = await self._bucket("bus_state", history=16)

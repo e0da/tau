@@ -22,7 +22,10 @@ from tau.domain.bus import (
     new_message_id,
     parse_member,
     state_changed,
+    state_event_id,
 )
+
+MAX_STATE_RETRIES = 16
 
 
 def settings() -> BusSettings:
@@ -163,23 +166,65 @@ def _parse(raw: str, what: str) -> Json:
         raise BusError(f"{what} is not JSON: {raw!r}") from err
 
 
-def set_state(publisher: str, key: str, patch: str) -> bool:
-    """Apply a JSON Merge Patch under compare-and-set; publish the whole value only on change.
+def _state_envelope(key: str, publisher: str, body: str, revision: int) -> Envelope:
+    return Envelope(
+        state_event_id(key, revision),
+        f"state.{key}",
+        publisher,
+        datetime.now(tz=UTC),
+        0,
+        body,
+        revision=revision,
+    )
+
+
+def sync_state(publisher: str, key: str) -> int | None:
+    """Publish the current KV state for `key` idempotently using its KV revision as identity.
+
+    Recovers a crash between `state_put` and `publish` without duplicating already-published
+    revisions (deduplicated by `Nats-Msg-Id` and `bus_seen`).
+    """
+
+    async def go(bus: NatsBus) -> int | None:
+        value, rev = await bus.state_get(key)
+        if value is None or rev == 0:
+            return None
+        env = _state_envelope(key, publisher, value.decode(), rev)
+        await bus.publish(env, transport_id=env.id)
+        return rev
+
+    return _run(go)
+
+
+def set_state(
+    publisher: str,
+    key: str,
+    patch: str,
+    *,
+    max_retries: int = MAX_STATE_RETRIES,
+    on_after_put: Callable[[int], None] | None = None,
+) -> bool:
+    """Apply a JSON Merge Patch under bounded CAS; publish with KV revision as event identity.
 
     A stale write re-reads and re-applies the patch, so concurrent updates to different fields
-    both land (model-0007 invariant 2).
+    both land (model-0007 invariant 2). Raises BusError if `max_retries` is exhausted.
     """
     change = _parse(patch, "patch")
 
     async def go(bus: NatsBus) -> bool:
-        while True:
+        for _ in range(max_retries):
             current, revision = await bus.state_get(key)
             before = None if current is None else _parse(current.decode(), f"stored {key!r}")
             new = canonical_json(merge_patch(before, change)).encode()
             if not state_changed(current, new):
                 return False
-            if await bus.state_put(key, new, revision):
-                await bus.publish(_envelope(f"state.{key}", publisher, new.decode()))
+            new_rev = await bus.state_put(key, new, revision)
+            if new_rev is not None:
+                if on_after_put is not None:
+                    on_after_put(new_rev)
+                env = _state_envelope(key, publisher, new.decode(), new_rev)
+                await bus.publish(env, transport_id=env.id)
                 return True
+        raise BusError(f"set_state({key!r}) exceeded {max_retries} CAS retries")
 
     return _run(go)
