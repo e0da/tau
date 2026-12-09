@@ -796,7 +796,7 @@ async def _publish_with_retry(nb_pub: NatsBus, env_item: Envelope) -> None:
 
 
 def test_three_hundred_message_burst_delivers_all() -> None:
-    """A 300-message burst against max_msgs=50 with a live drainer delivers every message."""
+    """300-msg burst at max_msgs=50: publish raises when full; callers retry as drainer reclaims."""
     cluster = _LocalNatsCluster()
     cfg = BusSettings(
         url=cluster.url,
