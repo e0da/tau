@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
+from tau.contracts.docs import GovernedDocRecord
 from tau.domain.docs import GovernedDoc, extract_frontmatter
 
 GOVERNED_DIRS = ("adr", "models", "principles", "retros", "specs", "standards", "workflows")
@@ -74,3 +75,27 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
                 errors.append(str(err))
 
     return docs, errors
+
+
+class FsDocsStore:
+    """Filesystem/CUE-backed implementation of the DocsStore contract."""
+
+    def load_governed_docs(
+        self, root: Path, schema_file: Path
+    ) -> tuple[list[GovernedDocRecord], list[str]]:
+        docs, errors = load_governed_docs(root, schema_file)
+        records = [
+            GovernedDocRecord(
+                id=d.id,
+                kind=d.kind,
+                status=d.status,
+                title=d.title,
+                path=d.path,
+                depends_on=d.depends_on,
+                supersedes=d.supersedes,
+                evidence=d.evidence,
+                missing_evidence=d.missing_evidence,
+            )
+            for d in docs
+        ]
+        return records, errors

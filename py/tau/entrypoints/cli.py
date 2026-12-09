@@ -102,7 +102,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_docs(action: str, root: Path) -> int:
-    result = docs.index(root) if action == "index" else docs.check(root)
+    store = compose.docs_store()
+    result = docs.index(store, root) if action == "index" else docs.check(store, root)
     if result.errors:
         for err in result.errors:
             print(f"ERROR: {err}", file=sys.stderr)
@@ -233,11 +234,13 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "docs":
         raise SystemExit(_cmd_docs(str(args.action), repo.find_root()))
     if args.command == "ci" and args.ci_action == "stats":
-        print(ci.stats(repo=str(args.repo), limit=int(args.limit)))
+        print(ci.stats(compose.ci_telemetry(), repo=str(args.repo), limit=int(args.limit)))
         raise SystemExit(0)
     if args.command == "ci" and args.ci_action == "emit":
         root = repo.find_root()
-        out = ci.emit(root, start_ms=int(args.start_ms), output=str(args.output))
+        out = ci.emit(
+            compose.ci_telemetry(), root, start_ms=int(args.start_ms), output=str(args.output)
+        )
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":

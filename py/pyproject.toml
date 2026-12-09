@@ -96,8 +96,6 @@ ignore_imports = [
     "tau.app.chatgpt.conversation -> tau.adapters.cdp",
     "tau.app.chatgpt.conversation -> tau.adapters.chatgpt_bundle",
     "tau.app.chatgpt.conversation -> tau.adapters.chatgpt_cdp",
-    "tau.app.ci -> tau.adapters.gh_telemetry",
-    "tau.app.docs -> tau.adapters.docs_fs",
     "tau.app.pr -> tau.adapters.gh_pr",
     "tau.app.pr -> tau.adapters.git_review",
 ]

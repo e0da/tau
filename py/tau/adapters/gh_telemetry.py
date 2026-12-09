@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from tau.adapters.config import config, subprocess_env
+from tau.contracts.ci import TelemetryRecord
 from tau.domain.ci_stats import CITelemetryEvent
 
 
@@ -89,3 +90,24 @@ def _event(d: dict[str, object]) -> CITelemetryEvent:
         duration_ms=int(str(d["duration_ms"])),
         timestamp=str(d["timestamp"]),
     )
+
+
+class GhTelemetryPort:
+    """GitHub CLI-backed implementation of the TelemetryPort contract."""
+
+    def fetch_recent_telemetry(self, repo: str, limit: int) -> list[TelemetryRecord]:
+        return [
+            TelemetryRecord(
+                run_id=e.run_id,
+                workflow=e.workflow,
+                job=e.job,
+                tier=e.tier,
+                outcome=e.outcome,
+                duration_ms=e.duration_ms,
+                timestamp=e.timestamp,
+            )
+            for e in fetch_recent_telemetry(repo, limit)
+        ]
+
+    def emit_telemetry_event(self, root: Path, start_ms: int, output_path: Path) -> Path:
+        return emit_telemetry_event(root, start_ms, output_path)

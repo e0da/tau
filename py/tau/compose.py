@@ -7,6 +7,8 @@ from pathlib import Path
 
 from tau.adapters.bus_nats import BusSettings, connect
 from tau.adapters.config import config
+from tau.adapters.docs_fs import FsDocsStore
+from tau.adapters.gh_telemetry import GhTelemetryPort
 from tau.adapters.git_release import GitReleasePort
 from tau.adapters.mail_antigravity import AntigravityCodec
 from tau.adapters.mail_claude import ClaudeCodec
@@ -14,6 +16,8 @@ from tau.adapters.mail_fs import FsMailbox
 from tau.adapters.release_build import ReleaseBuildPort
 from tau.adapters.terminal_rex import RexTerminal
 from tau.contracts.bus import BusError, BusPort, BusSession
+from tau.contracts.ci import TelemetryPort
+from tau.contracts.docs import DocsStore
 from tau.contracts.mail import HookCodec, Mailbox
 from tau.contracts.release import ReleaseBuild, ReleaseGit
 from tau.contracts.terminal import Terminal
@@ -74,3 +78,13 @@ def release_git() -> ReleaseGit:
 def release_builder() -> ReleaseBuild:
     """Build the ReleaseBuild port."""
     return ReleaseBuildPort()
+
+
+def ci_telemetry() -> TelemetryPort:
+    """Build the GitHub CLI-backed TelemetryPort."""
+    return GhTelemetryPort()
+
+
+def docs_store() -> DocsStore:
+    """Build the filesystem/CUE-backed DocsStore port."""
+    return FsDocsStore()
