@@ -224,6 +224,15 @@ def _cmd_mut(root: Path, args: argparse.Namespace) -> int:
                 }
                 for s in report.survivors
             ],
+            "uncovered": [
+                {
+                    "module": u.spec.module_name,
+                    "qualname": u.spec.qualname,
+                    "lineno": u.spec.lineno,
+                    "description": u.spec.description,
+                }
+                for u in report.uncovered
+            ],
         }
         print(json.dumps(payload, indent=2))
     else:

@@ -256,9 +256,7 @@ def resolve_diff_base(
     return None
 
 
-def has_mutable_changes(
-    repo_root: Path, diff_base: str | None, target_ref: str = "HEAD"
-) -> bool:
+def has_mutable_changes(repo_root: Path, diff_base: str | None, target_ref: str = "HEAD") -> bool:
     """Return True if any .py file under py/tau/domain changed in diff_base..target_ref."""
     if not diff_base:
         return True
@@ -283,8 +281,16 @@ def _parse_mut_json(stdout: str) -> tuple[bool, int, int, int, tuple[str, ...]]:
         raw_json = stdout[start + 1 :] if start != -1 else stdout
         data = json.loads(raw_json)
         surv_names = tuple(
-            f"{s['module']}:{s['lineno']} {s['qualname']} ({s['description']})"
-            for s in data.get("survivors", ())
+            [
+                *(
+                    f"{s['module']}:{s['lineno']} {s['qualname']} ({s['description']})"
+                    for s in data.get("survivors", ())
+                ),
+                *(
+                    f"{u['module']}:{u['lineno']} {u['qualname']} ({u['description']}) [uncovered]"
+                    for u in data.get("uncovered", ())
+                ),
+            ]
         )
         return True, int(data["total"]), int(data["killed"]), int(data["survived"]), surv_names
     except (ValueError, KeyError, TypeError):
@@ -321,9 +327,10 @@ def run_mut_in_exported_tree(
     if diff_base:
         cmd.extend(["--diff", diff_base])
     proc = subprocess.run(cmd, cwd=str(exported_tree), capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        return False, 0, 0, 0, ()
-    return _parse_mut_json(proc.stdout)
+    parsed = _parse_mut_json(proc.stdout)
+    if parsed[0]:
+        return parsed
+    return False, 0, 0, 0, ()
 
 
 def spawn_background_gate(root: Path, tree_sha: str, gate_dir: Path) -> int:

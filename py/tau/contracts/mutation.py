@@ -63,6 +63,7 @@ class MutationReport:
     cached: int
     duration_ms: float
     survivors: tuple[MutantResult, ...]
+    uncovered: tuple[MutantResult, ...] = ()
     unmutatable: tuple[str, ...] = ()
     p50_ms: float = 0.0
     p95_ms: float = 0.0
