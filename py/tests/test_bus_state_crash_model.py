@@ -104,17 +104,41 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
         async with bus_nats.connect(bus.settings()) as nb:
             return (await nb._hub.stream_info("BUS")).state.last_seq  # pyright: ignore[reportPrivateUsage]
 
+    async def read_watermark() -> int:
+        async with bus_nats.connect(bus.settings()) as nb:
+            kv = await nb._bucket("bus_state_meta")  # pyright: ignore[reportPrivateUsage]
+            try:
+                entry = await kv.get("watermark")
+                return int((entry.value or b"0").decode())
+            except Exception:
+                return 0
+
+    publish_calls = 0
+    orig_publish = bus_nats.NatsBus.publish
+
+    async def counting_publish(self: bus_nats.NatsBus, *args: object, **kwargs: object) -> None:
+        nonlocal publish_calls
+        publish_calls += 1
+        await orig_publish(self, *args, **kwargs)  # type: ignore[arg-type]
+
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
         asyncio.run(bulk_put())
         t0 = time.monotonic()
         bus.drain(member, wait_s=0.1)
         elapsed_ms = int((time.monotonic() - t0) * 1000)
+        wm = asyncio.run(read_watermark())
         seq1 = asyncio.run(bus_last_seq())
-        # Repeated drains past watermark must not republish anything into BUS.
-        bus.drain(member, wait_s=0.1)
-        bus.drain(member, wait_s=0.1)
+        # Repeated drains past watermark must not call publish at all.
+        bus_nats.NatsBus.publish = counting_publish  # type: ignore[method-assign]
+        try:
+            bus.drain(member, wait_s=0.1)
+            bus.drain(member, wait_s=0.1)
+        finally:
+            bus_nats.NatsBus.publish = orig_publish  # type: ignore[method-assign]
         seq2 = asyncio.run(bus_last_seq())
     assert elapsed_ms < 5000
+    assert wm >= 250
+    assert publish_calls == 0
     assert seq2 == seq1
 
 
