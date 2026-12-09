@@ -51,7 +51,7 @@ class ControlSocketServer:
                     outcome = self._handlers[method](params)
                     resolved = await outcome if inspect.isawaitable(outcome) else outcome
                     resp = {"ok": True, "result": dict(resolved)}
-                writer.write((json.dumps(resp, sort_keys=True) + "\n").encode("utf-8"))
+                writer.write((json.dumps(resp) + "\n").encode("utf-8"))
                 await writer.drain()
         finally:
             writer.close()
@@ -64,7 +64,7 @@ async def send_control_request(
     reader, writer = await asyncio.open_unix_connection(str(socket_path))
     try:
         payload = {"method": method, "params": dict(params or {})}
-        writer.write((json.dumps(payload, sort_keys=True) + "\n").encode("utf-8"))
+        writer.write((json.dumps(payload) + "\n").encode("utf-8"))
         await writer.drain()
         line = await reader.readline()
         return cast(dict[str, object], json.loads(line.decode("utf-8")))
