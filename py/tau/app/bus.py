@@ -160,9 +160,24 @@ def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
     return _run(go)
 
 
+def _unwrap_state(raw: bytes) -> tuple[str, str]:
+    """Return `(publisher, canonical_value_json)` from a wrapped or legacy `bus_state` entry."""
+    parsed: Json = json.loads(raw.decode())
+    if (
+        isinstance(parsed, dict)
+        and set(parsed) == {"by", "value"}
+        and isinstance(parsed["by"], str)
+    ):
+        return parsed["by"], canonical_json(parsed["value"])
+    return "state", canonical_json(parsed)
+
+
 def get(key: str) -> str | None:
     value, _ = _run(lambda bus: bus.state_get(key))
-    return None if value is None else value.decode()
+    if value is None:
+        return None
+    _, body = _unwrap_state(value)
+    return body
 
 
 def _parse(raw: str, what: str) -> Json:
@@ -185,10 +200,19 @@ def _state_envelope(key: str, publisher: str, body: str, revision: int) -> Envel
 
 
 async def _reconcile_state_events(bus: NatsBus) -> None:
-    """Replay retained `bus_state` KV revisions onto `state.<key>` with revision identity."""
-    for key, value, rev in await bus.state_entries():
-        env = _state_envelope(key, "state", value.decode(), rev)
+    """Incrementally publish `bus_state` revisions past the watermark with ONE ordered consumer."""
+    watermark, wm_rev = await bus.state_watermark_get()
+    entries = await bus.state_revisions_since(watermark)
+    if not entries:
+        return
+    highest = watermark
+    for key, raw, seq in entries:
+        publisher, body = _unwrap_state(raw)
+        env = _state_envelope(key, publisher, body, seq)
         await bus.publish(env, transport_id=env.id)
+        highest = max(highest, seq)
+    if highest > watermark:
+        await bus.state_watermark_advance(highest, wm_rev)
 
 
 def set_state(
@@ -208,13 +232,18 @@ def set_state(
     async def go(bus: NatsBus) -> bool:
         for _ in range(max_retries):
             current, revision = await bus.state_get(key)
-            before = None if current is None else _parse(current.decode(), f"stored {key!r}")
-            new = canonical_json(merge_patch(before, change)).encode()
-            if not state_changed(current, new):
+            before_json = None if current is None else _unwrap_state(current)[1]
+            before = None if before_json is None else _parse(before_json, f"stored {key!r}")
+            new_val = merge_patch(before, change)
+            new_body = canonical_json(new_val)
+            if not state_changed(
+                None if before_json is None else before_json.encode(), new_body.encode()
+            ):
                 return False
-            new_rev = await bus.state_put(key, new, revision)
+            wrapped = canonical_json({"by": publisher, "value": new_val}).encode()
+            new_rev = await bus.state_put(key, wrapped, revision)
             if new_rev is not None:
-                env = _state_envelope(key, publisher, new.decode(), new_rev)
+                env = _state_envelope(key, publisher, new_body, new_rev)
                 await bus.publish(env, transport_id=env.id)
                 return True
         raise BusError(f"set_state({key!r}) exceeded {max_retries} CAS retries")
