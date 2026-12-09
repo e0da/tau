@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 from typing import cast
 
 from tau.adapters.config import subprocess_env
@@ -14,6 +15,20 @@ NOT_IN_STACK_EXIT = 2
 
 def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
+
+
+def count_unresolved_threads(fetch_page: Callable[[str | None], dict[str, object]]) -> int:
+    """Page through GraphQL reviewThreads with cursor until hasNextPage is False."""
+    total = 0
+    cursor: str | None = None
+    while True:
+        rt = fetch_page(cursor)
+        nodes = cast(list[dict[str, object]], rt["nodes"])
+        total += sum(1 for n in nodes if not n.get("isResolved"))
+        page_info = cast(dict[str, object], rt["pageInfo"])
+        if not page_info.get("hasNextPage"):
+            return total
+        cursor = str(page_info["endCursor"])
 
 
 def _extract_stack_pr_numbers(data: object) -> list[int]:
@@ -64,9 +79,8 @@ class SubprocessGh:
             "reviewThreads(first:100,after:$cursor){"
             "pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
         )
-        total = 0
-        cursor: str | None = None
-        while True:
+
+        def fetch_page(cursor: str | None) -> dict[str, object]:
             cmd = [
                 "gh",
                 "api",
@@ -85,13 +99,29 @@ class SubprocessGh:
             res = subprocess.run(cmd, text=True, capture_output=True, env=_gh_env(), check=False)
             if res.returncode != 0:
                 raise RuntimeError(f"reviewThreads lookup failed (exit {res.returncode})")
-            rt = json.loads(res.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]
-            total += sum(1 for n in rt["nodes"] if not n.get("isResolved"))
-            if not rt["pageInfo"]["hasNextPage"]:
-                return total
-            cursor = str(rt["pageInfo"]["endCursor"])
+            return cast(
+                dict[str, object],
+                json.loads(res.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"],
+            )
+
+        return count_unresolved_threads(fetch_page)
 
     def open_code_scanning_alerts(self, pr_number: int) -> int:
+        analyses = subprocess.run(
+            [
+                "gh",
+                "api",
+                f"repos/{{owner}}/{{repo}}/code-scanning/analyses?ref=refs/pull/{pr_number}/merge",
+                "--jq",
+                "length",
+            ],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=False,
+        )
+        if analyses.returncode != 0 or int(analyses.stdout.strip() or "0") == 0:
+            raise RuntimeError("code scanning hasn't analysed this head yet")
         res = subprocess.run(
             [
                 "gh",

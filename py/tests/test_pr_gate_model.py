@@ -160,6 +160,23 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
     assert "FAILED to revert" in capsys.readouterr().err
 
 
+def test_review_threads_paging_past_100() -> None:
+    """PR 88: paging past 100 threads catches an unresolved thread on page 2."""
+    from tau.adapters.gh_pr import count_unresolved_threads
+
+    pages: dict[str | None, dict[str, object]] = {
+        None: {
+            "nodes": [{"isResolved": True} for _ in range(100)],
+            "pageInfo": {"hasNextPage": True, "endCursor": "c100"},
+        },
+        "c100": {
+            "nodes": [{"isResolved": False}],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+        },
+    }
+    assert count_unresolved_threads(lambda cursor: pages[cursor]) == 1
+
+
 def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
     """PR 88 CodeQL hill-climb: unresolved review threads or open alerts block ready & merge."""
     for threads, alerts in ((1, 0), (0, 1)):
