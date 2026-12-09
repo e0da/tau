@@ -257,6 +257,29 @@ CORE_OPERATOR_CLASSES = frozenset(
 )
 
 
+def _default_arg_node_ids(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[int]:
+    ids: set[int] = set()
+    defaults = [*func_node.args.defaults, *(d for d in func_node.args.kw_defaults if d is not None)]
+    for default_expr in defaults:
+        for child in ast.walk(default_expr):
+            ids.add(id(child))
+    return ids
+
+
+def _first_exec_lineno(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    for stmt in func_node.body:
+        if (
+            isinstance(stmt, ast.Expr)
+            and isinstance(stmt.value, ast.Constant)
+            and isinstance(stmt.value.value, str)
+        ):
+            continue
+        if isinstance(stmt, ast.If):
+            return getattr(stmt.test, "lineno", stmt.lineno)
+        return stmt.lineno
+    return func_node.lineno
+
+
 def _specs_for_function(
     func_node: ast.FunctionDef | ast.AsyncFunctionDef,
     qualname: str,
@@ -266,14 +289,17 @@ def _specs_for_function(
     module_name, filename, operators = meta
     f_hash = ast_hash(func_node)
     doc_ids = _docstring_node_ids(func_node)
+    default_ids = _default_arg_node_ids(func_node)
+    first_lineno = _first_exec_lineno(func_node)
     specs: list[MutantSpec] = []
     next_id = start_id
     for idx, node in enumerate(ast.walk(func_node)):
-        lineno = (
-            getattr(node.test, "lineno", func_node.lineno)
-            if isinstance(node, (ast.If, ast.IfExp))
-            else getattr(node, "lineno", func_node.lineno)
-        )
+        if id(node) in default_ids:
+            lineno = first_lineno
+        elif isinstance(node, (ast.If, ast.IfExp)):
+            lineno = getattr(node.test, "lineno", func_node.lineno)
+        else:
+            lineno = getattr(node, "lineno", func_node.lineno)
         for op_kind, op_target, desc, op_class in _node_mutations(
             node, is_docstring=id(node) in doc_ids
         ):

@@ -169,3 +169,12 @@ def test_linearize_edge_cases_cycle_dangling_and_missing() -> None:
     )
     assert any("Cycle detected" in w for w in cyclic.warnings)
     assert cyclic.active_messages == ()
+
+
+def test_slugify_title_truncation_and_fallback() -> None:
+    from tau.domain.chatgpt import slugify_title
+
+    assert slugify_title("!!!") == "untitled"
+    assert slugify_title("a" * 48) == "a" * 48
+    assert slugify_title("a" * 47 + " bbb") == "a" * 47
+    assert slugify_title("a" * 50) == "a" * 48
