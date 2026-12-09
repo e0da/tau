@@ -229,3 +229,18 @@ def test_seeded_survivors_detected_for_new_operator_classes(tmp_path: Path) -> N
     assert "arg[0]->None" in survivor_descs
     assert "cond->True" in survivor_descs
     assert "rpartition->partition" in survivor_descs
+
+
+def test_multiline_if_spec_uses_test_lineno() -> None:
+    src = (
+        "def f(a: int, b: int) -> int:\n"
+        "    if (\n"
+        "        a > 0\n"
+        "        and b > 0\n"
+        "    ):\n"
+        "        return 1\n"
+        "    return 0\n"
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    cond_lines = {s.lineno for s in specs if s.operator_class == "condition"}
+    assert cond_lines == {3}
