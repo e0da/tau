@@ -38,6 +38,6 @@ def emit(
         **(fields or {}),
     }
     target = stream if stream is not None else sys.stdout
-    target.write(json.dumps(record, sort_keys=True) + "\n")
+    target.write(json.dumps(record) + "\n")
     target.flush()
     return record
