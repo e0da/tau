@@ -19,11 +19,16 @@ def test_git_env_fixture_strips_hook_git_vars(
             "GIT_DIR": str(tmp_path / "other.git"),
             "GIT_INDEX_FILE": str(tmp_path / "other.index"),
             "GIT_WORK_TREE": str(tmp_path / "other.work"),
+            "GIT_OBJECT_DIRECTORY": str(tmp_path / "other.objects"),
+            "GIT_COMMON_DIR": str(tmp_path / "other.common"),
+            "GIT_AUTHOR_NAME": "Test Author",
         }
     ):
         monkeypatch.setenv("GIT_DIR", str(tmp_path / "other.git"))
         monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "other.index"))
         monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "other.work"))
+        monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(tmp_path / "other.objects"))
+        monkeypatch.setenv("GIT_COMMON_DIR", str(tmp_path / "other.common"))
 
         from conftest import clean_git_env
 
@@ -31,6 +36,9 @@ def test_git_env_fixture_strips_hook_git_vars(
         assert "GIT_DIR" not in cleaned
         assert "GIT_INDEX_FILE" not in cleaned
         assert "GIT_WORK_TREE" not in cleaned
+        assert "GIT_OBJECT_DIRECTORY" not in cleaned
+        assert "GIT_COMMON_DIR" not in cleaned
+        assert cleaned.get("GIT_AUTHOR_NAME") == "Test Author"
         assert "GIT_DIR" not in git_env
 
         proc = subprocess.run(
