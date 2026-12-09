@@ -83,6 +83,7 @@ ignore_imports = [
     "tau.app.** -> tau.adapters.*",
     "tau.compose -> tau.adapters.*",
 ]
+unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
 name = "tau app forbids direct adapter imports"
