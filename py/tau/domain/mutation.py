@@ -183,10 +183,9 @@ def _constant_mutations(
     if isinstance(node.value, int):
         bumped = node.value + 1
         return [("int_const", str(bumped), f"{node.value}->{bumped}", "constant")]
-    if isinstance(node.value, str) and node.value:
+    if isinstance(node.value, str) and node.value and not is_docstring:
         mutated = f"XX{node.value}XX"
-        op_class = "docstring" if is_docstring else "string"
-        return [("str_const", mutated, f"str->{op_class}_mutated", op_class)]
+        return [("str_const", mutated, "str->string_mutated", "string")]
     return []
 
 
