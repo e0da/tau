@@ -191,7 +191,7 @@ def test_split_without_maxsplit_is_skipped() -> None:
     src = (
         "def f(s: str):\n"
         '    a = s.split(",")\n'
-        '    b = s.rsplit()\n'
+        "    b = s.rsplit()\n"
         '    c = s.split(",", 1)\n'
         '    d = s.rsplit(",", maxsplit=1)\n'
         "    return (a, b, c, d)\n"
@@ -333,10 +333,7 @@ def test_default_arg_on_multiline_if_and_docstring_only_function() -> None:
 
 def test_class_method_and_typing_attr_cast_specs() -> None:
     src = (
-        "import typing\n"
-        "class Box:\n"
-        "    def unwrap(self, x):\n"
-        "        return typing.cast(int, x)\n"
+        "import typing\nclass Box:\n    def unwrap(self, x):\n        return typing.cast(int, x)\n"
     )
     specs = generate_mutant_specs(src, "m", "m.py", operators="core")
     assert all(s.qualname == "Box.unwrap" for s in specs)
@@ -350,8 +347,8 @@ def test_compile_mutated_module_applies_bool_kwarg_and_method_mutations() -> Non
         "def _f(a, k=0):\n"
         "    return (a, k)\n\n"
         "def run(x):\n"
-        '    flag = True\n'
-        '    res = _f(x, k=1)\n'
+        "    flag = True\n"
+        "    res = _f(x, k=1)\n"
         '    return (flag, res, "a_b_c".rpartition("_")[0])\n'
     )
     specs = generate_mutant_specs(src, "m", "m.py", operators="full")
