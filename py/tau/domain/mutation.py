@@ -189,15 +189,18 @@ def _constant_mutations(
     return []
 
 
-def _docstring_node(func_node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST | None:
-    if (
-        func_node.body
-        and isinstance(func_node.body[0], ast.Expr)
-        and isinstance(func_node.body[0].value, ast.Constant)
-        and isinstance(func_node.body[0].value.value, str)
-    ):
-        return func_node.body[0].value
-    return None
+def _docstring_node_ids(root: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for node in ast.walk(root):
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and node.body
+            and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant)
+            and isinstance(node.body[0].value.value, str)
+        ):
+            ids.add(id(node.body[0].value))
+    return ids
 
 
 CORE_OPERATOR_CLASSES = frozenset({"arithmetic", "comparison", "boolean", "constant"})
@@ -211,13 +214,13 @@ def _specs_for_function(
 ) -> list[MutantSpec]:
     module_name, filename, operators = meta
     f_hash = ast_hash(func_node)
-    doc_node = _docstring_node(func_node)
+    doc_ids = _docstring_node_ids(func_node)
     specs: list[MutantSpec] = []
     next_id = start_id
     for idx, node in enumerate(ast.walk(func_node)):
         lineno = getattr(node, "lineno", func_node.lineno)
         for op_kind, op_target, desc, op_class in _node_mutations(
-            node, is_docstring=node is doc_node
+            node, is_docstring=id(node) in doc_ids
         ):
             if operators == "core" and op_class not in CORE_OPERATOR_CLASSES:
                 continue

@@ -117,6 +117,29 @@ def test_mutant_runs_only_covering_tests(tmp_path: Path) -> None:
 def test_generate_mutant_specs_skips_docstrings() -> None:
     src = 'def f(x: int) -> int:\n    """Return x plus one."""\n    return x + 1\n'
     specs = generate_mutant_specs(src, "m", "m.py", operators="full")
+    assert len(specs) == 2
+    assert all(s.lineno != 2 for s in specs)
+
+
+def test_generate_mutant_specs_skips_nested_docstrings() -> None:
+    src = (
+        "def outer(x: int) -> int:\n"
+        '    """Outer doc."""\n'
+        "    def inner(y: int) -> int:\n"
+        '        """Inner doc."""\n'
+        "        return y + 1\n"
+        "    async def ainner(z: int) -> int:\n"
+        '        """Async inner doc."""\n'
+        "        return z + 1\n"
+        "    class Local:\n"
+        '        """Local class doc."""\n'
+        "        def m(self) -> int:\n"
+        '            """Method doc."""\n'
+        "            return 1\n"
+        "    return inner(x)\n"
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="full")
+    doc_lines = {2, 4, 7, 10, 12}
     assert specs
-    assert all(s.operator_class != "docstring" for s in specs)
+    assert {s.lineno for s in specs}.isdisjoint(doc_lines)
     assert all("docstring" not in s.description for s in specs)
