@@ -571,3 +571,51 @@ def test_publish_and_ack_past_max_msgs_offline_headroom_and_no_double_delivery()
     assert received == [f"m-{i}" for i in range(6)]
     assert sorted(overlap_seen) == [f"o-{i}" for i in range(3)]
     assert offline_stored == 3
+
+
+def test_reclaim_sourced_leaf_never_purges_concurrent_publish() -> None:
+    """A publish arriving between stream_info calls must never be purged from the leaf."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.race"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            await nb.publish(
+                Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "m1")
+            )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 1:
+                await asyncio.sleep(0.05)
+
+            orig_hub_info = nb._hub.stream_info  # pyright: ignore[reportPrivateUsage]
+            injected = False
+
+            async def racing_hub_info(name: str, **kw: object) -> object:
+                nonlocal injected
+                res = await orig_hub_info(name, **kw)  # type: ignore[arg-type]
+                if not injected and name == "BUS":
+                    injected = True
+                    # Publish m2 right after hub_info returns (before leaf_info if order is wrong).
+                    await nb._leaf.publish(  # pyright: ignore[reportPrivateUsage]
+                        f"{PREFIX}{topic}",
+                        Envelope(
+                            new_message_id(), topic, member, datetime.now(tz=UTC), 0, "m2"
+                        ).encode(),
+                    )
+                return res
+
+            nb._hub.stream_info = racing_hub_info  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                await nb._reclaim_sourced_leaf("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            finally:
+                nb._hub.stream_info = orig_hub_info  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining_on_leaf = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining_on_leaf >= 1
