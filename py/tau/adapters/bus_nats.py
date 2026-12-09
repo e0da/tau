@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import secrets
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -69,6 +70,7 @@ DEFAULT_MAX_MSGS = 100_000
 _MAX_ENSURE_RETRIES = 32
 _HUB_LOCK_TTL_S = 5.0
 _HUB_UNREACHABLE = (ServiceUnavailableError, NoRespondersError, TimeoutError)
+_log = logging.getLogger(__name__)
 
 
 def _parse_source_seq(header: str, local: str) -> int | None:
@@ -494,11 +496,12 @@ class NatsBus:
         timeout: float,
         on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
     ) -> tuple[Envelope, ...]:
-        """Take every pending message once, across the member's consumers, oldest first.
+        """Take pending messages across the member's consumers, oldest first (at-least-once).
 
-        Undecodable payloads are dead-lettered and termed (never jamming the inbox).
-        Ownership is claimed atomically in `bus_seen` before delivery; if `on_messages`
-        raises, claimed keys are purged and messages are nak'd so nothing is lost.
+        Delivery is at-least-once: `bus_seen` deduplication makes duplicates rare, but if a
+        handler stalls past its lease another drainer may reclaim and run it too, so handlers
+        must be idempotent. Messages whose claim is lost before commit are omitted from the
+        returned tuple and logged. Undecodable payloads are dead-lettered and termed.
         Returns empty when the hub is unreachable.
         """
         try:
@@ -514,11 +517,13 @@ class NatsBus:
         ]  # an empty consumer would only cost a fetch timeout
         decoded = await self._pull_and_decode(member, pending, timeout)
         claimed, duplicates, revs = await self._claim_once(seen, member, decoded)
-        await self._deliver_and_commit(seen, member, claimed, duplicates, revs, on_messages)
+        committed = await self._deliver_and_commit(
+            seen, member, claimed, duplicates, revs, on_messages
+        )
         local = f"{HUB_STREAM}_{self._s.domain}"
         with suppress(*_HUB_UNREACHABLE, NotFoundError):
             await self._record_and_reclaim_leaf(local, claimed)
-        return tuple(env for _, env in claimed)
+        return committed
 
     async def _record_and_reclaim_leaf(
         self, local: str, claimed: list[tuple[Msg, Envelope]]
@@ -654,7 +659,7 @@ class NatsBus:
         duplicates: list[Msg],
         revs: dict[str, int],
         on_messages: Callable[[tuple[Envelope, ...]], None] | None,
-    ) -> None:
+    ) -> tuple[Envelope, ...]:
         for msg in duplicates:
             await msg.ack()
         envelopes = tuple(env for _, env in claimed)
@@ -672,15 +677,20 @@ class NatsBus:
             hb.cancel()
             with suppress(Exception, asyncio.CancelledError):
                 await hb
+        committed: list[Envelope] = []
         for msg, env in claimed:
             key = f"{member}.{env.id}"
             if key in lost:
+                _log.warning("bus: claim lost during heartbeat for %s; omitting from drain", key)
                 continue
             try:
                 await seen.update(key, _SEEN_ACKED, last=revs[key])
             except KeyWrongLastSequenceError:
+                _log.warning("bus: claim lost before commit for %s; omitting from drain", key)
                 continue
             await msg.ack()
+            committed.append(env)
+        return tuple(committed)
 
     async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
         """Every message waiting on one consumer: fetch batches until a partial or empty batch."""
