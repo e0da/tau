@@ -8,8 +8,6 @@ applies_to: repo
 
 # ADR-0001: Repository Charter, Layering Boundaries, and Distribution
 
-> **Amended 2026-12-09:** tau is the base layer and names no layer or repository above it. The earlier table of private repositories is removed. Amended in place because the decision (public base, one-way visibility) stands; only its wording changed.
-
 ## Decision
 
 `e0da/tau` is the public personal monorepo for software, utilities, services, games, 2D/3D, and ML projects. It is the **base layer**: overlays, public or private, may plug into it. How an overlay plugs in is not settled yet; the rules below hold whatever that shape becomes.
