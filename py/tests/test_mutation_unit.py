@@ -244,3 +244,108 @@ def test_multiline_if_spec_uses_test_lineno() -> None:
     specs = generate_mutant_specs(src, "m", "m.py", operators="core")
     cond_lines = {s.lineno for s in specs if s.operator_class == "condition"}
     assert cond_lines == {3}
+
+
+def test_default_arg_spec_maps_to_first_exec_body_line(tmp_path: Path) -> None:
+    import sys
+
+    from tau.app.mutation import run_mutation_suite
+    from tau.contracts.mutation import MutationOptions
+
+    src = (
+        "def inc(x: int, step: int = 1) -> int:\n"
+        '    """Add step."""\n'
+        "    return x + step\n"
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    default_specs = [s for s in specs if s.description == "1->2"]
+    assert len(default_specs) == 1
+    assert default_specs[0].lineno == 3
+
+    (tmp_path / "subject_def.py").write_text(src, encoding="utf-8")
+    (tmp_path / "test_subject_def.py").write_text(
+        "from subject_def import inc\n\ndef test_inc() -> None:\n    assert inc(5) == 6\n",
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        report = run_mutation_suite(
+            test_path=tmp_path / "test_subject_def.py",
+            target_dir=tmp_path,
+            module_prefix="subject_def",
+            options=MutationOptions(repo_root=tmp_path, operators="core"),
+        )
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("subject_def", None)
+        sys.modules.pop("test_subject_def", None)
+
+    assert report.no_coverage == 0
+    assert report.killed >= 1
+
+
+def test_plan_changed_units_handles_classes_and_whitespace() -> None:
+    before = "K = 1\nclass C:\n    X = 1\n    def m(self, a):\n        return a + 1\n"
+    after_method = "K = 1\nclass C:\n    X = 1\n    def m(self, a):\n        return a + 2\n"
+    after_attr = "K = 1\nclass C:\n    X = 2\n    def m(self, a):\n        return a + 1\n"
+    after_ws = "\n\nK = 1\n\nclass C:\n\n    X = 1\n\n    def m(self, a):\n        return a + 1\n"
+    assert plan_changed_units(before, after_method) == {"C.m"}
+    assert plan_changed_units(before, after_attr) is None
+    assert plan_changed_units(before, after_ws) == set()
+    assert plan_changed_units(None, before) is None
+
+
+def test_default_arg_on_multiline_if_and_docstring_only_function() -> None:
+    src = (
+        "def f(a: int = 1) -> int:\n"
+        "    if (\n"
+        "        a > 0\n"
+        "    ):\n"
+        "        return 1\n"
+        "    return 0\n\n"
+        'def doc_only(x: int = 1) -> None:\n    """Only doc."""\n'
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    f_defaults = [s for s in specs if s.qualname == "f" and s.description == "1->2"]
+    assert f_defaults[0].lineno == 3
+    doc_defaults = [s for s in specs if s.qualname == "doc_only" and s.description == "1->2"]
+    assert doc_defaults[0].lineno == 8
+
+
+def test_class_method_and_typing_attr_cast_specs() -> None:
+    src = (
+        "import typing\n"
+        "class Box:\n"
+        "    def unwrap(self, x):\n"
+        "        return typing.cast(int, x)\n"
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    assert all(s.qualname == "Box.unwrap" for s in specs)
+    assert [s.description for s in specs] == ["arg[1]->None"]
+
+
+def test_compile_mutated_module_applies_bool_kwarg_and_method_mutations() -> None:
+    from tau.domain.mutation import compile_mutated_module
+
+    src = (
+        "def _f(a, k=0):\n"
+        "    return (a, k)\n\n"
+        "def run(x):\n"
+        '    flag = True\n'
+        '    res = _f(x, k=1)\n'
+        '    return (flag, res, "a_b_c".rpartition("_")[0])\n'
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="full")
+    wanted = {"True->False", "k->None", "rpartition->partition", "str->string_mutated"}
+    run_specs = [s for s in specs if s.qualname == "run" and s.description in wanted]
+    results: dict[str, object] = {}
+    for spec in run_specs:
+        ns: dict[str, object] = {}
+        exec(compile_mutated_module(src, spec), ns)  # noqa: S102
+        fn = ns["run"]
+        assert callable(fn)
+        results[spec.description] = fn(5)
+    assert results["True->False"] == (False, (5, 1), "a_b")
+    assert results["k->None"] == (True, (5, None), "a_b")
+    assert results["rpartition->partition"] == (True, (5, 1), "a")
+    assert results["str->string_mutated"] != (True, (5, 1), "a_b")
