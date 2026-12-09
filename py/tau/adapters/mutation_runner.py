@@ -34,6 +34,7 @@ from tau.domain.mutation import (
     extract_imported_modules,
     generate_mutant_specs,
     make_cache_key,
+    mutated_function_defaults,
     plan_changed_units,
     schedule_tests,
     summarize_results,
@@ -46,6 +47,10 @@ class CompiledMutant:
     mutated_code: CodeType
     original_code: CodeType
     target_fn: Callable[..., Any]
+    mutated_defaults: tuple[Any, ...] | None = None
+    original_defaults: tuple[Any, ...] | None = None
+    mutated_kwdefaults: dict[str, Any] | None = None
+    original_kwdefaults: dict[str, Any] | None = None
 
 
 _GIT_CLEAN = ("env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git")
@@ -293,6 +298,8 @@ def _evaluate_compiled_mutant(
         return MutantResult(spec=compiled.spec, status="no_coverage")
     t0 = time.perf_counter()
     compiled.target_fn.__code__ = compiled.mutated_code
+    compiled.target_fn.__defaults__ = compiled.mutated_defaults
+    compiled.target_fn.__kwdefaults__ = compiled.mutated_kwdefaults
     try:
         for clear_fn in cache_clearers:
             clear_fn()
@@ -315,6 +322,8 @@ def _evaluate_compiled_mutant(
         )
     finally:
         compiled.target_fn.__code__ = compiled.original_code
+        compiled.target_fn.__defaults__ = compiled.original_defaults
+        compiled.target_fn.__kwdefaults__ = compiled.original_kwdefaults
         for clear_fn in cache_clearers:
             clear_fn()
 
@@ -500,12 +509,19 @@ class _MutationPytestPlugin:
             if new_code is None:
                 self.unmutatable.append(f"{spec.module_name}:{spec.lineno} {spec.qualname}")
                 continue
+            mut_defaults, mut_kwdefaults = mutated_function_defaults(
+                source, spec, fn_obj.__defaults__, fn_obj.__kwdefaults__
+            )
             out.append(
                 CompiledMutant(
                     spec=spec,
                     mutated_code=new_code,
                     original_code=fn_obj.__code__,
                     target_fn=fn_obj,
+                    mutated_defaults=mut_defaults,
+                    original_defaults=fn_obj.__defaults__,
+                    mutated_kwdefaults=mut_kwdefaults,
+                    original_kwdefaults=fn_obj.__kwdefaults__,
                 )
             )
         return out
