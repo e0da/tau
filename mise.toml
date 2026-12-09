@@ -6,7 +6,7 @@
 actionlint = "latest"
 cue = "latest"
 "github:evilmartians/lefthook" = { version = "latest", rename_exe = "lefthook" }
-gitleaks = "latest"
+gitleaks = "8.30.1"
 "github:nats-io/nats-server" = "latest"
 uv = "latest"
 
@@ -106,9 +106,13 @@ run = "uv --directory py run pytest -k model"
 description = "Run tests across active workspaces with >=90% domain branch coverage"
 run = "uv --directory py run pytest -n auto --cov=tau.domain --cov-branch --cov-fail-under=90"
 
+[tasks.secrets]
+description = "Scan the working tree for secrets with gitleaks"
+run = "gitleaks dir --no-banner ."
+
 [tasks.check]
 description = "Run repo-wide verification checks"
-depends = ["lock:check", "schemas:export", "docs:check", "ci:lint", "lint", "typecheck", "boundaries", "test"]
+depends = ["lock:check", "schemas:export", "docs:check", "ci:lint", "lint", "typecheck", "boundaries", "secrets", "test"]
 run = """
 #!/bin/sh
 set -eu
