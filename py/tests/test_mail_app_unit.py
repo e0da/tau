@@ -113,3 +113,18 @@ def test_hook_passthrough_and_armed_vs_unarmed() -> None:
     out2 = mail.hook(box, stop_codec, "bob", "{}")
     assert "hello" in out2
     assert box.unread("bob") == ()
+
+    # Unarmed stop with passthrough=True: must NOT block idle (kills passthrough=False)
+    box_unarmed = FakeMailbox()
+    stop_pass = FakeCodec(HookInput(event="stop", continuing=False, passthrough=True))
+    mail.hook(box_unarmed, stop_pass, "bob", "{}")
+    assert stop_pass.rendered[0][1].block_idle is False
+
+
+def test_watch_uses_timeout_s_for_silent_peer_threshold() -> None:
+    box = FakeMailbox()
+    mail.send(box, "bob", "peer", "ping")
+    box.beat("peer", datetime.now(tz=UTC) + timedelta(seconds=0.04))
+    res = mail.watch(box, "bob", timeout_s=0.08, poll_s=0.01)
+    assert res.mail_waiting is False
+    assert res.silent_peers == ()
