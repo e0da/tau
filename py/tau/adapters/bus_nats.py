@@ -65,6 +65,7 @@ class BusSettings:
     password: str
     domain: str  # this machine's leaf JetStream domain
     hub_domain: str
+    hub_timeout: float = 5.0
 
 
 class NatsBus:
@@ -74,7 +75,9 @@ class NatsBus:
         self._nc = nc
         self._s = settings
         self._leaf: JetStreamContext = nc.jetstream(domain=settings.domain)
-        self._hub: JetStreamContext = nc.jetstream(domain=settings.hub_domain)
+        self._hub: JetStreamContext = nc.jetstream(
+            domain=settings.hub_domain, timeout=settings.hub_timeout
+        )
         self._hub_ensured = False
 
     async def _bucket(self, name: str, *, history: int = 1, ttl: float | None = None) -> KeyValue:

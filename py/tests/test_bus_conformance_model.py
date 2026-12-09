@@ -69,13 +69,17 @@ class _LocalNatsCluster:
         self._hub_port = hub_port
         self._hub = _serve(self._hub_conf, hub_port)
         self.hub_up = True
-        self.hub_restarted = False
         self._leaf = _serve(root / "leaf.conf", leaf_port)
         self.url = f"nats://127.0.0.1:{leaf_port}"
         self.settings = BusSettings(
-            url=self.url, user="", password="", domain="t1", hub_domain="hub"
+            url=self.url,
+            user="",
+            password="",
+            domain="t1",
+            hub_domain="hub",
+            hub_timeout=0.3,
         )
-        time.sleep(1.0)
+        time.sleep(0.5)
 
     def stop_hub(self) -> None:
         if not self.hub_up:
@@ -83,7 +87,6 @@ class _LocalNatsCluster:
         self._hub.terminate()
         self._hub.wait(timeout=10)
         self.hub_up = False
-        self.hub_restarted = True
 
     def start_hub(self) -> None:
         if self.hub_up:
@@ -135,6 +138,7 @@ class RealBusConformance(RuleBasedStateMachine):
         super().__init__()
         _run_seq[0] += 1
         self.cluster = _cluster()
+        self.hub_restarted = False
         self.member = str(TypeID("member"))
         self.prefix = f"c{_run_seq[0]}."
         self.patterns: set[str] = set()
@@ -150,6 +154,8 @@ class RealBusConformance(RuleBasedStateMachine):
     @initialize()
     def init_overlapping_subscriptions(self) -> None:
         """Start every example with overlapping subscriptions so dedupe & crash rules fire."""
+        if not self.cluster.hub_up:
+            self.cluster.start_hub()
         for suffix in ("a", "*"):
             topic = f"{self.prefix}{suffix}"
 
@@ -159,6 +165,7 @@ class RealBusConformance(RuleBasedStateMachine):
 
             self._run(go)
             self.patterns.add(topic)
+        self.publish("a")
 
     @precondition(lambda self: self.cluster.hub_up)
     @rule(suffix=st.sampled_from(["a", "b", "*"]))
@@ -267,6 +274,7 @@ class RealBusConformance(RuleBasedStateMachine):
     @precondition(lambda self: self.cluster.hub_up)
     @rule()
     def hub_down(self) -> None:
+        self.hub_restarted = True
         self.cluster.stop_hub()
 
     @precondition(lambda self: not self.cluster.hub_up)
@@ -297,6 +305,20 @@ class RealBusConformance(RuleBasedStateMachine):
                 await asyncio.sleep(0.05)
             return collected, await nb.waiting(self.member)
 
+    async def _drain_all(self) -> tuple[list[Envelope], int]:
+        collected: list[Envelope] = []
+        async with connect(self.cluster.settings) as nb:
+            wait_s = 50.0 if self.hub_restarted else 2.0
+            deadline = time.monotonic() + wait_s
+            while time.monotonic() < deadline:
+                batch = await nb.fetch(self.member, timeout=0.15)
+                collected.extend(batch)
+                seen_all = set(self.delivered_ids) | {e.id for e in collected} >= self.expected_ids
+                if seen_all and await nb.waiting(self.member) == 0:
+                    break
+                await asyncio.sleep(0.05)
+            return collected, await nb.waiting(self.member)
+
     def teardown(self) -> None:
         """Final drain within recovery deadline: every expected message delivered once."""
         try:
@@ -312,11 +334,18 @@ class RealBusConformance(RuleBasedStateMachine):
             assert remaining == 0, f"expected 0 remaining, got {remaining}"
         finally:
             bus_nats._LEASE_S = self._orig_lease  # pyright: ignore[reportPrivateUsage]
+            if self.hub_restarted and _cluster_ref:
+                _cluster_ref.pop().close()
 
 
-RealBusConformance.TestCase.settings = settings(
-    max_examples=12, stateful_step_count=10, derandomize=True, deadline=None
+settings.register_profile(
+    "ci", max_examples=4, stateful_step_count=5, derandomize=True, deadline=None
 )
+settings.register_profile(
+    "nightly", max_examples=20, stateful_step_count=12, derandomize=False, deadline=None
+)
+_MODEL_PROFILE = env.get_env("TAU_MODEL_PROFILE") or "ci"
+RealBusConformance.TestCase.settings = settings.get_profile(_MODEL_PROFILE)
 TestRealBusConformance = RealBusConformance.TestCase
 
 
