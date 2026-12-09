@@ -158,8 +158,14 @@ def test_bus_state_set_get_reconcile_and_cas_retry_via_fake_ports() -> None:
     assert bus.get("k1", port=port) is None
     assert bus.set_state(m1, "k1", '{"a":1}', port=port) is True
     assert bus.get("k1", port=port) == '{"a":1}'
-    # Unchanged patch returns False without writing.
+    assert len(port.session.published) == 1
+    env1, tid1 = port.session.published[0]
+    assert env1.topic == "state.k1"
+    assert env1.id == "state.k1.1"
+    assert tid1 == "state.k1.1"
+    # Unchanged patch returns False without writing or publishing.
     assert bus.set_state(m1, "k1", '{"a":1}', port=port) is False
+    assert len(port.session.published) == 1
 
     # Late subscriber to state.k1 receives current value immediately.
     bus.subscribe(m1, "state.k1", port=port)
