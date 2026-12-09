@@ -576,9 +576,16 @@ class _MutationPytestPlugin:
             if new_code is None:
                 self.unmutatable.append(f"{spec.module_name}:{spec.lineno} {spec.qualname}")
                 continue
-            mut_defaults, mut_kwdefaults = mutated_function_defaults(
-                source, spec, fn_obj.__defaults__, fn_obj.__kwdefaults__
+            ok_def, mut_defaults, mut_kwdefaults = mutated_function_defaults(
+                source,
+                spec,
+                fn_obj.__defaults__,
+                fn_obj.__kwdefaults__,
+                fn_globals=getattr(fn_obj, "__globals__", None),
             )
+            if not ok_def:
+                self.unmutatable.append(f"{spec.module_name}:{spec.lineno} {spec.qualname}")
+                continue
             out.append(
                 CompiledMutant(
                     spec=spec,
@@ -647,7 +654,12 @@ class _MutationPytestPlugin:
             cached_status = "cached_killed" if hit.status == "killed" else "cached_survived"
             return MutantResult(spec=compiled.spec, status=cached_status, killed_by=hit.killed_by)
 
-        active_items = [self.item_by_id[tid] for tid in active_ids if tid in self.item_by_id]
+        active_items = [
+            self.item_by_id[tid]
+            for tid in active_ids
+            if tid in self.item_by_id
+            and self.item_by_id[tid].get_closest_marker("no_mut_killer") is None
+        ]
         result = _evaluate_compiled_mutant(
             compiled,
             active_items,

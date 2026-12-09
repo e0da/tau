@@ -478,11 +478,18 @@ def _mutate_function_node(func_node: ast.AST, spec: MutantSpec) -> None:
             return
 
 
-def _eval_literal_or_keep(expr: ast.AST, fallback: object) -> object:
+def _eval_default_expr(expr: ast.AST, fn_globals: dict[str, object] | None) -> tuple[bool, object]:
     try:
-        return ast.literal_eval(expr)
+        return True, ast.literal_eval(expr)
     except ValueError:
-        return fallback
+        pass
+    if fn_globals is None:
+        return False, None
+    try:
+        expr_node = ast.fix_missing_locations(ast.Expression(expr))  # type: ignore[arg-type]
+        return True, eval(compile(expr_node, "<default>", "eval"), fn_globals)  # noqa: S307
+    except Exception:
+        return False, None
 
 
 def _find_func_node(
@@ -494,17 +501,37 @@ def _find_func_node(
     return None
 
 
+def _eval_pos_defaults(
+    func_node: ast.FunctionDef | ast.AsyncFunctionDef,
+    orig_defaults: tuple[object, ...] | None,
+    fn_globals: dict[str, object] | None,
+) -> tuple[bool, tuple[object, ...] | None]:
+    if orig_defaults is None or len(func_node.args.defaults) != len(orig_defaults):
+        return True, orig_defaults
+    vals: list[object] = []
+    for expr in func_node.args.defaults:
+        ok, val = _eval_default_expr(expr, fn_globals)
+        if not ok:
+            return False, orig_defaults
+        vals.append(val)
+    return True, tuple(vals)
+
+
 def _eval_kwdefaults(
     func_node: ast.FunctionDef | ast.AsyncFunctionDef,
     orig_kwdefaults: dict[str, object] | None,
-) -> dict[str, object] | None:
+    fn_globals: dict[str, object] | None,
+) -> tuple[bool, dict[str, object] | None]:
     if orig_kwdefaults is None:
-        return None
+        return True, None
     new_kwdefaults = dict(orig_kwdefaults)
     for arg, expr in zip(func_node.args.kwonlyargs, func_node.args.kw_defaults, strict=True):
         if expr is not None and arg.arg in new_kwdefaults:
-            new_kwdefaults[arg.arg] = _eval_literal_or_keep(expr, new_kwdefaults[arg.arg])
-    return new_kwdefaults
+            ok, val = _eval_default_expr(expr, fn_globals)
+            if not ok:
+                return False, orig_kwdefaults
+            new_kwdefaults[arg.arg] = val
+    return True, new_kwdefaults
 
 
 def mutated_function_defaults(
@@ -512,19 +539,20 @@ def mutated_function_defaults(
     spec: MutantSpec,
     orig_defaults: tuple[object, ...] | None,
     orig_kwdefaults: dict[str, object] | None,
-) -> tuple[tuple[object, ...] | None, dict[str, object] | None]:
-    """Return mutated (__defaults__, __kwdefaults__) for a spec, or the originals."""
+    fn_globals: dict[str, object] | None = None,
+) -> tuple[bool, tuple[object, ...] | None, dict[str, object] | None]:
+    """Return (ok, __defaults__, __kwdefaults__) for a spec; ok=False if default cannot eval."""
     func_node = _find_func_node(ast.parse(source, filename=spec.filename), spec.func_lineno)
     if func_node is None:
-        return orig_defaults, orig_kwdefaults
+        return True, orig_defaults, orig_kwdefaults
     _mutate_function_node(func_node, spec)
-    new_defaults = orig_defaults
-    if orig_defaults is not None and len(func_node.args.defaults) == len(orig_defaults):
-        new_defaults = tuple(
-            _eval_literal_or_keep(expr, orig)
-            for expr, orig in zip(func_node.args.defaults, orig_defaults, strict=True)
-        )
-    return new_defaults, _eval_kwdefaults(func_node, orig_kwdefaults)
+    ok_pos, new_defaults = _eval_pos_defaults(func_node, orig_defaults, fn_globals)
+    if not ok_pos:
+        return False, orig_defaults, orig_kwdefaults
+    ok_kw, new_kwdefaults = _eval_kwdefaults(func_node, orig_kwdefaults, fn_globals)
+    if not ok_kw:
+        return False, orig_defaults, orig_kwdefaults
+    return True, new_defaults, new_kwdefaults
 
 
 def compile_mutated_module(source: str, spec: MutantSpec) -> CodeType:

@@ -45,7 +45,9 @@ def test_channel_store_rejects_three_node_cycle_not_through_start() -> None:
 
 
 def test_chatgpt_render_image_kind_or_ext_and_duplicate_citation_url() -> None:
-    summary = ConversationSummary("c1", "T", 1735689600.0, 1735689600.0, False, "https://chatgpt.com/c/c1")
+    summary = ConversationSummary(
+        "c1", "T", 1735689600.0, 1735689600.0, False, "https://chatgpt.com/c/c1"
+    )
     ref_gen = ResourceRef("sediment://g1", "generated_image", "g1.bin")
     ref_up = ResourceRef("file-service://u1", "upload", "pic.png")
     conv = Conversation(
@@ -145,9 +147,14 @@ def test_mutated_function_defaults_non_literal_fallback_and_kwonly_without_defau
     specs = generate_mutant_specs(src, "m", "m.py", operators="core")
     fallback_specs = generate_mutant_specs("def g():\n    return 1\n", "m", "m.py")
     dummy_spec = specs[0] if specs else fallback_specs[0]
-    defs, kwdefs = mutated_function_defaults(src, dummy_spec, (sentinel,), {"y": sentinel})
+    ok, defs, kwdefs = mutated_function_defaults(
+        src, dummy_spec, (sentinel,), {"y": sentinel}, fn_globals={"SENTINEL": sentinel}
+    )
+    assert ok is True
     assert defs == (sentinel,)
     assert kwdefs == {"y": sentinel}
+    ok_missing, _, _ = mutated_function_defaults(src, dummy_spec, (sentinel,), {"y": sentinel})
+    assert ok_missing is False
 
 
 def test_release_title_boundary_next_version_and_rollups() -> None:

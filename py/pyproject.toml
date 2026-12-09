@@ -140,6 +140,7 @@ modules = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = ["no_mut_killer: skip test as a mutation killer (e.g. nested pytest/mutation runs)"]
 
 [dependency-groups]
 dev = [

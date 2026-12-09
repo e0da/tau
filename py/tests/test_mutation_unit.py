@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 from tau.domain.mutation import (
     ast_hash,
     extract_imported_modules,
@@ -72,6 +74,7 @@ def test_generate_mutant_specs_respects_core_vs_full_operators() -> None:
     assert "arithmetic" in core_classes
 
 
+@pytest.mark.no_mut_killer
 def test_mutant_runs_only_covering_tests(tmp_path: Path) -> None:
     """A mutant must execute only tests that covered its line, never unrelated tests."""
     import sys
@@ -191,7 +194,7 @@ def test_split_without_maxsplit_is_skipped() -> None:
     src = (
         "def f(s: str):\n"
         '    a = s.split(",")\n'
-        '    b = s.rsplit()\n'
+        "    b = s.rsplit()\n"
         '    c = s.split(",", 1)\n'
         '    d = s.rsplit(",", maxsplit=1)\n'
         "    return (a, b, c, d)\n"
@@ -201,6 +204,7 @@ def test_split_without_maxsplit_is_skipped() -> None:
     assert method_lines == [(4, "split->rsplit"), (5, "rsplit->split")]
 
 
+@pytest.mark.no_mut_killer
 def test_seeded_survivors_detected_for_new_operator_classes(tmp_path: Path) -> None:
     import sys
 
@@ -260,6 +264,7 @@ def test_multiline_if_spec_uses_test_lineno() -> None:
     assert cond_lines == {3}
 
 
+@pytest.mark.no_mut_killer
 def test_default_arg_spec_maps_to_first_exec_body_line(tmp_path: Path) -> None:
     import sys
 
@@ -333,10 +338,7 @@ def test_default_arg_on_multiline_if_and_docstring_only_function() -> None:
 
 def test_class_method_and_typing_attr_cast_specs() -> None:
     src = (
-        "import typing\n"
-        "class Box:\n"
-        "    def unwrap(self, x):\n"
-        "        return typing.cast(int, x)\n"
+        "import typing\nclass Box:\n    def unwrap(self, x):\n        return typing.cast(int, x)\n"
     )
     specs = generate_mutant_specs(src, "m", "m.py", operators="core")
     assert all(s.qualname == "Box.unwrap" for s in specs)
@@ -350,8 +352,8 @@ def test_compile_mutated_module_applies_bool_kwarg_and_method_mutations() -> Non
         "def _f(a, k=0):\n"
         "    return (a, k)\n\n"
         "def run(x):\n"
-        '    flag = True\n'
-        '    res = _f(x, k=1)\n'
+        "    flag = True\n"
+        "    res = _f(x, k=1)\n"
         '    return (flag, res, "a_b_c".rpartition("_")[0])\n'
     )
     specs = generate_mutant_specs(src, "m", "m.py", operators="full")
@@ -370,6 +372,7 @@ def test_compile_mutated_module_applies_bool_kwarg_and_method_mutations() -> Non
     assert results["str->string_mutated"] != (True, (5, 1), "a_b")
 
 
+@pytest.mark.no_mut_killer
 def test_static_import_pruning_skips_unrelated_and_keeps_dynamic_and_conftest(
     tmp_path: Path,
 ) -> None:
@@ -409,3 +412,36 @@ def test_static_import_pruning_skips_unrelated_and_keeps_dynamic_and_conftest(
 
     assert not marker.exists()
     assert report.killed == report.total and report.total >= 2
+
+
+@pytest.mark.no_mut_killer
+def test_nonliteral_default_arg_is_evaled_and_killed(tmp_path: Path) -> None:
+    import sys
+
+    from tau.app.mutation import run_mutation_suite
+    from tau.contracts.mutation import MutationOptions
+
+    (tmp_path / "subject_nonlit.py").write_text(
+        'def get_a(d=dict(a=1)) -> int:\n    return d["a"]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "test_subject_nonlit.py").write_text(
+        "from subject_nonlit import get_a\n\ndef test_get_a() -> None:\n    assert get_a() == 1\n",
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        report = run_mutation_suite(
+            test_path=tmp_path / "test_subject_nonlit.py",
+            target_dir=tmp_path,
+            module_prefix="subject_nonlit",
+            options=MutationOptions(repo_root=tmp_path, operators="core"),
+        )
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("subject_nonlit", None)
+        sys.modules.pop("test_subject_nonlit", None)
+
+    assert report.no_coverage == 0
+    assert report.survived == 0
+    assert report.killed >= 1
