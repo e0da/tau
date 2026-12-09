@@ -76,25 +76,28 @@ class Envelope:
     sent_at: datetime
     hops: int
     body: str
+    revision: int | None = None
 
     def encode(self) -> bytes:
-        return json.dumps(
-            {
-                "v": ENVELOPE_VERSION,
-                "id": self.id,
-                "topic": self.topic,
-                "publisher": self.publisher,
-                "sent_at": self.sent_at.isoformat(),
-                "hops": self.hops,
-                "body": self.body,
-            }
-        ).encode()
+        payload: dict[str, object] = {
+            "v": ENVELOPE_VERSION,
+            "id": self.id,
+            "topic": self.topic,
+            "publisher": self.publisher,
+            "sent_at": self.sent_at.isoformat(),
+            "hops": self.hops,
+            "body": self.body,
+        }
+        if self.revision is not None:
+            payload["revision"] = self.revision
+        return json.dumps(payload).encode()
 
     @classmethod
     def decode(cls, raw: bytes) -> Envelope:
         data = json.loads(raw)
         if data.get("v") != ENVELOPE_VERSION:
             raise ValueError(f"unsupported envelope version: {data.get('v')!r}")
+        raw_rev = data.get("revision")
         return cls(
             id=str(data["id"]),
             topic=str(data["topic"]),
@@ -102,7 +105,13 @@ class Envelope:
             sent_at=datetime.fromisoformat(str(data["sent_at"])),
             hops=int(data["hops"]),
             body=str(data["body"]),
+            revision=int(raw_rev) if raw_rev is not None else None,
         )
+
+
+def state_event_id(key: str, revision: int) -> str:
+    """Deterministic idempotent event id derived from the KV key and revision."""
+    return f"state.{key}.{revision}"
 
 
 def take_once(seen: frozenset[str], message_id: str) -> tuple[bool, frozenset[str]]:
