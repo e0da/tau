@@ -619,3 +619,60 @@ def test_reclaim_sourced_leaf_never_purges_concurrent_publish() -> None:
     finally:
         cluster.close()
     assert remaining_on_leaf >= 1
+
+
+def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
+    """3x40 publish+drain cycles against max_msgs=50 deliver all 120; 30 offline publishes fit."""
+    cluster = _LocalNatsCluster()
+    cfg = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=1024 * 1024,
+        max_msgs=50,
+    )
+    member = str(TypeID("member"))
+    topic = "ret.cycles"
+
+    async def run_cycles() -> list[str]:
+        got: list[str] = []
+        async with connect(cfg) as nb:
+            await nb.subscribe(member, topic)
+            for cycle in range(3):
+                for i in range(40):
+                    await nb.publish(
+                        Envelope(
+                            new_message_id(),
+                            topic,
+                            member,
+                            datetime.now(tz=UTC),
+                            0,
+                            f"c{cycle}-{i}",
+                        )
+                    )
+                target = (cycle + 1) * 40
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and len(got) < target:
+                    got.extend(e.body for e in await nb.fetch(member, timeout=0.15))
+        return got
+
+    async def run_offline_thirty() -> int:
+        async with connect(cfg) as nb:
+            for i in range(30):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"off-{i}")
+                )
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            delivered = asyncio.run(run_cycles())
+            cluster.stop_hub()
+            offline_count = asyncio.run(run_offline_thirty())
+    finally:
+        cluster.close()
+    assert len(delivered) == 120
+    assert len(set(delivered)) == 120
+    assert offline_count == 30
