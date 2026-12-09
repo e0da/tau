@@ -413,16 +413,29 @@ class _MutationPytestPlugin:
         sys.monitoring.use_tool_id(self._tool_id, "tau_mut_cov")
         target_dir = self.target_dir
         closure_root = self.closure_root
+        path_cache: dict[str, tuple[str, bool, bool]] = {}
 
         def on_line(code: CodeType, line_number: int) -> None:
             tid = self._current_test
             if tid is None:
                 return
             fn = code.co_filename
-            if fn.startswith(closure_root):
-                resolved = str(Path(fn).resolve())
+            entry = path_cache.get(fn)
+            if entry is None:
+                if fn.startswith("<"):
+                    entry = ("", False, False)
+                else:
+                    resolved = str(Path(fn).resolve())
+                    entry = (
+                        resolved,
+                        resolved.startswith(closure_root),
+                        resolved.startswith(target_dir),
+                    )
+                path_cache[fn] = entry
+            resolved, in_closure, in_target = entry
+            if in_closure:
                 self.test_executed_files[tid].add(resolved)
-                if resolved.startswith(target_dir):
+                if in_target:
                     self.line_to_tests[(resolved, line_number)].add(tid)
 
         sys.monitoring.register_callback(self._tool_id, sys.monitoring.events.LINE, on_line)
