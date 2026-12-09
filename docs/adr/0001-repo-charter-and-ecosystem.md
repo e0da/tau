@@ -12,7 +12,7 @@ applies_to: repo
 
 ## Decision
 
-`e0da/tau` is the public personal monorepo for software, utilities, services, games, 2D/3D, and ML projects. It is the **base layer**: overlays and plugins, public or private, may plug into it. Their shape is not settled yet.
+`e0da/tau` is the public personal monorepo for software, utilities, services, games, 2D/3D, and ML projects. It is the **base layer**: overlays, public or private, may plug into it. How an overlay plugs in is not settled yet; the rules below hold whatever that shape becomes.
 
 tau uses these public repositories, which sit beneath or beside it:
 
@@ -25,7 +25,7 @@ tau uses these public repositories, which sit beneath or beside it:
 
 1. **One-way visibility:** An overlay knows the layer beneath it; tau never references any overlay's names, internals or secrets. That keeps any overlay free to plug in or be removed without a change to tau.
 2. **Extend and override:** An overlay may extend tau's behavior and may override it. Override is a first-class case, not a workaround: for example, an overlay may require a different stacking tool than tau's default. tau's defaults stay overridable from above without tau knowing who overrides them.
-3. **Deny-lists come from above:** tau's leak checks forbid any overlay's names, internals or secrets, but tau can't know those names. An overlay may supply its own deny-list to tau's checks.
+3. **Deny-lists come from above:** tau's leak checks forbid any overlay's names, internals or secrets, but tau can't know those names. An overlay may supply its own deny-list to tau's checks. No hook for that exists yet (planned); until it does, the overlay runs its deny-list in its own checks.
 4. **Upfront classification:** Before starting any package or feature, confirm code/data visibility (public vs. private, personal vs. work-specific), check for reusable existing `tau` modules, and evaluate **Ideal → Correct → Adequate → Balanced** before weighing implementation cost.
 5. **Homebrew distribution:** Each distributable artifact emits a distinct Homebrew formula; composable **bundles** (meta-formulas) install curated sets for a seat or role.
 

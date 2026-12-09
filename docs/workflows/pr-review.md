@@ -20,7 +20,7 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
 2. **Deterministic Gates First:** Do not spend review attention on formatting, imports, types, or secrets. Those belong in `lefthook` and CI.
 3. **Two-Axis Review:**
    - **Axis 1 — Spec & Intent Alignment:** Does the diff deliver the stated outcome without unsolicited scope expansion? Are stack layers properly scoped (≤200–300 lines of logic, refactoring separated from features)?
-   - **Axis 2 — Standards & Deep Correctness:** Verify hexagonal boundaries, audit the **Defense Receipt** (cut any unrequested catch, guard, default, optional, or fallback), check deep-module cohesion, verify Red→Green evidence, and check the public-repo boundary (`tau` must never contain any overlay's names, internals or secrets; an overlay may supply its own deny-list to tau's checks, since tau can't know those names).
+   - **Axis 2 — Standards & Deep Correctness:** Verify hexagonal boundaries, audit the **Defense Receipt** (cut any unrequested catch, guard, default, optional, or fallback), check deep-module cohesion, verify Red→Green evidence, and check the public-repo boundary (`tau` must never contain any overlay's names, internals or secrets; an overlay may supply its own deny-list, since tau can't know those names; the hook is planned, ADR-0001 rule 3).
 4. **High-Precision Findings Only:**
    - Every finding cites `path:line`, names the concrete failure mode or violated invariant, and is ranked strictly as **Blocker** (must fix before merge) or **Note** (informational).
    - Drop style nitpicks and speculative refactors—low-precision noise degrades trust.
