@@ -6,7 +6,7 @@ from typing import Literal
 
 MutantStatus = Literal["killed", "survived", "no_coverage", "cached_killed", "cached_survived"]
 
-OPERATOR_VERSION = "v1-semantic-core"
+OPERATOR_VERSION = "v2-high-signal"
 
 
 @dataclass(frozen=True)

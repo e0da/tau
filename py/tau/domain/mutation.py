@@ -36,6 +36,19 @@ BOOLOP_SWAPS: dict[type[ast.boolop], tuple[str, type[ast.boolop]]] = {
     ast.Or: ("And", ast.And),
 }
 
+METHOD_SWAPS: dict[str, str] = {
+    "find": "rfind",
+    "rfind": "find",
+    "partition": "rpartition",
+    "rpartition": "partition",
+    "split": "rsplit",
+    "rsplit": "split",
+    "lstrip": "rstrip",
+    "rstrip": "lstrip",
+    "index": "rindex",
+    "rindex": "index",
+}
+
 OP_FACTORY: dict[str, type[ast.AST]] = {
     "Add": ast.Add,
     "Sub": ast.Sub,
@@ -151,6 +164,30 @@ def _iter_function_nodes(tree: ast.AST) -> list[tuple[str, ast.FunctionDef | ast
     return found
 
 
+def _is_cast_call(node: ast.Call) -> bool:
+    if isinstance(node.func, ast.Name):
+        return node.func.id == "cast"
+    if isinstance(node.func, ast.Attribute):
+        return node.func.attr == "cast"
+    return False
+
+
+def _call_mutations(node: ast.Call) -> list[tuple[str, str, str, str]]:
+    result: list[tuple[str, str, str, str]] = []
+    skip_first = _is_cast_call(node)
+    for idx, arg in enumerate(node.args):
+        if idx == 0 and skip_first:
+            continue
+        if isinstance(arg, ast.Starred) or (isinstance(arg, ast.Constant) and arg.value is None):
+            continue
+        result.append(("arg_none", f"pos:{idx}", f"arg[{idx}]->None", "argument"))
+    for kw in node.keywords:
+        if kw.arg is None or (isinstance(kw.value, ast.Constant) and kw.value.value is None):
+            continue
+        result.append(("arg_none", f"kw:{kw.arg}", f"{kw.arg}->None", "argument"))
+    return result
+
+
 def _node_mutations(
     node: ast.AST,
     is_docstring: bool = False,
@@ -170,6 +207,18 @@ def _node_mutations(
         result = [("boolop", target_name, f"{type(node.op).__name__}->{target_name}", "boolean")]
     elif isinstance(node, ast.Constant):
         result = _constant_mutations(node, is_docstring=is_docstring)
+    elif isinstance(node, ast.Call):
+        result = _call_mutations(node)
+    elif isinstance(node, (ast.If, ast.IfExp)) and not (
+        isinstance(node.test, ast.Constant) and isinstance(node.test.value, bool)
+    ):
+        result = [
+            ("cond_const", "True", "cond->True", "condition"),
+            ("cond_const", "False", "cond->False", "condition"),
+        ]
+    elif isinstance(node, ast.Attribute) and node.attr in METHOD_SWAPS:
+        target = METHOD_SWAPS[node.attr]
+        result = [("method_swap", target, f"{node.attr}->{target}", "method")]
     return result
 
 
@@ -203,7 +252,9 @@ def _docstring_node_ids(root: ast.AST) -> set[int]:
     return ids
 
 
-CORE_OPERATOR_CLASSES = frozenset({"arithmetic", "comparison", "boolean", "constant"})
+CORE_OPERATOR_CLASSES = frozenset(
+    {"arithmetic", "comparison", "boolean", "constant", "argument", "condition", "method"}
+)
 
 
 def _specs_for_function(
@@ -263,6 +314,26 @@ def generate_mutant_specs(
     return specs
 
 
+def _apply_arg_none(node: ast.Call, op_target: str) -> None:
+    if op_target.startswith("pos:"):
+        node.args[int(op_target[4:])] = ast.Constant(value=None)
+    elif op_target.startswith("kw:"):
+        kw_name = op_target[3:]
+        for kw in node.keywords:
+            if kw.arg == kw_name:
+                kw.value = ast.Constant(value=None)
+                return
+
+
+def _apply_constant_mutation(node: ast.Constant, op_kind: str, op_target: str) -> None:
+    if op_kind == "bool_const":
+        node.value = op_target == "True"
+    elif op_kind == "int_const":
+        node.value = int(op_target)
+    elif op_kind == "str_const":
+        node.value = op_target
+
+
 def _apply_mutation(node: ast.AST, op_kind: str, op_target: str) -> None:
     if op_kind == "binop" and isinstance(node, ast.BinOp):
         node.op = OP_FACTORY[op_target]()  # type: ignore[assignment]
@@ -270,12 +341,14 @@ def _apply_mutation(node: ast.AST, op_kind: str, op_target: str) -> None:
         node.ops[0] = OP_FACTORY[op_target]()  # type: ignore[assignment]
     elif op_kind == "boolop" and isinstance(node, ast.BoolOp):
         node.op = OP_FACTORY[op_target]()  # type: ignore[assignment]
-    elif op_kind == "bool_const" and isinstance(node, ast.Constant):
-        node.value = op_target == "True"
-    elif op_kind == "int_const" and isinstance(node, ast.Constant):
-        node.value = int(op_target)
-    elif op_kind == "str_const" and isinstance(node, ast.Constant):
-        node.value = op_target
+    elif isinstance(node, ast.Constant):
+        _apply_constant_mutation(node, op_kind, op_target)
+    elif op_kind == "arg_none" and isinstance(node, ast.Call):
+        _apply_arg_none(node, op_target)
+    elif op_kind == "cond_const" and isinstance(node, (ast.If, ast.IfExp)):
+        node.test = ast.Constant(value=(op_target == "True"))
+    elif op_kind == "method_swap" and isinstance(node, ast.Attribute):
+        node.attr = op_target
 
 
 def _mutate_function_node(func_node: ast.AST, spec: MutantSpec) -> None:
