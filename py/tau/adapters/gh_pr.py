@@ -52,7 +52,7 @@ class SubprocessGh:
     """Default GhPort backed by the `gh` CLI."""
 
     def view_pr(self, pr_number: int) -> PRPayload:
-        fields = "title,body,headRefOid,mergeable,isDraft,author,comments,reviews"
+        fields = "title,body,headRefOid,mergeable,isDraft,author,comments,reviews,statusCheckRollup"
         result = subprocess.run(
             ["gh", "pr", "view", str(pr_number), "--json", fields],
             text=True,
@@ -107,21 +107,6 @@ class SubprocessGh:
         return count_unresolved_threads(fetch_page)
 
     def open_code_scanning_alerts(self, pr_number: int) -> int:
-        analyses = subprocess.run(
-            [
-                "gh",
-                "api",
-                f"repos/{{owner}}/{{repo}}/code-scanning/analyses?ref=refs/pull/{pr_number}/merge",
-                "--jq",
-                "length",
-            ],
-            text=True,
-            capture_output=True,
-            env=_gh_env(),
-            check=False,
-        )
-        if analyses.returncode != 0 or int(analyses.stdout.strip() or "0") == 0:
-            raise RuntimeError("code scanning hasn't analysed this head yet")
         res = subprocess.run(
             [
                 "gh",

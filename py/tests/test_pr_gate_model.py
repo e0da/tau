@@ -51,6 +51,11 @@ class FakeGh:
 
     def view_pr(self, pr_number: int) -> dict[str, object]:
         pr = self.prs[pr_number]
+        codeql = (
+            {"name": "CodeQL", "status": "COMPLETED", "conclusion": "SUCCESS"}
+            if pr.checks_green
+            else {"name": "CodeQL", "status": "IN_PROGRESS", "conclusion": ""}
+        )
         return {
             "title": pr.title,
             "body": pr.body,
@@ -59,6 +64,7 @@ class FakeGh:
             "isDraft": pr.is_draft,
             "comments": list(pr.comments),
             "reviews": [],
+            "statusCheckRollup": [codeql],
         }
 
     def checks_green(self, pr_number: int) -> bool:

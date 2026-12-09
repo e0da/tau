@@ -22,6 +22,10 @@ def _passing(title: str = "docs(repo): x") -> dict[str, object]:
             "## Verification & Red-Green Receipt\n- green\nAuthor: claude"
         ),
         "headRefOid": SHA,
+        "statusCheckRollup": [
+            {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": "CodeQL", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ],
         "comments": [{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt()}],
     }
 
@@ -74,6 +78,36 @@ def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fai
         },
     ]
     assert evaluate_pr_merge_payload(payload) == []
+
+
+def test_evaluate_pr_merge_payload_requires_completed_codeql_on_current_head() -> None:
+    pending = _passing()
+    pending["statusCheckRollup"] = [
+        {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"name": "CodeQL", "status": "IN_PROGRESS", "conclusion": ""},
+    ]
+    assert any("CodeQL" in e for e in evaluate_pr_merge_payload(pending))
+
+    missing = _passing()
+    missing["statusCheckRollup"] = [
+        {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    ]
+    assert any("CodeQL" in e for e in evaluate_pr_merge_payload(missing))
+
+    # Old head succeeded, new head has CodeQL still pending: must refuse new head.
+    new_sha = "b" * 40
+    old_head_green = _passing()
+    assert evaluate_pr_merge_payload(old_head_green) == []
+    new_head_pending = _passing()
+    new_head_pending["headRefOid"] = new_sha
+    new_head_pending["comments"] = [
+        {"createdAt": "2026-12-08T02:00:00Z", "body": _receipt(sha=new_sha)}
+    ]
+    new_head_pending["statusCheckRollup"] = [
+        {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"name": "CodeQL", "status": "QUEUED", "conclusion": ""},
+    ]
+    assert any("CodeQL" in e for e in evaluate_pr_merge_payload(new_head_pending))
 
 
 def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_receipt() -> None:

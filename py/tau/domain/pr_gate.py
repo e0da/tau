@@ -106,8 +106,28 @@ def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
     return _check_latest_receipt(fresh[-1], payload)
 
 
+def _check_codeql(payload: dict[str, object]) -> str | None:
+    raw = payload.get("statusCheckRollup")
+    if not isinstance(raw, list):
+        return "CodeQL hasn't finished on this head."
+    codeql = [
+        cast(dict[str, object], item)
+        for item in cast(list[object], raw)
+        if isinstance(item, dict)
+        and "codeql" in str(cast(dict[str, object], item).get("name") or "").lower()
+    ]
+    if not codeql:
+        return "CodeQL hasn't finished on this head."
+    for check in codeql:
+        status = str(check.get("status") or "").upper()
+        conclusion = str(check.get("conclusion") or "").upper()
+        if status != "COMPLETED" or conclusion != "SUCCESS":
+            return "CodeQL hasn't finished on this head."
+    return None
+
+
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
-    """Verify PR title, mergeability, body, full headRefOid, and a PASS receipt.
+    """Verify PR title, mergeability, body, full headRefOid, CodeQL, and a PASS receipt.
 
     Reviewer independence is enforced by signed receipts (PR 91).
     """
@@ -116,6 +136,9 @@ def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
     if not head_sha:
         errors.append("PR payload is missing headRefOid; cannot verify review freshness.")
         return errors
+    codeql_err = _check_codeql(payload)
+    if codeql_err is not None:
+        errors.append(codeql_err)
     receipt_err = _check_receipts(payload, head_sha)
     if receipt_err is not None:
         errors.append(receipt_err)
