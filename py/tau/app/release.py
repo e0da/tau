@@ -44,8 +44,7 @@ def formula(
     repo: str = "e0da/tau",
 ) -> str:
     """Render a Homebrew Python formula from uv.lock and an sdist archive."""
-    raw_sdist = Path(sdist)
-    sdist_path = raw_sdist if raw_sdist.is_absolute() else root / raw_sdist
+    sdist_path = root / Path(sdist)
     sdist_sha = hashlib.sha256(sdist_path.read_bytes()).hexdigest()
     lock_data = cast(
         dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
