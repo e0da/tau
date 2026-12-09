@@ -342,3 +342,52 @@ def test_model4_round11_remote_sha_and_head_eq_base(tmp_path: Path) -> None:
     )
     assert allowed is True
     assert verdict is not None and verdict.status == "passed"
+
+
+def test_model4_round11_changed_function_only_and_names_untested(tmp_path: Path) -> None:
+    """Adding an untested function to a file with old survivors fails naming ONLY the new fn."""
+    import sys
+
+    from tau.adapters.gate_lock import resolve_diff_base
+    from tau.app.mutation import run_mutation_suite
+    from tau.contracts.mutation import MutationOptions
+
+    repo = _init_repo(tmp_path)
+    (repo / "calc_mod.py").write_text(
+        "def old_survivor(a: int, b: int) -> int:\n    return a - b\n", encoding="utf-8"
+    )
+    (repo / "test_calc_mod.py").write_text(
+        "from calc_mod import old_survivor\n\ndef test_old() -> None:\n    old_survivor(5, 2)\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "base with old survivor"], check=True)
+
+    subprocess.run(["git", "-C", str(repo), "checkout", "-b", "feat/add-untested"], check=True)
+    (repo / "calc_mod.py").write_text(
+        "def old_survivor(a: int, b: int) -> int:\n    return a - b\n\n"
+        "def zz_untested_add(a: int, b: int) -> int:\n    return a + b\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "add zz_untested_add"], check=True)
+
+    diff_base = resolve_diff_base(repo)
+    assert diff_base is not None
+    sys.path.insert(0, str(repo))
+    try:
+        report = run_mutation_suite(
+            test_path=repo / "test_calc_mod.py",
+            target_dir=repo,
+            module_prefix="calc_mod",
+            options=MutationOptions(diff_base=diff_base, repo_root=repo),
+        )
+    finally:
+        sys.path.remove(str(repo))
+        sys.modules.pop("calc_mod", None)
+        sys.modules.pop("test_calc_mod", None)
+
+    assert report.no_coverage >= 1
+    assert report.uncovered
+    assert all(u.spec.qualname == "zz_untested_add" for u in report.uncovered)
+    assert all(s.spec.qualname != "old_survivor" for s in report.survivors)

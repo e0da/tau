@@ -314,6 +314,7 @@ def summarize_results(
     no_cov = sum(1 for r in results if r.status == "no_coverage")
     cached = sum(1 for r in results if r.status in ("cached_killed", "cached_survived"))
     survivors = tuple(r for r in results if r.status in ("survived", "cached_survived"))
+    uncovered = tuple(r for r in results if r.status == "no_coverage")
     eval_ms = sorted(r.duration_ms for r in results if r.tests_run > 0)
     return MutationReport(
         total=len(results),
@@ -323,6 +324,7 @@ def summarize_results(
         cached=cached,
         duration_ms=round(duration_ms, 2),
         survivors=survivors,
+        uncovered=uncovered,
         unmutatable=unmutatable,
         p50_ms=_percentile(eval_ms, 50.0),
         p95_ms=_percentile(eval_ms, 95.0),
