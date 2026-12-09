@@ -31,7 +31,7 @@ def _git(repo: Path, *args: str) -> str:
 def _init_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
-    _git(repo, "init")
+    _git(repo, "init", "-b", "main")
     _git(repo, "config", "user.email", "test@example.com")
     _git(repo, "config", "user.name", "Test")
     (repo / "app.py").write_text("VALUE = 'committed_v1'\n", encoding="utf-8")
