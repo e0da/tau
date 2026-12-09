@@ -11,12 +11,16 @@ import time
 from pathlib import Path
 from typing import cast
 
+from tau.adapters.cdp import BrowserSession, CdpClient, resolve_page_ws_url
 from tau.contracts.chatgpt import (
     AuthRequiredError,
+    BundleStore,
     ConversationSummary,
+    ExportResult,
     PageEvaluator,
     ResourceRecord,
     ResourceRef,
+    SessionConfig,
 )
 from tau.domain.chatgpt import conversation_url, sha256_bytes
 
@@ -251,3 +255,70 @@ def download_resources(
             )
         )
     return tuple(records)
+
+
+class CdpChatGptClient:
+    """Default `ChatGptClient` backed by Chrome DevTools Protocol."""
+
+    def login(self, session: SessionConfig) -> bool:
+        with (
+            BrowserSession(
+                cdp_url=session.cdp_url,
+                chrome_path=session.chrome_path,
+                profile_dir=session.profile_dir,
+            ) as browser,
+            CdpClient(resolve_page_ws_url(browser.cdp_url)) as cdp,
+        ):
+            ensure_authenticated(cdp, interactive=session.interactive)
+        return True
+
+    def list_conversations(
+        self, session: SessionConfig, *, archived: bool = False, limit: int = 50
+    ) -> list[ConversationSummary]:
+        with (
+            BrowserSession(
+                cdp_url=session.cdp_url,
+                chrome_path=session.chrome_path,
+                profile_dir=session.profile_dir,
+            ) as browser,
+            CdpClient(resolve_page_ws_url(browser.cdp_url)) as cdp,
+        ):
+            token = ensure_authenticated(cdp, interactive=session.interactive)
+            items = list_conversations(cdp, token, archived=False, limit=limit)
+            if archived:
+                items.extend(list_conversations(cdp, token, archived=True, limit=limit))
+            return items
+
+    def export_conversations(
+        self,
+        session: SessionConfig,
+        conversation_ids: tuple[str, ...],
+        out_dir: Path,
+        store: BundleStore,
+        *,
+        force: bool = False,
+    ) -> tuple[ExportResult, ...]:
+        results: list[ExportResult] = []
+        with (
+            BrowserSession(
+                cdp_url=session.cdp_url,
+                chrome_path=session.chrome_path,
+                profile_dir=session.profile_dir,
+            ) as browser,
+            CdpClient(resolve_page_ws_url(browser.cdp_url)) as cdp,
+        ):
+            token = ensure_authenticated(cdp, interactive=session.interactive)
+            for cid in conversation_ids:
+                payload = fetch_conversation_raw(cdp, token, cid)
+
+                def _fetch_res(
+                    refs: tuple[ResourceRef, ...],
+                    res_dir: Path,
+                    _cid: str = cid,
+                ) -> tuple[ResourceRecord, ...]:
+                    return download_resources(cdp, token, _cid, refs, res_dir)
+
+                results.append(
+                    store.write_bundle(payload, out_dir, force=force, resource_fetcher=_fetch_res)
+                )
+        return tuple(results)

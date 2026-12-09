@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -18,6 +19,7 @@ from tau.adapters.chatgpt_cdp import (
 )
 from tau.adapters.env import scope as env_scope
 from tau.app.chatgpt import conversation
+from tau.compose import bundle_store
 from tau.contracts.chatgpt import AuthRequiredError, ResourceRef
 from tau.entrypoints.chatgpt_export import EXIT_OK, main
 
@@ -93,7 +95,9 @@ def test_offline_bundle_cli_json_and_prebrowser_validation(
     assert main(["export"]) == 1
     assert main(["export", "https://chatgpt.com/share/abc12345"]) == 1
 
-    app_result = conversation.bundle(capture_file, out_dir=out_dir, force=True)
+    app_result = conversation.bundle(
+        capture_file, store=bundle_store(), out_dir=out_dir, force=True
+    )
     assert app_result.manifest.schema_version == "1.0.0"
     assert app_result.bundle_path.is_dir()
 
@@ -136,3 +140,169 @@ def test_chatgpt_cdp_auth_list_fetch_and_download(tmp_path: Path) -> None:
     assert records[0].status == "retrieved"
     assert records[1].status == "unavailable"
     assert records[2].reason == "metadata HTTP 404"
+
+
+def test_fs_bundle_store_adapter(tmp_path: Path) -> None:
+    from tau.adapters.chatgpt_bundle import FsBundleStore
+
+    store = FsBundleStore()
+    assert isinstance(store.default_output_dir(), Path)
+
+    res = store.write_bundle(_minimal_payload(), tmp_path / "out", force=False)
+    assert res.bundle_path.exists()
+    assert res.manifest.conversation.title == "Test Export"
+    with pytest.raises(FileExistsError):
+        store.write_bundle(_minimal_payload(), tmp_path / "out", force=False)
+    res_forced = store.write_bundle(_minimal_payload(), tmp_path / "out", force=True)
+    assert res_forced.bundle_path.exists()
+
+    cap = tmp_path / "capture.json"
+    cap.write_text(json.dumps(_minimal_payload()), encoding="utf-8")
+    res2 = store.bundle_from_capture(cap, tmp_path / "out2", force=True)
+    assert res2.bundle_path.exists()
+    assert res2.manifest.conversation.id == "11112222-3333-4444-5555-666677778888"
+
+
+class _SpyBundleStore:
+    def __init__(self, tmp_path: Path) -> None:
+        from tau.adapters.chatgpt_bundle import FsBundleStore
+
+        self._real = FsBundleStore()
+        self._tmp = tmp_path
+        self.forces: list[bool] = []
+        self.fetcher_counts: list[int] = []
+
+    def default_output_dir(self) -> Path:
+        return self._real.default_output_dir()
+
+    def write_bundle(
+        self,
+        payload: dict[str, object],
+        out_dir: Path,
+        *,
+        force: bool = False,
+        resource_fetcher: object = None,
+    ) -> object:
+        self.forces.append(force)
+        if callable(resource_fetcher):
+            recs = resource_fetcher(
+                (ResourceRef("sandbox:/mnt/a.csv", "sandbox_file", filename="a.csv"),),
+                self._tmp / "res",
+            )
+            self.fetcher_counts.append(len(recs))  # type: ignore[arg-type]
+        return self._real.write_bundle(
+            payload,
+            out_dir,
+            force=force,
+            resource_fetcher=resource_fetcher,  # type: ignore[arg-type]
+        )
+
+    def bundle_from_capture(
+        self, capture_json: Path, out_dir: Path, *, force: bool = False
+    ) -> object:
+        return self._real.bundle_from_capture(capture_json, out_dir, force=force)
+
+
+class _FakeBrowser:
+    cdp_url = "http://127.0.0.1:9222"
+    seen_profiles: ClassVar[list[object]] = []
+
+    def __init__(self, **kw: object) -> None:
+        _FakeBrowser.seen_profiles.append(kw.get("profile_dir"))
+
+    def __enter__(self) -> _FakeBrowser:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        pass
+
+
+class _FakeCdp(_FakeEvaluator):
+    queued: ClassVar[list[list[object]]] = []
+
+    def __init__(self, _ws_url: str) -> None:
+        super().__init__(_FakeCdp.queued.pop(0))
+
+    def __enter__(self) -> _FakeCdp:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        pass
+
+
+def test_cdp_chatgpt_client_adapter(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from tau.adapters import chatgpt_cdp
+    from tau.adapters.chatgpt_cdp import CdpChatGptClient
+    from tau.contracts.chatgpt import SessionConfig
+
+    _FakeBrowser.seen_profiles = []
+
+    list_calls: list[tuple[bool, int]] = []
+    orig_list = chatgpt_cdp.list_conversations
+
+    def _spy_list(
+        cdp: object, token: str, *, archived: bool = False, limit: int = 50
+    ) -> list[object]:
+        list_calls.append((archived, limit))
+        return orig_list(cdp, token, archived=archived, limit=limit)  # type: ignore[arg-type,return-value]
+
+    fetched_cids: list[str] = []
+    orig_fetch = chatgpt_cdp.fetch_conversation_raw
+
+    def _spy_fetch(cdp: object, token: str, cid: str) -> dict[str, object]:
+        fetched_cids.append(cid)
+        return orig_fetch(cdp, token, cid)  # type: ignore[arg-type]
+
+    p1 = _minimal_payload()
+    p2 = {**_minimal_payload(), "id": "22222222-3333-4444-5555-666677778888", "title": "Second"}
+    _FakeCdp.queued = [
+        [{"accessToken": "tok"}],
+        [
+            {"accessToken": "tok"},
+            {
+                "status": 200,
+                "text": json.dumps({"items": [{"id": "c1", "title": "A"}], "total": 1}),
+            },
+            {
+                "status": 200,
+                "text": json.dumps({"items": [{"id": "c2", "title": "B"}], "total": 1}),
+            },
+        ],
+        [
+            {"accessToken": "tok"},
+            {"status": 200, "text": json.dumps(p1)},
+            {"status": 200, "text": json.dumps(p2)},
+        ],
+    ]
+
+    def _resolve(url: str) -> str:
+        return f"ws://{url}"
+
+    monkeypatch.setattr(chatgpt_cdp, "BrowserSession", _FakeBrowser)
+    monkeypatch.setattr(chatgpt_cdp, "resolve_page_ws_url", _resolve)
+    monkeypatch.setattr(chatgpt_cdp, "CdpClient", _FakeCdp)
+    monkeypatch.setattr(chatgpt_cdp, "list_conversations", _spy_list)
+    monkeypatch.setattr(chatgpt_cdp, "fetch_conversation_raw", _spy_fetch)
+
+    prof = tmp_path / "prof"
+    spy_store = _SpyBundleStore(tmp_path)
+    client = CdpChatGptClient()
+    session = SessionConfig(interactive=False, profile_dir=prof)
+    assert client.login(session) is True
+    listed = client.list_conversations(session, archived=True, limit=10)
+    assert [c.id for c in listed] == ["c1", "c2"]
+    assert list_calls == [(False, 10), (True, 10)]
+
+    cids = ("11112222-3333-4444-5555-666677778888", "22222222-3333-4444-5555-666677778888")
+    exported = client.export_conversations(
+        session,
+        cids,
+        tmp_path / "exp",
+        spy_store,  # pyright: ignore[reportArgumentType]
+        force=True,
+    )
+    assert len(exported) == 2
+    assert fetched_cids == list(cids)
+    assert spy_store.forces == [True, True]
+    assert spy_store.fetcher_counts == [1, 1]
+    assert _FakeBrowser.seen_profiles == [prof, prof, prof]

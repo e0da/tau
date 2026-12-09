@@ -8,11 +8,12 @@ import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from tau import __version__
+from tau.adapters.cdp import default_output_dir
 from tau.adapters.chatgpt_parse import parse_conversation_json
-from tau.contracts.chatgpt import Manifest, ResourceRecord, ResourceRef
+from tau.contracts.chatgpt import ExportResult, Manifest, ResourceRecord, ResourceRef
 from tau.domain.chatgpt import (
     build_manifest,
     bundle_dir_name,
@@ -110,3 +111,30 @@ def bundle_from_capture_file(
     if not isinstance(raw, dict):
         raise ValueError(f"Expected JSON object in {capture_path}")
     return write_bundle_atomic(payload=cast(dict[str, object], raw), out_dir=out_dir, force=force)
+
+
+class FsBundleStore:
+    """Default `BundleStore` backed by the local filesystem."""
+
+    def default_output_dir(self) -> Path:
+        return default_output_dir()
+
+    def write_bundle(
+        self,
+        payload: dict[str, Any],
+        out_dir: Path,
+        *,
+        force: bool = False,
+        resource_fetcher: Callable[[tuple[ResourceRef, ...], Path], tuple[ResourceRecord, ...]]
+        | None = None,
+    ) -> ExportResult:
+        bundle_path, manifest = write_bundle_atomic(
+            payload=payload, out_dir=out_dir, force=force, resource_fetcher=resource_fetcher
+        )
+        return ExportResult(bundle_path=bundle_path, manifest=manifest)
+
+    def bundle_from_capture(
+        self, capture_json: Path, out_dir: Path, *, force: bool = False
+    ) -> ExportResult:
+        bundle_path, manifest = bundle_from_capture_file(capture_json, out_dir, force=force)
+        return ExportResult(bundle_path=bundle_path, manifest=manifest)

@@ -91,11 +91,6 @@ type = "forbidden"
 source_modules = ["tau.app"]
 forbidden_modules = ["tau.adapters"]
 ignore_imports = [
-    "tau.app.chatgpt.auth -> tau.adapters.cdp",
-    "tau.app.chatgpt.auth -> tau.adapters.chatgpt_cdp",
-    "tau.app.chatgpt.conversation -> tau.adapters.cdp",
-    "tau.app.chatgpt.conversation -> tau.adapters.chatgpt_bundle",
-    "tau.app.chatgpt.conversation -> tau.adapters.chatgpt_cdp",
     "tau.app.pr -> tau.adapters.gh_pr",
     "tau.app.pr -> tau.adapters.git_review",
 ]

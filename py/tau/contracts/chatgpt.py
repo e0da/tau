@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 ResourceKind = Literal["upload", "generated_image", "sandbox_file", "attachment", "other"]
 ResourceStatus = Literal["retrieved", "unavailable", "unsupported", "failed"]
@@ -215,3 +216,43 @@ class Manifest:
             },
             "resources": [rec.to_dict() for rec in self.resources],
         }
+
+
+class BundleStore(Protocol):
+    """Outbound port for writing and re-bundling ChatGPT conversation bundles."""
+
+    def default_output_dir(self) -> Path: ...
+
+    def write_bundle(
+        self,
+        payload: dict[str, Any],
+        out_dir: Path,
+        *,
+        force: bool = False,
+        resource_fetcher: Callable[[tuple[ResourceRef, ...], Path], tuple[ResourceRecord, ...]]
+        | None = None,
+    ) -> ExportResult: ...
+
+    def bundle_from_capture(
+        self, capture_json: Path, out_dir: Path, *, force: bool = False
+    ) -> ExportResult: ...
+
+
+class ChatGptClient(Protocol):
+    """Outbound port for authenticating with and reading conversations from ChatGPT."""
+
+    def login(self, session: SessionConfig) -> bool: ...
+
+    def list_conversations(
+        self, session: SessionConfig, *, archived: bool = False, limit: int = 50
+    ) -> list[ConversationSummary]: ...
+
+    def export_conversations(
+        self,
+        session: SessionConfig,
+        conversation_ids: tuple[str, ...],
+        out_dir: Path,
+        store: BundleStore,
+        *,
+        force: bool = False,
+    ) -> tuple[ExportResult, ...]: ...

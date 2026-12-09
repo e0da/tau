@@ -6,6 +6,8 @@ from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
 from tau.adapters.bus_nats import BusSettings, connect
+from tau.adapters.chatgpt_bundle import FsBundleStore
+from tau.adapters.chatgpt_cdp import CdpChatGptClient
 from tau.adapters.config import config
 from tau.adapters.docs_fs import FsDocsStore
 from tau.adapters.gh_telemetry import GhTelemetryPort
@@ -16,6 +18,7 @@ from tau.adapters.mail_fs import FsMailbox
 from tau.adapters.release_build import ReleaseBuildPort
 from tau.adapters.terminal_rex import RexTerminal
 from tau.contracts.bus import BusError, BusPort, BusSession
+from tau.contracts.chatgpt import BundleStore, ChatGptClient
 from tau.contracts.ci import TelemetryPort
 from tau.contracts.docs import DocsStore
 from tau.contracts.mail import HookCodec, Mailbox
@@ -88,3 +91,13 @@ def ci_telemetry() -> TelemetryPort:
 def docs_store() -> DocsStore:
     """Build the filesystem/CUE-backed DocsStore port."""
     return FsDocsStore()
+
+
+def chatgpt_client() -> ChatGptClient:
+    """Build the CDP-backed ChatGptClient port."""
+    return CdpChatGptClient()
+
+
+def bundle_store() -> BundleStore:
+    """Build the filesystem-backed BundleStore port."""
+    return FsBundleStore()
