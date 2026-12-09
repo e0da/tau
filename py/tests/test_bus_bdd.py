@@ -9,7 +9,7 @@ import socket
 import subprocess
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import nats
@@ -34,15 +34,50 @@ def _port() -> int:
 
 
 def _serve(conf: Path, port: int) -> subprocess.Popen[bytes]:
-    proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf)])
+    log = conf.with_suffix(".log")
+    proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf), "-l", str(log)])
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                return proc
+        if proc.poll() is not None:
+            raise RuntimeError(f"nats-server on {port} exited with code {proc.returncode}")
+        if log.exists() and "Server is ready" in log.read_text(errors="replace"):
+            return proc
         time.sleep(0.05)
     proc.kill()
     raise RuntimeError(f"nats-server on {port} did not start")
+
+
+def _start_cluster(
+    tmp_path: Path, *, port_fn: Callable[[], int] = _port, max_attempts: int = 5
+) -> tuple[subprocess.Popen[bytes], subprocess.Popen[bytes], int]:
+    last_err: RuntimeError | None = None
+    for attempt in range(max_attempts):
+        attempt_dir = tmp_path / f"attempt-{attempt}"
+        attempt_dir.mkdir(parents=True, exist_ok=True)
+        hub_port, leaf_link, leaf_port = port_fn(), port_fn(), port_fn()
+        hub_conf, leaf_conf = attempt_dir / "hub.conf", attempt_dir / "leaf.conf"
+        hub_conf.write_text(
+            f"listen: 127.0.0.1:{hub_port}\nserver_name: hub\n"
+            f'jetstream {{ store_dir: "{attempt_dir}/hub", domain: hub }}\n'
+            f"leafnodes {{ listen: 127.0.0.1:{leaf_link} }}\n"
+        )
+        leaf_conf.write_text(
+            f"listen: 127.0.0.1:{leaf_port}\nserver_name: t1\n"
+            f'jetstream {{ store_dir: "{attempt_dir}/leaf", domain: t1 }}\n'
+            f'leafnodes {{ remotes = [ {{ url: "nats-leaf://127.0.0.1:{leaf_link}" }} ] }}\n'
+        )
+        hub: subprocess.Popen[bytes] | None = None
+        try:
+            hub = _serve(hub_conf, hub_port)
+            node = _serve(leaf_conf, leaf_port)
+            return hub, node, leaf_port
+        except RuntimeError as err:
+            last_err = err
+            if hub is not None:
+                hub.terminate()
+                hub.wait(timeout=10)
+    assert last_err is not None
+    raise last_err
 
 
 _server_state: dict[str, int] = {"starts": 0}
@@ -69,20 +104,7 @@ def nats_cluster(tmp_path_factory: pytest.TempPathFactory) -> Generator[str]:
     """One shared hub (domain `hub`) + leaf (domain `t1`) per test session."""
     _server_state["starts"] += 1
     tmp_path = tmp_path_factory.mktemp("nats-cluster")
-    hub_port, leaf_link, leaf_port = _port(), _port(), _port()
-    hub_conf, leaf_conf = tmp_path / "hub.conf", tmp_path / "leaf.conf"
-    hub_conf.write_text(
-        f"listen: 127.0.0.1:{hub_port}\nserver_name: hub\n"
-        f'jetstream {{ store_dir: "{tmp_path}/hub", domain: hub }}\n'
-        f"leafnodes {{ listen: 127.0.0.1:{leaf_link} }}\n"
-    )
-    leaf_conf.write_text(
-        f"listen: 127.0.0.1:{leaf_port}\nserver_name: t1\n"
-        f'jetstream {{ store_dir: "{tmp_path}/leaf", domain: t1 }}\n'
-        f'leafnodes {{ remotes = [ {{ url: "nats-leaf://127.0.0.1:{leaf_link}" }} ] }}\n'
-    )
-    hub = _serve(hub_conf, hub_port)
-    node = _serve(leaf_conf, leaf_port)
+    hub, node, leaf_port = _start_cluster(tmp_path)
     time.sleep(1.0)  # let the leaf link come up once per session
     try:
         yield f"nats://127.0.0.1:{leaf_port}"
@@ -317,3 +339,28 @@ def _waiting(world: World) -> None:
 @then(parsers.re(r"^getting \"(?P<key>[^\"]+)\" yields '(?P<value>[^']+)'$"))
 def _get(world: World, key: str, value: str) -> None:
     assert bus.get(key) == value
+
+
+def test_cluster_startup_retries_on_port_collision(tmp_path: Path) -> None:
+    """Reserving the first port forces a bind collision; _start_cluster retries with fresh ports."""
+    with socket.socket() as reserved:
+        reserved.bind(("127.0.0.1", 0))
+        reserved.listen(1)
+        busy_port = int(reserved.getsockname()[1])
+        calls = 0
+
+        def colliding_port() -> int:
+            nonlocal calls
+            calls += 1
+            return busy_port if calls == 1 else _port()
+
+        hub, node, leaf_port = _start_cluster(tmp_path, port_fn=colliding_port)
+        try:
+            assert hub.poll() is None
+            assert node.poll() is None
+            assert leaf_port != busy_port
+            assert calls > 3
+        finally:
+            for proc in (node, hub):
+                proc.terminate()
+                proc.wait(timeout=10)
