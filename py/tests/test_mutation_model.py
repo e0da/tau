@@ -268,6 +268,7 @@ def test_kill_matrix_records_operator_class_and_all_killers(tmp_path: Path) -> N
     )
     rows = [json.loads(line) for line in matrix_path.read_text(encoding="utf-8").splitlines()]
     classes = {r["class"] for r in rows}
-    assert {"arithmetic", "docstring"}.issubset(classes)
+    assert {"arithmetic", "string"}.issubset(classes)
+    assert "docstring" not in classes
     arith = [r for r in rows if r["class"] == "arithmetic"]
     assert arith and len(arith[0]["killing_tests"]) == 2
