@@ -118,7 +118,7 @@ def test_b1_poison_message_is_deadlettered_and_never_jams_inbox(leaf: str) -> No
             taken = await nb.fetch(member, timeout=0.2)
             for _ in range(5):
                 assert await nb.fetch(member, timeout=0.1) == ()
-            stream_msgs = (await nb._hub.stream_info(HUB_STREAM)).state.messages  # pyright: ignore[reportPrivateUsage]
+            stream_msgs = (await nb._hub.stream_info(HUB_STREAM)).state.last_seq  # pyright: ignore[reportPrivateUsage]
             return taken, await nb.waiting(member), await nb.ack_pending(member), stream_msgs
 
     taken, remaining, in_flight, stream_msgs = asyncio.run(scenario())
