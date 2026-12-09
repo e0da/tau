@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 
 from tau.domain.mutation import (
     ast_hash,
@@ -68,3 +69,45 @@ def test_generate_mutant_specs_respects_core_vs_full_operators() -> None:
     assert "docstring" not in core_classes
     assert "string" not in core_classes
     assert "arithmetic" in core_classes
+
+
+def test_mutant_runs_only_covering_tests(tmp_path: Path) -> None:
+    """A mutant must execute only tests that covered its line, never unrelated tests."""
+    import sys
+
+    from tau.app.mutation import run_mutation_suite
+    from tau.contracts.mutation import MutationOptions
+
+    (tmp_path / "subject.py").write_text(
+        "def covered(x: int) -> int:\n    return x + 1\n\n"
+        "def other(x: int) -> int:\n    return x * 2\n",
+        encoding="utf-8",
+    )
+    counter = tmp_path / "unrelated_runs.txt"
+    (tmp_path / "test_subject.py").write_text(
+        "from pathlib import Path\n"
+        "from subject import covered, other\n\n"
+        "def test_covered() -> None:\n"
+        "    assert covered(2) == 3\n\n"
+        "def test_unrelated() -> None:\n"
+        f"    p = Path({str(counter)!r})\n"
+        "    p.write_text(str(int(p.read_text()) + 1 if p.exists() else 1))\n"
+        "    assert other(3) == 6\n",
+        encoding="utf-8",
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        report = run_mutation_suite(
+            test_path=tmp_path / "test_subject.py",
+            target_dir=tmp_path,
+            module_prefix="subject",
+            options=MutationOptions(repo_root=tmp_path),
+        )
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.modules.pop("subject", None)
+        sys.modules.pop("test_subject", None)
+
+    assert report.killed == report.total and report.total >= 2
+    # 1 baseline + 2 mutants of `other` (*->/, 2->3); 0 runs from `covered`'s 2 mutants.
+    assert int(counter.read_text()) == 3
