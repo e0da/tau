@@ -136,7 +136,12 @@ def drain(
     on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
 ) -> tuple[Envelope, ...]:
     """Take every message delivered to the member, each at most once (model-0007)."""
-    return _run(lambda bus: bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages))
+
+    async def go(bus: NatsBus) -> tuple[Envelope, ...]:
+        await _reconcile_state_events(bus)
+        return await bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages)
+
+    return _run(go)
 
 
 def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
@@ -145,6 +150,7 @@ def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
     async def go(bus: NatsBus) -> bool:
         deadline = time.monotonic() + timeout_s
         while True:
+            await _reconcile_state_events(bus)
             if await bus.waiting(member):
                 return True
             if time.monotonic() >= deadline:
@@ -178,22 +184,11 @@ def _state_envelope(key: str, publisher: str, body: str, revision: int) -> Envel
     )
 
 
-def sync_state(publisher: str, key: str) -> int | None:
-    """Publish the current KV state for `key` idempotently using its KV revision as identity.
-
-    Recovers a crash between `state_put` and `publish` without duplicating already-published
-    revisions (deduplicated by `Nats-Msg-Id` and `bus_seen`).
-    """
-
-    async def go(bus: NatsBus) -> int | None:
-        value, rev = await bus.state_get(key)
-        if value is None or rev == 0:
-            return None
-        env = _state_envelope(key, publisher, value.decode(), rev)
+async def _reconcile_state_events(bus: NatsBus) -> None:
+    """Replay retained `bus_state` KV revisions onto `state.<key>` with revision identity."""
+    for key, value, rev in await bus.state_entries():
+        env = _state_envelope(key, "state", value.decode(), rev)
         await bus.publish(env, transport_id=env.id)
-        return rev
-
-    return _run(go)
 
 
 def set_state(
@@ -202,7 +197,6 @@ def set_state(
     patch: str,
     *,
     max_retries: int = MAX_STATE_RETRIES,
-    on_after_put: Callable[[int], None] | None = None,
 ) -> bool:
     """Apply a JSON Merge Patch under bounded CAS; publish with KV revision as event identity.
 
@@ -220,8 +214,6 @@ def set_state(
                 return False
             new_rev = await bus.state_put(key, new, revision)
             if new_rev is not None:
-                if on_after_put is not None:
-                    on_after_put(new_rev)
                 env = _state_envelope(key, publisher, new.decode(), new_rev)
                 await bus.publish(env, transport_id=env.id)
                 return True
