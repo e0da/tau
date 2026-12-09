@@ -45,7 +45,9 @@ def test_channel_store_rejects_three_node_cycle_not_through_start() -> None:
 
 
 def test_chatgpt_render_image_kind_or_ext_and_duplicate_citation_url() -> None:
-    summary = ConversationSummary("c1", "T", 1735689600.0, 1735689600.0, False, "https://chatgpt.com/c/c1")
+    summary = ConversationSummary(
+        "c1", "T", 1735689600.0, 1735689600.0, False, "https://chatgpt.com/c/c1"
+    )
     ref_gen = ResourceRef("sediment://g1", "generated_image", "g1.bin")
     ref_up = ResourceRef("file-service://u1", "upload", "pic.png")
     conv = Conversation(
