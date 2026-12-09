@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 
 from tau.adapters.config import config
-from tau.adapters.gh_pr import verify_reviewer_independent
+from tau.adapters.gh_pr import verify_signed_receipt
 from tau.adapters.ssh_sign import format_author_receipt, format_review_receipt
 from tau.domain.pr_gate import evaluate_pr_merge_payload as _eval_domain
 
 
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
-    return _eval_domain(payload, verify_receipt=verify_reviewer_independent)
+    return _eval_domain(payload, verify_receipt=verify_signed_receipt)
 
 
 SHA = "a" * 40
@@ -236,6 +236,28 @@ def test_unsigned_later_review_receipt_does_not_dos_valid_signed_pass() -> None:
         {"createdAt": "2026-12-08T01:05:00Z", "body": _receipt(verdict="FAIL", signed=False)},
     ]
     assert evaluate_pr_merge_payload(payload) == []
+
+
+def test_newest_verified_receipt_wins_over_junk_signature_marker() -> None:
+    """Newer junk with an SSH marker cannot DoS a valid PASS; a newer valid FAIL still refuses."""
+    junk = _receipt(verdict="FAIL").replace(
+        "-----BEGIN SSH SIGNATURE-----\n", "-----BEGIN SSH SIGNATURE-----\nJUNK"
+    )
+    payload_junk = _passing()
+    payload_junk["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(verdict="PASS")},
+        {"createdAt": "2026-12-08T01:05:00Z", "body": junk},
+    ]
+    assert evaluate_pr_merge_payload(payload_junk) == []
+
+    payload_fail = _passing()
+    payload_fail["comments"] = [
+        {"createdAt": "2026-12-08T00:59:00Z", "body": _author_receipt()},
+        {"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(verdict="PASS")},
+        {"createdAt": "2026-12-08T01:05:00Z", "body": _receipt(verdict="FAIL")},
+    ]
+    assert evaluate_pr_merge_payload(payload_fail) != []
 
 
 def test_evaluate_pr_merge_payload_requires_all_checks_completed_and_green() -> None:

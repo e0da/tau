@@ -79,21 +79,10 @@ def _check_header(payload: dict[str, object]) -> tuple[list[str], str]:
     return errors, body_text
 
 
-def _check_latest_receipt(
-    latest: str,
-    payload: dict[str, object],
-    *,
-    verify_receipt: Callable[[str, dict[str, object]], bool] | None = None,
-) -> str | None:
+def _check_latest_receipt(latest: str, payload: dict[str, object]) -> str | None:
     match = _REVIEWER_RE.search(latest)
     if match is None or not match.group(1).strip():
         return "Review Receipt must declare a structured Reviewer: field."
-    if verify_receipt is not None:
-        return (
-            None
-            if verify_receipt(latest, payload)
-            else "Review Receipt failed signed independence or PASS verdict verification."
-        )
     if not verify_reviewer_independent(latest, payload):
         return "Review Receipt failed reviewer independence verification."
     return (
@@ -103,11 +92,30 @@ def _check_latest_receipt(
     )
 
 
+def _check_signed_receipts(
+    fresh: list[str],
+    payload: dict[str, object],
+    verify_receipt: Callable[[str, dict[str, object]], str | None],
+) -> str | None:
+    for body in reversed(fresh):
+        match = _REVIEWER_RE.search(body)
+        if match is None or not match.group(1).strip():
+            continue
+        verdict = verify_receipt(body, payload)
+        if verdict is not None:
+            return (
+                None
+                if verdict == "PASS"
+                else "Latest verified Review Receipt for HEAD does not record Verdict: PASS."
+            )
+    return "Review Receipt failed signed independence or PASS verdict verification."
+
+
 def _check_receipts(
     payload: dict[str, object],
     head_sha: str,
     *,
-    verify_receipt: Callable[[str, dict[str, object]], bool] | None = None,
+    verify_receipt: Callable[[str, dict[str, object]], str | None] | None = None,
 ) -> str | None:
     receipts = [
         body
@@ -123,10 +131,8 @@ def _check_receipts(
             "in a single Reviewed SHA field."
         )
     if verify_receipt is not None:
-        signed = [body for body in fresh if "-----BEGIN SSH SIGNATURE-----" in body]
-        if signed:
-            fresh = signed
-    return _check_latest_receipt(fresh[-1], payload, verify_receipt=verify_receipt)
+        return _check_signed_receipts(fresh, payload, verify_receipt)
+    return _check_latest_receipt(fresh[-1], payload)
 
 
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -175,7 +181,7 @@ def _check_status_rollup(payload: dict[str, object]) -> list[str]:
 def evaluate_pr_merge_payload(
     payload: dict[str, object],
     *,
-    verify_receipt: Callable[[str, dict[str, object]], bool] | None = None,
+    verify_receipt: Callable[[str, dict[str, object]], str | None] | None = None,
 ) -> list[str]:
     """Verify PR title, mergeability, body, full headRefOid, CI checks, and a PASS receipt.
 

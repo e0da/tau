@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from tau.adapters.gh_pr import SubprocessGh, verify_reviewer_independent
+from tau.adapters.gh_pr import SubprocessGh, verify_signed_receipt
 from tau.contracts.pr import GhPort
 from tau.domain.pr_gate import evaluate_pr_merge_payload
 
@@ -14,9 +14,7 @@ _DRAFT_REVERT_ATTEMPTS = 3
 
 def verify_pr_merge_gates(pr_number: int, *, gh: GhPort | None = None) -> list[str]:
     port = gh or SubprocessGh()
-    return evaluate_pr_merge_payload(
-        port.view_pr(pr_number), verify_receipt=verify_reviewer_independent
-    )
+    return evaluate_pr_merge_payload(port.view_pr(pr_number), verify_receipt=verify_signed_receipt)
 
 
 def _check_threads_and_alerts(pr_number: int, port: GhPort) -> list[str]:
@@ -45,7 +43,7 @@ def _check_threads_and_alerts(pr_number: int, port: GhPort) -> list[str]:
 
 def _verify_pr_full(pr_number: int, port: GhPort, *, allow_draft: bool) -> tuple[list[str], str]:
     payload = port.view_pr(pr_number)
-    errors = evaluate_pr_merge_payload(payload, verify_receipt=verify_reviewer_independent)
+    errors = evaluate_pr_merge_payload(payload, verify_receipt=verify_signed_receipt)
     if not allow_draft and bool(payload.get("isDraft")):
         errors.append("PR is still a draft; mark Ready for Review before merging.")
     if not port.checks_green(pr_number):

@@ -238,18 +238,27 @@ def _verified_author_principal(pr: dict[str, object], head_sha: str, signers: Pa
     return None
 
 
-def verify_reviewer_independent(
+def verify_signed_receipt(
     receipt: str, pr: dict[str, object], *, allowed_signers: Path | None = None
-) -> bool:
-    """Verify SSH-signed review & author receipts with disjoint public keys (D-095)."""
+) -> str | None:
+    """Verify SSH-signed review & author receipts with disjoint keys; return verdict or None."""
     signers = _resolve_allowed_signers(allowed_signers)
     head_sha = str(pr.get("headRefOid") or "").strip()
     if signers is None or not head_sha:
-        return False
+        return None
     verified = _verified_review_receipt(receipt, head_sha, signers)
     author = _verified_author_principal(pr, head_sha, signers)
-    if verified is None or author is None or verified[1] != "PASS":
-        return False
+    if verified is None or author is None:
+        return None
     rev_keys = principal_keys(signers, verified[0])
     auth_keys = principal_keys(signers, author)
-    return bool(rev_keys) and bool(auth_keys) and rev_keys.isdisjoint(auth_keys)
+    if not (bool(rev_keys) and bool(auth_keys) and rev_keys.isdisjoint(auth_keys)):
+        return None
+    return verified[1]
+
+
+def verify_reviewer_independent(
+    receipt: str, pr: dict[str, object], *, allowed_signers: Path | None = None
+) -> bool:
+    """Verify SSH-signed review & author receipts with disjoint public keys and PASS verdict."""
+    return verify_signed_receipt(receipt, pr, allowed_signers=allowed_signers) == "PASS"
