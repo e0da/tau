@@ -86,9 +86,6 @@ type = "forbidden"
 source_modules = ["tau.app"]
 forbidden_modules = ["tau.adapters"]
 ignore_imports = [
-    "tau.app.bus -> tau.adapters.bus_nats",
-    "tau.app.bus -> tau.adapters.config",
-    "tau.app.bus -> tau.adapters.terminal_rex",
     "tau.app.chatgpt.auth -> tau.adapters.cdp",
     "tau.app.chatgpt.auth -> tau.adapters.chatgpt_cdp",
     "tau.app.chatgpt.conversation -> tau.adapters.cdp",
@@ -138,11 +135,11 @@ ignore_imports = ["tau.adapters.bus_nats -> nats"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau reaches the Rex terminal driver only from tau.app.bus"
+name = "tau reaches the Rex terminal driver only from tau.compose"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["tau.adapters.terminal_rex"]
-ignore_imports = ["tau.app.bus -> tau.adapters.terminal_rex"]
+ignore_imports = ["tau.compose -> tau.adapters.terminal_rex"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]

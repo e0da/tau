@@ -21,6 +21,7 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 from nats.js.api import DiscardPolicy
 from typeid import TypeID
 
+from tau import compose
 from tau.adapters import bus_nats, env
 from tau.adapters.bus_nats import PREFIX, BusSettings, NatsBus, connect
 from tau.app import bus
@@ -252,24 +253,26 @@ class RealBusConformance(RuleBasedStateMachine):
         child_code = (
             "import os\n"
             "from tau.adapters import bus_nats, env\n"
-            "from tau.app import bus\n"
+            "from tau import compose\nfrom tau.app import bus\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
-            f"    bus.drain({self.member!r}, wait_s=0.15, on_messages=lambda _m: os._exit(9))\n"
+            f"    bus.drain({self.member!r}, port=compose.bus_port(), wait_s=0.15, "
+            "on_messages=lambda _m: os._exit(9))\n"
         )
         subprocess.run([sys.executable, "-c", child_code], check=False)
         if self._unacked_expected():
             with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-                assert bus.watch(self.member, timeout_s=0.35, poll_s=0.05) is True, (
-                    "watch() returned False while crashed-claim message is unacked"
-                )
+                assert (
+                    bus.watch(self.member, port=compose.bus_port(), timeout_s=0.35, poll_s=0.05)
+                    is True
+                ), "watch() returned False while crashed-claim message is unacked"
 
     @rule()
     def watch_check(self) -> None:
         if not self.patterns or self.has_poison:
             return
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            got = bus.watch(self.member, timeout_s=0.25, poll_s=0.05)
+            got = bus.watch(self.member, port=compose.bus_port(), timeout_s=0.25, poll_s=0.05)
         if self._unacked_expected():
             assert got is True, "watch() returned False with unacked expected messages"
         else:

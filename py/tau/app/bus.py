@@ -8,10 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
-from tau.adapters.bus_nats import BusSettings, NatsBus, connect
-from tau.adapters.config import config
-from tau.adapters.terminal_rex import RexTerminal
-from tau.contracts.bus import BusError
+from tau.contracts.bus import BusError, BusPort, BusSession
 from tau.contracts.terminal import Terminal
 from tau.domain.bus import (
     Envelope,
@@ -28,38 +25,23 @@ from tau.domain.bus import (
 MAX_STATE_RETRIES = 16
 
 
-def settings() -> BusSettings:
-    domain = config.get("bus.domain")
-    if not domain:
-        raise BusError("bus.domain is not set (TAU_BUS_DOMAIN): this machine's NATS leaf domain")
-    return BusSettings(
-        url=config.get("bus.url"),
-        user=config.get("bus.user"),
-        password=config.get("bus.password"),
-        domain=domain,
-        hub_domain=config.get("bus.hub_domain"),
-        max_bytes=int(config.get("bus.max_bytes")),
-        max_msgs=int(config.get("bus.max_msgs")),
-    )
+def me(host: Terminal) -> str:
+    """This pane's member, from its terminal."""
+    return parse_member(host.identity())
 
 
-def me(host: Terminal | None = None) -> str:
-    """This pane's member, from its terminal (Rex unless another is given)."""
-    return parse_member((host or RexTerminal()).identity())
-
-
-def _run[T](action: Callable[[NatsBus], Awaitable[T]]) -> T:
+def _run[T](port: BusPort[Envelope], action: Callable[[BusSession[Envelope]], Awaitable[T]]) -> T:
     async def go() -> T:
-        async with connect(settings()) as bus:
+        async with port.connect() as bus:
             return await action(bus)
 
     return asyncio.run(go())
 
 
-def join(member: str, label: str | None, host: Terminal | None = None) -> None:
-    """Make this pane a member: its own topic, an optional unique label, the Rex block label."""
+def join(member: str, label: str | None, *, port: BusPort[Envelope], host: Terminal) -> None:
+    """Make this pane a member: its own topic, an optional unique label, the terminal label."""
 
-    async def go(bus: NatsBus) -> None:
+    async def go(bus: BusSession[Envelope]) -> None:
         topics = [f"member.{member}"]
         if label is not None:
             topics.append(direct_topic(label))
@@ -69,85 +51,88 @@ def join(member: str, label: str | None, host: Terminal | None = None) -> None:
         for topic in topics:
             await bus.subscribe(member, topic)
 
-    _run(go)
+    _run(port, go)
     if label is not None:
-        (host or RexTerminal()).rename(label)
+        host.rename(label)
 
 
-def leave(member: str) -> None:
-    async def go(bus: NatsBus) -> None:
+def leave(member: str, *, port: BusPort[Envelope]) -> None:
+    async def go(bus: BusSession[Envelope]) -> None:
         for topic in await bus.subscriptions(member):
             await bus.unsubscribe(member, topic)
         await bus.release_labels(member)
 
-    _run(go)
+    _run(port, go)
 
 
-def subscribe(member: str, topic: str) -> None:
-    async def go(bus: NatsBus) -> None:
+def subscribe(member: str, topic: str, *, port: BusPort[Envelope]) -> None:
+    async def go(bus: BusSession[Envelope]) -> None:
         await bus.subscribe(member, topic)
         if topic.startswith("state."):  # a late subscriber gets the current value at once
             value, _ = await bus.state_get(topic.removeprefix("state."))
             if value is not None:
                 await bus.publish(_envelope(f"member.{member}", member, value.decode()))
 
-    _run(go)
+    _run(port, go)
 
 
-def unsubscribe(member: str, topic: str) -> None:
-    async def go(bus: NatsBus) -> None:
+def unsubscribe(member: str, topic: str, *, port: BusPort[Envelope]) -> None:
+    async def go(bus: BusSession[Envelope]) -> None:
         await bus.unsubscribe(member, topic)
 
-    _run(go)
+    _run(port, go)
 
 
-def subscriptions(member: str) -> tuple[str, ...]:
-    return _run(lambda bus: bus.subscriptions(member))
+def subscriptions(member: str, *, port: BusPort[Envelope]) -> tuple[str, ...]:
+    return _run(port, lambda bus: bus.subscriptions(member))
 
 
 def _envelope(topic: str, publisher: str, body: str, hops: int = 0) -> Envelope:
     return Envelope(new_message_id(), topic, publisher, datetime.now(tz=UTC), hops, body)
 
 
-def publish(publisher: str, topic: str, body: str, *, hops: int = 0) -> Envelope:
+def publish(
+    publisher: str, topic: str, body: str, *, port: BusPort[Envelope], hops: int = 0
+) -> Envelope:
     env = _envelope(topic, publisher, body, hops)
-    _run(lambda bus: bus.publish(env))
+    _run(port, lambda bus: bus.publish(env))
     return env
 
 
-def send(publisher: str, target: str, body: str) -> Envelope:
+def send(publisher: str, target: str, body: str, *, port: BusPort[Envelope]) -> Envelope:
     """A direct message: fails, naming the target, when no member subscribes to it."""
     topic = direct_topic(target)
 
-    async def go(bus: NatsBus) -> Envelope:
+    async def go(bus: BusSession[Envelope]) -> Envelope:
         if not await bus.subscribers(topic):
             raise BusError(f"no member is subscribed to {target!r}")
         env = _envelope(topic, publisher, body)
         await bus.publish(env)
         return env
 
-    return _run(go)
+    return _run(port, go)
 
 
 def drain(
     member: str,
     *,
+    port: BusPort[Envelope],
     wait_s: float = 0.5,
     on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
 ) -> tuple[Envelope, ...]:
     """Take pending messages for the member (at-least-once; handlers must be idempotent)."""
 
-    async def go(bus: NatsBus) -> tuple[Envelope, ...]:
+    async def go(bus: BusSession[Envelope]) -> tuple[Envelope, ...]:
         await _reconcile_state_events(bus)
         return await bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages)
 
-    return _run(go)
+    return _run(port, go)
 
 
-def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
+def watch(member: str, *, port: BusPort[Envelope], timeout_s: float, poll_s: float = 2.0) -> bool:
     """Poll the member's pending count (ADR-0005): True when messages wait, False on timeout."""
 
-    async def go(bus: NatsBus) -> bool:
+    async def go(bus: BusSession[Envelope]) -> bool:
         deadline = time.monotonic() + timeout_s
         while True:
             await _reconcile_state_events(bus)
@@ -157,7 +142,7 @@ def watch(member: str, *, timeout_s: float, poll_s: float = 2.0) -> bool:
                 return False
             await asyncio.sleep(poll_s)
 
-    return _run(go)
+    return _run(port, go)
 
 
 def _unwrap_state(raw: bytes) -> tuple[str, str]:
@@ -172,8 +157,8 @@ def _unwrap_state(raw: bytes) -> tuple[str, str]:
     return "state", canonical_json(parsed)
 
 
-def get(key: str) -> str | None:
-    value, _ = _run(lambda bus: bus.state_get(key))
+def get(key: str, *, port: BusPort[Envelope]) -> str | None:
+    value, _ = _run(port, lambda bus: bus.state_get(key))
     if value is None:
         return None
     _, body = _unwrap_state(value)
@@ -199,7 +184,7 @@ def _state_envelope(key: str, publisher: str, body: str, revision: int) -> Envel
     )
 
 
-async def _reconcile_state_events(bus: NatsBus) -> None:
+async def _reconcile_state_events(bus: BusSession[Envelope]) -> None:
     """Incrementally publish `bus_state` revisions past the watermark with ONE ordered consumer."""
     watermark, wm_rev = await bus.state_watermark_get()
     entries = await bus.state_revisions_since(watermark)
@@ -220,6 +205,7 @@ def set_state(
     key: str,
     patch: str,
     *,
+    port: BusPort[Envelope],
     max_retries: int = MAX_STATE_RETRIES,
 ) -> bool:
     """Apply a JSON Merge Patch under bounded CAS; publish with KV revision as event identity.
@@ -229,7 +215,7 @@ def set_state(
     """
     change = _parse(patch, "patch")
 
-    async def go(bus: NatsBus) -> bool:
+    async def go(bus: BusSession[Envelope]) -> bool:
         for _ in range(max_retries):
             current, revision = await bus.state_get(key)
             before_json = None if current is None else _unwrap_state(current)[1]
@@ -248,4 +234,4 @@ def set_state(
                 return True
         raise BusError(f"set_state({key!r}) exceeded {max_retries} CAS retries")
 
-    return _run(go)
+    return _run(port, go)

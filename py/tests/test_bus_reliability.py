@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from typeid import TypeID
 
+from tau import compose
 from tau.adapters import env
 from tau.adapters.bus_nats import HUB_STREAM, PREFIX, connect
 from tau.app import bus
@@ -81,7 +82,7 @@ def test_b1_concurrent_fetches_on_overlapping_topics_deliver_at_most_once(leaf: 
     member = str(TypeID("member"))
 
     async def scenario() -> list[tuple[Envelope, ...]]:
-        async with connect(bus.settings()) as nb1, connect(bus.settings()) as nb2:
+        async with connect(compose.bus_settings()) as nb1, connect(compose.bus_settings()) as nb2:
             await nb1.subscribe(member, "room.c")
             await nb1.subscribe(member, "room.*")
             msg = Envelope(new_message_id(), "room.c", member, datetime.now(tz=UTC), 0, "once")
@@ -109,7 +110,7 @@ def test_b1_poison_message_is_deadlettered_and_never_jams_inbox(leaf: str) -> No
     topic = "room.poison"
 
     async def scenario() -> tuple[tuple[Envelope, ...], int, int, int]:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             await nb.subscribe(member, ">", ack_wait=0.3)
             good = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "valid")
             await nb.publish(good)
@@ -134,7 +135,7 @@ def test_b1_crash_after_claim_os_exit_recovers_message(leaf: str) -> None:
     topic = "room.crash"
 
     async def setup() -> None:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             await nb.subscribe(member, topic, ack_wait=0.5)
             msg = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "survive")
             await nb.publish(msg)
@@ -144,9 +145,10 @@ def test_b1_crash_after_claim_os_exit_recovers_message(leaf: str) -> None:
     child_code = (
         "import os\n"
         "from tau.adapters import env\n"
-        "from tau.app import bus\n"
+        "from tau import compose\nfrom tau.app import bus\n"
         f"with env.scope({{'TAU_BUS_URL': {leaf!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
-        f"    bus.drain({member!r}, wait_s=0.3, on_messages=lambda _m: os._exit(9))\n"
+        f"    bus.drain({member!r}, port=compose.bus_port(), wait_s=0.3, "
+        "on_messages=lambda _m: os._exit(9))\n"
     )
     proc = subprocess.run([sys.executable, "-c", child_code], check=False)
     assert proc.returncode == 9
@@ -154,7 +156,7 @@ def test_b1_crash_after_claim_os_exit_recovers_message(leaf: str) -> None:
     recovered: tuple[Envelope, ...] = ()
     deadline = time.monotonic() + 3.0
     while time.monotonic() < deadline and not recovered:
-        recovered = bus.drain(member, wait_s=0.2)
+        recovered = bus.drain(member, port=compose.bus_port(), wait_s=0.2)
     assert [e.body for e in recovered] == ["survive"]
 
 
@@ -168,7 +170,7 @@ def test_b1_caller_failure_preserves_message_for_redelivery(leaf: str) -> None:
         raise RuntimeError("caller crashed before persisting")
 
     async def scenario() -> tuple[Envelope, ...]:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             await nb.subscribe(member, topic)
             env1 = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "keep-me")
             await nb.publish(env1)
@@ -188,7 +190,7 @@ def test_b2_ack_pending_reported_separately_and_redelivered_after_ack_wait(leaf:
     topic = "room.b2"
 
     async def scenario() -> tuple[int, int, tuple[Envelope, ...]]:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             await nb.subscribe(member, topic, ack_wait=0.5)
             env1 = Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "stuck")
             await nb.publish(env1)
@@ -224,7 +226,7 @@ def test_b1_slow_handler_outlasting_ack_wait_delivers_once(leaf: str) -> None:
         seen_bodies.extend(e.body for e in envs)
 
     async def scenario() -> tuple[Envelope, ...]:
-        async with connect(bus.settings()) as nb1, connect(bus.settings()) as nb2:
+        async with connect(compose.bus_settings()) as nb1, connect(compose.bus_settings()) as nb2:
             await nb1.subscribe(member, topic, ack_wait=0.5)
             await nb1.publish(
                 Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "slow-once")
@@ -258,7 +260,7 @@ def test_b1_repeated_crash_deadletters_after_cap(leaf: str) -> None:
         raise RuntimeError("crash")
 
     async def scenario() -> tuple[tuple[Envelope, ...], int]:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             await nb.subscribe(member, topic, ack_wait=0.2)
             await nb.publish(
                 Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "crasher")
@@ -284,7 +286,7 @@ def test_b1_cas_expired_lease_reclaim_wins_once_and_dead_heartbeat_does_not_fail
     topic = "room.caslease"
 
     async def scenario() -> tuple[list[str], tuple[Envelope, ...]]:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
             key = f"{member}.msg_expired"
             await seen.create(key, b"claimed:0.000:0")
@@ -340,7 +342,7 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
 
     async def scenario() -> tuple[bool, bytes, bytes]:
         hb_unblock, hb_stopped = asyncio.Event(), asyncio.Event()
-        async with connect(bus.settings()) as nb1, connect(bus.settings()) as nb2:
+        async with connect(compose.bus_settings()) as nb1, connect(compose.bus_settings()) as nb2:
             seen = await nb1._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
             await nb1.subscribe(member, topic, ack_wait=0.25)
             await nb1.publish(
@@ -386,7 +388,7 @@ def test_b1_commit_and_rollback_cas_do_not_overwrite_reclaimed_lease(leaf: str) 
     topic = "room.cas_commit_rb"
 
     async def scenario() -> tuple[tuple[Envelope, ...], bytes, bytes]:
-        async with connect(bus.settings()) as nb:
+        async with connect(compose.bus_settings()) as nb:
             seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
             await nb.subscribe(member, topic, ack_wait=0.5)
 

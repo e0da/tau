@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from typeid import TypeID
 
+from tau import compose
 from tau.adapters import bus_nats, env
 from tau.app import bus
 from tau.contracts.bus import BusError
@@ -61,19 +62,19 @@ def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries(
     key = "crash.window"
 
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-        bus.subscribe(member, f"state.{key}")
+        bus.subscribe(member, f"state.{key}", port=compose.bus_port())
         with _crash_on_publish(), pytest.raises(RuntimeError, match="simulated crash"):
-            bus.set_state(member, key, '{"a":1}')
-        assert bus.get(key) == '{"a":1}'
+            bus.set_state(member, key, '{"a":1}', port=compose.bus_port())
+        assert bus.get(key, port=compose.bus_port()) == '{"a":1}'
 
         # A second write lands before anyone drains; rev 1 must still be recovered from KV history.
-        assert bus.set_state(member, key, '{"a":2}') is True
-        assert bus.watch(member, timeout_s=2.0, poll_s=0.1) is True
+        assert bus.set_state(member, key, '{"a":2}', port=compose.bus_port()) is True
+        assert bus.watch(member, timeout_s=2.0, poll_s=0.1, port=compose.bus_port()) is True
 
         received: list[Envelope] = []
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline and len(received) < 2:
-            received.extend(bus.drain(member, wait_s=0.2))
+            received.extend(bus.drain(member, wait_s=0.2, port=compose.bus_port()))
         bodies = [e.body for e in received]
         assert '{"a":1}' in bodies
         assert '{"a":2}' in bodies
@@ -82,10 +83,10 @@ def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries(
             assert item.revision is not None
             assert item.id == state_event_id(key, item.revision)
             assert item.publisher == member
-        assert bus.drain(member, wait_s=0.2) == ()
+        assert bus.drain(member, wait_s=0.2, port=compose.bus_port()) == ()
 
         with pytest.raises(BusError, match="CAS retries"):
-            bus.set_state(member, key, '{"a":3}', max_retries=0)
+            bus.set_state(member, key, '{"a":3}', max_retries=0, port=compose.bus_port())
 
 
 def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
@@ -96,16 +97,16 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
     member = str(TypeID("member"))
 
     async def bulk_put() -> None:
-        async with bus_nats.connect(bus.settings()) as nb:
+        async with bus_nats.connect(compose.bus_settings()) as nb:
             for i in range(250):
                 await nb.state_put(f"bulk.k{i}", b'{"by":"alice","value":{"i":1}}', 0)
 
     async def bus_last_seq() -> int:
-        async with bus_nats.connect(bus.settings()) as nb:
+        async with bus_nats.connect(compose.bus_settings()) as nb:
             return (await nb._hub.stream_info("BUS")).state.last_seq  # pyright: ignore[reportPrivateUsage]
 
     async def read_watermark() -> int:
-        async with bus_nats.connect(bus.settings()) as nb:
+        async with bus_nats.connect(compose.bus_settings()) as nb:
             kv = await nb._bucket("bus_state_meta")  # pyright: ignore[reportPrivateUsage]
             try:
                 entry = await kv.get("watermark")
@@ -124,15 +125,15 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
         asyncio.run(bulk_put())
         t0 = time.monotonic()
-        bus.drain(member, wait_s=0.1)
+        bus.drain(member, wait_s=0.1, port=compose.bus_port())
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         wm = asyncio.run(read_watermark())
         seq1 = asyncio.run(bus_last_seq())
         # Repeated drains past watermark must not call publish at all.
         bus_nats.NatsBus.publish = counting_publish  # type: ignore[method-assign]
         try:
-            bus.drain(member, wait_s=0.1)
-            bus.drain(member, wait_s=0.1)
+            bus.drain(member, wait_s=0.1, port=compose.bus_port())
+            bus.drain(member, wait_s=0.1, port=compose.bus_port())
         finally:
             bus_nats.NatsBus.publish = orig_publish  # type: ignore[method-assign]
         seq2 = asyncio.run(bus_last_seq())
@@ -156,26 +157,26 @@ class StateCrashMachine(RuleBasedStateMachine):
         self.duplicates: list[int] = []
         self.written_bodies: set[str] = set()
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            bus.subscribe(self.member, f"state.{self.key}")
+            bus.subscribe(self.member, f"state.{self.key}", port=compose.bus_port())
 
     @rule(val=st.integers(min_value=1, max_value=5), crash=st.booleans())
     def update_state(self, val: int, crash: bool) -> None:
         patch = json.dumps({"v": val}, separators=(",", ":"))
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            before = bus.get(self.key)
+            before = bus.get(self.key, port=compose.bus_port())
             if crash:
                 with _crash_on_publish(), contextlib.suppress(RuntimeError):
-                    bus.set_state(self.member, self.key, patch)
+                    bus.set_state(self.member, self.key, patch, port=compose.bus_port())
             else:
-                bus.set_state(self.member, self.key, patch)
-            after = bus.get(self.key)
+                bus.set_state(self.member, self.key, patch, port=compose.bus_port())
+            after = bus.get(self.key, port=compose.bus_port())
             if after is not None and after != before:
                 self.written_bodies.add(after)
 
     @rule()
     def drain(self) -> None:
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            batch = bus.drain(self.member, wait_s=0.15)
+            batch = bus.drain(self.member, wait_s=0.15, port=compose.bus_port())
         for item in batch:
             assert item.revision is not None
             assert item.id == state_event_id(self.key, item.revision)

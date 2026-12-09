@@ -7,6 +7,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from tau import compose
 from tau.app import bus, ci, docs, mail, pr, release, repo
 from tau.contracts.bus import BusError
 
@@ -177,21 +178,31 @@ def _bus_drain(me: str) -> int:
             )
         )
 
-    bus.drain(me, on_messages=_emit)
+    bus.drain(me, port=compose.bus_port(), on_messages=_emit)
     return 0
 
 
 _BUS_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
-    "join": lambda me, a: bus.join(me, a.label) or 0,
-    "leave": lambda me, _a: bus.leave(me) or 0,
-    "subscribe": lambda me, a: bus.subscribe(me, str(a.topic)) or 0,
-    "unsubscribe": lambda me, a: bus.unsubscribe(me, str(a.topic)) or 0,
-    "subscriptions": lambda me, _a: _bus_print("\n".join(bus.subscriptions(me))),
-    "publish": lambda me, a: _bus_print(bus.publish(me, str(a.topic), sys.stdin.read()).id),
-    "send": lambda me, a: _bus_print(bus.send(me, str(a.target), sys.stdin.read()).id),
+    "join": lambda me, a: (
+        bus.join(me, a.label, port=compose.bus_port(), host=compose.terminal()) or 0
+    ),
+    "leave": lambda me, _a: bus.leave(me, port=compose.bus_port()) or 0,
+    "subscribe": lambda me, a: bus.subscribe(me, str(a.topic), port=compose.bus_port()) or 0,
+    "unsubscribe": lambda me, a: bus.unsubscribe(me, str(a.topic), port=compose.bus_port()) or 0,
+    "subscriptions": lambda me, _a: _bus_print(
+        "\n".join(bus.subscriptions(me, port=compose.bus_port()))
+    ),
+    "publish": lambda me, a: _bus_print(
+        bus.publish(me, str(a.topic), sys.stdin.read(), port=compose.bus_port()).id
+    ),
+    "send": lambda me, a: _bus_print(
+        bus.send(me, str(a.target), sys.stdin.read(), port=compose.bus_port()).id
+    ),
     "drain": lambda me, _a: _bus_drain(me),
-    "watch": lambda me, a: 0 if bus.watch(me, timeout_s=float(a.timeout)) else 3,
-    "set": lambda me, a: bus.set_state(me, str(a.key), str(a.value)) and 0,
+    "watch": lambda me, a: (
+        0 if bus.watch(me, port=compose.bus_port(), timeout_s=float(a.timeout)) else 3
+    ),
+    "set": lambda me, a: bus.set_state(me, str(a.key), str(a.value), port=compose.bus_port()) and 0,
 }
 
 
@@ -199,9 +210,9 @@ def _cmd_bus(args: argparse.Namespace) -> int:
     """Run one bus verb; a BusError prints and exits 1."""
     try:
         if args.bus_action == "get":
-            value = bus.get(str(args.key))
+            value = bus.get(str(args.key), port=compose.bus_port())
             return 1 if value is None else _bus_print(value)
-        return _BUS_VERBS[str(args.bus_action)](bus.me(), args)
+        return _BUS_VERBS[str(args.bus_action)](bus.me(compose.terminal()), args)
     except BusError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
