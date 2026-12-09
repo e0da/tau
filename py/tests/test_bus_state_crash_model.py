@@ -81,10 +81,41 @@ def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries(
         for item in received:
             assert item.revision is not None
             assert item.id == state_event_id(key, item.revision)
+            assert item.publisher == member
         assert bus.drain(member, wait_s=0.2) == ()
 
         with pytest.raises(BusError, match="CAS retries"):
             bus.set_state(member, key, '{"a":3}', max_retries=0)
+
+
+def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
+    """Watermark reconcile uses one consumer for many keys and does not republish on repeat."""
+    import asyncio
+
+    cluster = _cluster()
+    member = str(TypeID("member"))
+
+    async def bulk_put() -> None:
+        async with bus_nats.connect(bus.settings()) as nb:
+            for i in range(250):
+                await nb.state_put(f"bulk.k{i}", b'{"by":"alice","value":{"i":1}}', 0)
+
+    async def bus_last_seq() -> int:
+        async with bus_nats.connect(bus.settings()) as nb:
+            return (await nb._hub.stream_info("BUS")).state.last_seq  # pyright: ignore[reportPrivateUsage]
+
+    with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+        asyncio.run(bulk_put())
+        t0 = time.monotonic()
+        bus.drain(member, wait_s=0.1)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        seq1 = asyncio.run(bus_last_seq())
+        # Repeated drains past watermark must not republish anything into BUS.
+        bus.drain(member, wait_s=0.1)
+        bus.drain(member, wait_s=0.1)
+        seq2 = asyncio.run(bus_last_seq())
+    assert elapsed_ms < 5000
+    assert seq2 == seq1
 
 
 class StateCrashMachine(RuleBasedStateMachine):
