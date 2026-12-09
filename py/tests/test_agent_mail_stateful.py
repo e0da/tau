@@ -12,6 +12,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
+from tau import compose
 from tau.app import mail
 
 
@@ -28,7 +29,9 @@ class AgentMail(RuleBasedStateMachine):
 
     def _hook(self, event: str, *, continuing: bool = False) -> dict[str, object]:
         raw = json.dumps({"hook_event_name": event, "stop_hook_active": continuing})
-        return json.loads(mail.hook("claude", "claude", raw, root=self.root))
+        return json.loads(
+            mail.hook(compose.mail_box(self.root), compose.mail_codec("claude"), "claude", raw)
+        )
 
     def _unread(self) -> list[Path]:
         return list((self.root / "to-claude").glob("*.md"))
@@ -39,7 +42,7 @@ class AgentMail(RuleBasedStateMachine):
     @rule(body=st.text(alphabet="abcdef", min_size=4, max_size=8))
     def gemini_sends(self, body: str) -> None:
         self.sent.append(body)
-        mail.send("gemini", "claude", body, root=self.root)
+        mail.send(compose.mail_box(self.root), "gemini", "claude", body)
 
     @precondition(lambda self: self.busy)
     @rule()
@@ -54,7 +57,7 @@ class AgentMail(RuleBasedStateMachine):
     def try_to_idle(self, listener: bool, continuing: bool) -> None:
         """Silent-stop freedom: a stop that is allowed leaves no unread mail behind."""
         if listener:
-            mail.watch("claude", timeout_s=0, root=self.root, poll_s=0.01)
+            mail.watch(compose.mail_box(self.root), "claude", timeout_s=0, poll_s=0.01)
         answer = self._hook("Stop", continuing=continuing)
         self._record(answer)
         if answer == {}:
@@ -94,7 +97,9 @@ class AntigravityAgentMail(AgentMail):
                 "terminationReason": "NO_TOOL_CALL",
             }
         )
-        return json.loads(mail.hook("claude", "antigravity", raw, root=self.root))
+        return json.loads(
+            mail.hook(compose.mail_box(self.root), compose.mail_codec("antigravity"), "claude", raw)
+        )
 
 
 AntigravityAgentMail.TestCase.settings = settings(

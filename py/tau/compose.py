@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 from contextlib import AbstractAsyncContextManager
+from pathlib import Path
 
 from tau.adapters.bus_nats import BusSettings, connect
 from tau.adapters.config import config
+from tau.adapters.mail_antigravity import AntigravityCodec
+from tau.adapters.mail_claude import ClaudeCodec
+from tau.adapters.mail_fs import FsMailbox
 from tau.adapters.terminal_rex import RexTerminal
 from tau.contracts.bus import BusError, BusPort, BusSession
+from tau.contracts.mail import HookCodec, Mailbox
 from tau.contracts.terminal import Terminal
 from tau.domain.bus import Envelope
+
+MAIL_CODECS: dict[str, HookCodec] = {
+    "antigravity": AntigravityCodec(),
+    "claude": ClaudeCodec(),
+}
 
 
 def bus_settings() -> BusSettings:
@@ -41,3 +51,13 @@ def bus_port() -> BusPort[Envelope]:
 def terminal() -> Terminal:
     """Build the Rex-backed Terminal port."""
     return RexTerminal()
+
+
+def mail_box(root: Path | None = None) -> Mailbox:
+    """Build the filesystem-backed Mailbox port."""
+    return FsMailbox(root if root is not None else config.get("paths.data_dir") / "mail")
+
+
+def mail_codec(harness: str) -> HookCodec:
+    """Resolve the HookCodec port for a harness name."""
+    return MAIL_CODECS[harness]

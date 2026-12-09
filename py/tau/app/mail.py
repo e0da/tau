@@ -1,40 +1,26 @@
-"""Resource-oriented agent-mail actions (`mail.send`, `mail.drain`, `mail.watch`)."""
+"""Resource-oriented agent-mail actions (`mail.send`, `mail.drain`, `mail.watch`, `mail.hook`)."""
 
 from __future__ import annotations
 
 import time
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
-from tau.adapters.config import config
-from tau.adapters.mail_antigravity import AntigravityCodec
-from tau.adapters.mail_claude import ClaudeCodec
-from tau.adapters.mail_fs import FsMailbox
 from tau.contracts.mail import HookCodec, Mailbox, Message, WatchResult
 from tau.domain.mail import hook_decision, message_name, sender_of, silent_peers
 
 # A running watch beats every poll; a beat older than this means no listener is armed.
 LISTENER_FRESH = timedelta(seconds=10)
-CODECS: dict[str, HookCodec] = {
-    "antigravity": AntigravityCodec(),
-    "claude": ClaudeCodec(),
-}
 
 
-def _box(root: Path | None) -> Mailbox:
-    return FsMailbox(root if root is not None else config.get("paths.data_dir") / "mail")
-
-
-def send(sender: str, recipient: str, body: str, *, root: Path | None = None) -> str:
+def send(box: Mailbox, sender: str, recipient: str, body: str) -> str:
     """Deliver one message atomically; return its name."""
     name = message_name(datetime.now(tz=UTC), sender)
-    _box(root).deliver(recipient, name, body)
+    box.deliver(recipient, name, body)
     return name
 
 
-def drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:
+def drain(box: Mailbox, agent: str) -> tuple[Message, ...]:
     """Read every unread message, oldest first, moving each to read/."""
-    box = _box(root)
     messages: list[Message] = []
     for name in box.unread(agent):
         body = box.take(agent, name)
@@ -43,11 +29,8 @@ def drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:
     return tuple(messages)
 
 
-def watch(
-    agent: str, *, timeout_s: float, root: Path | None = None, poll_s: float = 2.0
-) -> WatchResult:
+def watch(box: Mailbox, agent: str, *, timeout_s: float, poll_s: float = 2.0) -> WatchResult:
     """Wait for mail, checking the inbox first (level, not edge) and beating each check."""
-    box = _box(root)
     deadline = time.monotonic() + timeout_s
     while True:
         box.beat(agent, datetime.now(tz=UTC))
@@ -63,13 +46,12 @@ def watch(
     return WatchResult(mail_waiting=False, silent_peers=stale)
 
 
-def hook(agent: str, harness: str, raw: str, *, root: Path | None = None) -> str:
+def hook(box: Mailbox, codec: HookCodec, agent: str, raw: str) -> str:
     """Answer one harness hook call: inject unread mail, and gate going idle."""
-    codec = CODECS[harness]
     call = codec.parse(raw)
-    beat = _box(root).heartbeats().get(agent)
+    beat = box.heartbeats().get(agent)
     armed = beat is not None and datetime.now(tz=UTC) - beat <= LISTENER_FRESH
-    unread = () if call.passthrough else drain(agent, root=root)
+    unread = () if call.passthrough else drain(box, agent)
     decision = hook_decision(
         call.event,
         unread,

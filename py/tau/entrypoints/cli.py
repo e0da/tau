@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
         "hook", help="Answer a harness hook (stdin JSON to stdout JSON)"
     )
     hook_parser.add_argument("--agent", required=True)
-    hook_parser.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
+    hook_parser.add_argument("--harness", required=True, choices=sorted(compose.MAIL_CODECS))
     _add_bus_parser(
         sub.add_parser("bus", help="Publish, subscribe and track state across machines")
     )
@@ -147,18 +147,19 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
 
 
 def _cmd_mail(args: argparse.Namespace) -> int:
-    root: Path | None = args.root
+    box = compose.mail_box(args.root)
     if args.mail_action == "send":
-        print(mail.send(str(args.sender), str(args.recipient), sys.stdin.read(), root=root))
+        print(mail.send(box, str(args.sender), str(args.recipient), sys.stdin.read()))
         return 0
     if args.mail_action == "drain":
-        for message in mail.drain(str(args.agent), root=root):
+        for message in mail.drain(box, str(args.agent)):
             print(f"=== {message.name} from {message.sender}\n{message.body}")
         return 0
     if args.mail_action == "hook":
-        print(mail.hook(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
+        codec = compose.mail_codec(str(args.harness))
+        print(mail.hook(box, codec, str(args.agent), sys.stdin.read()))
         return 0
-    result = mail.watch(str(args.agent), timeout_s=float(args.timeout), root=root)
+    result = mail.watch(box, str(args.agent), timeout_s=float(args.timeout))
     for peer in result.silent_peers:
         print(f"ALARM {peer} is silent with unread mail")
     return 0 if result.mail_waiting else 3

@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from tau import compose
 from tau.adapters.mail_fs import FsMailbox
 from tau.app import mail
 from tau.contracts.mail import WatchResult
@@ -46,12 +47,12 @@ def _old_heartbeat(ctx: Ctx, agent: str) -> None:
 
 @when(parsers.parse('{sender} sends "{body}" to {recipient}'))
 def _send(ctx: Ctx, sender: str, body: str, recipient: str) -> None:
-    mail.send(sender, recipient, body, root=ctx.root)
+    mail.send(compose.mail_box(ctx.root), sender, recipient, body)
 
 
 @when(parsers.parse("{agent} drains its inbox"))
 def _drain(ctx: Ctx, agent: str) -> None:
-    ctx.read = [m.body for m in mail.drain(agent, root=ctx.root)]
+    ctx.read = [m.body for m in mail.drain(compose.mail_box(ctx.root), agent)]
 
 
 @when(parsers.parse("a message to {agent} is still being written"))
@@ -63,7 +64,7 @@ def _partial(ctx: Ctx, agent: str) -> None:
 
 @when(parsers.parse("{agent} watches its inbox with a {seconds:d} second timeout"))
 def _watch(ctx: Ctx, agent: str, seconds: int) -> None:
-    ctx.watched = mail.watch(agent, timeout_s=seconds, root=ctx.root, poll_s=0.01)
+    ctx.watched = mail.watch(compose.mail_box(ctx.root), agent, timeout_s=seconds, poll_s=0.01)
 
 
 @then(parsers.parse('{agent} reads "{first}" then "{second}"'))
@@ -73,12 +74,12 @@ def _reads(ctx: Ctx, agent: str, first: str, second: str) -> None:
 
 @then(parsers.parse("draining {agent}'s inbox again reads nothing"))
 def _drained(ctx: Ctx, agent: str) -> None:
-    assert mail.drain(agent, root=ctx.root) == ()
+    assert mail.drain(compose.mail_box(ctx.root), agent) == ()
 
 
 @then(parsers.parse("{agent}'s inbox has no unread mail"))
 def _none_unread(ctx: Ctx, agent: str) -> None:
-    assert mail.drain(agent, root=ctx.root) == ()
+    assert mail.drain(compose.mail_box(ctx.root), agent) == ()
 
 
 @then("the watch reports mail waiting without timing out")
@@ -119,12 +120,14 @@ def _race(ctx: Ctx, agent: str) -> None:
 
 @given(parsers.parse("{agent}'s listener is running"))
 def _listener(ctx: Ctx, agent: str) -> None:
-    mail.watch(agent, timeout_s=0, root=ctx.root, poll_s=0.01)
+    mail.watch(compose.mail_box(ctx.root), agent, timeout_s=0, poll_s=0.01)
 
 
 def _call(ctx: Ctx, event: str, *, continuing: bool = False) -> None:
     raw = json.dumps({"hook_event_name": event, "stop_hook_active": continuing})
-    ctx.answer = json.loads(mail.hook("claude", "claude", raw, root=ctx.root))
+    ctx.answer = json.loads(
+        mail.hook(compose.mail_box(ctx.root), compose.mail_codec("claude"), "claude", raw)
+    )
 
 
 @when("claude's harness calls the steering hook")
@@ -174,7 +177,14 @@ def _call_agy(
         "continuationActive": continuing,
         "terminationReason": reason,
     }
-    ctx.answer = json.loads(mail.hook("gemini", "antigravity", json.dumps(payload), root=ctx.root))
+    ctx.answer = json.loads(
+        mail.hook(
+            compose.mail_box(ctx.root),
+            compose.mail_codec("antigravity"),
+            "gemini",
+            json.dumps(payload),
+        )
+    )
 
 
 @when("gemini's antigravity harness calls PreInvocation")
