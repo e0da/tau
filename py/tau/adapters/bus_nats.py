@@ -169,11 +169,12 @@ class NatsBus:
     async def _reclaim_sourced_leaf(self, local: str) -> bool:
         """Purge `local` up to the hub-confirmed sourced sequence (never drops unsourced msgs)."""
         try:
-            hub_info = await self._hub.stream_info(HUB_STREAM)
+            # Read leaf_info BEFORE hub_info so `last_seq - lag` is a conservative lower bound.
             leaf_info = await self._leaf.stream_info(local)
+            if leaf_info.state.messages == 0:
+                return False
+            hub_info = await self._hub.stream_info(HUB_STREAM)
         except (*_HUB_UNREACHABLE, NotFoundError):
-            return False
-        if leaf_info.state.messages == 0:
             return False
         for src in hub_info.sources or []:
             if (
