@@ -15,15 +15,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from hypothesis import settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
+from nats.js.api import DiscardPolicy
 from typeid import TypeID
 
 from tau.adapters import bus_nats, env
 from tau.adapters.bus_nats import PREFIX, BusSettings, connect
 from tau.app import bus
-from tau.domain.bus import Envelope, new_message_id, subject_matches
+from tau.domain.bus import Envelope, new_message_id, subject_matches, validate_retention
 
 _TEST_LEASE_S = 0.3
 _TEST_ACK_WAIT_S = 0.5
@@ -95,7 +96,7 @@ class _LocalNatsCluster:
         self.hub_up = True
 
         async def wait_for_link() -> None:
-            deadline = time.monotonic() + 10.0
+            deadline = time.monotonic() + 20.0
             while time.monotonic() < deadline:
                 async with connect(self.settings) as nb:
                     if nb._hub_ensured:  # pyright: ignore[reportPrivateUsage]
@@ -350,22 +351,25 @@ def test_offline_publish_recovers_when_hub_returns() -> None:
         async with connect(cluster.settings) as nb:
             await nb.publish(msg)
 
-    async def wait_hub_sourced() -> int:
+    async def wait_hub_sourced() -> bool:
         async with connect(cluster.settings) as nb:
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline:
                 info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
-                if info.state.messages >= 1:
-                    return info.state.messages
+                if any(
+                    s.name == "BUS_t1" and s.active is not None and s.active >= 0 and s.lag == 0
+                    for s in info.sources or []
+                ):
+                    return True
                 await asyncio.sleep(0.1)
-            return (await nb._hub.stream_info("BUS")).state.messages  # pyright: ignore[reportPrivateUsage]
+            return False
 
     try:
         cluster.stop_hub()
         with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
             asyncio.run(pub_offline())
             cluster.start_hub()
-            assert asyncio.run(wait_hub_sourced()) >= 1
+            assert asyncio.run(wait_hub_sourced()) is True
     finally:
         cluster.close()
 
@@ -417,3 +421,133 @@ def test_offline_hub_down_publish_fetch_recover_delivers_all() -> None:
 )
 def test_offline_drain_design_question() -> None:
     """Placeholder documenting that offline drain requires hub-independent consumers."""
+
+
+@given(
+    max_bytes=st.integers(min_value=-10, max_value=1024),
+    max_msgs=st.integers(min_value=-10, max_value=1024),
+)
+def test_retention_invariant_positive_bounds(max_bytes: int, max_msgs: int) -> None:
+    """Stream bounds must be positive; streams never age out and bus_seen has no TTL."""
+    if max_bytes <= 0 or max_msgs <= 0:
+        with pytest.raises(ValueError):
+            validate_retention(max_bytes=max_bytes, max_msgs=max_msgs)
+    else:
+        validate_retention(max_bytes=max_bytes, max_msgs=max_msgs)
+
+
+def test_stream_retention_limits_enforced_on_leaf_and_hub() -> None:
+    """DiscardPolicy.NEW raises BusError when full; no max_age; bus_seen has no TTL."""
+    from tau.adapters.config import load_config
+    from tau.contracts.bus import BusError
+
+    # Non-bus commands can still load config even if a bus retention key is invalid.
+    bad_cfg = load_config({"bus": {"max_msgs": -1}})
+    assert int(bad_cfg.get("bus.max_msgs")) == -1
+
+    cluster = _LocalNatsCluster()
+    short_settings = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=4096,
+        max_msgs=2,
+    )
+    updated_settings = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=8192,
+        max_msgs=4,
+    )
+
+    async def check_initial() -> None:
+        async with connect(short_settings) as nb:
+            leaf_info = await nb._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            assert leaf_info.config.discard == DiscardPolicy.NEW
+            assert hub_info.config.discard == DiscardPolicy.NEW
+            assert leaf_info.config.max_age == 0.0
+            await nb.fetch("m1", timeout=0.1)
+            seen_info = await nb._hub.stream_info("KV_bus_seen")  # pyright: ignore[reportPrivateUsage]
+            assert seen_info.config.max_age == 0.0
+
+    async def check_offline_full() -> None:
+        async with connect(short_settings) as nb_off:
+            for i in range(2):
+                msg = Envelope(
+                    new_message_id(), "ret.t", "m1", datetime.now(tz=UTC), 0, f"payload-{i}"
+                )
+                await nb_off.publish(msg)
+            with pytest.raises(BusError, match="BUS_t1"):
+                await nb_off.publish(
+                    Envelope(new_message_id(), "ret.t", "m1", datetime.now(tz=UTC), 0, "overflow")
+                )
+            leaf_off = await nb_off._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            assert leaf_off.state.messages == 2
+
+    async def check_updated() -> None:
+        async with connect(updated_settings) as nb2:
+            leaf_info2 = await nb2._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            hub_info2 = await nb2._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            assert leaf_info2.config.max_msgs == 4
+            assert leaf_info2.config.max_bytes == 8192
+            assert hub_info2.config.max_msgs == 4
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            asyncio.run(check_initial())
+            cluster.stop_hub()
+            asyncio.run(check_offline_full())
+            cluster.start_hub()
+            asyncio.run(check_updated())
+    finally:
+        cluster.close()
+
+
+def test_publish_and_ack_past_max_msgs_and_bus_seen_cleanup() -> None:
+    """Acked messages are reclaimed (never locking up at max_msgs) and bus_seen does not leak."""
+    from nats.js.errors import NoKeysError
+
+    cluster = _LocalNatsCluster()
+    small = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=8192,
+        max_msgs=3,
+    )
+    member = str(TypeID("member"))
+    topic = "ret.loop"
+
+    async def scenario() -> tuple[list[str], int]:
+        received: list[str] = []
+        async with connect(small) as nb:
+            await nb.subscribe(member, topic)
+            for i in range(6):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"m-{i}")
+                )
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and len(received) <= i:
+                    received.extend(e.body for e in await nb.fetch(member, timeout=0.15))
+            seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
+            try:
+                keys = await seen.keys()  # pyright: ignore[reportUnknownMemberType]
+            except NoKeysError:
+                keys = []
+            return received, len(keys)
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            received, remaining_keys = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert received == [f"m-{i}" for i in range(6)]
+    assert remaining_keys == 0

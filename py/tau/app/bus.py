@@ -35,6 +35,8 @@ def settings() -> BusSettings:
         password=config.get("bus.password"),
         domain=domain,
         hub_domain=config.get("bus.hub_domain"),
+        max_bytes=int(config.get("bus.max_bytes")),
+        max_msgs=int(config.get("bus.max_msgs")),
     )
 
 
