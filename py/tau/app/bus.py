@@ -135,7 +135,7 @@ def drain(
     wait_s: float = 0.5,
     on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
 ) -> tuple[Envelope, ...]:
-    """Take every message delivered to the member, each at most once (model-0007)."""
+    """Take pending messages for the member (at-least-once; handlers must be idempotent)."""
 
     async def go(bus: NatsBus) -> tuple[Envelope, ...]:
         await _reconcile_state_events(bus)
