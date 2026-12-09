@@ -174,7 +174,7 @@ def test_generate_mutant_specs_condition_forced_true_and_false() -> None:
 def test_generate_mutant_specs_method_swaps() -> None:
     src = (
         "def f(s: str):\n"
-        '    return (s.find("a"), s.rpartition("_"), s.split("/"), s.lstrip(), s.index("b"))\n'
+        '    return (s.find("a"), s.rpartition("_"), s.split("/", 1), s.lstrip(), s.index("b"))\n'
     )
     specs = generate_mutant_specs(src, "m", "m.py", operators="core")
     method_descs = {s.description for s in specs if s.operator_class == "method"}
@@ -185,6 +185,20 @@ def test_generate_mutant_specs_method_swaps() -> None:
         "lstrip->rstrip",
         "index->rindex",
     }
+
+
+def test_split_without_maxsplit_is_skipped() -> None:
+    src = (
+        "def f(s: str):\n"
+        '    a = s.split(",")\n'
+        '    b = s.rsplit()\n'
+        '    c = s.split(",", 1)\n'
+        '    d = s.rsplit(",", maxsplit=1)\n'
+        "    return (a, b, c, d)\n"
+    )
+    specs = generate_mutant_specs(src, "m", "m.py", operators="core")
+    method_lines = [(s.lineno, s.description) for s in specs if s.operator_class == "method"]
+    assert method_lines == [(4, "split->rsplit"), (5, "rsplit->split")]
 
 
 def test_seeded_survivors_detected_for_new_operator_classes(tmp_path: Path) -> None:
@@ -255,16 +269,21 @@ def test_default_arg_spec_maps_to_first_exec_body_line(tmp_path: Path) -> None:
     src = (
         "def inc(x: int, step: int = 1) -> int:\n"
         '    """Add step."""\n'
+        "    return x + step\n\n"
+        "def kinc(x: int, *, step: int = 1) -> int:\n"
         "    return x + step\n"
     )
     specs = generate_mutant_specs(src, "m", "m.py", operators="core")
-    default_specs = [s for s in specs if s.description == "1->2"]
+    default_specs = [s for s in specs if s.qualname == "inc" and s.description == "1->2"]
     assert len(default_specs) == 1
     assert default_specs[0].lineno == 3
 
     (tmp_path / "subject_def.py").write_text(src, encoding="utf-8")
     (tmp_path / "test_subject_def.py").write_text(
-        "from subject_def import inc\n\ndef test_inc() -> None:\n    assert inc(5) == 6\n",
+        "from subject_def import inc, kinc\n\n"
+        "def test_inc() -> None:\n"
+        "    assert inc(5) == 6\n"
+        "    assert kinc(5) == 6\n",
         encoding="utf-8",
     )
     sys.path.insert(0, str(tmp_path))
@@ -281,7 +300,7 @@ def test_default_arg_spec_maps_to_first_exec_body_line(tmp_path: Path) -> None:
         sys.modules.pop("test_subject_def", None)
 
     assert report.no_coverage == 0
-    assert report.killed >= 1
+    assert report.killed == report.total
 
 
 def test_plan_changed_units_handles_classes_and_whitespace() -> None:
