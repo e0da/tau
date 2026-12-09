@@ -109,27 +109,43 @@ def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 
 
+def _check_one_rollup_item(check: dict[str, object]) -> tuple[str | None, bool]:
+    """Return `(error, ran_ok)` for one CheckRun or StatusContext entry."""
+    name = str(check.get("name") or check.get("context") or "unnamed check")
+    if "state" in check and "status" not in check:
+        state = str(check.get("state") or "").upper()
+        return (
+            (None, True)
+            if state == "SUCCESS"
+            else (f"CI check {name!r} is {state or 'PENDING'}.", False)
+        )
+    status = str(check.get("status") or "").upper()
+    conclusion = str(check.get("conclusion") or "").upper()
+    if status != "COMPLETED":
+        return f"CI check {name!r} is {status or 'PENDING'}.", False
+    if conclusion not in _OK_CONCLUSIONS:
+        return f"CI check {name!r} finished with {conclusion or 'UNKNOWN'}.", False
+    return None, conclusion != "SKIPPED"
+
+
 def _check_status_rollup(payload: dict[str, object]) -> list[str]:
     raw = payload.get("statusCheckRollup")
-    if not isinstance(raw, list) or not raw:
+    if not isinstance(raw, list):
+        return ["CI checks: no CI checks reported on this head."]
+    checks = [
+        cast(dict[str, object], item) for item in cast(list[object], raw) if isinstance(item, dict)
+    ]
+    if not checks:
         return ["CI checks: no CI checks reported on this head."]
     errors: list[str] = []
-    for item in cast(list[object], raw):
-        if not isinstance(item, dict):
-            continue
-        check = cast(dict[str, object], item)
-        name = str(check.get("name") or check.get("context") or "unnamed check")
-        if "state" in check and "status" not in check:
-            state = str(check.get("state") or "").upper()
-            if state != "SUCCESS":
-                errors.append(f"CI check {name!r} is {state or 'PENDING'}.")
-            continue
-        status = str(check.get("status") or "").upper()
-        conclusion = str(check.get("conclusion") or "").upper()
-        if status != "COMPLETED":
-            errors.append(f"CI check {name!r} is {status or 'PENDING'}.")
-        elif conclusion not in _OK_CONCLUSIONS:
-            errors.append(f"CI check {name!r} finished with {conclusion or 'UNKNOWN'}.")
+    ran_ok = False
+    for check in checks:
+        err, ok = _check_one_rollup_item(check)
+        if err is not None:
+            errors.append(err)
+        ran_ok = ran_ok or ok
+    if not errors and not ran_ok:
+        errors.append("CI checks: all checks were SKIPPED; nothing ran.")
     return errors
 
 

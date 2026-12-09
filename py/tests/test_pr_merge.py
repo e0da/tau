@@ -110,6 +110,115 @@ def test_evaluate_pr_merge_payload_requires_all_checks_completed_and_green() -> 
     ]
     assert evaluate_pr_merge_payload(neutral_ok) == []
 
+    # Pin all non-passing CheckRun conclusions & QUEUED status (seed 2).
+    for conclusion in ("CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"):
+        bad = _passing()
+        bad["statusCheckRollup"] = [
+            {"name": "Lint", "status": "COMPLETED", "conclusion": conclusion},
+        ]
+        assert any("Lint" in e for e in evaluate_pr_merge_payload(bad))
+    queued = _passing()
+    queued["statusCheckRollup"] = [{"name": "Build", "status": "QUEUED", "conclusion": ""}]
+    assert any("Build" in e for e in evaluate_pr_merge_payload(queued))
+
+    # Pin StatusContext PENDING, EXPECTED, ERROR refused and SUCCESS accepted (seed 3).
+    for state in ("PENDING", "EXPECTED", "ERROR"):
+        ctx = _passing()
+        ctx["statusCheckRollup"] = [{"context": "ci/ext", "state": state}]
+        assert any("ci/ext" in e for e in evaluate_pr_merge_payload(ctx))
+    ctx_ok = _passing()
+    ctx_ok["statusCheckRollup"] = [{"context": "ci/ext", "state": "SUCCESS"}]
+    assert evaluate_pr_merge_payload(ctx_ok) == []
+
+    # Fail-open edges: non-dict-only rollup and all-SKIPPED rollup must refuse.
+    non_dict = _passing()
+    non_dict["statusCheckRollup"] = ["bogus", 123]
+    assert any("no CI checks" in e for e in evaluate_pr_merge_payload(non_dict))
+    all_skipped = _passing()
+    all_skipped["statusCheckRollup"] = [
+        {"name": "A", "status": "COMPLETED", "conclusion": "SKIPPED"},
+        {"name": "B", "status": "COMPLETED", "conclusion": "SKIPPED"},
+    ]
+    assert any("SKIPPED" in e for e in evaluate_pr_merge_payload(all_skipped))
+
+
+def test_subprocess_gh_alerts_merge_ref_errors_and_thread_paging() -> None:
+    """Pin SubprocessGh merge-ref path, error raising (404/403/exit!=0), and GraphQL paging."""
+    import json
+    import subprocess
+
+    import pytest
+
+    from tau.adapters.gh_pr import SubprocessGh
+
+    seen_argvs: list[list[str]] = []
+
+    def fake_alerts_ok(argv: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        seen_argvs.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="0\n", stderr="")
+
+    gh_ok = SubprocessGh(run=fake_alerts_ok)
+    assert gh_ok.open_code_scanning_alerts(88) == 0
+    assert seen_argvs[0] == [
+        "gh",
+        "api",
+        "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/88/merge&state=open",
+        "--jq",
+        "length",
+    ]
+
+    def make_err_runner(rc: int, stderr: str) -> object:
+        def _runner(argv: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(argv, rc, stdout="", stderr=stderr)
+
+        return _runner
+
+    for rc, stderr in ((1, "HTTP 404: Not Found"), (1, "HTTP 403: Forbidden"), (2, "boom")):
+        gh_err = SubprocessGh(run=make_err_runner(rc, stderr))  # type: ignore[arg-type]
+        with pytest.raises(RuntimeError, match="code-scanning alerts"):
+            gh_err.open_code_scanning_alerts(88)
+
+    gh_threads_err = SubprocessGh(run=make_err_runner(1, "err"))  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match="reviewThreads"):
+        gh_threads_err.unresolved_threads(88)
+
+    pages = [
+        {
+            "data": {
+                "repository": {
+                    "pullRequest": {
+                        "reviewThreads": {
+                            "pageInfo": {"hasNextPage": True, "endCursor": "c1"},
+                            "nodes": [{"isResolved": True}] * 100,
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "data": {
+                "repository": {
+                    "pullRequest": {
+                        "reviewThreads": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [{"isResolved": False}, {"isResolved": False}],
+                        }
+                    }
+                }
+            }
+        },
+    ]
+    call_idx = 0
+
+    def fake_threads_pages(argv: list[str], **_kw: object) -> subprocess.CompletedProcess[str]:
+        nonlocal call_idx
+        out = json.dumps(pages[call_idx])
+        call_idx += 1
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    assert SubprocessGh(run=fake_threads_pages).unresolved_threads(88) == 2
+    assert call_idx == 2
+
 
 def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_receipt() -> None:
     missing = _passing()

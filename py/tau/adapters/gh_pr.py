@@ -51,9 +51,14 @@ def _extract_stack_pr_numbers(data: object) -> list[int]:
 class SubprocessGh:
     """Default GhPort backed by the `gh` CLI."""
 
+    def __init__(
+        self, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+    ) -> None:
+        self._run = run
+
     def view_pr(self, pr_number: int) -> PRPayload:
         fields = "title,body,headRefOid,mergeable,isDraft,author,comments,reviews,statusCheckRollup"
-        result = subprocess.run(
+        result = self._run(
             ["gh", "pr", "view", str(pr_number), "--json", fields],
             text=True,
             capture_output=True,
@@ -63,7 +68,7 @@ class SubprocessGh:
         return cast(PRPayload, json.loads(result.stdout))
 
     def checks_green(self, pr_number: int) -> bool:
-        checks = subprocess.run(
+        checks = self._run(
             ["gh", "pr", "checks", str(pr_number)],
             text=True,
             capture_output=True,
@@ -96,7 +101,7 @@ class SubprocessGh:
             ]
             if cursor is not None:
                 cmd.extend(["-f", f"cursor={cursor}"])
-            res = subprocess.run(cmd, text=True, capture_output=True, env=_gh_env(), check=False)
+            res = self._run(cmd, text=True, capture_output=True, env=_gh_env(), check=False)
             if res.returncode != 0:
                 raise RuntimeError(f"reviewThreads lookup failed (exit {res.returncode})")
             return cast(
@@ -107,7 +112,7 @@ class SubprocessGh:
         return count_unresolved_threads(fetch_page)
 
     def open_code_scanning_alerts(self, pr_number: int) -> int:
-        res = subprocess.run(
+        res = self._run(
             [
                 "gh",
                 "api",
