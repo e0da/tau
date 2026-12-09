@@ -288,3 +288,57 @@ def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) ->
     assert resolve_diff_base(repo) == main_sha
     verdict = run_gate_for_tree(repo, gate_dir=tmp_path / "gate", force=True)
     assert verdict.status == "failed"
+
+
+def test_model4_round11_remote_sha_and_head_eq_base(tmp_path: Path) -> None:
+    """(1) remote_sha holding old survivor + new docs commit passes; (2) HEAD==base passes."""
+    repo = _init_repo(tmp_path)
+    main_sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "main"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    from tau.adapters.gate_lock import resolve_diff_base
+
+    # HEAD == remote_sha (or origin/main): resolve_diff_base returns main_sha -> passes immediately
+    assert resolve_diff_base(repo, remote_sha=main_sha) == main_sha
+    verdict_same = run_gate_for_tree(
+        repo, gate_dir=tmp_path / "gate_same", force=True, remote_sha=main_sha
+    )
+    assert verdict_same.status == "passed"
+
+    subprocess.run(["git", "-C", str(repo), "checkout", "-b", "feat/remote-docs"], check=True)
+    (repo / "py" / "tau" / "domain").mkdir(parents=True)
+    (repo / "py" / "tau" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "py" / "tau" / "domain" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "py" / "tau" / "domain" / "calc.py").write_text(
+        "def sub(a: int, b: int) -> int:\n    return a - b\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "old survivor"], check=True)
+    remote_sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    (repo / "README.md").write_text("docs only\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "docs"], check=True)
+    local_sha = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    ref = "refs/heads/feat/remote-docs"
+    stdin_line = f"{ref} {local_sha} {ref} {remote_sha}\n"
+    allowed, verdict = check_gate_for_push(
+        repo, gate_dir=tmp_path / "gate_push", stdin_text=stdin_line
+    )
+    assert allowed is True
+    assert verdict is not None and verdict.status == "passed"
