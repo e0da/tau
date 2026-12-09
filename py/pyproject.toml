@@ -81,6 +81,33 @@ forbidden_modules = ["tau.adapters"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
+name = "tau app forbids direct adapter imports"
+type = "forbidden"
+source_modules = ["tau.app"]
+forbidden_modules = ["tau.adapters"]
+ignore_imports = [
+    "tau.app.bus -> tau.adapters.bus_nats",
+    "tau.app.bus -> tau.adapters.config",
+    "tau.app.bus -> tau.adapters.terminal_rex",
+    "tau.app.chatgpt.auth -> tau.adapters.cdp",
+    "tau.app.chatgpt.auth -> tau.adapters.chatgpt_cdp",
+    "tau.app.chatgpt.conversation -> tau.adapters.cdp",
+    "tau.app.chatgpt.conversation -> tau.adapters.chatgpt_bundle",
+    "tau.app.chatgpt.conversation -> tau.adapters.chatgpt_cdp",
+    "tau.app.ci -> tau.adapters.gh_telemetry",
+    "tau.app.docs -> tau.adapters.docs_fs",
+    "tau.app.mail -> tau.adapters.config",
+    "tau.app.mail -> tau.adapters.mail_antigravity",
+    "tau.app.mail -> tau.adapters.mail_claude",
+    "tau.app.mail -> tau.adapters.mail_fs",
+    "tau.app.pr -> tau.adapters.gh_pr",
+    "tau.app.release -> tau.adapters.git_release",
+    "tau.app.release -> tau.adapters.release_build",
+    "tau.app.release -> tau.adapters.templates",
+]
+unmatched_ignore_imports_alerting = "error"
+
+[[tool.importlinter.contracts]]
 name = "tau domain forbids raw IO modules"
 type = "forbidden"
 source_modules = ["tau.domain"]

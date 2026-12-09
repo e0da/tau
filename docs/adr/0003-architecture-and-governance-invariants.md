@@ -18,7 +18,7 @@ applies_to: repo
   - **Rust (`rs/`):** Native Cargo (`rs/src/...`, adding workspace crates only on a real compilation/isolation boundary).
   - **JS / Bun (`js/`):** Native Bun (`js/src/...`).
 - **Programs are emitted artifacts, not separate project folders:** CLIs and tools live as thin files under `entrypoints/` (e.g., `py/tau/entrypoints/chatgpt_export.py`), exposed via `[project.scripts]` and emitted as Homebrew formulas.
-- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `app/` (transport-agnostic, resource-oriented `<resource>.<verb>` library-first API composing `adapters/` + `domain/`), `entrypoints/` (thin, declarative inbound CLI/HTTP/TUI/MCP/control-plane dispatch, rendering, and error boundaries; forbidden from importing `adapters/` directly). See `docs/standards/api-and-entrypoints.md`.
+- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `app/` (transport-agnostic, resource-oriented `<resource>.<verb>` library-first API depending only on `domain/` and `contracts/` ports—never importing `adapters/` directly; one composition root builds adapters and passes them in), `entrypoints/` (thin, declarative inbound CLI/HTTP/TUI/MCP/control-plane dispatch, rendering, and error boundaries; forbidden from importing `adapters/` directly). See `docs/standards/api-and-entrypoints.md`.
 
 ### 2. Application Archetypes, Context & Channels
 
