@@ -122,11 +122,19 @@ def _cmd_docs(action: str, root: Path) -> int:
 
 def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     if args.rel_action == "plan":
-        notes = release.plan(root, str(args.package), path=str(args.path), for_tag=args.for_tag)
+        notes = release.plan(
+            compose.release_git(),
+            root,
+            str(args.package),
+            path=str(args.path),
+            for_tag=args.for_tag,
+        )
         print(notes, end="")
         return 0
+    builder = compose.release_builder()
     if args.rel_action == "formula":
         rendered = release.formula(
+            builder,
             root,
             str(args.package),
             tag=str(args.tag),
@@ -136,6 +144,7 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
         print(rendered, end="")
         return 0
     formula_path, notes_path = release.build(
+        builder,
         root,
         tag=str(args.tag),
         out_dir=Path(str(args.out_dir)),

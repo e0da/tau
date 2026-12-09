@@ -100,9 +100,6 @@ ignore_imports = [
     "tau.app.docs -> tau.adapters.docs_fs",
     "tau.app.pr -> tau.adapters.gh_pr",
     "tau.app.pr -> tau.adapters.git_review",
-    "tau.app.release -> tau.adapters.git_release",
-    "tau.app.release -> tau.adapters.release_build",
-    "tau.app.release -> tau.adapters.templates",
 ]
 unmatched_ignore_imports_alerting = "error"
 

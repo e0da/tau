@@ -7,14 +7,13 @@ import tomllib
 from pathlib import Path
 from typing import cast
 
-from tau.adapters.git_release import commits_since, latest_package_tag
-from tau.adapters.release_build import build_python_release, load_pyproject_scripts
-from tau.adapters.templates import load_template
+from tau.contracts.release import ReleaseBuild, ReleaseGit
 from tau.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
-from tau.domain.release import SemVer, compute_next_version, render_release_notes
+from tau.domain.release import SemVer, compute_next_version, parse_commit, render_release_notes
 
 
 def plan(
+    git: ReleaseGit,
     root: Path,
     package: str,
     *,
@@ -22,9 +21,10 @@ def plan(
     for_tag: str | None = None,
 ) -> str:
     """Compute next SemVer and render release notes."""
-    latest = latest_package_tag(root, package, exclude_tag=for_tag)
-    since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
-    commits = commits_since(root, since_tag, path)
+    latest = git.latest_package_tag(root, package, exclude_tag=for_tag)
+    since_tag, current_ver = (latest[0], SemVer.parse(latest[1])) if latest else (None, None)
+    raw_commits = git.commits_since(root, since_tag, path)
+    commits = [c for subj, body in raw_commits if (c := parse_commit(subj, body)) is not None]
     if for_tag is not None:
         ver_str = for_tag.removeprefix(f"{package}/")
         next_ver = SemVer.parse(ver_str)
@@ -35,6 +35,7 @@ def plan(
 
 
 def formula(
+    builder: ReleaseBuild,
     root: Path,
     package: str,
     *,
@@ -49,7 +50,7 @@ def formula(
     lock_data = cast(
         dict[str, object], tomllib.loads((root / "py" / "uv.lock").read_text(encoding="utf-8"))
     )
-    description, _ = load_pyproject_scripts(root)
+    description, _ = builder.load_pyproject_scripts(root)
     spec = FormulaSpec(
         package=package,
         description=description,
@@ -62,12 +63,13 @@ def formula(
     return render_python_formula(
         spec,
         resources,
-        formula_template=load_template("homebrew_formula.rb.tmpl"),
-        resource_template=load_template("homebrew_resource.rb.tmpl"),
+        formula_template=builder.load_template("homebrew_formula.rb.tmpl"),
+        resource_template=builder.load_template("homebrew_resource.rb.tmpl"),
     )
 
 
 def build(
+    builder: ReleaseBuild,
     root: Path,
     *,
     tag: str,
@@ -76,7 +78,7 @@ def build(
     repo: str = "e0da/tau",
 ) -> tuple[Path, Path]:
     """Build wheel/sdist, Homebrew formula, and release notes for a tag."""
-    return build_python_release(
+    return builder.build_python_release(
         root,
         tag=tag,
         out_dir=out_dir,

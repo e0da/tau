@@ -53,3 +53,26 @@ def commits_since(root: Path, since_tag: str | None, package_path: str) -> list[
         if parsed is not None:
             entries.append(parsed)
     return entries
+
+
+class GitReleasePort:
+    """Git-backed implementation of the ReleaseGit contract port."""
+
+    def latest_package_tag(
+        self, root: Path, package: str, *, exclude_tag: str | None = None
+    ) -> tuple[str, str] | None:
+        found = latest_package_tag(root, package, exclude_tag=exclude_tag)
+        return (found[0], str(found[1])) if found is not None else None
+
+    def commits_since(
+        self, root: Path, since_tag: str | None, package_path: str
+    ) -> list[tuple[str, str]]:
+        entries = commits_since(root, since_tag, package_path)
+        return [
+            (
+                f"{e.commit_type}{f'({e.scope})' if e.scope else ''}"
+                f"{'!' if e.breaking else ''}: {e.summary}",
+                "BREAKING CHANGE: yes" if e.breaking else "",
+            )
+            for e in entries
+        ]

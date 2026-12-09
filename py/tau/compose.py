@@ -7,12 +7,15 @@ from pathlib import Path
 
 from tau.adapters.bus_nats import BusSettings, connect
 from tau.adapters.config import config
+from tau.adapters.git_release import GitReleasePort
 from tau.adapters.mail_antigravity import AntigravityCodec
 from tau.adapters.mail_claude import ClaudeCodec
 from tau.adapters.mail_fs import FsMailbox
+from tau.adapters.release_build import ReleaseBuildPort
 from tau.adapters.terminal_rex import RexTerminal
 from tau.contracts.bus import BusError, BusPort, BusSession
 from tau.contracts.mail import HookCodec, Mailbox
+from tau.contracts.release import ReleaseBuild, ReleaseGit
 from tau.contracts.terminal import Terminal
 from tau.domain.bus import Envelope
 
@@ -61,3 +64,13 @@ def mail_box(root: Path | None = None) -> Mailbox:
 def mail_codec(harness: str) -> HookCodec:
     """Resolve the HookCodec port for a harness name."""
     return MAIL_CODECS[harness]
+
+
+def release_git() -> ReleaseGit:
+    """Build the git-backed ReleaseGit port."""
+    return GitReleasePort()
+
+
+def release_builder() -> ReleaseBuild:
+    """Build the ReleaseBuild port."""
+    return ReleaseBuildPort()

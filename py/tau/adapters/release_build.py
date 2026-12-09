@@ -86,3 +86,24 @@ def build_python_release(
     resolved_notes.parent.mkdir(parents=True, exist_ok=True)
     resolved_notes.write_text(rendered_notes, encoding="utf-8")
     return formula_path, resolved_notes
+
+
+class ReleaseBuildPort:
+    """Filesystem/uv-backed implementation of the ReleaseBuild contract port."""
+
+    def load_pyproject_scripts(self, root: Path) -> tuple[str, dict[str, str]]:
+        return load_pyproject_scripts(root)
+
+    def load_template(self, name: str) -> str:
+        return load_template(name)
+
+    def build_python_release(
+        self,
+        root: Path,
+        *,
+        tag: str,
+        out_dir: Path,
+        notes_out: Path,
+        repo: str = "e0da/tau",
+    ) -> tuple[Path, Path]:
+        return build_python_release(root, tag=tag, out_dir=out_dir, notes_out=notes_out, repo=repo)
