@@ -28,14 +28,17 @@ from nats.js.api import (
     ConsumerConfig,
     ConsumerInfo,
     DeliverPolicy,
+    DiscardPolicy,
     ExternalStream,
     KeyValueConfig,
+    RetentionPolicy,
     StorageType,
     StreamConfig,
     StreamSource,
 )
 from nats.js.client import JetStreamContext
 from nats.js.errors import (
+    APIError,
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
@@ -44,17 +47,19 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from tau.domain.bus import Envelope, subject_matches
+from tau.contracts.bus import BusError
+from tau.domain.bus import Envelope, subject_matches, validate_retention
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
 MAX_CRASH_DELIVERIES = 5
 PREFIX = "bus."
 DLQ_PREFIX = "dlq."
-SEEN_TTL_S = 30 * 24 * 3600
 _LEASE_S = 2.0
 _FETCH_BATCH = 256
 _SEEN_ACKED = b"acked"
+DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_MSGS = 100_000
 _HUB_UNREACHABLE = (ServiceUnavailableError, NoRespondersError, TimeoutError)
 
 
@@ -66,6 +71,11 @@ class BusSettings:
     domain: str  # this machine's leaf JetStream domain
     hub_domain: str
     hub_timeout: float = 5.0
+    max_bytes: int = DEFAULT_MAX_BYTES
+    max_msgs: int = DEFAULT_MAX_MSGS
+
+    def __post_init__(self) -> None:
+        validate_retention(max_bytes=self.max_bytes, max_msgs=self.max_msgs)
 
 
 class NatsBus:
@@ -88,6 +98,20 @@ class NatsBus:
             config = KeyValueConfig(bucket=name, history=history, ttl=ttl, storage=StorageType.FILE)
             return await self._hub.create_key_value(config)
 
+    def _apply_retention(self, cfg: StreamConfig) -> bool:
+        """Apply stream bounds (DiscardPolicy.NEW, no max_age); True if changed."""
+        changed = (
+            cfg.max_age != 0.0
+            or cfg.max_bytes != self._s.max_bytes
+            or cfg.max_msgs != self._s.max_msgs
+            or cfg.discard != DiscardPolicy.NEW
+        )
+        cfg.max_age = 0.0
+        cfg.max_bytes = self._s.max_bytes
+        cfg.max_msgs = self._s.max_msgs
+        cfg.discard = DiscardPolicy.NEW
+        return changed
+
     async def _ensure_hub(self) -> None:
         if self._hub_ensured:
             return
@@ -96,12 +120,24 @@ class NatsBus:
         try:
             info = await self._hub.stream_info(HUB_STREAM)
         except NotFoundError:
-            await self._hub.add_stream(StreamConfig(name=HUB_STREAM, sources=[source]))
+            await self._hub.add_stream(
+                StreamConfig(
+                    name=HUB_STREAM,
+                    sources=[source],
+                    retention=RetentionPolicy.INTEREST,
+                    max_age=0.0,
+                    max_bytes=self._s.max_bytes,
+                    max_msgs=self._s.max_msgs,
+                    discard=DiscardPolicy.NEW,
+                )
+            )
             self._hub_ensured = True
             return
         hub = info.config
-        if all(s.name != local for s in hub.sources or []):
+        needs_source = all(s.name != local for s in hub.sources or [])
+        if needs_source:
             hub.sources = [*(hub.sources or []), source]
+        if self._apply_retention(hub) or needs_source:
             await self._hub.update_stream(hub)
         self._hub_ensured = True
 
@@ -109,15 +145,55 @@ class NatsBus:
         """Ensure this leaf's stream locally; defer hub sourcing if the hub is unreachable."""
         local = f"{HUB_STREAM}_{self._s.domain}"
         try:
-            await self._leaf.stream_info(local)
+            info = await self._leaf.stream_info(local)
         except NotFoundError:
-            await self._leaf.add_stream(StreamConfig(name=local, subjects=[f"{PREFIX}>"]))
+            await self._leaf.add_stream(
+                StreamConfig(
+                    name=local,
+                    subjects=[f"{PREFIX}>"],
+                    max_age=0.0,
+                    max_bytes=self._s.max_bytes,
+                    max_msgs=self._s.max_msgs,
+                    discard=DiscardPolicy.NEW,
+                )
+            )
+        else:
+            if self._apply_retention(info.config):
+                await self._leaf.update_stream(info.config)
         with suppress(*_HUB_UNREACHABLE):
             await self._ensure_hub()
 
+    async def _reclaim_sourced_leaf(self, local: str) -> bool:
+        """Purge `local` only if the hub has already sourced every message (lag == 0)."""
+        try:
+            hub_info = await self._hub.stream_info(HUB_STREAM)
+        except (*_HUB_UNREACHABLE, NotFoundError):
+            return False
+        for src in hub_info.sources or []:
+            if src.name == local and src.lag == 0 and src.active is not None and src.active >= 0:
+                await self._leaf.purge_stream(local)
+                return True
+        return False
+
     async def publish(self, env: Envelope, *, transport_id: str | None = None) -> None:
         headers = {"Nats-Msg-Id": transport_id or env.id}
-        await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
+        local = f"{HUB_STREAM}_{self._s.domain}"
+        try:
+            await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
+        except APIError as err:
+            if await self._reclaim_sourced_leaf(local):
+                try:
+                    await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
+                except APIError as retry_err:
+                    raise BusError(
+                        f"stream {local} rejected publish (limit reached: "
+                        f"max_msgs={self._s.max_msgs}, max_bytes={self._s.max_bytes}): {retry_err}"
+                    ) from retry_err
+                return
+            raise BusError(
+                f"stream {local} rejected publish (limit reached: "
+                f"max_msgs={self._s.max_msgs}, max_bytes={self._s.max_bytes}): {err}"
+            ) from err
 
     @staticmethod
     def _consumer(member: str, topic: str) -> str:
@@ -201,7 +277,7 @@ class NatsBus:
         Returns empty when the hub is unreachable.
         """
         try:
-            seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
+            seen = await self._bucket("bus_seen")
             consumers = await self._consumers()
         except _HUB_UNREACHABLE:
             return ()
@@ -312,6 +388,8 @@ class NatsBus:
         for msg, env in claimed:
             await seen.put(f"{member}.{env.id}", _SEEN_ACKED)
             await msg.ack()
+            with suppress(KeyNotFoundError):
+                await seen.purge(f"{member}.{env.id}")
 
     async def _read_all(self, consumer: str, timeout: float) -> list[Msg]:
         """Every message waiting on one consumer: fetch batches until a partial or empty batch."""
