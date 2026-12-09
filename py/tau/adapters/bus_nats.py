@@ -178,9 +178,30 @@ class NatsBus:
         with suppress(*_HUB_UNREACHABLE):
             await self._ensure_hub()
 
+    async def _record_confirmed_leaf_seq(self, local: str, seq: int) -> None:
+        """Persist positively-observed `Nats-Stream-Source` leaf seq so empty INTEREST hubs remember."""
+        try:
+            kv = await self._bucket("bus_leaf_acked")
+            try:
+                entry = await kv.get(local)
+                prev = int((entry.value or b"0").decode())
+                if seq <= prev:
+                    return
+                await kv.update(local, str(seq).encode(), last=entry.revision or 0)
+            except KeyNotFoundError:
+                await kv.create(local, str(seq).encode())
+        except (*_HUB_UNREACHABLE, KeyWrongLastSequenceError):
+            return
+
     async def _confirmed_leaf_seq(self, local: str, observed: int = 0) -> int:
         """Return highest leaf seq positively proven to be on HUB_STREAM (never uses lag)."""
         best = observed
+        try:
+            kv = await self._bucket("bus_leaf_acked")
+            entry = await kv.get(local)
+            best = max(best, int((entry.value or b"0").decode()))
+        except (*_HUB_UNREACHABLE, KeyNotFoundError):
+            pass
         try:
             hub_info = await self._hub.stream_info(HUB_STREAM)
             if hub_info.state.messages > 0:
@@ -343,6 +364,7 @@ class NatsBus:
         )
         if observed > 0:
             with suppress(*_HUB_UNREACHABLE):
+                await self._record_confirmed_leaf_seq(local, observed)
                 await self._reclaim_sourced_leaf(local, observed=observed)
         return envelopes
 

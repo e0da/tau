@@ -676,3 +676,57 @@ def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
     assert len(delivered) == 120
     assert len(set(delivered)) == 120
     assert offline_count == 30
+
+
+def test_three_hundred_message_burst_delivers_all() -> None:
+    """A 300-message burst against max_msgs=50 with a live drainer delivers every message."""
+    cluster = _LocalNatsCluster()
+    cfg = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=1024 * 1024,
+        max_msgs=50,
+    )
+    member = str(TypeID("member"))
+    topic = "ret.burst"
+
+    async def scenario() -> list[str]:
+        got: list[str] = []
+        async with connect(cfg) as nb_pub, connect(cfg) as nb_sub:
+            await nb_sub.subscribe(member, topic)
+
+            async def publisher() -> None:
+                from tau.contracts.bus import BusError
+
+                for i in range(300):
+                    env_item = Envelope(
+                        new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"b-{i}"
+                    )
+                    deadline = time.monotonic() + 5.0
+                    while True:
+                        try:
+                            await nb_pub.publish(env_item)
+                            break
+                        except BusError:
+                            if time.monotonic() >= deadline:
+                                raise
+                            await asyncio.sleep(0.02)
+
+            async def drainer() -> None:
+                deadline = time.monotonic() + 15.0
+                while time.monotonic() < deadline and len(got) < 300:
+                    got.extend(e.body for e in await nb_sub.fetch(member, timeout=0.1))
+
+            await asyncio.gather(publisher(), drainer())
+        return got
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            delivered = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert len(delivered) == 300
+    assert len(set(delivered)) == 300
