@@ -46,6 +46,7 @@ from nats.js.errors import (
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
+    NoKeysError,
     NotFoundError,
     ServiceUnavailableError,
 )
@@ -748,6 +749,24 @@ class NatsBus:
     async def state_history(self, key: str) -> tuple[bytes, ...]:
         state = await self._bucket("bus_state", history=16)
         return tuple(e.value or b"" for e in await state.history(key))
+
+    async def state_entries(self) -> list[tuple[str, bytes, int]]:
+        """Every retained `(key, value, revision)` in `bus_state`, oldest first per key."""
+        try:
+            state = await self._bucket("bus_state", history=16)
+            keys = await state.keys()
+        except (*_HUB_UNREACHABLE, NotFoundError, NoKeysError):
+            return []
+        entries: list[tuple[str, bytes, int]] = []
+        for key in keys:
+            try:
+                history = await state.history(key)
+            except (*_HUB_UNREACHABLE, KeyNotFoundError):
+                continue
+            for item in history:
+                if item.value is not None and item.revision:
+                    entries.append((key, item.value, int(item.revision)))
+        return entries
 
 
 @asynccontextmanager

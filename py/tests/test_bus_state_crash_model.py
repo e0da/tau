@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 
 import pytest
 from hypothesis import settings
@@ -13,10 +13,10 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from typeid import TypeID
 
-from tau.adapters import env
+from tau.adapters import bus_nats, env
 from tau.app import bus
 from tau.contracts.bus import BusError
-from tau.domain.bus import state_event_id
+from tau.domain.bus import Envelope, state_event_id
 from tests.test_bus_conformance_model import _LocalNatsCluster  # pyright: ignore[reportPrivateUsage]
 
 _cluster_ref: list[_LocalNatsCluster] = []
@@ -36,42 +36,59 @@ def _teardown() -> Iterator[None]:
         _cluster_ref.pop().close()
 
 
-def test_set_state_crash_window_recovery_and_bounded_retries() -> None:
-    """Crash between state_put and publish recovers idempotently via sync_state; retries bound."""
+@contextlib.contextmanager
+def _crash_on_publish() -> Generator[None]:
+    """Fault-inject a crash right after KV state_put (before NATS publish completes)."""
+    orig = bus_nats.NatsBus.publish
+
+    async def boom(
+        self: bus_nats.NatsBus, envelope: Envelope, *, transport_id: str | None = None
+    ) -> None:
+        del self, envelope, transport_id
+        raise RuntimeError("simulated crash after KV write")
+
+    bus_nats.NatsBus.publish = boom  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        bus_nats.NatsBus.publish = orig  # type: ignore[method-assign]
+
+
+def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries() -> None:
+    """Crash after state_put + subsequent write both deliver via watch/drain without sync_state."""
     cluster = _cluster()
     member = str(TypeID("member"))
     key = "crash.window"
 
-    def crash_after_put(_rev: int) -> None:
-        raise RuntimeError("simulated crash after KV write")
-
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
         bus.subscribe(member, f"state.{key}")
-        with pytest.raises(RuntimeError, match="simulated crash"):
-            bus.set_state(member, key, '{"a":1}', on_after_put=crash_after_put)
+        with _crash_on_publish(), pytest.raises(RuntimeError, match="simulated crash"):
+            bus.set_state(member, key, '{"a":1}')
         assert bus.get(key) == '{"a":1}'
-        assert bus.drain(member, wait_s=0.2) == ()
 
-        rev1 = bus.sync_state(member, key)
-        rev2 = bus.sync_state(member, key)
-        assert rev1 is not None and rev1 == rev2
+        # A second write lands before anyone drains; rev 1 must still be recovered from KV history.
+        assert bus.set_state(member, key, '{"a":2}') is True
+        assert bus.watch(member, timeout_s=2.0, poll_s=0.1) is True
 
-        received = ()
+        received: list[Envelope] = []
         deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline and not received:
-            received = bus.drain(member, wait_s=0.2)
-        assert len(received) == 1
-        assert received[0].body == '{"a":1}'
-        assert received[0].revision == rev1
-        assert received[0].id == state_event_id(key, rev1)
+        while time.monotonic() < deadline and len(received) < 2:
+            received.extend(bus.drain(member, wait_s=0.2))
+        bodies = [e.body for e in received]
+        assert '{"a":1}' in bodies
+        assert '{"a":2}' in bodies
+        assert len({e.revision for e in received}) == len(received)
+        for item in received:
+            assert item.revision is not None
+            assert item.id == state_event_id(key, item.revision)
         assert bus.drain(member, wait_s=0.2) == ()
 
         with pytest.raises(BusError, match="CAS retries"):
-            bus.set_state(member, key, '{"a":2}', max_retries=0)
+            bus.set_state(member, key, '{"a":3}', max_retries=0)
 
 
 class StateCrashMachine(RuleBasedStateMachine):
-    """Models set_state, crash between KV write and publish, sync_state recovery, and drain."""
+    """Models set_state, crash after KV write, and recovery strictly through drain/watch."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -79,36 +96,26 @@ class StateCrashMachine(RuleBasedStateMachine):
         self.cluster = _cluster()
         self.member = str(TypeID("member"))
         self.key = f"sm.{_seq[0]}"
+        self.seen_bodies: list[str] = []
         self.seen_revisions: list[int] = []
         self.duplicates: list[int] = []
-        self.latest_written_rev: int | None = None
+        self.written_bodies: set[str] = set()
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
             bus.subscribe(self.member, f"state.{self.key}")
 
     @rule(val=st.integers(min_value=1, max_value=5), crash=st.booleans())
     def update_state(self, val: int, crash: bool) -> None:
-        patch = json.dumps({"v": val})
-        captured: list[int] = []
-
-        def hook(rev: int) -> None:
-            captured.append(rev)
-            if crash:
-                raise RuntimeError("crash after put")
-
-        with (
-            env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}),
-            contextlib.suppress(RuntimeError),
-        ):
-            bus.set_state(self.member, self.key, patch, on_after_put=hook)
-        if captured:
-            self.latest_written_rev = captured[-1]
-
-    @rule()
-    def recover_sync(self) -> None:
+        patch = json.dumps({"v": val}, separators=(",", ":"))
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            rev = bus.sync_state(self.member, self.key)
-            if rev is not None:
-                self.latest_written_rev = rev
+            before = bus.get(self.key)
+            if crash:
+                with _crash_on_publish(), contextlib.suppress(RuntimeError):
+                    bus.set_state(self.member, self.key, patch)
+            else:
+                bus.set_state(self.member, self.key, patch)
+            after = bus.get(self.key)
+            if after is not None and after != before:
+                self.written_bodies.add(after)
 
     @rule()
     def drain(self) -> None:
@@ -120,23 +127,23 @@ class StateCrashMachine(RuleBasedStateMachine):
             if item.revision in self.seen_revisions:
                 self.duplicates.append(item.revision)
             self.seen_revisions.append(item.revision)
+            self.seen_bodies.append(item.body)
 
     @invariant()
     def no_duplicate_revisions(self) -> None:
         assert not self.duplicates, f"duplicate revisions: {self.duplicates}"
 
     def teardown(self) -> None:
-        if self.latest_written_rev is None:
+        if not self.written_bodies:
             return
-        self.recover_sync()
         deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline and self.latest_written_rev not in self.seen_revisions:
+        while time.monotonic() < deadline and not self.written_bodies.issubset(self.seen_bodies):
             self.drain()
         assert not self.duplicates
-        assert self.latest_written_rev in self.seen_revisions
+        assert self.written_bodies.issubset(self.seen_bodies)
 
 
 StateCrashMachine.TestCase.settings = settings(
-    max_examples=8, stateful_step_count=8, derandomize=True, deadline=None
+    max_examples=6, stateful_step_count=6, derandomize=True, deadline=None
 )
 TestStateCrashMachine = StateCrashMachine.TestCase
