@@ -19,7 +19,6 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
-from datetime import datetime
 from typing import cast
 
 import nats
@@ -213,10 +212,9 @@ class NatsBus:
         except (*_HUB_UNREACHABLE, KeyWrongLastSequenceError):
             return
 
-    async def _confirmed_leaf_seq(self, local: str, created: datetime, *, observed: int = 0) -> int:
+    async def _confirmed_leaf_seq(self, local: str, created_iso: str, *, observed: int = 0) -> int:
         """Return highest leaf seq positively proven on HUB_STREAM for this leaf incarnation."""
         best = observed
-        created_iso = created.isoformat()
         try:
             kv = await self._bucket("bus_leaf_acked")
             entry = await kv.get(local)
@@ -232,7 +230,7 @@ class NatsBus:
                 headers = cast("dict[str, str]", last_msg.headers or {})
                 src_hdr = headers.get("Nats-Stream-Source", "")
                 parsed = _parse_source_seq(src_hdr, local)
-                if parsed is not None and last_msg.time is not None and last_msg.time >= created:
+                if parsed is not None and headers.get("Tau-Leaf-Created") == created_iso:
                     best = max(best, parsed)
         except (*_HUB_UNREACHABLE, NotFoundError):
             pass
@@ -252,7 +250,9 @@ class NatsBus:
             or (not force and leaf_info.state.messages < max(1, self._s.max_msgs // 2))
         ):
             return False
-        confirmed = await self._confirmed_leaf_seq(local, leaf_info.created, observed=observed)
+        confirmed = await self._confirmed_leaf_seq(
+            local, leaf_info.created.isoformat(), observed=observed
+        )
         if confirmed >= leaf_info.state.first_seq:
             await self._leaf.purge_stream(local, seq=confirmed + 1)
             return True
@@ -261,6 +261,10 @@ class NatsBus:
     async def publish(self, env: Envelope, *, transport_id: str | None = None) -> None:
         headers = {"Nats-Msg-Id": transport_id or env.id}
         local = f"{HUB_STREAM}_{self._s.domain}"
+        with suppress(*_HUB_UNREACHABLE, NotFoundError):
+            leaf_info = await self._leaf.stream_info(local)
+            if leaf_info.created is not None:
+                headers["Tau-Leaf-Created"] = leaf_info.created.isoformat()
         try:
             await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
         except APIError as err:
@@ -387,11 +391,12 @@ class NatsBus:
         leaf_info = await self._leaf.stream_info(local)
         if leaf_info.created is None:
             return
+        created_iso = leaf_info.created.isoformat()
         observed = max(
             (
                 seq
                 for msg, _ in claimed
-                if msg.metadata.timestamp >= leaf_info.created
+                if (msg.headers or {}).get("Tau-Leaf-Created") == created_iso
                 and (
                     seq := _parse_source_seq(
                         (msg.headers or {}).get("Nats-Stream-Source", ""), local
@@ -402,7 +407,7 @@ class NatsBus:
             default=0,
         )
         if observed > 0:
-            await self._record_confirmed_leaf_seq(local, observed, leaf_info.created.isoformat())
+            await self._record_confirmed_leaf_seq(local, observed, created_iso)
             await self._reclaim_sourced_leaf(local, observed=observed)
 
     async def _pull_and_decode(

@@ -665,6 +665,65 @@ def test_recreate_leaf_never_purges_unsourced_messages() -> None:
     assert remaining == 2
 
 
+def test_recreate_leaf_clock_skew_never_purges_unsourced_messages() -> None:
+    """Hub clock ahead of leaf clock must not let an old-leaf hub msg purge a recreated leaf."""
+    from datetime import timedelta
+
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.skew"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            for i in range(5):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
+                )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 5:
+                await asyncio.sleep(0.05)
+
+            # Recreate leaf without hub sourcing new messages; old messages remain on HUB_STREAM.
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            hub_info.config.sources = []
+            await nb._hub.update_stream(hub_info.config)  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+            await nb._leaf.delete_stream("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            await nb._leaf.add_stream(  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+                name="BUS_t1",
+                subjects=[f"{PREFIX}>"],
+                max_msgs=50,
+            )
+
+            for i in range(2):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"new-{i}")
+                )
+
+            # Simulate hub clock running 1 hour ahead of leaf clock.
+            orig_get_msg = nb._hub.get_msg  # pyright: ignore[reportPrivateUsage]
+
+            async def skewed_get_msg(stream: str, seq: int | None = None, **kw: object) -> object:
+                msg = await orig_get_msg(stream, seq=seq, **kw)  # type: ignore[arg-type]
+                if msg.time is not None:
+                    msg.time = msg.time + timedelta(hours=1)
+                return msg
+
+            nb._hub.get_msg = skewed_get_msg  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                await nb._reclaim_sourced_leaf("BUS_t1", force=True)  # pyright: ignore[reportPrivateUsage]
+            finally:
+                nb._hub.get_msg = orig_get_msg  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining == 2
+
+
 def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
     """3x40 publish+drain cycles against max_msgs=50 deliver all 120; 30 offline publishes fit."""
     cluster = _LocalNatsCluster()
