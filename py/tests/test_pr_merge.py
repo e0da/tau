@@ -80,34 +80,35 @@ def test_evaluate_pr_merge_payload_accepts_latest_pass_even_if_notes_mention_fai
     assert evaluate_pr_merge_payload(payload) == []
 
 
-def test_evaluate_pr_merge_payload_requires_completed_codeql_on_current_head() -> None:
-    pending = _passing()
-    pending["statusCheckRollup"] = [
+def test_evaluate_pr_merge_payload_requires_all_checks_completed_and_green() -> None:
+    # Exact rollup shape from d697e8a: Analyze (python) IN_PROGRESS while CodeQL is SUCCESS.
+    in_progress = _passing()
+    in_progress["statusCheckRollup"] = [
         {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
-        {"name": "CodeQL", "status": "IN_PROGRESS", "conclusion": ""},
+        {"name": "Analyze (actions)", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"name": "Analyze (python)", "status": "IN_PROGRESS", "conclusion": ""},
+        {"name": "CodeQL", "status": "COMPLETED", "conclusion": "SUCCESS"},
     ]
-    assert any("CodeQL" in e for e in evaluate_pr_merge_payload(pending))
+    errs = evaluate_pr_merge_payload(in_progress)
+    assert any("Analyze (python)" in e for e in errs)
 
-    missing = _passing()
-    missing["statusCheckRollup"] = [
-        {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
-    ]
-    assert any("CodeQL" in e for e in evaluate_pr_merge_payload(missing))
+    empty = _passing()
+    empty["statusCheckRollup"] = []
+    assert any("no CI checks" in e for e in evaluate_pr_merge_payload(empty))
 
-    # Old head succeeded, new head has CodeQL still pending: must refuse new head.
-    new_sha = "b" * 40
-    old_head_green = _passing()
-    assert evaluate_pr_merge_payload(old_head_green) == []
-    new_head_pending = _passing()
-    new_head_pending["headRefOid"] = new_sha
-    new_head_pending["comments"] = [
-        {"createdAt": "2026-12-08T02:00:00Z", "body": _receipt(sha=new_sha)}
+    failed = _passing()
+    failed["statusCheckRollup"] = [
+        {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "FAILURE"},
+        {"name": "CodeQL", "status": "COMPLETED", "conclusion": "SUCCESS"},
     ]
-    new_head_pending["statusCheckRollup"] = [
+    assert any("Repo Checks" in e for e in evaluate_pr_merge_payload(failed))
+
+    neutral_ok = _passing()
+    neutral_ok["statusCheckRollup"] = [
         {"name": "Repo Checks", "status": "COMPLETED", "conclusion": "SUCCESS"},
-        {"name": "CodeQL", "status": "QUEUED", "conclusion": ""},
+        {"name": "Optional", "status": "COMPLETED", "conclusion": "SKIPPED"},
     ]
-    assert any("CodeQL" in e for e in evaluate_pr_merge_payload(new_head_pending))
+    assert evaluate_pr_merge_payload(neutral_ok) == []
 
 
 def test_evaluate_pr_merge_payload_requires_verification_section_and_accepts_h2_receipt() -> None:

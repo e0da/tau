@@ -106,28 +106,35 @@ def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
     return _check_latest_receipt(fresh[-1], payload)
 
 
-def _check_codeql(payload: dict[str, object]) -> str | None:
+_OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+
+
+def _check_status_rollup(payload: dict[str, object]) -> list[str]:
     raw = payload.get("statusCheckRollup")
-    if not isinstance(raw, list):
-        return "CodeQL hasn't finished on this head."
-    codeql = [
-        cast(dict[str, object], item)
-        for item in cast(list[object], raw)
-        if isinstance(item, dict)
-        and "codeql" in str(cast(dict[str, object], item).get("name") or "").lower()
-    ]
-    if not codeql:
-        return "CodeQL hasn't finished on this head."
-    for check in codeql:
+    if not isinstance(raw, list) or not raw:
+        return ["CI checks: no CI checks reported on this head."]
+    errors: list[str] = []
+    for item in cast(list[object], raw):
+        if not isinstance(item, dict):
+            continue
+        check = cast(dict[str, object], item)
+        name = str(check.get("name") or check.get("context") or "unnamed check")
+        if "state" in check and "status" not in check:
+            state = str(check.get("state") or "").upper()
+            if state != "SUCCESS":
+                errors.append(f"CI check {name!r} is {state or 'PENDING'}.")
+            continue
         status = str(check.get("status") or "").upper()
         conclusion = str(check.get("conclusion") or "").upper()
-        if status != "COMPLETED" or conclusion != "SUCCESS":
-            return "CodeQL hasn't finished on this head."
-    return None
+        if status != "COMPLETED":
+            errors.append(f"CI check {name!r} is {status or 'PENDING'}.")
+        elif conclusion not in _OK_CONCLUSIONS:
+            errors.append(f"CI check {name!r} finished with {conclusion or 'UNKNOWN'}.")
+    return errors
 
 
 def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
-    """Verify PR title, mergeability, body, full headRefOid, CodeQL, and a PASS receipt.
+    """Verify PR title, mergeability, body, full headRefOid, CI checks, and a PASS receipt.
 
     Reviewer independence is enforced by signed receipts (PR 91).
     """
@@ -136,9 +143,7 @@ def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
     if not head_sha:
         errors.append("PR payload is missing headRefOid; cannot verify review freshness.")
         return errors
-    codeql_err = _check_codeql(payload)
-    if codeql_err is not None:
-        errors.append(codeql_err)
+    errors.extend(_check_status_rollup(payload))
     receipt_err = _check_receipts(payload, head_sha)
     if receipt_err is not None:
         errors.append(receipt_err)
