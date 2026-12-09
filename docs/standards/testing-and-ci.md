@@ -44,3 +44,4 @@ Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) b
 2. **Conformance Fixtures (`schemas/conformance/`):** Language-agnostic golden fixtures shared across all runtime implementations.
 3. **Scope-Tagged Hill-Climb Misses:** Tag every miss `package` | `runtime` | `cross-runtime`; promote cross-runtime rules to `ast-grep`.
 4. **JIT Runtime Activation:** Wire deferred repo-wide invariants the moment the first package in a new runtime is created.
+5. **Static Import Pruning (`tau mut`):** `tau mut` prunes test files whose transitive import closure (including their `conftest.py` chain) does not reach any target module, while conservatively keeping files that use dynamic imports (`importlib`, `pkgutil`, `__import__`, `entry_points`). Subprocess-only tests cannot kill in-process `__code__` mutants anyway, so pruning them loses nothing.

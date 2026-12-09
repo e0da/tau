@@ -368,3 +368,44 @@ def test_compile_mutated_module_applies_bool_kwarg_and_method_mutations() -> Non
     assert results["k->None"] == (True, (5, None), "a_b")
     assert results["rpartition->partition"] == (True, (5, 1), "a")
     assert results["str->string_mutated"] != (True, (5, 1), "a_b")
+
+
+def test_static_import_pruning_skips_unrelated_and_keeps_dynamic_and_conftest(
+    tmp_path: Path,
+) -> None:
+    import sys
+
+    from tau.app.mutation import run_mutation_suite
+    from tau.contracts.mutation import MutationOptions
+
+    (tmp_path / "subject_a.py").write_text("def add(x: int) -> int:\n    return x + 1\n")
+    (tmp_path / "subject_b.py").write_text("def mul(x: int) -> int:\n    return x * 2\n")
+    marker = tmp_path / "unrelated_ran.txt"
+    (tmp_path / "test_unrelated.py").write_text(
+        "from pathlib import Path\n"
+        "from subject_b import mul\n\n"
+        "def test_b() -> None:\n"
+        f"    Path({str(marker)!r}).write_text('ran')\n"
+        "    assert mul(3) == 6\n"
+    )
+    (tmp_path / "test_dynamic.py").write_text(
+        "import importlib\n\n"
+        "def test_dyn() -> None:\n"
+        '    mod = importlib.import_module("subject_a")\n'
+        "    assert mod.add(2) == 3\n"
+    )
+    sys.path.insert(0, str(tmp_path))
+    try:
+        report = run_mutation_suite(
+            test_path=tmp_path,
+            target_dir=tmp_path,
+            module_prefix="subject_a",
+            options=MutationOptions(repo_root=tmp_path, operators="core"),
+        )
+    finally:
+        sys.path.remove(str(tmp_path))
+        for m in ("subject_a", "subject_b", "test_unrelated", "test_dynamic"):
+            sys.modules.pop(m, None)
+
+    assert not marker.exists()
+    assert report.killed == report.total and report.total >= 2

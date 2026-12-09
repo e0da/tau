@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import copy
 import hashlib
+from collections.abc import Mapping, Sequence
 from types import CodeType
 
 from tau.contracts.mutation import (
@@ -123,6 +124,74 @@ def extract_imported_modules(source: str) -> set[str]:
         elif isinstance(node, ast.ImportFrom) and node.module:
             mods.add(node.module)
     return mods
+
+
+DYNAMIC_IMPORT_MODULES = frozenset({"importlib", "pkgutil"})
+DYNAMIC_IMPORT_NAMES = frozenset({"__import__", "entry_points"})
+
+
+def _node_is_dynamic_import(node: ast.AST) -> bool:
+    if isinstance(node, ast.Import):
+        return any(a.name.split(".")[0] in DYNAMIC_IMPORT_MODULES for a in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return bool(
+            (node.module and node.module.split(".")[0] in DYNAMIC_IMPORT_MODULES)
+            or any(a.name in DYNAMIC_IMPORT_NAMES for a in node.names)
+        )
+    if isinstance(node, ast.Name):
+        return node.id in DYNAMIC_IMPORT_NAMES
+    return isinstance(node, ast.Attribute) and node.attr in DYNAMIC_IMPORT_NAMES
+
+
+def has_dynamic_import(source: str) -> bool:
+    """Return True if source uses importlib, pkgutil, __import__, or entry_points."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return True
+    return any(_node_is_dynamic_import(node) for node in ast.walk(tree))
+
+
+def _imported_module_candidates(source: str) -> set[str]:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    mods: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            mods.add(node.module)
+            mods.update(f"{node.module}.{a.name}" for a in node.names if a.name != "*")
+    return mods
+
+
+def _enqueue_imports(source: str, closure: set[str], queue: list[str]) -> bool:
+    if has_dynamic_import(source):
+        return True
+    for mod in _imported_module_candidates(source):
+        if mod not in closure:
+            closure.add(mod)
+            queue.append(mod)
+    return False
+
+
+def transitive_import_closure(
+    seed_sources: Sequence[str],
+    module_sources: Mapping[str, str],
+) -> tuple[set[str], bool]:
+    """Compute transitive imported module closure and whether any dynamic import was seen."""
+    closure: set[str] = set()
+    queue: list[str] = []
+    for src in seed_sources:
+        if _enqueue_imports(src, closure, queue):
+            return closure, True
+    while queue:
+        src = module_sources.get(queue.pop())
+        if src is not None and _enqueue_imports(src, closure, queue):
+            return closure, True
+    return closure, False
 
 
 def make_cache_key(

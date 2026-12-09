@@ -38,6 +38,7 @@ from tau.domain.mutation import (
     plan_changed_units,
     schedule_tests,
     summarize_results,
+    transitive_import_closure,
 )
 
 
@@ -404,7 +405,76 @@ class _MutationPytestPlugin:
         if resolved.startswith(self.closure_root):
             self.test_executed_files[tid].add(resolved)
 
+    def _scan_module_sources(self) -> dict[str, str]:
+        sources: dict[str, str] = {}
+        root = Path(self.target_dir).resolve()
+        base = root
+        while (base / "__init__.py").is_file() and base.parent != base:
+            base = base.parent
+        scan_root = base / root.relative_to(base).parts[0] if base != root else root
+        for py_file in scan_root.rglob("*.py"):
+            rel = py_file.relative_to(base).with_suffix("")
+            parts = rel.parts[:-1] if rel.parts[-1] == "__init__" else rel.parts
+            if not parts:
+                continue
+            mod_name = ".".join(parts)
+            try:
+                sources[mod_name] = py_file.read_text(encoding="utf-8")
+            except OSError:
+                continue
+        return sources
+
+    def _conftest_chain_sources(self, test_file: Path) -> list[str]:
+        sources: list[str] = []
+        stop = Path(self.options.repo_root or self.target_dir).resolve()
+        cur = test_file.resolve().parent
+        while True:
+            cf = cur / "conftest.py"
+            if cf.is_file():
+                with contextlib.suppress(OSError):
+                    sources.append(cf.read_text(encoding="utf-8"))
+            if cur in (stop, cur.parent):
+                break
+            cur = cur.parent
+        return sources
+
+    def _should_keep_test_file(
+        self,
+        test_file: Path,
+        target_modules: set[str],
+        module_sources: dict[str, str],
+    ) -> bool:
+        try:
+            seed = [
+                test_file.read_text(encoding="utf-8"),
+                *self._conftest_chain_sources(test_file),
+            ]
+        except OSError:
+            return True
+        closure, is_dynamic = transitive_import_closure(seed, module_sources)
+        return is_dynamic or bool(closure & target_modules)
+
     def pytest_collection_modifyitems(self, items: list[pytest.Item]) -> None:
+        module_sources = self._scan_module_sources()
+        target_modules = {
+            m
+            for m in module_sources
+            if not self.module_prefix
+            or m == self.module_prefix
+            or m.startswith(f"{self.module_prefix}.")
+        }
+        if target_modules:
+            keep_cache: dict[Path, bool] = {}
+            kept: list[pytest.Item] = []
+            for item in items:
+                test_file = Path(str(item.path)).resolve()
+                if test_file not in keep_cache:
+                    keep_cache[test_file] = self._should_keep_test_file(
+                        test_file, target_modules, module_sources
+                    )
+                if keep_cache[test_file]:
+                    kept.append(item)
+            items[:] = kept
         self.items = list(items)
         self.item_by_id = {item.nodeid: item for item in items}
 
