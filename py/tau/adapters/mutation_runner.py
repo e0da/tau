@@ -48,9 +48,12 @@ class CompiledMutant:
     target_fn: Callable[..., Any]
 
 
+_GIT_CLEAN = ("env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git")
+
+
 def _git_show_file(root: Path, base_ref: str, rel_path: str) -> str | None:
     proc = subprocess.run(
-        ["git", "-C", str(root), "show", f"{base_ref}:{rel_path}"],
+        [*_GIT_CLEAN, "-C", str(root), "show", f"{base_ref}:{rel_path}"],
         capture_output=True,
         text=True,
         check=False,
@@ -75,7 +78,7 @@ def plan_diff_scope(
 ) -> tuple[bool, dict[str, set[str] | None], set[str]]:
     """Return (run_all, file_to_units, extra_modules) for a git diff vs base_ref."""
     proc = subprocess.run(
-        ["git", "-C", str(root), "diff", "--name-only", base_ref],
+        [*_GIT_CLEAN, "-C", str(root), "diff", "--name-only", base_ref],
         capture_output=True,
         text=True,
         check=True,

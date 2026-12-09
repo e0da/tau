@@ -232,10 +232,8 @@ def test_model4_real_runner_detects_known_survivor(tmp_path: Path) -> None:
         "from tau.domain.calc import add\n\ndef test_add_no_assert() -> None:\n    add(2, 3)\n",
         encoding="utf-8",
     )
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
-    subprocess.run(
-        ["git", "-C", str(repo), "commit", "-m", "add calc"], check=True, capture_output=True
-    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add calc")
     verdict = run_gate_for_tree(repo, gate_dir=tmp_path / "gate", force=True)
     assert verdict.status == "failed"
     assert verdict.survived >= 1
@@ -256,14 +254,9 @@ def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) ->
     assert ranges == [("a" * 40, "b" * 40), ("c" * 40, None)]
 
     repo = _init_repo(tmp_path)
-    subprocess.run(["git", "-C", str(repo), "branch", "-M", "main"], check=True)
-    main_sha = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "main"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
-    subprocess.run(["git", "-C", str(repo), "checkout", "-b", "feat/two-commits"], check=True)
+    _git(repo, "branch", "-M", "main")
+    main_sha = _git(repo, "rev-parse", "main")
+    _git(repo, "checkout", "-b", "feat/two-commits")
 
     # Commit 1 on branch: adds a function with a survivor
     (repo / "py" / "tau" / "domain").mkdir(parents=True)
@@ -277,13 +270,13 @@ def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) ->
         "from tau.domain.calc import sub\n\ndef test_sub_no_assert() -> None:\n    sub(5, 2)\n",
         encoding="utf-8",
     )
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "add sub"], check=True)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add sub")
 
     # Commit 2 on branch: touches only README.md (HEAD~1 diff has 0 Python changes!)
     (repo / "README.md").write_text("docs only\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "docs"], check=True)
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "docs")
 
     assert resolve_diff_base(repo) == main_sha
     verdict = run_gate_for_tree(repo, gate_dir=tmp_path / "gate", force=True)
@@ -293,12 +286,7 @@ def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) ->
 def test_model4_round11_remote_sha_and_head_eq_base(tmp_path: Path) -> None:
     """(1) remote_sha holding old survivor + new docs commit passes; (2) HEAD==base passes."""
     repo = _init_repo(tmp_path)
-    main_sha = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "main"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    main_sha = _git(repo, "rev-parse", "main")
 
     from tau.adapters.gate_lock import resolve_diff_base
 
@@ -309,31 +297,21 @@ def test_model4_round11_remote_sha_and_head_eq_base(tmp_path: Path) -> None:
     )
     assert verdict_same.status == "passed"
 
-    subprocess.run(["git", "-C", str(repo), "checkout", "-b", "feat/remote-docs"], check=True)
+    _git(repo, "checkout", "-b", "feat/remote-docs")
     (repo / "py" / "tau" / "domain").mkdir(parents=True)
     (repo / "py" / "tau" / "__init__.py").write_text("", encoding="utf-8")
     (repo / "py" / "tau" / "domain" / "__init__.py").write_text("", encoding="utf-8")
     (repo / "py" / "tau" / "domain" / "calc.py").write_text(
         "def sub(a: int, b: int) -> int:\n    return a - b\n", encoding="utf-8"
     )
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "old survivor"], check=True)
-    remote_sha = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "old survivor")
+    remote_sha = _git(repo, "rev-parse", "HEAD")
 
     (repo / "README.md").write_text("docs only\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "docs"], check=True)
-    local_sha = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "docs")
+    local_sha = _git(repo, "rev-parse", "HEAD")
 
     ref = "refs/heads/feat/remote-docs"
     stdin_line = f"{ref} {local_sha} {ref} {remote_sha}\n"
@@ -360,17 +338,17 @@ def test_model4_round11_changed_function_only_and_names_untested(tmp_path: Path)
         "from calc_mod import old_survivor\n\ndef test_old() -> None:\n    old_survivor(5, 2)\n",
         encoding="utf-8",
     )
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "base with old survivor"], check=True)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "base with old survivor")
 
-    subprocess.run(["git", "-C", str(repo), "checkout", "-b", "feat/add-untested"], check=True)
+    _git(repo, "checkout", "-b", "feat/add-untested")
     (repo / "calc_mod.py").write_text(
         "def old_survivor(a: int, b: int) -> int:\n    return a - b\n\n"
         "def zz_untested_add(a: int, b: int) -> int:\n    return a + b\n",
         encoding="utf-8",
     )
-    subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "commit", "-m", "add zz_untested_add"], check=True)
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "add zz_untested_add")
 
     diff_base = resolve_diff_base(repo)
     assert diff_base is not None
