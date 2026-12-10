@@ -55,7 +55,7 @@ glossary:
   - term: Refinement link
     definition: The property test a model invariant names, which checks the code against the model.
   - term: Verdict record
-    definition: A judged or audited result, recorded as a causal-graph node resting on the hashes it judged.
+    definition: A judged or audited result outside a pull request, recorded as a causal-graph node resting on the hashes it judged.
   - term: Audit
     definition: T4's comparison of full results with what earlier tiers recorded, reused or skipped.
   - term: Unsafe selection
@@ -274,7 +274,7 @@ Three records, kept minimal:
 
 1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, result and deferred work. It enforces K2, K3 and K4. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
 2. **Result cache.** Per test or mutant: the closure hashes and the verdict. It's a local cache, not a record of truth, and the differential test (G26) keeps it honest.
-3. **Verdict record.** Kept only for judged and audited results outside pull requests: entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review is a verdict record at rung 7, rendered on the PR.
+3. **Verdict record.** Kept only for judged and audited results outside pull requests: entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves.
 
 Every one of them has a CUE schema (C1).
 
@@ -361,7 +361,7 @@ What changes in each governed doc:
 ## Decisions
 
 - Coverage-percentage gates are dropped; coverage stays only as the closure tracker (REQ-10).
-- The record of a judged or audited result is a **verdict record**.
+- The record of a judged or audited result outside a pull request is a **verdict record**; a pull request's review is a GitHub review.
 - T2 at 5 minutes p90 and T4 at 60 minutes (REQ-11), as starting values of tunable parameters (REQ-12).
 - CI telemetry reaches the store by pull; CI holds no store credential.
 - The store holds telemetry and verdict records only; the result cache stays per machine.

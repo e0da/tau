@@ -52,7 +52,7 @@ class AgentMail(RuleBasedStateMachine):
     @precondition(lambda self: self.busy)
     @rule(listener=st.booleans(), continuing=st.booleans())
     def try_to_idle(self, listener: bool, continuing: bool) -> None:
-        """Silent-stop freedom: a stop that is allowed leaves no unread mail behind."""
+        """Lost-wakeup freedom: a stop that is allowed leaves no unread mail behind."""
         if listener:
             mail.watch("claude", timeout_s=0, root=self.root, poll_s=0.01)
         answer = self._hook("Stop", continuing=continuing)

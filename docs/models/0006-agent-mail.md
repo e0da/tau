@@ -2,7 +2,7 @@
 id: model-0006-agent-mail
 kind: model
 status: active
-title: Formal Model of Agent Mail, Steering, and Silent-Stop Freedom
+title: Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom
 applies_to: repo
 depends_on:
   - adr-0003

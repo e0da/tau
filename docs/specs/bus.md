@@ -28,7 +28,7 @@ evidence:
 - **Where messages live:** a publish lands in this machine's leaf stream, so it succeeds while the hub is down; the hub's stream sources every leaf's stream; each subscription of a member is one durable hub consumer filtered to its topic, read through the local leaf's connection.
 - **Delivery:** `tau bus drain` prints every message delivered to the member, oldest first, and acknowledges it; `tau bus watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
 - **At most once per member:** the member records ids it has taken; a redelivered id is acknowledged and skipped (model-0007 invariant 1).
-- **Steering and silent-stop freedom:** model-0006 applies per member; hooks (a later layer) inject undrained messages mid-turn and gate going idle.
+- **Steering and lost-wakeup freedom:** model-0006 applies per member; hooks (a later layer) inject undrained messages mid-turn and gate going idle.
 
 ## Tracked state
 
