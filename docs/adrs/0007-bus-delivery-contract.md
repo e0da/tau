@@ -41,6 +41,6 @@ The NATS JetStream bus (`tau/adapters/bus_nats.py`, ADR-0006) enforces six concr
    - Enforced by `py/tests/test_bus_conformance_model.py`: `test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal`.
 
 6. **Crash-safe state events from an incremental watermark:**
-   - `set_state` writes `{"by", "value"}` to `bus_state` KV with CAS and bounded retries; the KV revision is the event's identity (`state.<key>.<rev>`).
-   - `drain()` and `watch()` incrementally reconcile `KV_bus_state` from a CAS-advanced `bus_state_meta/watermark` using a single ordered consumer (`DeliverPolicy.BY_START_SEQUENCE`), recovering any event lost in a crash between `kv.put` and publish without per-key history scans or duplicate republishing.
+   - `bus.state.update` writes `{"by", "value"}` to `bus_state` KV with CAS and bounded retries; the KV revision is the event's identity (`state.<key>.<rev>`).
+   - `bus.inbox.drain` and `bus.inbox.watch` incrementally reconcile `KV_bus_state` from a CAS-advanced `bus_state_meta/watermark` using a single ordered consumer (`DeliverPolicy.BY_START_SEQUENCE`), recovering any event lost in a crash between `kv.put` and publish without per-key history scans or duplicate republishing.
    - Enforced by `py/tests/test_bus_state_crash_model.py`: `test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries`, `test_state_reconcile_watermark_scales_and_does_not_republish`.
