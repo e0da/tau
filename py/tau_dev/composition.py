@@ -13,9 +13,9 @@ import ast
 import builtins
 import json
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from tau_dev.layout import camel
 
@@ -65,9 +65,14 @@ def _entered(node: Function) -> bool:
             )
 
 
-def _providers(package: Path, ports: Iterable[str]) -> dict[str, bool]:
+def _dotted(root: str, folder: str) -> str:
+    """The module path of a folder under the package: `tau` and `app` give `tau.app`."""
+    return ".".join((root, *PurePosixPath(folder).parts))
+
+
+def _providers(package: Path, ports: Iterable[str], file: str) -> dict[str, bool]:
     """Each port's provider in the composition root, and whether it is entered."""
-    tree = ast.parse((package / "composition" / "__init__.py").read_text(encoding="utf-8"))
+    tree = ast.parse((package / file).read_text(encoding="utf-8"))
     wanted = set(ports)
     return {
         node.name: _entered(node)
@@ -76,15 +81,15 @@ def _providers(package: Path, ports: Iterable[str]) -> dict[str, bool]:
     }
 
 
-def _modules(package: Path) -> Iterator[tuple[str, ast.Module]]:
-    for path in sorted((package / "app").rglob("*.py")):
-        parts = path.relative_to(package / "app").with_suffix("").parts
+def _modules(package: Path, actions: str) -> Iterator[tuple[str, ast.Module]]:
+    for path in sorted((package / actions).rglob("*.py")):
+        parts = path.relative_to(package / actions).with_suffix("").parts
         module = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
         if module:
             yield module, ast.parse(path.read_text(encoding="utf-8"))
 
 
-def _bindings(root: str, module: str, tree: ast.Module) -> dict[str, _Binding]:
+def _bindings(base: str, module: str, tree: ast.Module) -> dict[str, _Binding]:
     """Every name the module binds at top level, and how actions.py binds the same thing."""
     bindings: dict[str, _Binding] = {}
     for node in tree.body:
@@ -103,8 +108,8 @@ def _bindings(root: str, module: str, tree: ast.Module) -> dict[str, _Binding]:
                     )
             case _:
                 for name in _defined(node):
-                    statement = f"from {root}.app.{module} import {name}"
-                    bindings[name] = _Binding(statement, f"{root}.app.{module}.{name}")
+                    statement = f"from {base}.{module} import {name}"
+                    bindings[name] = _Binding(statement, f"{base}.{module}.{name}")
     return bindings
 
 
@@ -156,12 +161,13 @@ def _target(node: ast.expr, bindings: dict[str, _Binding]) -> str | None:
             return None
 
 
-def _actions(package: Path, ports: Iterable[str]) -> list[_Action]:
+def _actions(package: Path, ports: Iterable[str], actions: str) -> list[_Action]:
     root = package.name
     protocols = {f"{root}.contracts.{port}.{camel(port)}": port for port in ports}
     found: list[_Action] = []
-    for module, tree in _modules(package):
-        bindings = _bindings(root, module, tree)
+    base = _dotted(package.name, actions)
+    for module, tree in _modules(package, actions):
+        bindings = _bindings(base, module, tree)
         for node in tree.body:
             if isinstance(node, Function) and not node.name.startswith("_"):
                 bound = {
@@ -274,20 +280,26 @@ def _bind(names: dict[str, str], name: str, target: str) -> None:
         raise ValueError(f"{name} is bound to both {names[name]} and {target} in actions.py")
 
 
-def render(package: Path, *, ports: Iterable[str]) -> str:
-    """The text of `composition/actions.py` for one package directory."""
+def render(package: Path, *, ports: Iterable[str], paths: Mapping[str, str]) -> str:
+    """The text of the bound actions module for one package directory, its folders read from the
+    architecture model's `paths`."""
     root = package.name
-    providers = _providers(package, ports)
-    actions = _actions(package, ports)
+    folder = paths["actions"]
+    app = _dotted(root, folder)
+    providers = _providers(package, ports, paths["providers"])
+    composition = _dotted(root, str(PurePosixPath(paths["providers"]).parent))
+    actions = _actions(package, ports, folder)
     uses_async = any(isinstance(a.node, ast.AsyncFunctionDef) for a in actions)
     names: dict[str, str] = {"asyncio": "asyncio"} if uses_async else {}
-    statements = {f"import {root}.app.{a.module} as {_alias(a.module)}" for a in actions}
+    statements = {f"import {app}.{a.module} as {_alias(a.module)}" for a in actions}
     if any(a.ports for a in actions):
-        _bind(names, "composition", f"{root}.composition")
-        statements.add(f"from {root} import composition")
+        _bind(names, "composition", composition)
+        head, _, tail = composition.rpartition(".")
+        alias = "" if tail == "composition" else " as composition"
+        statements.add(f"from {head} import {tail}{alias}")
     for action in actions:
-        _bind(names, _alias(action.module), f"{root}.app.{action.module}")
-        _bind(names, f"{_alias(action.module)}_{action.node.name}", f"{root}.app.{action.name}")
+        _bind(names, _alias(action.module), f"{app}.{action.module}")
+        _bind(names, f"{_alias(action.module)}_{action.node.name}", f"{app}.{action.name}")
         used = {_alias(action.module), "composition", "asyncio", "go"}
         for arg in _arguments(action):
             local = arg.arg not in action.ports or providers.get(action.ports[arg.arg])
@@ -304,8 +316,9 @@ def render(package: Path, *, ports: Iterable[str]) -> str:
         for a in actions
     ]
     head = [
-        f"# Generated by `mise run composition:render` from {root}/app (TEP-0004). Do not edit.",
-        f'"""Every action in {root}/app, bound to the composition root\'s providers."""',
+        f"# Generated by `mise run composition:render` from {root}/{folder} (TEP-0004). "
+        "Do not edit.",
+        f'"""Every action in {root}/{folder}, bound to the composition root\'s providers."""',
         "",
         "from __future__ import annotations",
         "",
@@ -320,8 +333,9 @@ def main() -> None:
     """Write tau's `composition/actions.py` from the exported architecture registry."""
     package = (Path(sys.argv[1]) if len(sys.argv) > 1 else Path("tau")).resolve()
     registry = json.loads((package.parents[1] / "schemas/generated/architecture.json").read_text())
-    text = render(package, ports=tuple(registry["ports"]))
-    (package / "composition" / "actions.py").write_text(text, encoding="utf-8")
+    paths = registry["paths"]
+    text = render(package, ports=tuple(registry["ports"]), paths=paths)
+    (package / paths["bound"]).write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":

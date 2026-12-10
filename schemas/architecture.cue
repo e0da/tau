@@ -28,7 +28,9 @@ import "strings"
 		driver:  "adapters/{port}/{driver}.py"
 		fake:    "testing/fakes/{port}.py"
 		suite:   "testing/conformance/{port}.py"
-		actions: "app"
+		actions:   "app"
+		providers: "composition/__init__.py"
+		bound:     "composition/actions.py"
 	}
 	_homes: [for _, path in paths {strings.SplitN(path, "/", 2)[0] & (#Layer | "testing")}]
 
