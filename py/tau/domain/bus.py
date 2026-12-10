@@ -127,3 +127,28 @@ def validate_retention(*, max_bytes: int, max_msgs: int) -> None:
     """Enforce positive byte/msg stream bounds (streams never age out; no silent loss)."""
     if max_bytes <= 0 or max_msgs <= 0:
         raise ValueError("bus.max_bytes and bus.max_msgs must be > 0")
+
+
+def unwrap_state(raw: bytes) -> tuple[str, str]:
+    """`(publisher, canonical value JSON)` from a stored `{"by", "value"}` or legacy state entry."""
+    parsed: Json = json.loads(raw.decode())
+    if (
+        isinstance(parsed, dict)
+        and set(parsed) == {"by", "value"}
+        and isinstance(parsed["by"], str)
+    ):
+        return parsed["by"], canonical_json(parsed["value"])
+    return "state", canonical_json(parsed)
+
+
+def state_envelope(key: str, publisher: str, body: str, revision: int) -> Envelope:
+    """The event for one state revision: its id is derived from the key and the KV revision."""
+    return Envelope(
+        state_event_id(key, revision),
+        f"state.{key}",
+        publisher,
+        datetime.now(tz=UTC),
+        0,
+        body,
+        revision=revision,
+    )

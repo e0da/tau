@@ -47,6 +47,7 @@ from nats.js.errors import (
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
+    NoKeysError,
     NotFoundError,
     ServiceUnavailableError,
 )
@@ -795,28 +796,28 @@ class NatsBus:
             return 0, 0
         return int((entry.value or b"0").decode()), entry.revision or 0
 
-    async def state_watermark_advance(self, new_seq: int, expected_rev: int) -> None:
+    async def state_watermark_advance(self, watermark: int, revision: int) -> None:
         """Advance the `bus_state` watermark monotonically under CAS."""
         try:
             meta = await self._bucket("bus_state_meta")
-            payload = str(new_seq).encode()
-            if expected_rev == 0:
+            payload = str(watermark).encode()
+            if revision == 0:
                 await meta.create("watermark", payload)
             else:
-                await meta.update("watermark", payload, last=expected_rev)
+                await meta.update("watermark", payload, last=revision)
         except (*_HUB_UNREACHABLE, KeyWrongLastSequenceError):
             return
 
-    async def state_revisions_since(self, after_seq: int) -> list[tuple[str, bytes, int]]:
-        """Read `KV_bus_state` revisions with seq > `after_seq` via one ordered consumer."""
+    async def state_revisions_since(self, after: int) -> tuple[tuple[str, bytes, int], ...]:
+        """Read `KV_bus_state` revisions with seq > `after` via one ordered consumer."""
         try:
             info = await self._hub.stream_info("KV_bus_state")
         except (*_HUB_UNREACHABLE, NotFoundError):
-            return []
+            return ()
         target = info.state.last_seq
-        if target <= after_seq:
-            return []
-        start = max(after_seq + 1, info.state.first_seq)
+        if target <= after:
+            return ()
+        start = max(after + 1, info.state.first_seq)
         sub = await self._hub.subscribe(
             "$KV.bus_state.>",
             stream="KV_bus_state",
@@ -841,7 +842,7 @@ class NatsBus:
                     break
         finally:
             await sub.unsubscribe()
-        return entries
+        return tuple(entries)
 
 
 @asynccontextmanager

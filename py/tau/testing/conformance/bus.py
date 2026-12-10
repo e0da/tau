@@ -247,3 +247,36 @@ class BusConformance:
             assert (await bus.state_get("j"))[0] == b"other key"
 
         self._check(check)
+
+    def test_state_revisions_since_lists_each_write_after_a_revision(self) -> None:
+        async def check(bus: Bus) -> None:
+            assert await bus.state_revisions_since(0) == ()
+            first = await bus.state_put("k", b"one", 0)
+            assert first is not None
+            second = await bus.state_put("j", b"two", 0)
+            assert second is not None
+            third = await bus.state_put("k", b"three", first)
+            assert third is not None
+            assert await bus.state_revisions_since(0) == (
+                ("k", b"one", first),
+                ("j", b"two", second),
+                ("k", b"three", third),
+            )
+            assert await bus.state_revisions_since(second) == (("k", b"three", third),)
+            assert await bus.state_revisions_since(third) == ()
+
+        self._check(check)
+
+    def test_the_state_watermark_advances_by_compare_and_set(self) -> None:
+        async def check(bus: Bus) -> None:
+            first, stale, second = 5, 9, 7
+            assert await bus.state_watermark_get() == (0, 0)
+            await bus.state_watermark_advance(first, 0)
+            watermark, revision = await bus.state_watermark_get()
+            assert watermark == first
+            await bus.state_watermark_advance(stale, 0)
+            assert await bus.state_watermark_get() == (first, revision)
+            await bus.state_watermark_advance(second, revision)
+            assert (await bus.state_watermark_get())[0] == second
+
+        self._check(check)

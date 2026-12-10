@@ -103,6 +103,18 @@ class Bus(Protocol):
         """The key's value and revision; `None` and 0 when unset."""
         ...
 
-    async def state_put(self, key: str, value: bytes, revision: int) -> bool:
-        """Compare-and-set: False when the key moved past `revision`."""
+    async def state_put(self, key: str, value: bytes, revision: int) -> int | None:
+        """Compare-and-set: the new revision, or None when the key moved past `revision`."""
+        ...
+
+    async def state_revisions_since(self, after: int) -> tuple[tuple[str, bytes, int], ...]:
+        """Every state write past revision `after`, oldest first, as `(key, value, revision)`."""
+        ...
+
+    async def state_watermark_get(self) -> tuple[int, int]:
+        """The state-event watermark and its own revision; `(0, 0)` when unset."""
+        ...
+
+    async def state_watermark_advance(self, watermark: int, revision: int) -> None:
+        """Compare-and-set the watermark; a lost race leaves the winner's value."""
         ...

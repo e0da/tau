@@ -7,6 +7,23 @@ import time
 from collections.abc import Callable
 
 from tau.contracts.bus import Bus, Envelope
+from tau.domain.bus import state_envelope, unwrap_state
+
+
+async def _publish_state_events(bus: Bus) -> None:
+    """Publish every `bus_state` revision past the watermark, in one ordered read.
+
+    A writer that crashed between its state write and its publish leaves an unpublished revision;
+    the next drain or watch publishes it, with the revision-derived id so duplicates collapse.
+    """
+    watermark, watermark_revision = await bus.state_watermark_get()
+    highest = watermark
+    for key, raw, seq in await bus.state_revisions_since(watermark):
+        publisher, body = unwrap_state(raw)
+        await bus.publish(state_envelope(key, publisher, body, seq))
+        highest = max(highest, seq)
+    if highest > watermark:
+        await bus.state_watermark_advance(highest, watermark_revision)
 
 
 async def drain(
@@ -17,6 +34,7 @@ async def drain(
     bus: Bus,
 ) -> tuple[Envelope, ...]:
     """Take pending messages for the member (at-least-once; handlers must be idempotent)."""
+    await _publish_state_events(bus)
     return await bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages)
 
 
@@ -24,6 +42,7 @@ async def watch(member: str, *, timeout_s: float, poll_s: float = 2.0, bus: Bus)
     """Poll the member's pending count (ADR-0005): True when messages wait, False on timeout."""
     deadline = time.monotonic() + timeout_s
     while True:
+        await _publish_state_events(bus)
         if await bus.waiting(member):
             return True
         if time.monotonic() >= deadline:

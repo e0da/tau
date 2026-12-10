@@ -1,4 +1,4 @@
-"""Hypothesis crash-point model & localhost NATS tests for set_state (audit item 3)."""
+"""Hypothesis crash-point model & localhost NATS tests for state.update (audit item 3)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,12 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from typeid import TypeID
 
-from tau.adapters import bus_nats, env
-from tau.app import bus
-from tau.contracts.bus import BusError
-from tau.domain.bus import Envelope, state_event_id
+from tau import composition
+from tau.adapters import env
+from tau.adapters.bus import nats as bus_nats
+from tau.composition import actions
+from tau.contracts.bus import BusError, Envelope
+from tau.domain.bus import state_event_id
 from tests.test_bus_conformance_model import _LocalNatsCluster  # pyright: ignore[reportPrivateUsage]
 
 _cluster_ref: list[_LocalNatsCluster] = []
@@ -61,19 +63,19 @@ def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries(
     key = "crash.window"
 
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-        bus.subscribe(member, f"state.{key}")
+        actions.bus_subscription_create(member, f"state.{key}")
         with _crash_on_publish(), pytest.raises(RuntimeError, match="simulated crash"):
-            bus.set_state(member, key, '{"a":1}')
-        assert bus.get(key) == '{"a":1}'
+            actions.bus_state_update(member, key, '{"a":1}')
+        assert actions.bus_state_get(key) == '{"a":1}'
 
         # A second write lands before anyone drains; rev 1 must still be recovered from KV history.
-        assert bus.set_state(member, key, '{"a":2}') is True
-        assert bus.watch(member, timeout_s=2.0, poll_s=0.1) is True
+        assert actions.bus_state_update(member, key, '{"a":2}') is True
+        assert actions.bus_inbox_watch(member, timeout_s=2.0, poll_s=0.1) is True
 
         received: list[Envelope] = []
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline and len(received) < 2:
-            received.extend(bus.drain(member, wait_s=0.2))
+            received.extend(actions.bus_inbox_drain(member, wait_s=0.2))
         bodies = [e.body for e in received]
         assert '{"a":1}' in bodies
         assert '{"a":2}' in bodies
@@ -82,10 +84,10 @@ def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries(
             assert item.revision is not None
             assert item.id == state_event_id(key, item.revision)
             assert item.publisher == member
-        assert bus.drain(member, wait_s=0.2) == ()
+        assert actions.bus_inbox_drain(member, wait_s=0.2) == ()
 
         with pytest.raises(BusError, match="CAS retries"):
-            bus.set_state(member, key, '{"a":3}', max_retries=0)
+            actions.bus_state_update(member, key, '{"a":3}', max_retries=0)
 
 
 def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
@@ -96,16 +98,16 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
     member = str(TypeID("member"))
 
     async def bulk_put() -> None:
-        async with bus_nats.connect(bus.settings()) as nb:
+        async with bus_nats.connect(composition.bus_settings()) as nb:
             for i in range(250):
                 await nb.state_put(f"bulk.k{i}", b'{"by":"alice","value":{"i":1}}', 0)
 
     async def bus_last_seq() -> int:
-        async with bus_nats.connect(bus.settings()) as nb:
+        async with bus_nats.connect(composition.bus_settings()) as nb:
             return (await nb._hub.stream_info("BUS")).state.last_seq  # pyright: ignore[reportPrivateUsage]
 
     async def read_watermark() -> int:
-        async with bus_nats.connect(bus.settings()) as nb:
+        async with bus_nats.connect(composition.bus_settings()) as nb:
             kv = await nb._bucket("bus_state_meta")  # pyright: ignore[reportPrivateUsage]
             try:
                 entry = await kv.get("watermark")
@@ -124,15 +126,15 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
         asyncio.run(bulk_put())
         t0 = time.monotonic()
-        bus.drain(member, wait_s=0.1)
+        actions.bus_inbox_drain(member, wait_s=0.1)
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         wm = asyncio.run(read_watermark())
         seq1 = asyncio.run(bus_last_seq())
         # Repeated drains past watermark must not call publish at all.
         bus_nats.NatsBus.publish = counting_publish  # type: ignore[method-assign]
         try:
-            bus.drain(member, wait_s=0.1)
-            bus.drain(member, wait_s=0.1)
+            actions.bus_inbox_drain(member, wait_s=0.1)
+            actions.bus_inbox_drain(member, wait_s=0.1)
         finally:
             bus_nats.NatsBus.publish = orig_publish  # type: ignore[method-assign]
         seq2 = asyncio.run(bus_last_seq())
@@ -143,7 +145,7 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
 
 
 class StateCrashMachine(RuleBasedStateMachine):
-    """Models set_state, crash after KV write, and recovery strictly through drain/watch."""
+    """Models state.update, crash after KV write, and recovery strictly through drain/watch."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -156,26 +158,26 @@ class StateCrashMachine(RuleBasedStateMachine):
         self.duplicates: list[int] = []
         self.written_bodies: set[str] = set()
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            bus.subscribe(self.member, f"state.{self.key}")
+            actions.bus_subscription_create(self.member, f"state.{self.key}")
 
     @rule(val=st.integers(min_value=1, max_value=5), crash=st.booleans())
     def update_state(self, val: int, crash: bool) -> None:
         patch = json.dumps({"v": val}, separators=(",", ":"))
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            before = bus.get(self.key)
+            before = actions.bus_state_get(self.key)
             if crash:
                 with _crash_on_publish(), contextlib.suppress(RuntimeError):
-                    bus.set_state(self.member, self.key, patch)
+                    actions.bus_state_update(self.member, self.key, patch)
             else:
-                bus.set_state(self.member, self.key, patch)
-            after = bus.get(self.key)
+                actions.bus_state_update(self.member, self.key, patch)
+            after = actions.bus_state_get(self.key)
             if after is not None and after != before:
                 self.written_bodies.add(after)
 
     @rule()
     def drain(self) -> None:
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            batch = bus.drain(self.member, wait_s=0.15)
+            batch = actions.bus_inbox_drain(self.member, wait_s=0.15)
         for item in batch:
             assert item.revision is not None
             assert item.id == state_event_id(self.key, item.revision)
@@ -210,12 +212,12 @@ def test_late_subscriber_drains_the_state_value_not_the_stored_wrapper() -> None
     key = "late.sub"
 
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-        assert bus.set_state(writer, key, '{"a":1}') is True
-        bus.join(late, None)
-        bus.subscribe(late, f"state.{key}")
+        assert actions.bus_state_update(writer, key, '{"a":1}') is True
+        actions.bus_member_join(late, None)
+        actions.bus_subscription_create(late, f"state.{key}")
         received: list[Envelope] = []
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
-            received.extend(bus.drain(late, wait_s=0.2))
+            received.extend(actions.bus_inbox_drain(late, wait_s=0.2))
         assert received
         assert {e.body for e in received} == {'{"a":1}'}
