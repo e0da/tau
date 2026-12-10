@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import AbstractAsyncContextManager
 
 from tau.adapters.bus.nats import BusSettings, connect
-from tau.adapters.config import config
+from tau.adapters.config import config, subprocess_env
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.bus import Bus, BusError
@@ -41,7 +41,7 @@ def bus() -> AbstractAsyncContextManager[Bus]:
 
 
 def process() -> Process:
-    return SubprocessProcess()
+    return SubprocessProcess(subprocess_env)
 
 
 def terminal() -> Terminal:
