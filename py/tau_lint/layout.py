@@ -79,32 +79,57 @@ def _layered(registry: Mapping[str, Any], ports: Ports, package: Path) -> Iterat
             yield f"{module}: in no layer"
 
 
+def _head(node: ast.expr) -> str | None:
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name
+        case _:
+            return None
+
+
 def _names(annotation: ast.expr) -> Iterator[str]:
-    for node in ast.walk(annotation):
-        match node:
-            case ast.Name(id=name) | ast.Attribute(attr=name):
-                yield name
-            case ast.Constant(value=str(text)):
-                yield from _names(ast.parse(text, mode="eval").body)
-            case _:
-                pass
+    """The type names an annotation refers to: never a Literal's values or Annotated's metadata."""
+    match annotation:
+        case ast.Name() | ast.Attribute():
+            yield from filter(None, [_head(annotation)])
+        case ast.Constant(value=str(text)):
+            yield from _names(ast.parse(text, mode="eval").body)
+        case ast.BinOp(left=left, right=right):
+            yield from (*_names(left), *_names(right))
+        case ast.Subscript(value=value, slice=index) if _head(value) == "Annotated":
+            yield from _names(index.elts[0] if isinstance(index, ast.Tuple) else index)
+        case ast.Subscript(value=value, slice=index) if _head(value) != "Literal":
+            yield from (*_names(value), *_names(index))
+        case ast.Tuple(elts=elements):
+            for element in elements:
+                yield from _names(element)
+        case _:
+            pass
 
 
-def _functions(package: Path, module: str) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
-    for node in ast.walk(ast.parse((package / module).read_text(encoding="utf-8"))):
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+def _actions(package: Path, module: str) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """An app module's actions: its public top-level functions."""
+    for node in ast.parse((package / module).read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and not node.name.startswith(
+            "_"
+        ):
             yield node
 
 
 def _keyword_only(ports: Ports, package: Path) -> Iterator[str]:
     classes = {_camel(port): port for port in ports}
     for module in _modules(package, "app"):
-        for function in _functions(package, module):
-            positional = [*function.args.posonlyargs, *function.args.args]
+        for action in _actions(package, module):
+            arguments = action.args
+            positional = [
+                *arguments.posonlyargs,
+                *arguments.args,
+                *filter(None, [arguments.vararg]),
+            ]
             annotations = [arg.annotation for arg in positional if arg.annotation]
             found = {classes[n] for a in annotations for n in _names(a) if n in classes}
             for port in sorted(found):
-                yield f"{module}:{function.lineno}: {function.name} takes port {port} positionally"
+                yield f"{module}:{action.lineno}: {action.name} takes port {port} positionally"
 
 
 def problems(registry: Mapping[str, Any], package: Path) -> list[str]:

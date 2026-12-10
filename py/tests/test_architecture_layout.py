@@ -101,6 +101,8 @@ def test_every_module_is_in_a_layer(tmp_path: Path, name: str) -> None:
         "def publish(subject: str, bus: 'Bus') -> None: ...",
         "def publish(bus: contracts.bus.Bus, /) -> None: ...",
         "async def publish(bus: Bus | None) -> None: ...",
+        "def publish(*buses: Bus) -> None: ...",
+        "def publish(bus: Annotated[Bus, 'the bus']) -> None: ...",
     ],
 )
 def test_an_actions_port_parameters_are_keyword_only(tmp_path: Path, signature: str) -> None:
@@ -110,3 +112,22 @@ def test_an_actions_port_parameters_are_keyword_only(tmp_path: Path, signature: 
     assert problems(REGISTRY, _package(tmp_path, tree)) == [
         "app/bus/message.py:2: publish takes port bus positionally"
     ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def publish(mode: Literal['dry-run'], *, bus: Bus) -> None: ...",
+        "def publish(name: Literal['Bus']) -> None: ...",
+        "def publish(note: Annotated[str, 'must be > 0']) -> None: ...",
+        "def _publish(bus: Bus) -> None: ...",
+        "def publish(*, bus: Bus) -> None:\n    def go(bus: Bus) -> None: ...",
+        "class Publisher:\n    def publish(self, bus: Bus) -> None: ...",
+    ],
+)
+def test_only_an_actions_own_port_parameters_are_judged(tmp_path: Path, body: str) -> None:
+    """Literals, annotation metadata, private helpers, closures and methods are not actions."""
+    tree: dict[str, str | None] = {
+        "app/bus/message.py": f"from x.contracts.bus import Bus\n{body}\n"
+    }
+    assert problems(REGISTRY, _package(tmp_path, tree)) == []
