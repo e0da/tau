@@ -202,3 +202,20 @@ StateCrashMachine.TestCase.settings = settings(
     max_examples=6, stateful_step_count=6, derandomize=True, deadline=None
 )
 TestStateCrashMachine = StateCrashMachine.TestCase
+
+
+def test_late_subscriber_drains_the_state_value_not_the_stored_wrapper() -> None:
+    cluster = _cluster()
+    writer, late = str(TypeID("member")), str(TypeID("member"))
+    key = "late.sub"
+
+    with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+        assert bus.set_state(writer, key, '{"a":1}') is True
+        bus.join(late, None)
+        bus.subscribe(late, f"state.{key}")
+        received: list[Envelope] = []
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            received.extend(bus.drain(late, wait_s=0.2))
+        assert received
+        assert {e.body for e in received} == {'{"a":1}'}
