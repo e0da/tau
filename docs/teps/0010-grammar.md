@@ -47,7 +47,7 @@ The grammar is the union of registries that already exist or are proposed. This 
 
 **Languages.** A language enters the grammar as a registry entry that says how its workspace roots map to the six layers and the test kinds. Python maps to `py/<package>/<layer>/`. An Elixir workspace maps its layers in its own tree (TEP-0009's (#318) `ex/`). CUE is data, so it lives under `schemas/` and has no layers. A source file whose extension belongs to no language entry, or that sits outside its language's workspace, fails the check.
 
-**Extending the grammar.** An overlay contributes entries to the open registries (terms, ports, programs, roots, actions) under its namespace, through its registration. It can't add a layer, a test kind or a language. Those are grammar changes, made in tau, and so they apply to every repo.
+**Extending the grammar.** An overlay contributes entries to the open registries (terms, ports, roots, actions, guidance) under its namespace, through its registration. It can't add a layer, a test kind or a language. Those are grammar changes, made in tau, and so they apply to every repo.
 
 
 ## Consequence: overlays share the layout
@@ -64,7 +64,7 @@ An overlay is laid out the same way tau is, and the same check judges it. When y
 
   Each data root lists the file globs it may hold. The check refuses any other file there, and any file with an executable bit or a shebang. An overlay adds a data root as a registry entry with a reason and its globs. For example, an inventory tree lists its YAML and its templates, and a template is data until a driver renders it.
 - **Tool files only call `tau`.** Each command in a `mise` task, a git hook or a CI workflow step runs `tau …`, `mise run …`, or a tool the root's entry names (`uv`, `cue`, `gitleaks`, `actionlint`). It never runs a repo file directly, and it never holds inline logic past one command.
-- **No `scripts/`, no `src/`, and no console script without a program.** Code that runs is an action in `app/`, reached through an entrypoint. A command is a registered action, which tau's CLI derives as `tau <namespace> <resource> <verb>` (TEP-0002, Actions). A separate binary or a service is a registered **program** (TEP-0004 REQ-6, kind `tool` or `service`), with its entrypoint in `entrypoints/`. tau's own `chatgpt-export` is one. Each console script in `[project.scripts]` must name a registered program, and a program never stands in for something an action could do.
+- **No `scripts/`, no `src/`, and no console script without a program.** Code that runs is an action in `app/`, reached through an entrypoint. A command is a registered action, which tau's CLI derives as `tau <namespace> <resource> <verb>` (TEP-0002, Actions). A separate binary or a service is a registered **program** (TEP-0004 REQ-6, kind `tool` or `service`), with its entrypoint in `entrypoints/`. tau's own `chatgpt-export` is one. Only tau declares programs: each console script in tau's `[project.scripts]` names one of them, and an overlay declares no console scripts at all. An overlay's long-running work is an action as well (`tau <namespace> <resource> serve`).
 
 ### Plug-in points
 
@@ -72,7 +72,7 @@ There is no new plug-in point. An overlay plugs in only through its TEP-0002 reg
 
 | Registry | An overlay adds |
 | --- | --- |
-| `ports`, `programs` (architecture) | ports and the drivers that implement them, and its own programs (a tool or a service), under its namespace |
+| `ports` (architecture) | ports and the drivers that implement them, under its namespace; `programs` stays tau's own |
 | `roots` (architecture) | data roots, each with a reason and its file globs |
 | terms (vocabulary) | its own terms and retired words |
 | actions, drivers, topics, config (TEP-0002) | unchanged |
@@ -95,7 +95,7 @@ There is no new plug-in point. An overlay plugs in only through its TEP-0002 reg
   - each data root's files against its globs, with no executable bits and no shebangs;
   - source files against the language entries;
   - tool-file commands (`mise` tasks, git hooks, CI steps) against the allowed commands;
-  - each console script against a registered program;
+  - each console script against one of tau's registered programs; an overlay that declares any console script fails;
   - names against the vocabulary;
   - guidance budgets, once #302 lands.
 - The checker ships in the `tau` package, not in `tau_dev`, so an overlay gets it by pinning tau. `--report` prints the counts, and a run without `--report` fails on any count above zero.
@@ -124,7 +124,7 @@ Where we depart, and why:
 ## Decisions
 
 - **D1** Home: a new TEP, because the grammar spans TEP-0003, TEP-0004 and TEP-0007 (#288), and the overlay layout is only one consequence of it. Rejected: amending TEP-0004 alone, which would leave names and test kinds outside the one check. TEP-0002 keeps pin, register and sync, and gains one line pointing here.
-- **D2** Commands come through `tau` as registered actions. A separate binary or a service is a registered program (TEP-0004 REQ-6). Rejected: console scripts with no program behind them, because each one would be a second, unmodelled entrypoint.
+- **D2** Commands come only through `tau`, as registered actions, and an overlay declares no console scripts. tau's own separate binaries (TEP-0004 REQ-6 programs, such as `chatgpt-export`) are the only console scripts in the chain. Rejected: letting an overlay register a program with a console script, because each one would be a second entrypoint beside `tau`.
 - **D3** Roots are a closed registry. Each data root lists its file globs, and the check refuses executable files in it. Rejected: a fixed list, which would force tau to know overlay data trees (ADR-0001 rule 1); an open list, which lets `scripts/` back in; and a rule that a root "holds no code" with no globs, which no check could enforce.
 - **D4** The checker moves from `tau_dev` into `tau`. Rejected: overlays installing tau's dev package, which isn't part of the export surface.
 - **D5** Closed by default: each grammar registry an overlay can't extend (layers, test kinds, languages) is a constraint. The rest are registries with an entry schema. Nothing is open-ended.
