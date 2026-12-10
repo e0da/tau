@@ -13,7 +13,7 @@ glossary:
   - term: Base
     definition: "The repo every overlay chain starts from: e0da/tau. It names no overlay."
   - term: Overlay
-    definition: "A repo that pins the repo beneath it and contributes to its extension points. It may override a policy with a declared reason, guarantee a key for the rings inside it, and add registry entries; it never changes a guarantee declared beneath it. Never called a 'layer' (a hexagonal code layer)."
+    definition: "A repo that pins the repo beneath it and contributes to its extension points. It may override a policy with a declared reason, guarantee a key for every overlay above it, and add registry entries; it never changes a guarantee declared beneath it. Never called a 'layer' (a hexagonal code layer)."
   - term: Overlay chain
     definition: "The base, then each overlay pinning the one beneath it. Its order is the dependency order. Never a 'stack' (a PR stack) or 'layers' (hexagonal code layers)."
   - term: Top overlay
@@ -23,13 +23,13 @@ glossary:
   - term: Contribution
     definition: "What an overlay supplies at an extension point: a policy overridden with a reason, a key guaranteed, or a registry entry added."
   - term: Guarantee
-    definition: "A value or rule that a ring fixes for every ring inside it. Any ring may declare one, tau included, and may promote a policy it inherited to a guarantee. No ring inside may override it."
+    definition: "A value or rule that the base or an overlay fixes for every overlay above it. Any repo in the chain may declare one, tau included, and may promote a policy it inherited to a guarantee. No overlay above it may override it."
   - term: Policy
-    definition: "A value or rule an overlay may move either way for its own repo, by declaring an override with a reason, which the sync records. Every rule and config value is a policy unless a ring has guaranteed it."
+    definition: "A value or rule an overlay may move either way for its own repo, by declaring an override with a reason, which the sync records. Every rule and config value is a policy unless a repo in the chain has guaranteed it."
   - term: Registry
     definition: "An open map an overlay adds entries to, under a namespace it owns; it can't change an existing entry. #ChannelRegistry is one."
   - term: Override
-    definition: "Replacing a policy from an inner ring, declared with the policy's id and a reason, which the sync records. An undeclared difference, or any override of a guarantee, is refused."
+    definition: "Replacing, in a more specific overlay, a policy from a repo beneath it, declared with the policy's id and a reason, which the sync records. An undeclared difference, or any override of a guarantee, is refused."
   - term: Registration
     definition: "The typed record an overlay's tau.overlay entry point returns: its namespaces, actions, drivers, topics and config. Not called a 'plugin', which means a Claude Code package."
   - term: Pin
@@ -60,7 +60,7 @@ makes_stale:
 
 tau is a **base**. An **overlay** is a repo that pins the repo beneath it and contributes to its **extension points**. The base, then each overlay pinning the one beneath it, is an **overlay chain**. tau never names an overlay, and no overlay changes what is beneath it.
 
-Every contribution is one of three kinds. An overlay may **override a policy** (naming it, with a reason the sync records), **guarantee a key** for the rings inside it, or **add a registry entry** under a namespace it owns. Anything else is refused, naming both sources; an override of a guarantee is refused, naming the ring that declared it.
+Every contribution is one of three kinds. An overlay may **override a policy** (naming it, with a reason the sync records), **guarantee a key** for every overlay above it, or **add a registry entry** under a namespace it owns. Anything else is refused, naming both sources; an override of a guarantee is refused, naming the repo that declared it.
 
 Three mechanisms carry every extension point:
 
@@ -92,19 +92,19 @@ The assurance rules at the overlay boundary (what an overlay may assume, and wha
 
 | Kind | The repo beneath declares | An overlay may | It may never | Checked by |
 | --- | --- | --- | --- | --- |
-| **Guarantee** | A value or rule it fixes for every ring inside it | Declare its own guarantees, or promote a policy it inherited to one | Override a guarantee declared further out | The merge refuses, naming the ring that declared it |
+| **Guarantee** | A value or rule it fixes for every overlay above it | Declare its own guarantees, or promote a policy it inherited to one | Override a guarantee declared beneath it | The merge refuses, naming the repo that declared it |
 | **Policy** | A value or rule, overridable by default | Move it either way for its own repo, naming it, with a reason the sync records | Override it silently | The merge refuses an undeclared or unreasoned override |
 | **Registry** | An open map with an entry schema | Add entries under a namespace it owns | Change or delete existing entries | Unification fails on a changed entry; a namespace clash is refused |
 
 The model comes from CUE, where all three are checkable today:
 
 ```cue
-// A guarantee: a concrete value is final, so an inner ring cannot change it.
+// A guarantee: a concrete value is final, so no overlay above can change it.
 #Doc: kind: or([for k, _ in #Kinds {k}])
 // Registry: an overlay adds keys; changing an existing key fails.
 #Kinds: [string]: {governed: bool}
 #Kinds: adr: {governed: true}
-// A policy: a default an inner ring may replace, with a declared reason.
+// A policy: a default an overlay above may replace, with a declared reason.
 #Policy: {stack_tool: *"gh-stack" | string, max_layer_lines: *300 | int}
 ```
 
@@ -112,11 +112,11 @@ Unification can't add a member to a closed disjunction. So wherever an overlay s
 
 ### Ownership
 
-A guarantee or a registry entry leaves its assurance with the ring that declared it, because no ring inside can change it. A policy override, or a replaced driver, moves that assurance to the overlay that made it (TEP-0001 OV1).
+A guarantee or a registry entry leaves its assurance with the repo that declared it, because no overlay above it can change it. A policy override, or a replaced driver, moves that assurance to the overlay that made it (TEP-0001 OV1).
 
 ### Rules are contributions too
 
-Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule>`). Each rule is a **policy**, overridable with a stated reason, unless a ring marks it a **guarantee** (Decisions D1, D5). tau's guarantees are: one-way visibility, no secrets in the repo, the merge gate refusing an unreviewed change, and the error-kind and exit-code table.
+Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule>`). Each rule is a **policy**, overridable with a stated reason, unless a repo in the chain marks it a **guarantee** (Decisions D1, D5). tau's guarantees are: one-way visibility, no secrets in the repo, the merge gate refusing an unreviewed change, and the error-kind and exit-code table.
 
 ## Mechanisms
 
@@ -221,7 +221,7 @@ The merge is a pure function over the chain and its contributions, so it lives i
 
 | Id | Invariant | Seeded bug the model must catch |
 | --- | --- | --- |
-| **OI1** | Guarantees hold inward: a key guaranteed by a ring has that ring's value in every ring inside it | The merge lets an inner ring's declared override replace a guaranteed value |
+| **OI1** | Guarantees hold upward: a key guaranteed by a repo has that repo's value in every overlay above it | The merge lets a more specific overlay's declared override replace a guaranteed value |
 | **OI2** | Registries are order-free: with disjoint namespaces the result is the same for every order; with a clash every order refuses | Merge by dict update, so the last writer wins |
 | **OI3** | Only declared overrides take effect: a differing value with no declaration is refused | An undeclared config value is accepted |
 | **OI4** | The base is ignorant: adding or removing an overlay leaves tau's own result unchanged | A special case keyed on an overlay's name |
@@ -275,11 +275,11 @@ What changes in each governed doc:
 
 ## Decisions
 
-- **D1** Rule polarity: every rule is a policy, overridable with a stated reason, unless a ring marks it a guarantee. The alternative, locked unless marked, was rejected: tau would have to foresee every override, and override is first-class (ADR-0001 rule 2).
-- **D5** Guarantees and policies replace "narrow constraints, override defaults" (the owner's review). An overlay often needs to move a value either way for its own repo, not only narrow it. A policy override is declared with a reason, and the sync records it. Guarantees are possible at any ring and prevent override by every ring inside it; a ring may promote a policy it inherited to a guarantee. Examples of policies an overlay moves for its own repo:
+- **D1** Rule polarity: every rule is a policy, overridable with a stated reason, unless a repo in the chain marks it a guarantee. The alternative, locked unless marked, was rejected: tau would have to foresee every override, and override is first-class (ADR-0001 rule 2).
+- **D5** Guarantees and policies replace "narrow constraints, override defaults" (the owner's review). An overlay often needs to move a value either way for its own repo, not only narrow it. A policy override is declared with a reason, and the sync records it. Guarantees are possible in any repo of the chain and prevent override by every overlay above it; a repo may promote a policy it inherited to a guarantee. Examples of policies an overlay moves for its own repo:
   - the T1 time budget, raised for a large suite;
   - an older toolchain pin;
-  - private names, allowed in private rings where the base's leak check forbids them;
+  - private names, allowed in private overlays where the base's leak check forbids them;
   - work-domain terms outside the base's vocabulary registry;
   - another project's review and merge process;
   - agent permissions.
