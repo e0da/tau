@@ -1,0 +1,107 @@
+---
+id: tep-0010
+kind: tep
+status: draft
+title: The Grammar
+applies_to: repo
+depends_on:
+  - tep-0000
+  - tep-0002
+  - tep-0003
+  - tep-0004
+glossary:
+  - term: Grammar
+    definition: "The one closed set of layouts, names, layers, test kinds, languages and constructs every repo in a chain is held to. What it doesn't admit fails the check; making room is a deliberate change in tau that then holds everywhere."
+  - term: Root
+    definition: "A top-level entry of a repo, admitted by the roots registry. A root holds data or configuration, never code that runs. An overlay adds one with a reason."
+  - term: Language entry
+    definition: "A grammar registry entry mapping one language's workspace onto the layers and test kinds. A file in a language with no entry fails the check."
+---
+
+# TEP-0010: The Grammar
+
+## Summary
+
+tau defines one **grammar**: a restricted set of layouts, names, layers, test kinds and allowed constructs. It applies to every repo in a chain and every language in it (Python, Elixir, CUE). The grammar is **closed by default**: whatever it doesn't admit fails the check. To make room for something that doesn't fit, you change the grammar on purpose, by a TEP or an amendment, and the change then holds everywhere. A lesson settled once becomes a rule and a check in the grammar, not prose in one repo. From any file, the grammar says where a thing goes, what it is called, and how to extend the system.
+
+## Its parts
+
+The grammar is the union of registries that already exist or are proposed. This TEP binds them into one grammar and one check, and makes each one closed:
+
+| Part | Owner | Registry |
+| --- | --- | --- |
+| Names | TEP-0003 | vocabulary terms, retired words |
+| Layers and imports | TEP-0004 | `#Layer`, `may_import` |
+| Layout | TEP-0004 | `paths`, and the new `roots` |
+| Ports, drivers, programs | TEP-0004 | `ports`, `programs` |
+| Test kinds | TEP-0007 (#288) | `tests/{models,specs,unit/<layer>}`, conformance under `testing/` |
+| Languages | this TEP | `languages`: each one maps the layers onto its own tree and lists the constructs it admits |
+| Guidance | #302 | rules, skills, budgets |
+
+**Languages.** A language enters the grammar as a registry entry that says how its workspace roots map to the six layers and the test kinds. Python maps to `py/<package>/<layer>/`. An Elixir workspace maps its layers in its own tree (TEP-0009's (#318) `ex/`). CUE is data, so it lives under `schemas/` and has no layers. A file in a language with no entry fails the check.
+
+**Extending the grammar.** An overlay contributes entries to the open registries (terms, ports, programs, roots, actions) under its namespace, through its registration. It can't add a layer, a test kind or a language. Those are grammar changes, made in tau, and so they apply to every repo.
+
+
+## Consequence: overlays share the layout
+
+An overlay is laid out the same way tau is, and the same check judges it. When you open any repo in a chain, everything goes in the same place.
+
+### One layout in every repo
+
+- **Code.** Each workspace holds the six layers under its own root package: `py/<package>/{contracts,domain,app,adapters,composition,entrypoints}/` and `testing/{fakes,conformance}/`, with the same names and the same import rules. A workspace in another language (TEP-0009's (#318) `ex/`) keeps the same layers in its own language's tree. The layers belong to each workspace, not only to Python.
+- **Tests.** `tests/models/`, `tests/specs/`, `tests/unit/<layer>/` (TEP-0007 (#288)).
+- **Roots.** Every top-level entry is one the model knows. The model has a `roots` registry: `py`, `schemas`, `docs`, `tests`, `skills`, `guidance`, the generated plugin directory, and the tool files (`mise.toml`, `AGENTS.md`, `CLAUDE.md`, lockfiles). An overlay adds a root as a registry entry with a reason, for example a data tree such as an inventory. A root holds data or configuration, never code that runs.
+- **No `scripts/`, no `src/`, no console scripts.** Code that runs is an action in `app/`, reached through an entrypoint. An overlay declares no `[project.scripts]`: its commands are its registered actions, which tau's CLI derives as `tau <namespace> <resource> <verb>` (TEP-0002, Actions). A `mise` task calls `tau …`. It never runs a file directly.
+
+### Plug-in points
+
+There is no new plug-in point. An overlay plugs in only through its TEP-0002 registration, and the registration gains the registries this TEP and TEP-0003 own:
+
+| Registry | An overlay adds |
+| --- | --- |
+| `ports`, `programs` (architecture) | ports and the drivers that implement them, under its namespace |
+| `roots` (architecture) | top-level data roots, each with a reason |
+| terms (vocabulary) | its own terms and retired words |
+| actions, drivers, topics, config (TEP-0002) | unchanged |
+| guidance (rules, skills; #302) | rules and skills, merged across the chain |
+
+### tau resolves the graph
+
+- tau is the only program. Running `tau` reads every `tau.overlay` entry point in its environment and orders the registrations by each distribution's pin: the chain is the dependency order, as in TEP-0002.
+- The graph must be a single line. If two overlays pin the same repo and neither pins the other, tau refuses with exit 4 and names both.
+- tau's composition root merges the registrations and wires the drivers. An overlay never imports another repo's composition or entrypoints, and never starts tau. It imports only the export surface beneath it: `contracts`, `domain` and `testing`.
+- Adding or removing an overlay leaves tau's own result unchanged (OI4).
+
+### One check, every repo
+
+- `tau architecture check` runs in each repo against the merged model: tau's `architecture.cue` and `vocabulary.cue`, unified with each overlay's contributions down the chain.
+- It runs the same rules everywhere, through the reusable CI (#212):
+  - imports per layer;
+  - layout from `paths`;
+  - top-level entries against `roots`, which refuses `scripts/` and `src/`;
+  - no console script other than tau's;
+  - names against the vocabulary;
+  - guidance budgets, once #302 lands.
+- The checker ships in the `tau` package, not in `tau_dev`, so an overlay gets it by pinning tau. `--report` prints the counts, and a run without `--report` fails on any count above zero.
+- An overlay adopts it as a burn-down (TEP-0007 (#288)): report-only until both counts reach zero, then gating.
+
+## Decisions
+
+- **D1** Home: a new TEP, because the grammar spans TEP-0003, TEP-0004 and TEP-0007 (#288), and the overlay layout is only one consequence of it. Rejected: amending TEP-0004 alone, which would leave names and test kinds outside the one check. TEP-0002 keeps pin, register and sync, and gains one line pointing here.
+- **D5** Closed by default: each grammar registry an overlay can't extend (layers, test kinds, languages) is a constraint. The rest are registries with an entry schema. Nothing is open-ended.
+- **D2** Commands come only through `tau`. Rejected: overlays keeping their own console scripts. Each one is a second entrypoint layer outside the model.
+- **D3** Roots are a closed registry. Rejected: a fixed list, which would force tau to know overlay data trees (ADR-0001 rule 1); and an open list, which lets `scripts/` back in.
+- **D4** The checker moves from `tau_dev` into `tau`. Rejected: overlays installing tau's dev package, which isn't part of the export surface.
+
+## Rollout
+
+One `gh stack` in tau, landing before the naming layer:
+
+1. This TEP.
+2. The checker moves into `tau`, as `tau architecture check [--report]`, with the `roots` registry and the console-script rule.
+3. Registry contributions read from registrations.
+4. Graph resolution and the single-line refusal, with model obligation OI6: a fork is refused in every order.
+5. The reusable CI runs it.
+
+Each overlay then migrates in its own repo.
