@@ -11,7 +11,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from tau.adapters.release_build import load_pyproject_scripts
 from tau.app import release
-from tau.testing.fakes.git import FakeGit
+from tau.testing.fakes.git import Committed, FakeGit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "release-build.feature"))
@@ -54,7 +54,7 @@ def _build_release(
         out_dir=out_dir,
         notes_out=notes_out,
         repo="e0da/tau",
-        git=FakeGit(()),
+        git=FakeGit((Committed("build: start"),)),
     )
     release_ctx["formula_path"] = formula_path
 
@@ -71,7 +71,7 @@ def _attempt_build_release(release_ctx: dict[str, object], tag: str) -> None:
             out_dir=out_dir,
             notes_out=notes_out,
             repo="e0da/tau",
-            git=FakeGit(()),
+            git=FakeGit((Committed("build: start"),)),
         )
     except ValueError as err:
         release_ctx["error"] = str(err)

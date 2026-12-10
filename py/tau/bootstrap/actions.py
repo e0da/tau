@@ -42,7 +42,6 @@ from tau.contracts.mail import Mailbox
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.pr import GhPort
-from tau.contracts.pr import PatchPort
 from tau.domain.ci_stats import JobSummary
 
 
@@ -202,12 +201,12 @@ def mail_hook_run(agent: str, harness: str, raw: str, *, root: Path | None = Non
     return mail_hook.run(agent, harness, raw, root=root)
 
 
-def pr_merge(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None) -> int:
-    return pr.merge(pr_number, gh=gh, patches=patches)
+def pr_merge(pr_number: int, *, gh: GhPort | None = None) -> int:
+    return pr.merge(pr_number, gh=gh, git=bootstrap.git())
 
 
-def pr_ready(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None) -> int:
-    return pr.ready(pr_number, gh=gh, patches=patches)
+def pr_ready(pr_number: int, *, gh: GhPort | None = None) -> int:
+    return pr.ready(pr_number, gh=gh, git=bootstrap.git())
 
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:

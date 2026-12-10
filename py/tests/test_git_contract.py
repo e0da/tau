@@ -21,10 +21,12 @@ def _repo(root: Path, env: dict[str, str], history: Sequence[Committed]) -> CliG
 
     root.mkdir()
     run("init", "-q", "-b", "main")
-    for n, commit in enumerate(history):
-        for path in commit.paths:
+    for commit in history:
+        if commit.on is not None:
+            run("checkout", "-q", "--detach", commit.on)
+        for path, text in commit.writes.items():
             (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(f"{n}\n", encoding="utf-8")
+            (root / path).write_text(text, encoding="utf-8")
             run("add", path)
         run("commit", "-q", "-m", commit.subject, *(["-m", commit.body] if commit.body else []))
         for tag in commit.tags:
@@ -50,7 +52,10 @@ class TestFakeGit(GitContract):
 def test_a_path_is_from_the_top_even_when_git_runs_in_a_subdirectory(
     tmp_path: Path, git_env: dict[str, str]
 ) -> None:
-    history = [Committed("py", paths=("py/tau/a.py",)), Committed("docs", paths=("docs/a.md",))]
+    history = [
+        Committed("py", files={"py/tau/a.py": "a"}),
+        Committed("docs", files={"docs/a.md": "a"}),
+    ]
     _repo(tmp_path / "repo", git_env, history)
     git = CliGit(SubprocessProcess(lambda: git_env), tmp_path / "repo" / "py")
     assert git.log("py/tau", since=None) == (Commit("py", ""),)

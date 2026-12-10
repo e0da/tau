@@ -63,7 +63,7 @@ def built_chatgpt_release(
 ) -> tuple[Path, Path, Path, int]:
     """Build chatgpt-export/v0.1.0 once per session and share artifacts across release tests."""
     from tau.app import release
-    from tau.testing.fakes.git import FakeGit
+    from tau.testing.fakes.git import Committed, FakeGit
 
     _RELEASE_BUILD_STATE["count"] += 1
     repo_root = Path(__file__).resolve().parents[2]
@@ -76,7 +76,7 @@ def built_chatgpt_release(
         out_dir=out_dir,
         notes_out=notes_out,
         repo="e0da/tau",
-        git=FakeGit(()),
+        git=FakeGit((Committed("build: start"),)),
     )
     return out_dir, notes_out, formula_path, _RELEASE_BUILD_STATE["count"]
 
