@@ -39,7 +39,7 @@ def _same_change(payload: PRPayload, git: Git) -> frozenset[str]:
         return frozenset()
     commits = len(cast(list[object], raw))
     same: set[str] = set()
-    for reviewed in set(approved_commits(payload)) - {head}:
+    for reviewed in [c for c in dict.fromkeys(approved_commits(payload)) if c != head]:
         try:
             if _same_patch(git, base=base, head=head, reviewed=reviewed, commits=commits):
                 same.add(reviewed)

@@ -76,8 +76,8 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 
 ```text
             entrypoints ──► composition ──► app ──► domain ──► contracts
-                                │                              ▲
-                                └──────► adapters ─────────────┘
+                                 │                                 ▲
+                                 └──────────► adapters ────────────┘
 ```
 
 | Layer | Holds | May import |
@@ -247,6 +247,5 @@ On the stack above TEP-0003's rename layer:
 - Alistair Cockburn, [Hexagonal Architecture](https://alistair.cockburn.us/hexagonal-architecture/) (ports and adapters).
 - Harry Percival and Bob Gregory, [*Architecture Patterns with Python*](https://www.cosmicpython.com/book/chapter_13_dependency_injection.html), ch. 13: dependency injection and `bootstrap.py`.
 - Mark Seemann, [*Composition Root*](https://blog.ploeh.dk/2011/07/28/CompositionRoot/) (2011): where an application's object graph is composed, as close to its entry point as possible.
-- Mark Seemann, [Composition Root](https://blog.ploeh.dk/2011/07/28/CompositionRoot/) (2011).
 - import-linter: [contract types](https://import-linter.readthedocs.io/en/stable/contract_types/) (layers with independent siblings, forbidden, independence), [custom contract types](https://import-linter.readthedocs.io/en/stable/custom_contract_types/).
 - CUE: [the logic of CUE](https://cuelang.org/docs/concept/the-logic-of-cue/).

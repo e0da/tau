@@ -305,6 +305,8 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | tau.bootstrap | Composition root |
 | tau/bootstrap | Composition root |
 | bootstrap layer | Composition root |
+| bootstrap:render | Composition root |
+| import bootstrap | Composition root |
 | archetype | Package kind |
 | config layer | Config level |
 | config tier | Config level |

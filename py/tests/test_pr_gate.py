@@ -457,6 +457,29 @@ def test_ready_refuses_a_stacked_approval_of_another_change(
     assert not gh.readied
 
 
-def test_ready_never_counts_a_same_patch_approval_on_a_main_based_pr() -> None:
+class Untouched(FakeGit):
+    """A git port that fails the test when the gate consults it."""
+
+    def has_commit(self, revision: str) -> bool:
+        raise AssertionError(f"the gate consulted git about {revision}")
+
+
+def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
     gh = OnePR({**restacked("main"), "reviewDecision": "REVIEW_REQUIRED"})
-    assert ready(1, gh=gh, git=_restack(UPPER)) == 1
+    assert ready(1, gh=gh, git=Untouched(_restack(UPPER).history)) == 1
+
+
+def test_ready_fetches_a_reviewed_commit_origin_alone_holds() -> None:
+    gh = OnePR(restacked())
+    assert ready(1, gh=gh, git=FakeGit(_restack(UPPER).history, {SHA_B})) == 0
+
+
+def test_a_comparison_git_refuses_does_not_end_the_search() -> None:
+    lost = review("bot", "APPROVED", "c" * 40, "2026-12-10T01:00:00Z")
+    gh = OnePR({**restacked(), "reviews": [lost, review("bot", "APPROVED", SHA_B)]})
+    assert ready(1, gh=gh, git=_restack(UPPER)) == 0
+
+
+def test_merge_keeps_a_stacked_approval_across_a_restack() -> None:
+    assert merge(1, gh=OnePR(restacked()), git=_restack(UPPER)) == 0
+    assert merge(1, gh=OnePR(restacked()), git=_restack({"upper.txt": "edited\n"})) == 1
