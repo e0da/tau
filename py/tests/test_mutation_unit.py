@@ -263,7 +263,7 @@ def test_multiline_if_spec_uses_test_lineno() -> None:
 def test_default_arg_spec_maps_to_first_exec_body_line(tmp_path: Path) -> None:
     import sys
 
-    from tau.app.mutation import run_mutation_suite
+    from tau.app import mutation
     from tau.contracts.mutation import MutationOptions
 
     src = (
@@ -288,7 +288,7 @@ def test_default_arg_spec_maps_to_first_exec_body_line(tmp_path: Path) -> None:
     )
     sys.path.insert(0, str(tmp_path))
     try:
-        report = run_mutation_suite(
+        report = mutation.run(
             test_path=tmp_path / "test_subject_def.py",
             target_dir=tmp_path,
             module_prefix="subject_def",
