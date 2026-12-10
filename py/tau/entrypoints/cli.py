@@ -45,11 +45,13 @@ def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
     sync_parser = overlay_parser.add_subparsers(dest="overlay_action", required=True).add_parser(
         "sync", help="Write tau's user-level config from the chain"
     )
-    sync_parser.add_argument("--check", action="store_true", help="Exit 1 on drift; write nothing")
+    mode = sync_parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Exit 1 on drift; write nothing")
+    mode.add_argument("--validate", action="store_true", help="Refuse a conflict; write nothing")
 
 
 def _cmd_overlay(args: argparse.Namespace) -> int:
-    return overlay.sync(check=bool(args.check))
+    return overlay.sync(check=bool(args.check), validate=bool(args.validate))
 
 
 _BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
@@ -125,10 +127,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
-    telemetry = (
-        ci_parser.add_subparsers(dest="ci_resource", required=True)
-        .add_parser("telemetry", help="The JSONL events CI runs emit")
-        .add_subparsers(dest="ci_action", required=True)
+    ci_sub = ci_parser.add_subparsers(dest="ci_resource", required=True)
+    ci_sub.add_parser("run", help="Run this repo's CI: tau's checks, or an overlay's")
+    telemetry = ci_sub.add_parser("telemetry", help="The JSONL events CI runs emit").add_subparsers(
+        dest="ci_action", required=True
     )
     list_parser = telemetry.add_parser("list", help="Summarize recent CI telemetry artifacts")
     list_parser.add_argument("--repo", default="e0da/tau")
@@ -315,6 +317,8 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
         raise SystemExit(_cmd_docs(str(args.action), repo.get()))
+    if args.command == "ci" and args.ci_resource == "run":
+        raise SystemExit(ci.run())
     if args.command == "ci" and args.ci_action == "list":
         print(
             render_summary_table(

@@ -1,0 +1,42 @@
+name: tau CI
+
+# The one CI for tau and every overlay. A caller's whole workflow is:
+#   jobs: { ci: { uses: e0da/tau/.github/workflows/tau-ci.yml@<tau sha> } }
+# `tau ci run` decides what runs from the repo it is in.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: tau CI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Scan for secrets
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+            mise exec gitleaks@8.30.1 -- gitleaks git --log-opts="$range" --no-banner
+          else
+            mise exec gitleaks@8.30.1 -- gitleaks git --no-banner
+          fi
+
+      - name: Run this repo's CI
+        run: |
+          if [ -f py/tau/__init__.py ]; then
+            mise exec uv@latest -- uv --directory py run tau ci run
+          else
+            mise exec uv@latest -- uv run --frozen tau ci run
+          fi

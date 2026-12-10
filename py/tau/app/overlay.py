@@ -14,8 +14,12 @@ CONFLICT_EXIT = 4
 NOT_FOUND_EXIT = 5
 
 
-def sync(*, check: bool = False, store: OverlayPort | None = None) -> int:
-    """Write tau's user-level config from the chain, or with `check`, report drift (exit 1)."""
+def sync(*, check: bool = False, validate: bool = False, store: OverlayPort | None = None) -> int:
+    """Write tau's user-level config from the chain.
+
+    With `check`, report drift from the written file (exit 1). With `validate`, only merge:
+    refuse a conflict (exit 4) and write nothing, whatever the user-level file holds (for CI).
+    """
     overlay = store or FsOverlay.find(Path.cwd())
     if overlay is None:
         print("ERROR: not inside an overlay (no config/tau.toml above here).", file=sys.stderr)
@@ -25,10 +29,11 @@ def sync(*, check: bool = False, store: OverlayPort | None = None) -> int:
     except OverlayConflict as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return CONFLICT_EXIT
-    if overlay.generated() != text and check:
+    drifted = not validate and overlay.generated() != text
+    if drifted and check:
         print("ERROR: the generated config differs from the chain; run `tau overlay sync`.")
         return 1
-    if overlay.generated() != text:
+    if drifted:
         overlay.write_generated(text)
     return 0
 
