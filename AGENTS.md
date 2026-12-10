@@ -28,6 +28,18 @@
 10. **Keep the scope narrow.** Bound each task to what it needs.
 11. **An overlay knows only what is beneath it.** An overlay may extend or override; the base never names it, so any overlay can plug in or be removed.
 
+## Design & Placement
+
+- **Model ideal first:** Design the ideal before weighing cost, and don't hedge toward the cheaper version (ADR-0001 rule 2, *Ideal → Correct → Adequate → Balanced*).
+- **A move is a redesign:** Moving code, docs or config (between modules, repos or overlays) is *Redesign from First Principles* ([engineering-principles.md](docs/principles/engineering-principles.md)): derive the ideal naming, design, organization and CLI integration first. Current behavior and tests are requirements, not a template; never cut and paste.
+- **Derive names and places:** Before naming, creating or moving anything, run the vocabulary derivation ([TEP-0003](docs/teps/0003-vocabulary.md), [GLOSSARY.md](GLOSSARY.md)) and place it in the architecture registry ([TEP-0004](docs/teps/0004-architecture.md)). No name is sacred: prefer industry-standard terms and least surprise, and rename freely when a better one exists.
+- **As close to the base as possible:** Put each piece in the least specific repo that can hold it: tau, the base, when it can, so it reaches every overlay. Software is rarely specific to one use; its config and state are. Keep config and state apart from the software, and move only them into a more specific overlay ([TEP-0002](docs/teps/0002-overlays.md)).
+- **Overlays reuse tau's plumbing:** An overlay runs tau's reusable CI and tooling and contributes config; it never copies or reimplements them.
+- **Thin harness:** Keep agent-harness customization and state thin. The repo carries the knowledge, so a harness can be swapped without porting config.
+- **Audit as you build:** Check design and architecture against these rules while working, and fix a finding when it is found rather than deferring it.
+- **Route a miss toward the base:** Fix a miss where the fix has the most reach: the least specific repo whose code can hold its check, not the most specific one where it was noticed.
+- **Docs carry no amendment history:** git keeps a doc's history. The exception is a historical record (a retro, an ADR) changed after the fact: note the rewrite or redaction, or annotate it instead of editing.
+
 ## Commands (`mise` frontend)
 
 - Verify repo checks: `mise run check`
