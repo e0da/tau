@@ -67,7 +67,7 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 - **REQ-3** Every name in the layout is derived (TEP-0003 C4): from a resource noun for actions, and from a port and a driver for adapters.
 - **REQ-4** The model is data (CUE), and every check reads it. Nothing restates it by hand.
 - **REQ-5** The model holds in every runtime (`py/` now; `ex/`, `rs/`, `js/` later), with each runtime's own fence tool reading the same table.
-- **REQ-6** Overlays add ports, drivers and programs. They never change the layers, which are a TEP-0002 constraint.
+- **REQ-6** Overlays add ports, drivers and programs. They never change the layers, which are a TEP-0002 guarantee.
 - **REQ-7** No shims: the move happens in one stack.
 
 ## Layers
@@ -139,7 +139,7 @@ The current adapters, mapped onto ports. Each port and driver name is a TEP-0003
 
 ## The architecture registry
 
-`schemas/architecture.cue` is the model. In TEP-0002's terms, `layers` is a constraint, and `ports` and `programs` are registries.
+`schemas/architecture.cue` is the model. In TEP-0002's terms, `layers` is a guarantee, and `ports` and `programs` are registries.
 
 ```cue
 #Layer: "contracts" | "domain" | "app" | "adapters" | "bootstrap" | "entrypoints"
