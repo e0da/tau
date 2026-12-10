@@ -1,7 +1,7 @@
 ---
 id: tep-0003
 kind: tep
-status: draft
+status: accepted
 title: Vocabulary
 applies_to: repo
 depends_on:

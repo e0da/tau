@@ -1,7 +1,7 @@
 ---
 id: tep-0004
 kind: tep
-status: draft
+status: accepted
 title: Architecture Model
 applies_to: repo
 depends_on:
