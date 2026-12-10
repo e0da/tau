@@ -24,6 +24,10 @@ jobs:
         with:
           cache: true
 
+      - name: Record start timestamp
+        id: timer
+        run: echo "start_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
+
       - name: Scan for secrets
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -40,3 +44,17 @@ jobs:
           else
             mise exec uv@latest -- uv run --frozen tau ci run
           fi
+
+      - name: Emit CI telemetry JSONL
+        if: always() && steps.timer.outcome == 'success' && hashFiles('py/tau/__init__.py') != ''
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: mise exec -- uv --directory py run tau ci telemetry create --start-ms "${{ steps.timer.outputs.start_ms }}"
+
+      - name: Upload CI telemetry artifact
+        if: always() && steps.timer.outcome == 'success' && hashFiles('py/tau/__init__.py') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-telemetry-${{ github.job }}-${{ github.run_id }}
+          path: .tau-cache/ci-telemetry.jsonl
+          retention-days: 90
