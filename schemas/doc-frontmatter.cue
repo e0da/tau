@@ -22,7 +22,7 @@ _docFields: {
 	kind: "adr" | "spec" | "model" | "standard" | "workflow" | "principle" | "retro" | "tep"
 
 	// Lifecycle state.
-	status: "draft" | "proposed" | "accepted" | "active" | "deprecated" | "superseded" | "rejected" | "withdrawn"
+	status: "draft" | "proposed" | "accepted" | "shelved" | "active" | "deprecated" | "superseded" | "rejected" | "withdrawn"
 
 	// Human-readable title.
 	title: string & strings.MinRunes(1)
@@ -47,7 +47,7 @@ _docFields: {
 
 	id:     =~"^tep-[0-9]{4}$"
 	kind:   "tep"
-	status: "draft" | "proposed" | "accepted" | "rejected" | "withdrawn" | "superseded"
+	status: "draft" | "proposed" | "accepted" | "shelved" | "rejected" | "withdrawn" | "superseded"
 
 	// Each time the problem or the idea's value was observed. The count, first and
 	// last dates are the TEP's statistics; they are derived, never stored.
