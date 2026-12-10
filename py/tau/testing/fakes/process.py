@@ -29,7 +29,8 @@ class FakeRunning:
     owner: FakeProcess
 
     def stop(self) -> int:
-        self.owner.running.remove(self)
+        if self in self.owner.running:
+            self.owner.running.remove(self)
         return -signal.SIGTERM
 
 

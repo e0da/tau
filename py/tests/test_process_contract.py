@@ -1,9 +1,12 @@
 """The process contract suite (TEP-0004), run against the subprocess driver and `FakeProcess`."""
 
+import os
 import sys
 
+import pytest
+
 from tau.adapters.process.subprocess import SubprocessProcess
-from tau.contracts.process import Exit, Process
+from tau.contracts.process import Exit, Process, ProcessError
 from tau.testing.contracts.process import ProcessContract
 from tau.testing.fakes.process import Call, FakeProcess, Program
 
@@ -60,3 +63,31 @@ def test_the_fake_records_each_call_and_what_it_left_running() -> None:
     assert fake.running == [running]
     running.stop()
     assert fake.running == []
+
+
+def test_the_driver_passes_on_its_environment_when_given_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TAU_PROBE", "inherited")
+    argv = [sys.executable, "-c", SCRIPTS["env"], "TAU_PROBE"]
+    assert SubprocessProcess().run(argv).out == "inherited"
+
+
+def test_the_driver_never_hands_its_own_stdin_to_a_program() -> None:
+    read, write = os.pipe()
+    os.write(write, b"tau's own stdin")
+    os.close(write)
+    saved = os.dup(0)
+    os.dup2(read, 0)
+    try:
+        done = SubprocessProcess().run([sys.executable, "-c", SCRIPTS["stdin"]])
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
+        os.close(read)
+    assert done.stdout == b""
+
+
+def test_a_process_error_reads_any_stderr() -> None:
+    error = ProcessError(Exit(("tool",), 1, b"", b"bad \xff byte\n"))
+    assert str(error) == "tool exited 1: bad \ufffd byte"
