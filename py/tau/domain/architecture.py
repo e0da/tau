@@ -268,3 +268,15 @@ def problems(registry: Mapping[str, Any], sources: Sources) -> list[str]:
         *_layered(registry, ports, sources),
         *_keyword_only(ports, paths, sources),
     ]
+
+
+@dataclass(frozen=True)
+class Counts:
+    """One checkout's two TEP-0004 counts."""
+
+    contract: int
+    layout: int
+
+    @property
+    def clean(self) -> bool:
+        return self.contract == 0 and self.layout == 0

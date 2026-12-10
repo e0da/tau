@@ -931,6 +931,7 @@ vocabulary: #Vocabulary & {
 		session: {parent: "chatgpt"}
 		pr: {}
 		trace: {}
+		architecture: {}
 	}
 	events: {
 		created: semantics: "A resource was made."

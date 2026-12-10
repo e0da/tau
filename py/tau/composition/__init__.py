@@ -12,11 +12,15 @@ from pathlib import Path
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.config import config, subprocess_env
 from tau.adapters.git.cli import CliGit
+from tau.adapters.import_graph.grimp import GrimpImportGraph
 from tau.adapters.process.subprocess import SubprocessProcess
+from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
+from tau.contracts.import_graph import ImportGraph
 from tau.contracts.process import Process
+from tau.contracts.source_tree import SourceTree
 from tau.contracts.terminal import Terminal
 from tau.domain.bus import validate_retention
 
@@ -45,6 +49,14 @@ def bus() -> AbstractAsyncContextManager[Bus]:
 
 def process() -> Process:
     return SubprocessProcess(subprocess_env)
+
+
+def source_tree() -> SourceTree:
+    return FsSourceTree()
+
+
+def import_graph() -> ImportGraph:
+    return GrimpImportGraph()
 
 
 def git() -> Git:

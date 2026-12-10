@@ -292,6 +292,30 @@
                 }
             },
             "default": "cue"
+        },
+        "source_tree": {
+            "ambient": false,
+            "drivers": {
+                "fs": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
+                }
+            },
+            "default": "fs"
+        },
+        "import_graph": {
+            "ambient": false,
+            "drivers": {
+                "grimp": {
+                    "owns": [
+                        "grimp"
+                    ],
+                    "data": [],
+                    "uses": []
+                }
+            },
+            "default": "grimp"
         }
     },
     "programs": {
