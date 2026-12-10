@@ -78,14 +78,23 @@ def _layers(model: Model, importer: str, imported: str) -> str | None:
     return None
 
 
+def _unlayered(model: Model, importer: str, imported: str) -> str | None:
+    if not _within(imported, model.root):
+        return None
+    loose = next((m for m in (importer, imported) if model.layer(m) is None), None)
+    return f"{loose} is in no layer" if loose else None
+
+
 def _owned(model: Model, importer: str, imported: str) -> str | None:
     owner = model.owners.get(imported)
     return f"{imported} is owned by {owner}" if owner and not _within(importer, owner) else None
 
 
 def _ports(model: Model, importer: str, imported: str) -> str | None:
-    source, target = model.port(importer), model.port(imported)
-    return f"{source} may not import {target}" if source and target and source != target else None
+    if not model.layer(importer) == model.layer(imported) == "adapters":
+        return None
+    source, target = model.port(importer) or importer, model.port(imported) or imported
+    return f"{source} may not import {target}" if source != target else None
 
 
 def _programs(model: Model, importer: str, imported: str) -> str | None:
@@ -95,7 +104,13 @@ def _programs(model: Model, importer: str, imported: str) -> str | None:
     return None
 
 
-RULES: tuple[Callable[[Model, str, str], str | None], ...] = (_layers, _owned, _ports, _programs)
+RULES: tuple[Callable[[Model, str, str], str | None], ...] = (
+    _layers,
+    _unlayered,
+    _owned,
+    _ports,
+    _programs,
+)
 
 
 def breaks(model: Model, graph: ImportGraph) -> list[Break]:
@@ -118,7 +133,15 @@ class ArchitectureContract(Contract):
     @override
     def check(self, graph: ImportGraph, verbose: bool) -> ContractCheck:
         registry = json.loads(Path(str(self.registry)).read_text(encoding="utf-8"))
-        found = breaks(load(registry, str(self.root_package)), graph)
+        model = load(registry, str(self.root_package))
+        if model.root not in graph.modules:
+            raise ValueError(f"root package {model.root} is not in the graph")
+        externals = str(self.session_options.get("include_external_packages")).lower() == "true"
+        if model.owners and not externals:
+            raise ValueError(
+                "owned libraries are judged only with include_external_packages = true"
+            )
+        found = breaks(model, graph)
         return ContractCheck(kept=not found, metadata={"breaks": found})
 
     @override
