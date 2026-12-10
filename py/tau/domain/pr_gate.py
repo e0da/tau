@@ -71,11 +71,12 @@ def _login(item: dict[str, object]) -> str:
     )
 
 
-def _approved_at_head(payload: dict[str, object], head: str) -> bool:
+def _approved_at_head(payload: dict[str, object], head: str, same_change: frozenset[str]) -> bool:
     """GitHub's decision, recomputed for a layer whose base isn't protected.
 
     Each reviewer other than the author counts by their latest approve or change request.
-    The PR passes when one of them approved the head and none still requests changes.
+    The PR passes when one of them approved the head, or a commit whose change equals the
+    head's (`same_change`, Gerrit's TRIVIAL_REBASE), and none still requests changes.
     """
     raw = payload.get("reviews")
     items = cast(list[object], raw) if isinstance(raw, list) else []
@@ -90,11 +91,30 @@ def _approved_at_head(payload: dict[str, object], head: str) -> bool:
         (r.get("state"), cast(dict[str, object], r.get("commit") or {})) for r in latest.values()
     ]
     return all(state == "APPROVED" for state, _ in states) and any(
-        commit.get("oid") == head for _, commit in states
+        commit.get("oid") == head or commit.get("oid") in same_change for _, commit in states
     )
 
 
-def evaluate_pr(payload: dict[str, object], *, allow_draft: bool) -> list[str]:
+def approved_commits(payload: dict[str, object]) -> list[str]:
+    """Commits that non-author reviewers approved, for the caller to compare with the head."""
+    raw = payload.get("reviews")
+    items = cast(list[object], raw) if isinstance(raw, list) else []
+    author = _login(payload)
+    reviews = [cast(dict[str, object], i) for i in items if isinstance(i, dict)]
+    oids = [
+        str(cast(dict[str, object], r.get("commit") or {}).get("oid") or "")
+        for r in reviews
+        if r.get("state") == "APPROVED" and _login(r) not in ("", author)
+    ]
+    return [oid for oid in oids if oid]
+
+
+def evaluate_pr(
+    payload: dict[str, object],
+    *,
+    allow_draft: bool,
+    same_change: frozenset[str] = frozenset(),
+) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
     GitHub's `reviewDecision` already applies the ruleset: it is APPROVED only when a current
@@ -110,7 +130,7 @@ def evaluate_pr(payload: dict[str, object], *, allow_draft: bool) -> list[str]:
     decision = str(payload.get("reviewDecision") or "").upper()
     stacked = str(payload.get("baseRefName") or "") != PROTECTED_BASE
     approved = decision == "APPROVED" or (
-        stacked and not decision and _approved_at_head(payload, head)
+        stacked and not decision and _approved_at_head(payload, head, same_change)
     )
     if not approved:
         errors.append(
