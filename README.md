@@ -20,4 +20,4 @@ mise run check
 
 - [AGENTS.md](AGENTS.md) — Repo invariants, commands, and progressive-disclosure entrypoints
 - [GLOSSARY.md](GLOSSARY.md) — Canonical vocabulary across all workspaces
-- [docs/adr/](docs/adr/) — Architecture Decision Records
+- [docs/adrs/](docs/adrs/) — Architecture Decision Records

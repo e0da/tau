@@ -15,7 +15,7 @@ depends_on:
 
 ## What Happened
 
-When opening PR #48 (`docs/adr/0004-mcp-adoption-criteria.md`), the agent correctly used an isolated `wt` worktree off `~/src/agents/tau` and ran `mise run check`, but skipped the PR handoff gates defined in `docs/workflows/git-and-github.md` and `docs/workflows/pr-review.md`:
+When opening PR #48 (`docs/adrs/0004-mcp-adoption-criteria.md`), the agent correctly used an isolated `wt` worktree off `~/src/agents/tau` and ran `mise run check`, but skipped the PR handoff gates defined in `docs/workflows/git-and-github.md` and `docs/workflows/pr-review.md`:
 
 1. Opened PR #48 directly as **Ready for Review** (`gh pr create`) instead of **Draft** (`--draft` / `gh stack submit --auto`).
 2. Omitted the `.github/PULL_REQUEST_TEMPLATE.md` sections (Summary, Verification & Red-Green Receipt, Defense Receipt, Principles Cited).

@@ -20,7 +20,7 @@ Write an ADR when a decision binds future work and reversing it would cost a mig
 
 ### Format
 
-`docs/adr/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`:
+`docs/adrs/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`:
 
 | Field | Required | Meaning |
 | :--- | :--- | :--- |

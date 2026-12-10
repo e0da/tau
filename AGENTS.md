@@ -30,7 +30,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
 - Canonical formats & standalone templates: [docs/standards/formats.md](docs/standards/formats.md)
 - Resource-oriented APIs & declarative entrypoints: [docs/standards/api-and-entrypoints.md](docs/standards/api-and-entrypoints.md)
-- Architectural decisions: [docs/adr/](docs/adr/)
+- Architectural decisions: [docs/adrs/](docs/adrs/)
 - Model-to-ship spine: [docs/workflows/model-to-ship.md](docs/workflows/model-to-ship.md)
 - Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)
 - AI PR review standard: [docs/workflows/pr-review.md](docs/workflows/pr-review.md)
