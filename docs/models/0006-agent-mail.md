@@ -24,7 +24,7 @@ Two coding agents, each in its own harness, message each other through a file ma
 
 ## Invariants
 
-1. **No Silent Stop:** from every reachable state a settled state is reachable; no state leaves mail unread with no agent able to read it and no human told. (Seeded bugs: a one-shot ping instead of a level check misses mail that lands while the listener is re-arming; without the heartbeat timeout, a fail-open hook leaves mail unread forever.)
+1. **No Lost Wakeup:** from every reachable state a settled state is reachable; no state leaves mail unread with no agent able to read it and no human told. (Seeded bugs: a one-shot ping instead of a level check misses mail that lands while the listener is re-arming; without the heartbeat timeout, a fail-open hook leaves mail unread forever.)
 2. **Steering:** a busy agent never takes a work step while it has unread mail; mail reaches it mid-turn at the next tool boundary, not when it goes idle. (Seeded bug: a listener armed only while idle lets a busy agent work past unread mail.)
 
 ## Design Rules (structural, not modelled)

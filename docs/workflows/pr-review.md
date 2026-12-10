@@ -25,4 +25,4 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
    - Every finding cites `path:line`, names the concrete failure mode or violated invariant, and is ranked strictly as **Blocker** (must fix before merge) or **Note** (informational).
    - Drop style nitpicks and speculative refactors—low-precision noise degrades trust.
 5. **Human-on-the-Loop Escalation:** Escalate architectural trade-offs, irreversible changes, and unresolved blockers to the human owner.
-6. **Hill-Climb Misses:** When a review catches a recurring mechanical bug class, convert it into a lint, boundary, or `ast-grep` rule in a follow-up layer.
+6. **Corrective Actions for Misses:** When a review catches a recurring mechanical bug class, convert it into a lint, boundary, or `ast-grep` rule in a follow-up layer.

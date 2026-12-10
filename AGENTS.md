@@ -40,4 +40,4 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 
 - Cite which principles shaped non-trivial decisions (*Laziness Protocol*, *Foundational Thinking*, *Subtract Before You Add*, *Prove It Works*, *Test Behavior Not Implementation*).
 - Prefer external evidence (running a fast test or tool) over prolonged speculation.
-- Every bug or agent miss becomes a durable gate (type/schema → lint/boundary → test → doc rule) via hill-climbing.
+- Every bug or agent miss becomes a durable gate (type/schema → lint/boundary → test → doc rule) via corrective action.

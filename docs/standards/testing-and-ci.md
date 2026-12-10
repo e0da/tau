@@ -42,5 +42,5 @@ Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) b
 
 1. **Capability Matrix:** Track repo-wide invariants across `py`, `ex`, `rs`, `js`, `sh` (`enforced` | `deferred` | `n/a`).
 2. **Conformance Fixtures (`schemas/conformance/`):** Language-agnostic golden fixtures shared across all runtime implementations.
-3. **Scope-Tagged Hill-Climb Misses:** Tag every miss `package` | `runtime` | `cross-runtime`; promote cross-runtime rules to `ast-grep`.
+3. **Scope-Tagged Corrective Actions for Misses:** Tag every miss `package` | `runtime` | `cross-runtime`; promote cross-runtime rules to `ast-grep`.
 4. **JIT Runtime Activation:** Wire deferred repo-wide invariants the moment the first package in a new runtime is created.
