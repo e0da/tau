@@ -40,12 +40,21 @@ def _measured(root: Path) -> Counts:
     )
 
 
+def _tools(root: Path) -> str | None:
+    """The checkout's own development package: the one holding its copy of this module."""
+    found = sorted(path.parent.name for path in (root / "py").glob(f"*/{Path(__file__).name}"))
+    return found[0] if found else None
+
+
 def measure(root: Path) -> Counts | None:
-    """The counts of one checkout, or None when it has no exported registry to judge against."""
-    if not (root / REGISTRY).is_file():
+    """The counts of one checkout by its own checker and registry, so a base whose folders or tools
+    were since renamed is judged by the rules it had then. None when it has neither to judge by."""
+    tools = _tools(root)
+    if tools is None or not (root / REGISTRY).is_file():
         return None
-    child = [sys.executable, "-m", "tau_dev.burndown", "--measure", str(root)]
-    return Counts(**json.loads(subprocess.run(child, check=True, stdout=subprocess.PIPE).stdout))
+    child = [sys.executable, "-m", f"{tools}.burndown", "--measure", str(root.resolve())]
+    done = subprocess.run(child, check=True, stdout=subprocess.PIPE, cwd=root / "py")
+    return Counts(**json.loads(done.stdout))
 
 
 def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:

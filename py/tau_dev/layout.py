@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, cast
 
 Ports = dict[str, dict[str, dict[str, dict[str, list[str]]]]]
+Paths = dict[str, str]
 
 
 def camel(identifier: str) -> str:
@@ -31,36 +32,39 @@ def _is_protocol(node: ast.ClassDef) -> bool:
     )
 
 
-def _port_paths(ports: Ports, package: Path) -> Iterator[str]:
+def _port_paths(ports: Ports, paths: Paths, package: Path) -> Iterator[str]:
     for port, entry in ports.items():
         name = camel(port)
-        protocol = _classes(package / "contracts" / f"{port}.py").get(name)
+        at = {thing: path.format(port=port, driver="{driver}") for thing, path in paths.items()}
+        protocol = _classes(package / at["port"]).get(name)
         if protocol is None or not _is_protocol(protocol):
-            yield f"contracts/{port}.py: port {port} has no Protocol {name}"
-        if f"Fake{name}" not in _classes(package / "testing" / "fakes" / f"{port}.py"):
-            yield f"testing/fakes/{port}.py: port {port} has no Fake{name}"
-        if not (package / "testing" / "conformance" / f"{port}.py").is_file():
-            yield f"testing/conformance/{port}.py: port {port} has no conformance suite"
+            yield f"{at['port']}: port {port} has no Protocol {name}"
+        if f"Fake{name}" not in _classes(package / at["fake"]):
+            yield f"{at['fake']}: port {port} has no Fake{name}"
+        if not (package / at["suite"]).is_file():
+            yield f"{at['suite']}: port {port} has no conformance suite"
         for driver in entry["drivers"]:
             cls = f"{camel(driver)}{name}"
-            if cls not in _classes(package / "adapters" / port / f"{driver}.py"):
-                yield f"adapters/{port}/{driver}.py: driver {port}/{driver} has no {cls}"
+            path = at["driver"].format(driver=driver)
+            if cls not in _classes(package / path):
+                yield f"{path}: driver {port}/{driver} has no {cls}"
 
 
 def _modules(package: Path, under: str = "") -> list[str]:
     return sorted(path.relative_to(package).as_posix() for path in (package / under).rglob("*.py"))
 
 
-def _drivers(ports: Ports, package: Path) -> Iterator[str]:
-    allowed = {"adapters/__init__.py"} | {
+def _drivers(ports: Ports, paths: Paths, package: Path) -> Iterator[str]:
+    layer = paths["driver"].split("/")[0]
+    allowed = {f"{layer}/__init__.py"} | {
         path
         for port, entry in ports.items()
         for path in (
-            f"adapters/{port}/__init__.py",
-            *(f"adapters/{port}/{driver}.py" for driver in entry["drivers"]),
+            paths["driver"].format(port=port, driver="__init__"),
+            *(paths["driver"].format(port=port, driver=driver) for driver in entry["drivers"]),
         )
     }
-    for module in _modules(package, "adapters"):
+    for module in _modules(package, layer):
         if module not in allowed:
             yield f"{module}: not a registered driver"
 
@@ -116,9 +120,9 @@ def _actions(package: Path, module: str) -> Iterator[ast.FunctionDef | ast.Async
             yield node
 
 
-def _keyword_only(ports: Ports, package: Path) -> Iterator[str]:
+def _keyword_only(ports: Ports, paths: Paths, package: Path) -> Iterator[str]:
     classes = {camel(port): port for port in ports}
-    for module in _modules(package, "app"):
+    for module in _modules(package, paths["actions"]):
         for action in _actions(package, module):
             arguments = action.args
             positional = [
@@ -135,9 +139,10 @@ def _keyword_only(ports: Ports, package: Path) -> Iterator[str]:
 def problems(registry: Mapping[str, Any], package: Path) -> list[str]:
     """Every layout problem in one package directory, against the exported registry."""
     ports = cast("Ports", registry["ports"])
+    paths = cast("Paths", registry["paths"])
     return [
-        *_port_paths(ports, package),
-        *_drivers(ports, package),
+        *_port_paths(ports, paths, package),
+        *_drivers(ports, paths, package),
         *_layered(registry, ports, package),
-        *_keyword_only(ports, package),
+        *_keyword_only(ports, paths, package),
     ]

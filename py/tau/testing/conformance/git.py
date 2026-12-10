@@ -141,6 +141,7 @@ class GitConformance:
         git = self.open(history, unfetched=frozenset({"side"}))
         side = self.commit_id("side")
         assert not git.has_commit(side)
+        assert not git.has_commit(f"{side}~1")
         assert git.tags("*") == ("base",)
         git.fetch(side)
         assert git.has_commit(side)

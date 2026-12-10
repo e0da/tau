@@ -52,11 +52,12 @@ class FakeGit:
         return self._tagged(on) if on is not None else (index - 1 if index else None)
 
     def _resolve(self, revision: str) -> int:
-        at = self._find(revision)
-        origin_only = at not in self._fetched and self.unfetched & set(self.history[at].tags)
-        if origin_only or revision.partition("~")[0] in self.unfetched:
+        name = revision.partition("~")[0]
+        start = self._find(name)
+        origin_only = start not in self._fetched and self.unfetched & set(self.history[start].tags)
+        if origin_only or name in self.unfetched:
             raise GitError(f"unknown revision {revision}")
-        return at
+        return self._find(revision)
 
     def _find(self, revision: str) -> int:
         """The commit `revision` names, whether or not it has been fetched."""
