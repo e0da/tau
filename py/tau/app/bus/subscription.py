@@ -26,4 +26,7 @@ def delete(member: str, topic: str) -> None:
 
 
 def list(member: str) -> tuple[str, ...]:
-    return run_with(connection.get(), lambda bus: bus.subscriptions(member))
+    async def go(bus: NatsBus) -> tuple[str, ...]:
+        return tuple(s.topic for s in await bus.subscriptions() if s.member == member)
+
+    return run_with(connection.get(), go)

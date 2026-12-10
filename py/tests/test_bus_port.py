@@ -11,6 +11,8 @@ def _as_bus(driver: NatsBus) -> Bus:
 
 
 def test_the_nats_driver_has_every_bus_method_as_a_coroutine() -> None:
+    methods = inspect.getmembers(Bus, inspect.iscoroutinefunction)
     assert _as_bus
-    for name, _ in inspect.getmembers(Bus, inspect.iscoroutinefunction):
+    assert methods
+    for name, _ in methods:
         assert inspect.iscoroutinefunction(getattr(NatsBus, name)), name

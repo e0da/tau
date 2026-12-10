@@ -35,8 +35,9 @@ def join(member: str, label: str | None, host: Terminal | None = None) -> None:
 
 def leave(member: str) -> None:
     async def go(bus: NatsBus) -> None:
-        for topic in await bus.subscriptions(member):
-            await bus.unsubscribe(member, topic)
+        for subscription in await bus.subscriptions():
+            if subscription.member == member:
+                await bus.unsubscribe(member, subscription.topic)
         await bus.release_labels(member)
 
     run_with(connection.get(), go)

@@ -51,8 +51,8 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from tau.contracts.bus import BusError, Envelope
-from tau.domain.bus import subject_matches, validate_retention
+from tau.contracts.bus import BusError, Envelope, Subscription
+from tau.domain.bus import validate_retention
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
@@ -448,21 +448,13 @@ class NatsBus:
         with suppress(NotFoundError):
             await self._hub.delete_consumer(HUB_STREAM, self._consumer(member, topic))
 
-    async def subscriptions(self, member: str) -> tuple[str, ...]:
+    async def subscriptions(self) -> tuple[Subscription, ...]:
         return tuple(
-            (info.config.filter_subject or "").removeprefix(PREFIX)
-            for info in await self._consumers()
-            if info.name.startswith(f"{member}_")
-        )
-
-    async def subscribers(self, topic: str) -> tuple[str, ...]:
-        subject = f"{PREFIX}{topic}"
-        return tuple(
-            dict.fromkeys(
-                info.name.rsplit("_", 1)[0]
-                for info in await self._consumers()
-                if subject_matches(info.config.filter_subject or "", subject)
+            Subscription(
+                member=info.name.rsplit("_", 1)[0],
+                topic=(info.config.filter_subject or "").removeprefix(PREFIX),
             )
+            for info in await self._consumers()
         )
 
     async def waiting(self, member: str) -> int:

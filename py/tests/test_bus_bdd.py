@@ -21,7 +21,7 @@ from typeid import TypeID
 from tau.adapters import env
 from tau.adapters.bus.nats import NatsBus, connect
 from tau.app import bus
-from tau.contracts.bus import BusError, Envelope
+from tau.contracts.bus import BusError, Envelope, Subscription
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "bus.feature"))
@@ -282,8 +282,8 @@ def _subscribes_racing(
     original = NatsBus.subscriptions
     fired: list[bool] = []
 
-    async def interleaved(self: NatsBus, member: str) -> tuple[str, ...]:
-        seen = await original(self, member)
+    async def interleaved(self: NatsBus) -> tuple[Subscription, ...]:
+        seen = await original(self)
         if not fired:
             fired.append(True)
             other = threading.Thread(target=bus.subscription.create, args=(member, second))

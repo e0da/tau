@@ -54,6 +54,14 @@ class Envelope:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class Subscription:
+    """A member's durable subscription to a topic pattern."""
+
+    member: str
+    topic: str
+
+
 class Bus(Protocol):
     """Topics, members' durable subscriptions, labels and tracked state, across machines."""
 
@@ -63,12 +71,8 @@ class Bus(Protocol):
 
     async def unsubscribe(self, member: str, topic: str) -> None: ...
 
-    async def subscriptions(self, member: str) -> tuple[str, ...]:
-        """The topic patterns the member subscribes to."""
-        ...
-
-    async def subscribers(self, topic: str) -> tuple[str, ...]:
-        """The members with a subscription whose pattern matches the topic."""
+    async def subscriptions(self) -> tuple[Subscription, ...]:
+        """Every subscription on the bus, as stored: which topics match is not the driver's call."""
         ...
 
     async def waiting(self, member: str) -> int:
