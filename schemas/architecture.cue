@@ -36,7 +36,7 @@ import "strings"
 
 	ports: [#Identifier]: {
 		ambient: *false | true // reached through the Context, not a parameter
-		formerly: [...#Identifier] // names the port had before, so a reader of old text can follow it
+		formerly?: [...#Identifier] // names the port had before, so a reader of old text can follow it
 		drivers: [#Identifier]: {
 			// top-level modules only this driver may import: the import graph sees no deeper
 			owns: [...=~"^[a-z_][a-z0-9_]*$"]
