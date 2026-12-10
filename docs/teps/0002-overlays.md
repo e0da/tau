@@ -107,7 +107,7 @@ The model comes from CUE, where all three are checkable today:
 #Policy: {stack_tool: *"gh-stack" | string, max_layer_lines: *300 | int & <=400}
 ```
 
-Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum.
+Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum. tau's own `#DocFrontMatter: #TEP | #ADR | #OtherDoc` shows the shape: the disjunction stays closed, the shared `kind` enum becomes a registry, and an overlay gives its own kind a schema by narrowing `#OtherDoc` (`if kind == "<its-kind>" {…}`). Checked in CUE: an overlay's kind validates against its own fields, tau's kinds are unaffected, and an unregistered kind is refused.
 
 ### Ownership
 
@@ -234,7 +234,7 @@ One `gh stack` in tau, on TEP-0000:
 2. The export surface: `py/tau/export/`, the `testing` extra, and a test that the built wheel holds every exported path.
 3. The merge in `domain/`, its model (OI1 to OI5), then `tau overlay sync` and `tau overlay check`.
 4. Registration: the `tau.overlay` group, and the derived CLI.
-5. Rule ids, `overrides:` in the front-matter schema, `kind` as a registry, and the rendered `AGENTS.md`.
+5. Rule ids, `overrides:` in the front-matter schema, `kind` as a registry under `#DocFrontMatter`'s closed disjunction, and the rendered `AGENTS.md`.
 6. The deny-list config key, and the export-surface diff in the commit check.
 7. A tag, once the first overlay needs a name for its pin.
 
@@ -245,7 +245,7 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
 
 - `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. The **Overlay** row is reworded in PR #135.
-- `schemas/doc-frontmatter.cue`: `overrides`, a constraint-or-default marker, `kind` as a registry, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
+- `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a constraint-or-default marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
 - `py/tau/entrypoints/cli.py`: hand-written dispatch, closed to overlays.
