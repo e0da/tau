@@ -116,7 +116,7 @@ What changes from ADR-0003:
 
 ## Ports and drivers now
 
-The current adapters, mapped onto ports. Each port and driver name is a TEP-0003 term. Rollout step 3 settles them with their conformance suites.
+The current adapters, mapped onto ports. Each port and driver name is a TEP-0003 term. A port is named for its role, singular. Where its noun would collide with a resource's (`docs`, `telemetry`) or a TEP's own term (`registry`), it takes a role noun, and the model records the former name in `formerly`. Rollout step 3 settles them with their conformance suites.
 
 | Today | Port / driver | Owns |
 | :--- | :--- | :--- |
@@ -124,18 +124,18 @@ The current adapters, mapped onto ports. Each port and driver name is a TEP-0003
 | `terminal_rex` | `terminal/rex` | — (the `rex` binary, through `subprocess`, shared below) |
 | `cdp` | `browser/cdp` (uses the `process` port, to launch Chrome) | `httpx`, `websockets` |
 | `chatgpt_cdp`, `chatgpt_parse` | `chatgpt/web` (uses the `browser` port) | — |
-| `chatgpt_bundle` | `bundle/fs` | — |
+| `chatgpt_bundle` | `archive/fs` (formerly `bundle`) | — |
 | `env` | `env/os` | `os` |
 | `config` | `config/file` (uses the `env` port) | — |
-| `docs_fs` | `docs/fs` | — |
+| `docs_fs` | `doc_store/fs` (formerly `docs`) | — |
 | `gh_pr`, `gh_telemetry` | `forge/gh` | — |
 | `git_release` | `git/cli` | — |
 | `mail_fs` | `mail_store/fs` | — |
 | `mail_claude`, `mail_antigravity` | `harness/claude`, `harness/antigravity` | — |
 | `release_build` | `build/uv` | — |
-| `templates` | `templates/package` | `importlib` |
-| `vocabulary` | `registry/cue` (runs `cue export`) | — |
-| `telemetry` | `telemetry/jsonl` (ambient, through the Context) | — |
+| `templates` | `template/package` (formerly `templates`) | `importlib` |
+| `vocabulary` | `schema_engine/cue` (formerly `registry`; runs `cue export`) | — |
+| `telemetry` | `recorder/jsonl` (formerly `telemetry`; ambient, through the Context) | — |
 | `control_socket` | moves to `entrypoints/control_socket.py` | `asyncio` streams |
 
 A driver owns only a library that does IO. A parser such as `json` or `tomllib` has no owner: `build/uv` reads `pyproject.toml` with `tomllib` as `config/file` reads config. An owned library is a top-level module, because the import graph sees no deeper.
@@ -206,7 +206,7 @@ Architecture tests in `py/tests/test_architecture.py` cover what imports can't:
 - every port in the registry has a Protocol, a fake, a conformance suite and at least one driver at the paths `paths` derives;
 - every module under `adapters/` is a registered driver;
 - every action's port parameters are keyword-only and typed by a registered port;
-- every module is in a layer. Package data such as `tau/templates/` belongs to the driver that reads it (`templates/package`).
+- every module is in a layer. Package data such as `tau/templates/` belongs to the driver that reads it (`template/package`).
 
 The named `check` is `mise run boundaries`. With the `tau_architecture` contract in place it fails with 38 imports: the 29 measured above, plus 9 from `entrypoints` into `app` that go through `composition` once it exists. It passes when rollout step 3 lands.
 

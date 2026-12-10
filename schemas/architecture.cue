@@ -36,6 +36,7 @@ import "strings"
 
 	ports: [#Identifier]: {
 		ambient: *false | true // reached through the Context, not a parameter
+		formerly: [...#Identifier] // names the port had before, so a reader of old text can follow it
 		drivers: [#Identifier]: {
 			// top-level modules only this driver may import: the import graph sees no deeper
 			owns: [...=~"^[a-z_][a-z0-9_]*$"]
@@ -72,13 +73,13 @@ architecture: #Architecture & {
 		process: {drivers: subprocess: {owns: ["subprocess"]}, default: *"subprocess" | _}
 		env: {ambient: true, drivers: os: {owns: ["os"]}, default: *"os" | _}
 		config: {ambient: true, drivers: file: {uses: ["env"]}, default: *"file" | _}
-		telemetry: {ambient: true, drivers: jsonl: {}, default: *"jsonl" | _}
+		recorder: {formerly: ["telemetry"], ambient: true, drivers: jsonl: {}, default: *"jsonl" | _}
 		bus: {drivers: nats: {owns: ["nats"]}, default: *"nats" | _}
 		terminal: {drivers: rex: {uses: ["process"]}, default: *"rex" | _}
 		browser: {drivers: cdp: {owns: ["httpx", "websockets"], uses: ["process"]}, default: *"cdp" | _}
 		chatgpt: {drivers: web: {uses: ["browser"]}, default: *"web" | _}
-		bundle: {drivers: fs: {}, default: *"fs" | _}
-		docs: {drivers: fs: {uses: ["process"]}, default: *"fs" | _}
+		archive: {formerly: ["bundle"], drivers: fs: {}, default: *"fs" | _}
+		doc_store: {formerly: ["docs"], drivers: fs: {uses: ["process"]}, default: *"fs" | _}
 		forge: {drivers: gh: {uses: ["process"]}, default: *"gh" | _}
 		git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
 		mail_store: {drivers: fs: {}, default: *"fs" | _}
@@ -87,8 +88,8 @@ architecture: #Architecture & {
 			default: *"claude" | _
 		}
 		build: {drivers: uv: {uses: ["process"]}, default: *"uv" | _}
-		templates: {drivers: package: {owns: ["importlib"], data: ["templates"]}, default: *"package" | _}
-		registry: {drivers: cue: {uses: ["process"]}, default: *"cue" | _}
+		template: {formerly: ["templates"], drivers: package: {owns: ["importlib"], data: ["templates"]}, default: *"package" | _}
+		schema_engine: {formerly: ["registry"], drivers: cue: {uses: ["process"]}, default: *"cue" | _}
 	}
 
 	programs: {
