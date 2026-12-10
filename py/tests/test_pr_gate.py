@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -11,7 +12,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 from tau.app.pr import merge_stack_guarded, ready_pr_guarded
-from tau.domain.pr_gate import evaluate_pr
+from tau.domain.pr_gate import approved_commits, evaluate_pr
 
 SHA_A = "a" * 40
 SHA_B = "b" * 40
@@ -343,3 +344,72 @@ def test_a_later_change_request_outweighs_a_same_patch_approval() -> None:
         review("bot", "CHANGES_REQUESTED", SHA_A, "2026-12-10T02:00:00Z"),
     )
     assert evaluate_pr(pr, allow_draft=False, same_change=frozenset({SHA_B})) != []
+
+
+def test_approved_commits_skip_the_author_and_reviews_without_a_commit() -> None:
+    pr = stacked(
+        review("bot", "APPROVED", SHA_B),
+        review("owner", "APPROVED", SHA_A),
+        {"author": {"login": "bot"}, "state": "APPROVED", "commit": {}},
+        review("bot", "COMMENTED", SHA_A),
+    )
+    assert approved_commits(pr) == [SHA_B]
+
+
+@dataclass
+class FakePatches:
+    same: bool = True
+    fail: bool = False
+    calls: list[str] = field(default_factory=list)
+
+    def same_change(self, *, base: str, head: str, reviewed: str, commits: int) -> bool:
+        self.calls.append(reviewed)
+        if self.fail:
+            raise subprocess.CalledProcessError(128, ["git", "fetch"])
+        return self.same and commits > 0 and bool(base and head)
+
+
+class OnePR:
+    def __init__(self, payload: dict[str, object]) -> None:
+        self.payload = payload
+        self.readied = False
+
+    def view_pr(self, pr_number: int) -> dict[str, object]:
+        return self.payload
+
+    def stack_prs(self, pr_number: int) -> list[int]:
+        return [pr_number]
+
+    def mark_ready(self, pr_number: int) -> int:
+        self.readied = True
+        return 0
+
+    def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+        return 0
+
+
+def restacked(base: str = "lower-layer") -> dict[str, object]:
+    return {
+        **stacked(review("bot", "APPROVED", SHA_B)),
+        "baseRefName": base,
+        "baseRefOid": "d" * 40,
+        "commits": [{"oid": SHA_A}],
+    }
+
+
+def test_ready_keeps_a_stacked_approval_across_a_restack() -> None:
+    gh, patches = OnePR(restacked()), FakePatches()
+    assert ready_pr_guarded(1, gh=gh, patches=patches) == 0
+    assert gh.readied and patches.calls == [SHA_B]
+
+
+def test_ready_fails_closed_when_git_cannot_compare() -> None:
+    gh = OnePR(restacked())
+    assert ready_pr_guarded(1, gh=gh, patches=FakePatches(fail=True)) == 1
+    assert not gh.readied
+
+
+def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
+    gh, patches = OnePR({**restacked("main"), "reviewDecision": "REVIEW_REQUIRED"}), FakePatches()
+    assert ready_pr_guarded(1, gh=gh, patches=patches) == 1
+    assert patches.calls == []

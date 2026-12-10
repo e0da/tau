@@ -49,9 +49,9 @@ glossary:
   - term: Review verdict
     definition: "A review's outcome, one of GitHub's review states: APPROVED, CHANGES_REQUESTED, COMMENTED or DISMISSED. GitHub's field name, state, stays inside the forge adapter (C9)."
   - term: Approval
-    definition: "A review whose verdict is APPROVED, by someone other than the pull request's author. On a pull request into main, GitHub's ruleset keeps it current while its commit_id's change kind to the head is NO_CHANGE, NO_CODE_CHANGE or TRIVIAL_REBASE. On a stacked pull request, GitHub gives no review decision, so tau's gate keeps it current while the pull request's own diff at its commit_id has the same `git patch-id --stable` as the diff at the head, and stale otherwise."
+    definition: "A review whose verdict is APPROVED, by someone other than the pull request's author. On a pull request into main, GitHub's ruleset keeps it current while its commit_id's change kind to the head is NO_CHANGE, NO_CODE_CHANGE or TRIVIAL_REBASE. On a stacked pull request, GitHub gives no review decision, so tau's gate keeps it current while the pull request's own diff at its commit_id has the same `git patch-id --verbatim` as the diff at the head, and stale otherwise."
   - term: Change kind
-    definition: "Gerrit's classification of how a commit differs from a reviewed one: NO_CHANGE, NO_CODE_CHANGE, TRIVIAL_REBASE or REWORK. In tau, GitHub's ruleset applies it on main; on a stacked pull request, tau's gate tells REWORK from the rest by comparing `git patch-id --stable`."
+    definition: "Gerrit's classification of how a commit differs from a reviewed one: NO_CHANGE, NO_CODE_CHANGE, TRIVIAL_REBASE or REWORK. In tau, GitHub's ruleset applies it on main; on a stacked pull request, tau's gate tells REWORK from the rest by comparing `git patch-id --verbatim`."
   - term: Tier
     definition: "When a gate runs, one of T1 to T5 (TEP-0001), each with a budget."
   - term: Registry

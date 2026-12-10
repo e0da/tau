@@ -100,11 +100,13 @@ def approved_commits(payload: dict[str, object]) -> list[str]:
     raw = payload.get("reviews")
     items = cast(list[object], raw) if isinstance(raw, list) else []
     author = _login(payload)
-    return [
+    reviews = [cast(dict[str, object], i) for i in items if isinstance(i, dict)]
+    oids = [
         str(cast(dict[str, object], r.get("commit") or {}).get("oid") or "")
-        for r in (cast(dict[str, object], i) for i in items if isinstance(i, dict))
+        for r in reviews
         if r.get("state") == "APPROVED" and _login(r) not in ("", author)
     ]
+    return [oid for oid in oids if oid]
 
 
 def evaluate_pr(
