@@ -40,7 +40,7 @@ class Review:
     state: str
     commit: str
     submitted_at: str
-    dismissed: bool
+    dismissed_by_push: bool
 
 
 class Forge(Protocol):
