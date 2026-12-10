@@ -255,7 +255,8 @@ class RealBusConformance(RuleBasedStateMachine):
             "from tau.app import bus\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
-            f"    bus.inbox.drain({self.member!r}, wait_s=0.15, on_messages=lambda _m: os._exit(9))\n"
+            f"    bus.inbox.drain({self.member!r}, wait_s=0.15,"
+            " on_messages=lambda _m: os._exit(9))\n"
         )
         subprocess.run([sys.executable, "-c", child_code], check=False)
         if self._unacked_expected():
