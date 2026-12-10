@@ -173,6 +173,21 @@
                 }
             }
         },
+        "groups": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "intro": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                }
+            }
+        },
         "id_prefixes": {
             "type": "object",
             "additionalProperties": false,
@@ -236,6 +251,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                    "group": true,
                     "head": {
                         "anyOf": [
                             {
@@ -245,7 +261,10 @@
                         ]
                     }
                 },
-                "$ref": "#/$defs/Term"
+                "$ref": "#/$defs/Term",
+                "required": [
+                    "group"
+                ]
             }
         },
         "verbs": {

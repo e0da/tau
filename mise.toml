@@ -46,8 +46,14 @@ sources = ["docs/**/*.md", "schemas/doc-frontmatter.cue", "py/tau/**/*.py"]
 outputs = ["docs/INDEX.md"]
 run = "uv --directory py run tau docs index"
 
+[tasks."docs:glossary"]
+description = "Render GLOSSARY.md from the vocabulary registry"
+sources = ["schemas/vocabulary.cue", "py/tau/**/*.py"]
+outputs = ["GLOSSARY.md"]
+run = "uv --directory py run tau docs glossary render"
+
 [tasks."docs:check"]
-description = "Validate governed doc front matter, causal links, and docs/INDEX.md freshness"
+description = "Validate governed doc front matter and causal links; fail on a stale docs/INDEX.md or GLOSSARY.md"
 run = "uv --directory py run tau docs check"
 
 [tasks."ci:lint"]

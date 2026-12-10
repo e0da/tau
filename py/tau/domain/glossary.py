@@ -1,0 +1,128 @@
+"""GLOSSARY.md as a view of the vocabulary registry (TEP-0003): one pure render."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from tau.domain.vocabulary import Resource, collection
+
+HEADER = (
+    "<!-- Rendered from schemas/vocabulary.cue by `tau docs glossary render`. "
+    "Edit the registry, not this file. -->"
+)
+PREAMBLE = (
+    "Canonical vocabulary for tau and its overlays. Use one exact term per concept across code, "
+    "ADRs, specs, and PRs. A term is a primitive, a qualifier plus a primitive, or a domain noun "
+    "(TEP-0003). Sections run in the order a reader needs them: the primitives, how code is "
+    "shaped, how it is called, what it runs on, the bus, how it ships, and how work is checked."
+)
+VERBS_INTRO = (
+    "Use the standard verbs first. A registered verb is allowed only when it names a real-world "
+    "transition CRUD would hide; register it in `schemas/vocabulary.cue` with its semantics "
+    "before using it."
+)
+RETIRED_INTRO = (
+    "A retired word fails the glossary lint anywhere outside a Markdown blockquote. A pattern "
+    "is a regular expression for a word with a second, retired sense."
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Forbidden:
+    pattern: str
+    use: str
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    name: str
+    definition: str
+    source: tuple[str, ...]
+    replaces: tuple[str, ...] = ()
+    never: tuple[Forbidden, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Group:
+    name: str
+    intro: str | None
+    terms: tuple[Entry, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Glossary:
+    primitives: tuple[Entry, ...]
+    groups: tuple[Group, ...]
+    resources: tuple[Resource, ...]
+    verbs: tuple[tuple[str, str, str], ...]
+    events: tuple[tuple[str, str], ...]
+    initialisms: tuple[tuple[str, str], ...]
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+def _name(name: str) -> str:
+    return f"**`{name}`**" if name.endswith("/") else f"**{name}**"
+
+
+def _table(head: tuple[str, ...], rows: list[tuple[str, ...]]) -> list[str]:
+    return [
+        "| " + " | ".join(head) + " |",
+        "| " + " | ".join(":---" for _ in head) + " |",
+        *("| " + " | ".join(_cell(c) for c in row) + " |" for row in rows),
+        "",
+    ]
+
+
+def _section(title: str, intro: str | None, table: list[str]) -> list[str]:
+    return [f"## {title}", "", *([intro, ""] if intro else []), *table]
+
+
+def render_glossary(glossary: Glossary) -> str:
+    entries = [*glossary.primitives, *(t for g in glossary.groups for t in g.terms)]
+    lines = [HEADER, "", "# Glossary", "", PREAMBLE, ""]
+    lines += _section(
+        "Primitives",
+        None,
+        _table(
+            ("Primitive", "Meaning", "Source"),
+            [(_name(p.name), p.definition, "; ".join(p.source)) for p in glossary.primitives],
+        ),
+    )
+    for group in glossary.groups:
+        rows = [(_name(t.name), t.definition) for t in group.terms]
+        lines += _section(group.name, group.intro, _table(("Term", "Meaning"), rows))
+    lines += _section(
+        "Resources",
+        None,
+        _table(
+            ("Resource", "Namespace", "Collection"),
+            [
+                (f"`{r.name}`", f"`{r.parent}`" if r.parent else "—", f"`{collection(r)}`")
+                for r in glossary.resources
+            ],
+        ),
+    )
+    lines += _section(
+        "Verbs",
+        VERBS_INTRO,
+        _table(
+            ("Verb", "Kind", "Semantics"), [(f"`{v}`", k.title(), s) for v, k, s in glossary.verbs]
+        ),
+    )
+    lines += _section(
+        "Event words",
+        None,
+        _table(("Event word", "Semantics"), [(f"`{e}`", s) for e, s in glossary.events]),
+    )
+    lines += _section(
+        "Initialisms",
+        None,
+        _table(("Initialism", "Expands to"), [(i, x) for i, x in glossary.initialisms]),
+    )
+    retired = [(w, e.name) for e in entries for w in e.replaces]
+    retired += [(f"`{f.pattern}`", f.use) for e in entries for f in e.never]
+    lines += _section("Retired words", RETIRED_INTRO, _table(("Word or pattern", "Use"), retired))
+    return "\n".join(lines).rstrip("\n") + "\n"

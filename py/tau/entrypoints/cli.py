@@ -47,11 +47,19 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
     set_parser.add_argument("value", metavar="patch")
 
 
+def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
+    docs_sub = docs_parser.add_subparsers(dest="action", required=True)
+    docs_sub.add_parser("check", help="Validate governed docs; fail on a stale generated doc")
+    docs_sub.add_parser("index", help="Generate docs/INDEX.md")
+    glossary_parser = docs_sub.add_parser("glossary", help="GLOSSARY.md, from the registry")
+    glossary_sub = glossary_parser.add_subparsers(dest="glossary_action", required=True)
+    glossary_sub.add_parser("render", help="Render GLOSSARY.md from schemas/vocabulary.cue")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
     sub = parser.add_subparsers(dest="command", required=True)
-    docs_parser = sub.add_parser("docs", help="Validate governed docs or generate docs/INDEX.md")
-    docs_parser.add_argument("action", choices=("check", "index"))
+    _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
     ci_sub = ci_parser.add_subparsers(dest="ci_action", required=True)
     stats_parser = ci_sub.add_parser("stats", help="Summarize recent CI telemetry artifacts")
@@ -113,16 +121,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _cmd_docs(action: str, root: Path) -> int:
+    if action == "glossary":
+        print(f"wrote {docs.glossary.render(root).relative_to(root)}")
+        return 0
     result = docs.index(root) if action == "index" else docs.check(root)
-    if result.errors:
-        for err in result.errors:
-            print(f"ERROR: {err}", file=sys.stderr)
-        return 1
+    problems = list(result.errors)
     if result.stale:
-        print(
-            "ERROR: docs/INDEX.md is missing or stale. Run `mise run docs:index`.",
-            file=sys.stderr,
-        )
+        problems.append("docs/INDEX.md is missing or stale. Run `mise run docs:index`.")
+    if result.glossary_stale:
+        problems.append("GLOSSARY.md is missing or stale. Run `mise run docs:glossary`.")
+    for problem in problems:
+        print(f"ERROR: {problem}", file=sys.stderr)
+    if problems:
         return 1
     if action == "index":
         print(f"wrote {result.index_path.relative_to(root)} ({result.doc_count} docs)")

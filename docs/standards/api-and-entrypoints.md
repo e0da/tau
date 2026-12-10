@@ -25,7 +25,7 @@ entrypoints/  ──►  app/  ──►  adapters/  ──►  domain/  ──�
 
 ## 2. Resource-Oriented Naming (`<resource>.<verb>` & `<namespace>.<resource>.<verb>`)
 
-Organize `app/` by resource first, then use the canonical verbs from [GLOSSARY.md](../../GLOSSARY.md#standard-api-verb-vocabulary-appresourceverb) (standard: `get`, `list`, `search`, `create`, `update`, `delete`, `check`, `watch`, `run`, `export`; registered: `plan`, `render`, `sync`, `build`, `login`, `ready`, `merge`, `join`, `leave`, `publish`, `send`, `drain`):
+Organize `app/` by resource first, then use a verb from the registry, `schemas/vocabulary.cue` (rendered in [GLOSSARY.md](../../GLOSSARY.md#verbs)):
 
 - **Prefer:** `chatgpt.conversation.list(...)`, `chatgpt.conversation.export(...)`, `release.plan(...)`
 - **Avoid:** flat `list_conversations(...)`, `search_conversations(...)`, `export_conversation(...)`
@@ -92,7 +92,7 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 
 | Namespace.resource | Verbs |
 | :--- | :--- |
-| `docs` | `check`; `docs.index` `render` |
+| `docs` | `check`; `docs.index` `render`; `docs.glossary` `render` |
 | `ci.run` | `list` (stats), `create` (emit telemetry), `export` (telemetry log, JSONL) |
 | `pr` | `check` (gates, read-only), `ready`, `merge` |
 | `release` | `plan`, `build`; `release.formula` `render` |
@@ -111,6 +111,22 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `hook` | `run` (harness JSON in → decision out), `export` (decision log, JSONL) |
 
 Identity is an argument: each `bus.*` action takes the acting member, resolved once per process from the terminal (a pane) or derived from the host (the trigger runner).
+
+### Error Kinds and Exit Codes
+
+| Exit | Error kind (`contracts/`) | Examples |
+| :---: | :--- | :--- |
+| `0` | — | Success; `watch` found something waiting. |
+| `1` | `Failure` | Unexpected or backing-service error (NATS down, `gh` failed). |
+| `2` | `InvalidInput` | Bad arguments, topic, label, config value, patch. |
+| `3` | `NotYet` | `watch` timed out with nothing waiting. |
+| `4` | `Conflict` | Label taken, gate refused (no current approval), stale write after retries, hop limit reached. |
+| `5` | `NotFound` | No such key, doc, conversation, or address holder. |
+| `6` | `AuthRequired` | Missing or expired credentials (ChatGPT, NATS, GitHub). |
+
+### Output
+
+Every command that returns data prints human text by default and JSON with `--json`; streams and exported logs are JSONL. Data goes to stdout; prompts, progress and errors go to stderr.
 
 ## 7. Polyglot Mapping
 
