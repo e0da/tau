@@ -1,4 +1,5 @@
-"""Default OverlayPort: the overlay's `config/tau.toml`, and the user-level config file."""
+"""Default OverlayPort: the overlay's `config/tau.toml`, the host's `host.toml` beside the
+user-level config file, and that file."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ from pathlib import Path
 from tau.adapters.config import config
 
 CONTRIBUTION = Path("config") / "tau.toml"
+HOST = "host.toml"
 
 
 class FsOverlay:
@@ -32,6 +34,10 @@ class FsOverlay:
 
     def contribution(self) -> Mapping[str, object]:
         return tomllib.loads((self._root / CONTRIBUTION).read_text(encoding="utf-8"))
+
+    def host(self) -> Mapping[str, object]:
+        path = self._target.with_name(HOST)
+        return tomllib.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
     def generated(self) -> str | None:
         return self._target.read_text(encoding="utf-8") if self._target.is_file() else None
