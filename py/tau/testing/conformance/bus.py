@@ -221,6 +221,13 @@ class BusConformance:
 
         self._check(check)
 
+    def test_releasing_labels_on_a_bus_with_none_is_a_no_op(self) -> None:
+        async def check(bus: Bus) -> None:
+            await bus.release_labels("alpha")
+            assert await bus.claim_label("builder", "beta") is None
+
+        self._check(check)
+
     def test_state_is_compare_and_set_on_its_revision(self) -> None:
         async def check(bus: Bus) -> None:
             assert await bus.state_get("k") == (None, 0)
