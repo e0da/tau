@@ -86,13 +86,42 @@ There is no new plug-in point. An overlay plugs in only through its TEP-0002 reg
 - The checker ships in the `tau` package, not in `tau_dev`, so an overlay gets it by pinning tau. `--report` prints the counts, and a run without `--report` fails on any count above zero.
 - An overlay adopts it as a burn-down (TEP-0007 (#288)): report-only until both counts reach zero, then gating.
 
+## Prior art and what we reuse
+
+None of the patterns below is new. What this TEP adds is how it combines them, and the four places it departs from them.
+
+| Pattern | What we reuse |
+| --- | --- |
+| Architecture fitness functions (Ford, Parsons, Kua) | Every rule of the grammar is an automated check that runs on every change, not a review habit. |
+| Convention over configuration, the paved road | One layout answers "where does this go", so no repo has to configure it. |
+| Microkernel or plugin architecture; NixOS modules and overlays are the closest fit | A small core that plug-ins extend through declared points, merged in a defined order. |
+| Ubiquitous language (DDD), with ports and adapters | Names come from one vocabulary, and the hexagon's layers are fixed (TEP-0003, TEP-0004). |
+| The task-runner pattern (`cargo xtask`, Mix tasks) | Commands are code in the project's own language, run through one runner. Here that runner is `tau`, and there is no `scripts/`. |
+| The KEP and PEP process | The grammar changes only through a TEP (TEP-0000). |
+
+Where we depart, and why:
+
+- **One grammar above the languages.** Fitness functions and task runners are set up per language. Here one model generates every language's rules, so a lesson settled once holds in each language.
+- **Closed by default.** A paved road can be left. Here leaving it fails the check, so anything off the road has to be added to the grammar on purpose.
+- **The base resolves the graph.** In NixOS, a configuration chooses and evaluates its own modules and overlays. Here tau discovers what is installed and orders it, so no overlay wraps or instantiates another (TEP-0002, REQ-1).
+- **No forks in the graph.** NixOS allows any set of modules and overlays and settles conflicts by priority. Here the chain is a line, a deliberate simplification: each slot has one ordered answer, so there's no priority system to learn.
+
 ## Decisions
 
 - **D1** Home: a new TEP, because the grammar spans TEP-0003, TEP-0004 and TEP-0007 (#288), and the overlay layout is only one consequence of it. Rejected: amending TEP-0004 alone, which would leave names and test kinds outside the one check. TEP-0002 keeps pin, register and sync, and gains one line pointing here.
-- **D5** Closed by default: each grammar registry an overlay can't extend (layers, test kinds, languages) is a constraint. The rest are registries with an entry schema. Nothing is open-ended.
 - **D2** Commands come only through `tau`. Rejected: overlays keeping their own console scripts. Each one is a second entrypoint layer outside the model.
 - **D3** Roots are a closed registry. Rejected: a fixed list, which would force tau to know overlay data trees (ADR-0001 rule 1); and an open list, which lets `scripts/` back in.
 - **D4** The checker moves from `tau_dev` into `tau`. Rejected: overlays installing tau's dev package, which isn't part of the export surface.
+- **D5** Closed by default: each grammar registry an overlay can't extend (layers, test kinds, languages) is a constraint. The rest are registries with an entry schema. Nothing is open-ended.
+- **D6** `tau architecture check` builds no engine. It generates configuration for the existing enforcers (import-linter, Elixir's boundary and Credo, `cue vet`), runs them, and reports their results in one format. Rejected: a custom checker per rule, which would re-implement tools that already work.
+- **D7** Overlays are discovered through standard Python entry points (the `tau.overlay` group) and ordered with a plain topological sort. pluggy comes in only if hooks are ever needed (TEP-0002 has none). Rejected: a custom discovery mechanism.
+- **D8** Lanes, archetypes and skills use standard portable formats: `AGENTS.md`, the open Agent Skills format, and CUE data. The source names no harness, and each harness gets a generated adapter: a Claude Code plugin, Codex and Antigravity. Each adapter does what its harness needs. For example, Antigravity's adapter rewrites imports into that harness's include syntax, and turns a path-scoped rule into a model-decided rule, because Antigravity has no path scoping. This is coordinated with #302's multi-harness spike. Rejected: writing guidance in one harness's own format.
+- **D9** A registered action is a plain CLI subcommand, registered through an entry point. There is no custom command framework.
+- **D10** Where a standard name exists, the vocabulary uses it: event router, event processing, and CloudEvents attribute names as that spec spells them. A name is invented only for something that is truly ours (TEP-0003).
+
+## Open question
+
+- TEPs and ADRs both exist. The proposal is to keep both and add a one-sentence boundary between them: a TEP proposes and collects evidence, and an ADR records a decision that is costly to reverse (TEP-0000). Merge them only if the overlap turns out to be large. Left open.
 
 ## Rollout
 
