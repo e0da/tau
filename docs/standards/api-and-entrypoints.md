@@ -11,7 +11,7 @@ depends_on:
 
 # Standard: Resource-Oriented APIs & Declarative Entrypoints
 
-> Terms updated by TEP-0003 (#209): `ci.stats` → `ci.telemetry.list`, `chatgpt.auth` → `chatgpt.session`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
+> Terms updated by TEP-0003 (#209): `ci.run` and `ci.stats` → `ci.telemetry`, `chatgpt.auth` → `chatgpt.session`, `app/<resource>.py` → `app/<resource>/__init__.py`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
 
 Every `tool` and `service` in `tau` exposes a **library-first, transport-agnostic API** in `app/` and wires inbound surfaces (CLI, TUI, HTTP, MCP, control socket) as thin, declarative files in `entrypoints/`.
 
@@ -36,8 +36,8 @@ Because verb semantics are uniform across namespaces, `contracts/` protocols (`L
 
 ### Namespace Grouping & Nesting Rules
 
-- **Flat by default (`app/<resource>.py` → `<resource>.<verb>`):** Use top-level resource modules for repo/platform-wide, unambiguous nouns (`docs.check`, `repo.get`, `pr.merge`, `release.plan`).
-- **Nest one level (`app/<namespace>/<resource>.py` → `<namespace>.<resource>.<verb>`):** Nest under a namespace folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`auth`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/auth.py` and `app/chatgpt/conversation.py`).
+- **Top-level by default (`app/<resource>/__init__.py` → `<resource>.<verb>`):** Use top-level resource packages for repo/platform-wide, unambiguous nouns (`docs.check`, `repo.get`, `pr.merge`, `release.plan`).
+- **Nest one level (`app/<namespace>/<resource>.py` → `<namespace>.<resource>.<verb>`):** Nest under a namespace folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`session`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/session.py` and `app/chatgpt/conversation.py`).
 - **Max depth = 2:** Never nest deeper than `<namespace>/<resource>` (no `app/integrations/providers/openai/v1/...`). Split by sibling resources instead of deeper hierarchies (*Minimize Reader Load*).
 
 ## 3. The Four Allowed Responsibilities of an Entrypoint
@@ -94,6 +94,8 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 
 | Namespace.resource | Verbs |
 | :--- | :--- |
+| `repo` | `get` |
+| `repo.git_hook` | `run` |
 | `docs` | `check`; `docs.index` `render`; `docs.glossary` `render` |
 | `ci.telemetry` | `list`, `create`, `export` (telemetry log, JSONL) |
 | `pr` | `check` (gates, read-only), `ready`, `merge` |
@@ -102,6 +104,8 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `channel` | `get`, `list`, `update` |
 | `chatgpt.session` | `login`, `check` |
 | `chatgpt.conversation` | `list`, `search`, `export` (`format=json\|bundle`) |
+| `chatgpt.bundle` | `create` |
+| `bus.connection` | `get` |
 | `bus.member` | `join`, `leave`, `get`, `list` |
 | `bus.label` | `get` |
 | `bus.subscription` | `create`, `delete`, `list` |
@@ -110,6 +114,7 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `bus.state` | `get`, `update` (Merge Patch + CAS), `list`, `export` (history, JSONL) |
 | `bus.trigger` | `create`, `delete`, `list`, `run` (one trigger run) |
 | `bus.trigger_run` | `list`, `export` (trigger run log, JSONL) |
+| `mail` | `get` (the mailbox) |
 | `mail.hook` | `run` (harness JSON in → decision out) |
 | `mail.hook_decision` | `export` (hook decision log, JSONL) |
 

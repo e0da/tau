@@ -281,7 +281,7 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 
 Three records, kept minimal:
 
-1. **Run record.** One JSONL line per gate run, with tier, tree, stage, wall time per stage, load, cores, each check with its cache key and how it was established (K1), result and deferred work. It enforces K2 and K4, and K3 together with the result cache. Because it is synced, it is what the T4 audit reads to attribute a miss. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
+1. **Run record.** One JSONL line per gate run, with tier, tree, stage, wall time per stage, load, cores, each check with its cache key and how it was established (K1), result and deferred work. It enforces K2 and K4, and K3 together with the result cache. Because it is synced, it is what the T4 audit reads to attribute a miss. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci telemetry list` reads it.
 2. **Result cache.** Per check, test or mutant: the cache key, the closure hashes and the verdict. It's local to a machine and never synced. For K3 it is the record of the work it keys, and the differential test (G26) keeps it honest. Its schema is `#ResultEntry` in `schemas/assurance.cue`.
 3. **Verdict record.** Kept only for judged and audited results outside pull requests: entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves.
 
