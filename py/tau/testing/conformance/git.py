@@ -1,6 +1,6 @@
-"""The git port's contract (TEP-0004): every driver and `FakeGit` pass the same checks.
+"""The git port's conformance suite (TEP-0004): every driver and `FakeGit` must pass it.
 
-Subclass `GitContract` as `Test<Driver>Git` with:
+Subclass `GitConformance` as `Test<Driver>Git` with:
 
 - `open(history, unfetched=...)`: a git port on a repository holding `history`, oldest first, with
   HEAD at its last commit (see `Committed`). The commits tagged in `unfetched` are held only by
@@ -35,7 +35,7 @@ RESTACK = (
 )
 
 
-class GitContract:
+class GitConformance:
     def open(self, history: Sequence[Committed], unfetched: frozenset[str] = frozenset()) -> Git:
         raise NotImplementedError
 
@@ -70,7 +70,7 @@ class GitContract:
             [
                 Committed("py", files={"py/tau/a.py": "a"}),
                 Committed("docs", files={"docs/a.md": "a"}),
-                Committed("near", files={"py/tau_lint/a.py": "a"}),
+                Committed("near", files={"py/tau_dev/a.py": "a"}),
                 Committed("both", files={"py/tau/b.py": "b", "docs/b.md": "b"}),
             ]
         )
@@ -141,9 +141,12 @@ class GitContract:
         git = self.open(history, unfetched=frozenset({"side"}))
         side = self.commit_id("side")
         assert not git.has_commit(side)
+        assert git.tags("*") == ("base",)
         git.fetch(side)
         assert git.has_commit(side)
         assert git.patch_id(f"{side}~1", side) == git.patch_id("base", side) != ""
+        assert git.tags("*") == ("base",)
+        assert not git.has_commit("side")
 
     def test_log_follows_heads_own_line_of_history(self) -> None:
         git = self.open(

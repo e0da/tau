@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 from hypothesis import settings
@@ -470,8 +470,11 @@ def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
 
 
 def test_ready_fetches_a_reviewed_commit_origin_alone_holds() -> None:
-    gh = OnePR(restacked())
-    assert ready(1, gh=gh, git=FakeGit(_restack(UPPER).history, {SHA_B})) == 0
+    lower, upper, *rest = _restack(UPPER).history
+    origin_only = replace(upper, tags=(SHA_B, "reviewed"))
+    git = FakeGit((lower, origin_only, *rest), frozenset({"reviewed"}))
+    assert not git.has_commit(SHA_B)
+    assert ready(1, gh=OnePR(restacked()), git=git) == 0
 
 
 def test_a_comparison_git_refuses_does_not_end_the_search() -> None:

@@ -39,8 +39,8 @@ def _port_paths(ports: Ports, package: Path) -> Iterator[str]:
             yield f"contracts/{port}.py: port {port} has no Protocol {name}"
         if f"Fake{name}" not in _classes(package / "testing" / "fakes" / f"{port}.py"):
             yield f"testing/fakes/{port}.py: port {port} has no Fake{name}"
-        if not (package / "testing" / "contracts" / f"{port}.py").is_file():
-            yield f"testing/contracts/{port}.py: port {port} has no contract suite"
+        if not (package / "testing" / "conformance" / f"{port}.py").is_file():
+            yield f"testing/conformance/{port}.py: port {port} has no conformance suite"
         for driver in entry["drivers"]:
             cls = f"{camel(driver)}{name}"
             if cls not in _classes(package / "adapters" / port / f"{driver}.py"):

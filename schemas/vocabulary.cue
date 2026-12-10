@@ -233,6 +233,20 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
+		"Conformance suite": {
+			definition: "The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-0001 OV2). *Contract* names only the `contracts` layer."
+			source: ["tep-0004", "tep-0001"]
+			replaces: ["contract suite", "contract suites", "contract test", "contract tests", "tau.testing.contracts", "testing/contracts"]
+			head:  "domain"
+			group: "Architecture (hexagonal)"
+		}
+		"tau_dev": {
+			definition: "The Python package beside `tau` that holds tau's own development tools: the architecture model's contract and layout checks, their burn-down report and the composition renderer. Nothing in `tau` imports it."
+			source: ["tep-0004"]
+			replaces: ["tau_lint"]
+			head:  "domain"
+			group: "Architecture (hexagonal)"
+		}
 		"Architecture registry": {
 			definition: "`schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it."
 			source: ["tep-0004"]

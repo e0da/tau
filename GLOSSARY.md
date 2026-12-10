@@ -46,6 +46,8 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
 | **Port** | A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema. |
 | **Driver** | One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |
+| **Conformance suite** | The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-0001 OV2). *Contract* names only the `contracts` layer. |
+| **tau_dev** | The Python package beside `tau` that holds tau's own development tools: the architecture model's contract and layout checks, their burn-down report and the composition renderer. Nothing in `tau` imports it. |
 | **Architecture registry** | `schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it. |
 | **Owned library** | A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import. |
 | **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
@@ -307,6 +309,13 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | bootstrap layer | Composition root |
 | bootstrap:render | Composition root |
 | import bootstrap | Composition root |
+| contract suite | Conformance suite |
+| contract suites | Conformance suite |
+| contract test | Conformance suite |
+| contract tests | Conformance suite |
+| tau.testing.contracts | Conformance suite |
+| testing/contracts | Conformance suite |
+| tau_lint | tau_dev |
 | archetype | Package kind |
 | config layer | Config level |
 | config tier | Config level |

@@ -1,4 +1,4 @@
-"""The git contract suite (TEP-0004), run against the git CLI driver and `FakeGit`."""
+"""The git conformance suite (TEP-0004), run against the git CLI driver and `FakeGit`."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,7 +8,7 @@ import pytest
 from tau.adapters.git.cli import CliGit
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.contracts.git import Commit, Git, GitError
-from tau.testing.contracts.git import GitContract
+from tau.testing.conformance.git import GitConformance
 from tau.testing.fakes.git import Committed, FakeGit
 
 
@@ -54,7 +54,7 @@ def _repo(
     return CliGit(SubprocessProcess(lambda: env), root)
 
 
-class TestCliGit(GitContract):
+class TestCliGit(GitConformance):
     @pytest.fixture(autouse=True)
     def _site(self, tmp_path: Path, git_env: dict[str, str]) -> None:
         self.root = tmp_path / "repo"
@@ -68,10 +68,10 @@ class TestCliGit(GitContract):
         return _git(self.env, origin, "rev-parse", f"{tag}^{{commit}}").strip()
 
 
-class TestFakeGit(GitContract):
+class TestFakeGit(GitConformance):
     def open(self, history: Sequence[Committed], unfetched: frozenset[str] = frozenset()) -> Git:
         self.history = tuple(history)
-        return FakeGit(self.history, set(unfetched))
+        return FakeGit(self.history, unfetched)
 
     def commit_id(self, tag: str) -> str:
         return f"{next(i for i, c in enumerate(self.history) if tag in c.tags):040x}"

@@ -57,6 +57,8 @@ makes_stale:
 
 > Terms updated by TEP-0003 (#209): config layer → config level, `max_layer_lines` → `max_pr_lines`, private overlay → overlay.
 
+> Terms updated by TEP-0004: contract suite → conformance suite.
+
 ## Summary
 
 tau is a **base**. An **overlay** is a repo that pins the repo beneath it and contributes to its **extension points**. The base, then each overlay pinning the one beneath it, is an **overlay chain**. tau never names an overlay, and no overlay changes what is beneath it.
@@ -125,7 +127,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 
 - An overlay pins **exactly one** repo beneath it, with the native command (`uv add "<repo> @ git+<url>@<tag-or-sha>#subdirectory=py"`) and a committed lockfile. The lockfile's commit is the pin; a tag is only a name for it.
 - The chain's order is the dependency order. Nothing else declares it.
-- Everything a repo exports to overlays is its **export surface**: the modules it lists as exported, the files under `<package>/export/`, and its `testing` extra (contract suites, TEP-0001 OV2). A test builds the wheel and asserts every exported path is in it.
+- Everything a repo exports to overlays is its **export surface**: the modules it lists as exported, the files under `<package>/export/`, and its `testing` extra (conformance suites, TEP-0001 OV2). A test builds the wheel and asserts every exported path is in it.
 
 ### Register
 
@@ -145,7 +147,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 | Extension point | What an overlay does | Mechanism | Kinds |
 | --- | --- | --- | --- |
 | **Actions** | Adds `<namespace>.<resource>.<verb>` actions. The CLI derives `tau <namespace> <resource> <verb>` from them (API standard), so an overlay needs no binary. A new registered verb meets tau's bar ("names a real-world transition CRUD would hide") and goes in the overlay's glossary | Register | Registry; tau's verbs and the exit-code table are constraints |
-| **Drivers** | Implements a tau port with its own driver, and runs tau's contract suite for that port against it (TEP-0001 OV2) | Pin, register | Registry; replacing tau's driver is a default override |
+| **Drivers** | Implements a tau port with its own driver, and runs tau's conformance suite for that port against it (TEP-0001 OV2) | Pin, register | Registry; replacing tau's driver is a default override |
 | **Schemas** | Unifies its own `.cue` files with `.tau/*.cue`: narrows tau's shapes and adds registry entries | Pin, sync | Constraint, registry |
 | **Lint configuration** | Extends tau's ruff configuration (`extend = ".tau/ruff.toml"`), instantiates tau's import-linter contract *types* for its own root package, and adds ast-grep rules from `.tau/` | Sync; import-linter loads contract types by dotted path, no file needed | Constraint; a relaxation is an override with a reason |
 | **Gate stages** | Its tasks and hooks call `tau gate` stages rather than copying them, and add stages of its own. CI, where an overlay has it, runs the same gate | Pin | Registry (stages); budgets and policies are defaults |
@@ -183,8 +185,8 @@ tau's leak check must refuse terms tau can't know (ADR-0001 rule 3). Each overla
 
 ## Breaking changes
 
-- An overlay sees nothing until it bumps its pin. A bump is: change the pin, `tau overlay sync`, `tau overlay check`, the type check, and the contract suites whose contract changed (TEP-0001 OV4).
-- What fails, at the cheapest rung: the type checker (a driver no longer satisfies a port's `Protocol`); `tau overlay check` (an override names a removed id, a registration no longer validates); a contract suite (behavior changed).
+- An overlay sees nothing until it bumps its pin. A bump is: change the pin, `tau overlay sync`, `tau overlay check`, the type check, and the conformance suites whose contract changed (TEP-0001 OV4).
+- What fails, at the cheapest rung: the type checker (a driver no longer satisfies a port's `Protocol`); `tau overlay check` (an override names a removed id, a registration no longer validates); a conformance suite (behavior changed).
 - tau can't see an overlay's call sites, so the deprecation workflow's caller audit can't cross the boundary. Instead, a diff of tau's **export surface** that the commit doesn't mark breaking (`!`) fails tau's commit check.
 - No compatibility shims (REQ-6). The bump and its fixes land together in the overlay.
 - A break on a bump that tau didn't mark breaking is a miss filed against tau, naming no overlay (TEP-0001 OV5).
@@ -247,7 +249,7 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 - **Value.** It removes observed failures: a pinned package that can carry only code, so an overlay would copy every rule, schema and config, and the copies would drift (the installed wheel holds only `py/tau/`, Motivation 2); harness files of the same name replacing each other with no report (Motivation 3); and an override that left agents reading two answers to one question, a review Blocker on ADR-0001's own amendment (Motivation 4).
 - **No added steps.** tau's routine work gains none: the export-surface diff runs inside the existing commit check. An overlay's routine work gains none: sync runs in its setup task, `--check` runs inside its gate, and `tau overlay check` runs in the gate and at a pin bump, which is already a deliberate step. Copying tau's files by hand at every bump, and reconciling the copies, goes away.
 - **Removable.** Each check names what to delete if it never catches anything, judged from TEP-0001's run records:
-  - `tau overlay check`: if a year of gate runs and pin bumps across every overlay shows it never refused a contribution that the type checker, `cue vet` or a contract suite didn't also refuse, delete it and keep those.
+  - `tau overlay check`: if a year of gate runs and pin bumps across every overlay shows it never refused a contribution that the type checker, `cue vet` or a conformance suite didn't also refuse, delete it and keep those.
   - The export-surface diff: if a year passes in which it never fails a commit and no miss is filed against tau for a break on a bump (TEP-0001 OV5), delete it. Misses filed under OV5 then remain the only signal.
   - `tau overlay sync --check`: if a year shows no drift, drop it from the gate. Sync itself stays: it is how the exported files reach an overlay.
   - The deny-list config key: if no overlay sets `leaks.deny` within a year of this TEP's acceptance, delete the key and its read in the leak check.
@@ -271,7 +273,7 @@ What changes in each governed doc:
 - `workflow-pr-review`: line 28 calls a stacked PR a "layer".
 - `workflow-releases-and-deprecation`: the Deprecation Lifecycle gains the export-surface diff.
 - `standard-api-and-entrypoints`: actions may come from overlays.
-- `standard-testing-and-ci`: contract suites ship in the `testing` extra (with TEP-0001).
+- `standard-testing-and-ci`: conformance suites ship in the `testing` extra (with TEP-0001).
 - `model-0001-software-channels`: line 16 names `tau-core`.
 
 ## Decisions

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from tau_lint.layout import problems
+from tau_dev.layout import problems
 
 REGISTRY: dict[str, Any] = {
     "layers": {
@@ -36,8 +36,8 @@ TREE = {
     "entrypoints/cli.py": "",
     "testing/fakes/bus.py": "class FakeBus: ...\n",
     "testing/fakes/mail_store.py": "class FakeMailStore: ...\n",
-    "testing/contracts/bus.py": "",
-    "testing/contracts/mail_store.py": "",
+    "testing/conformance/bus.py": "",
+    "testing/conformance/mail_store.py": "",
     "templates/__init__.py": "",
 }
 
@@ -65,8 +65,8 @@ def test_a_package_at_its_derived_paths_has_no_problems(tmp_path: Path) -> None:
         ),
         ({"testing/fakes/bus.py": None}, "testing/fakes/bus.py: port bus has no FakeBus"),
         (
-            {"testing/contracts/bus.py": None},
-            "testing/contracts/bus.py: port bus has no contract suite",
+            {"testing/conformance/bus.py": None},
+            "testing/conformance/bus.py: port bus has no conformance suite",
         ),
         (
             {"adapters/bus/nats.py": "class Nats: ...\n"},

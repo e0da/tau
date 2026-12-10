@@ -10,7 +10,7 @@ from pathlib import Path, PurePath
 
 import pytest
 
-from tau_lint.composition import render
+from tau_dev.composition import render
 
 PROVIDERS = """
 from contextlib import AbstractAsyncContextManager

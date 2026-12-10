@@ -70,6 +70,13 @@ def test_render_lays_out_the_registry_in_reader_order() -> None:
     assert text.endswith("|\n") and not text.endswith("\n\n")
 
 
+def test_a_retired_pattern_holding_backticks_renders_as_one_code_span() -> None:
+    entry = Entry("gadget/", "Gadgets.", (), never=(Forbidden("`widget`", "`gadget`"),))
+    text = render_glossary(Glossary((), (Group("Architecture", None, (entry,)),), (), (), (), ()))
+
+    assert "| `` `widget` `` | `gadget` |" in text
+
+
 def _root(tmp_path: Path) -> Path:
     """The repo, linked entry by entry, with a GLOSSARY.md of its own to change."""
     for entry in REPO_ROOT.iterdir():

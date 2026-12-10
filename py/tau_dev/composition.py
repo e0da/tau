@@ -6,7 +6,7 @@ each port, the function named for it: an async context manager is entered around
 other provider is called. Each bound action is a typed sync function, so an entrypoint imports
 only the composition root.
 
-`python -m tau_lint.composition` writes the file for tau; a test fails when it is stale.
+`python -m tau_dev.composition` writes the file for tau; a test fails when it is stale.
 """
 
 import ast
@@ -17,7 +17,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from tau_lint.layout import camel
+from tau_dev.layout import camel
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 _ASYNC_CONTEXT_MANAGERS = {"AbstractAsyncContextManager", "AsyncContextManager"}
