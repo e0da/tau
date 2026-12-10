@@ -429,6 +429,9 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
         "pr_number", type=int
     )
+    pr_sub.add_parser(
+        "sync", help="Carry the review App's approval to every layer a restack left unchanged"
+    ).add_argument("pr_number", type=int)
     create_p = pr_sub.add_parser("create", help="Open a PR if open WIP units are below cap")
     create_p.add_argument("--title", required=True)
     create_p.add_argument("--body", default="")
@@ -629,6 +632,7 @@ def _cmd_pr(args: argparse.Namespace) -> int:
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "merge": lambda a: actions.pr_merge(int(a.pr_number)),
         "ready": lambda a: actions.pr_ready(int(a.pr_number)),
+        "sync": lambda a: actions.pr_sync(int(a.pr_number)),
         "context": _cmd_pr_context,
         "create": _cmd_pr_create,
         "wip": _cmd_pr_wip,

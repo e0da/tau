@@ -9,7 +9,13 @@ from typing import cast
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
 from tau.contracts.pr import Forge, NewPR, PRCreator, PRPayload, Pulls, WipCapError
-from tau.domain.pr_gate import PROTECTED_BASE, approved_commits, evaluate_pr
+from tau.domain.pr_gate import (
+    PROTECTED_BASE,
+    approved_commits,
+    carried_review_body,
+    carry_candidate,
+    evaluate_pr,
+)
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 
 
@@ -18,16 +24,24 @@ def _report(pr_number: int, errors: list[str]) -> None:
         print(f"ERROR: PR #{pr_number}: {err}", file=sys.stderr)
 
 
-def _same_patch(git: Git, *, base: str, head: str, reviewed: str, commits: int) -> bool:
-    """True when the PR's change at `reviewed` (its last `commits` commits) equals head's.
-
-    An empty change is never the same change: it would match any other empty change.
-    """
+def _change_ids(git: Git, *, base: str, head: str, reviewed: str, commits: int) -> tuple[str, str]:
+    """Patch-ids of the PR's own change at `reviewed` (its last `commits` commits) and at head."""
     for revision in (base, head, reviewed):
         if not git.has_commit(revision):
             git.fetch(revision)
     head_id = git.patch_id(git.merge_base(base, head), head)
-    return bool(head_id) and head_id == git.patch_id(f"{reviewed}~{commits}", reviewed)
+    return git.patch_id(f"{reviewed}~{commits}", reviewed), head_id
+
+
+def _same_patch(git: Git, *, base: str, head: str, reviewed: str, commits: int) -> bool:
+    """True when the PR's change at `reviewed` equals head's.
+
+    An empty change is never the same change: it would match any other empty change.
+    """
+    reviewed_id, head_id = _change_ids(
+        git, base=base, head=head, reviewed=reviewed, commits=commits
+    )
+    return bool(head_id) and head_id == reviewed_id
 
 
 def _same_change(payload: PRPayload, git: Git) -> frozenset[str]:
@@ -49,6 +63,43 @@ def _same_change(payload: PRPayload, git: Git) -> frozenset[str]:
     return frozenset(same)
 
 
+def _carry(pr_number: int, gh: Forge, git: Git) -> int:
+    """Re-approve an unchanged layer at its head, so GitHub itself sees a current approval."""
+    payload = gh.view_pr(pr_number)
+    head = str(payload.get("headRefOid") or "")
+    author = payload.get("author")
+    login = (
+        str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
+    )
+    review = carry_candidate(gh.reviews(pr_number), author=login, head=head)
+    raw = payload.get("commits")
+    if review is None or not head or not isinstance(raw, list):
+        return 0
+    try:
+        reviewed_id, head_id = _change_ids(
+            git,
+            base=str(payload.get("baseRefOid") or ""),
+            head=head,
+            reviewed=review.commit,
+            commits=len(cast(list[object], raw)),
+        )
+    except GitError:
+        return 0
+    if not head_id or head_id != reviewed_id:
+        return 0
+    body = carried_review_body(review, head=head, reviewed_id=reviewed_id, head_id=head_id)
+    rc = gh.approve(pr_number, head_sha=head, body=body)
+    if rc != 0:
+        _report(pr_number, [f"carrying approval {review.url} failed (exit {rc})."])
+    return rc
+
+
+def sync(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
+    """Carry the review App's approval to each layer whose change a restack left unchanged."""
+    port = gh or SubprocessGh()
+    return max((_carry(num, port, git) for num in port.stack_prs(pr_number)), default=0)
+
+
 def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
     return evaluate_pr(payload, allow_draft=allow_draft, same_change=_same_change(payload, git))
 
@@ -56,6 +107,7 @@ def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
 def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     """Mark a PR ready once it has a current approval and green checks at its head."""
     port = gh or SubprocessGh()
+    _carry(pr_number, port, git)
     errors = _evaluate(port.view_pr(pr_number), git, allow_draft=True)
     if errors:
         _report(pr_number, errors)
@@ -93,6 +145,7 @@ def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     pinned: list[tuple[int, str]] = []
     failed = False
     for num in prs:
+        _carry(num, port, git)
         payload = port.view_pr(num)
         errors = _evaluate(payload, git, allow_draft=False)
         _report(num, errors)
