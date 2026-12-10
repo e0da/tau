@@ -46,7 +46,7 @@ glossary:
   - term: Telemetry store
     definition: Immutable JSONL files of run records and verdict records, partitioned by kind, date and host, synced by copy to a store the owner controls, and queried with one DuckDB glob.
   - term: Run record
-    definition: "One line per tier run: tree, stages, wall time per stage, load, budget values in force, each check with its cache key and whether it ran, reused a cached result or was deferred, result and deferred work."
+    definition: "One line per gate run: tree, stages, wall time per stage, load, budget values in force, each check with its cache key and whether it ran, reused a cached result or was deferred, result and deferred work."
   - term: Closure
     definition: "Every input that can change a check's verdict, each hashed: the union of the static half, known before the check runs (its tool and runtime pins, its config files, the platform, the files its imports reach, the files and globs its code names), and the dynamic half, recorded the last time it ran (the files a test or mutant read or executed), together with the external inputs it declares."
   - term: Cache key
@@ -74,6 +74,8 @@ makes_stale:
 ---
 
 # TEP-0001: Assurance by Composition
+
+> Terms updated by TEP-0003 (#209): tier run → gate run, `tau ci stats` → `tau ci telemetry list`.
 
 ## Summary
 
@@ -279,7 +281,7 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 
 Three records, kept minimal:
 
-1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, each check with its cache key and how it was established (K1), result and deferred work. It enforces K2 and K4, and K3 together with the result cache. Because it is synced, it is what the T4 audit reads to attribute a miss. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
+1. **Run record.** One JSONL line per gate run, with tier, tree, stage, wall time per stage, load, cores, each check with its cache key and how it was established (K1), result and deferred work. It enforces K2 and K4, and K3 together with the result cache. Because it is synced, it is what the T4 audit reads to attribute a miss. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
 2. **Result cache.** Per check, test or mutant: the cache key, the closure hashes and the verdict. It's local to a machine and never synced. For K3 it is the record of the work it keys, and the differential test (G26) keeps it honest. Its schema is `#ResultEntry` in `schemas/assurance.cue`.
 3. **Verdict record.** Kept only for judged and audited results outside pull requests: entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves.
 
@@ -291,7 +293,7 @@ Run records and verdict records accumulate in a store of plain files, queried wi
 
 - **Every producer appends locally.** Dev machines, CI runners and agents each write one immutable JSONL file per run, laid out in DuckDB's hive partitions: `<root>/<kind>/date=YYYY-MM-DD/host=<host>/<run-id>.jsonl`. The kinds are `run`, `verdict` and `ci`. Every line carries its `schema_version` and validates against its CUE schema: `schemas/ci-telemetry.cue`, and `schemas/assurance.cue` for `#RunRecord`, `#VerdictRecord` and `#Budgets`.
 - **Sync is a copy.** Files are never edited, and their names are unique. Syncing to a store the owner controls is therefore a one-way, idempotent copy of new files, with no merging and no locks. Any machine can sync whenever it likes, and a machine that is offline catches up later.
-- **One glob queries everything.** For example, `read_json('<root>/run/**/*.jsonl', hive_partitioning = true)` works from the DuckDB CLI, or from any runtime with DuckDB bindings, so the store is readable from every runtime tau has. The reads sit in an adapter; `tau ci stats` becomes one query among others.
+- **One glob queries everything.** For example, `read_json('<root>/run/**/*.jsonl', hive_partitioning = true)` works from the DuckDB CLI, or from any runtime with DuckDB bindings, so the store is readable from every runtime tau has. The reads sit in an adapter; `tau ci telemetry list` becomes one query among others.
 - **CI is pulled from, never pushed from.** CI holds no credential to the store.
   - Job and step timings, results and commits come from the CI host's API, at no cost, with nothing emitted for them.
   - CI emits only what that API lacks, such as test-level records and stage timings inside a step, as a small JSONL artifact in the store's layout, kept for 1 day.

@@ -11,6 +11,8 @@ depends_on:
 
 # Standard: Resource-Oriented APIs & Declarative Entrypoints
 
+> Terms updated by TEP-0003 (#209): `ci.stats` → `ci.telemetry.list`, `chatgpt.auth` → `chatgpt.session`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
+
 Every `tool` and `service` in `tau` exposes a **library-first, transport-agnostic API** in `app/` and wires inbound surfaces (CLI, TUI, HTTP, MCP, control socket) as thin, declarative files in `entrypoints/`.
 
 ## 1. Layer Flow & Mechanical Boundary
@@ -34,7 +36,7 @@ Because verb semantics are uniform across namespaces, `contracts/` protocols (`L
 
 ### Namespace Grouping & Nesting Rules
 
-- **Flat by default (`app/<resource>.py` → `<resource>.<verb>`):** Use top-level resource modules for repo/platform-wide, unambiguous nouns (`docs.check`, `ci.stats`, `pr.merge`, `release.plan`).
+- **Flat by default (`app/<resource>.py` → `<resource>.<verb>`):** Use top-level resource modules for repo/platform-wide, unambiguous nouns (`docs.check`, `repo.get`, `pr.merge`, `release.plan`).
 - **Nest one level (`app/<namespace>/<resource>.py` → `<namespace>.<resource>.<verb>`):** Nest under a namespace folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`auth`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/auth.py` and `app/chatgpt/conversation.py`).
 - **Max depth = 2:** Never nest deeper than `<namespace>/<resource>` (no `app/integrations/providers/openai/v1/...`). Split by sibling resources instead of deeper hierarchies (*Minimize Reader Load*).
 
@@ -88,17 +90,17 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 ## 6. The tau API Model
 
-Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically by `cyclopts`, from each action's typed signature and docstring (`tau <namespace> <resource> <verb>`), so no hand-written argument parsing or dispatch table exists, with shortcuts only for the hottest agent paths (`tau bus send|drain|watch`). Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
+Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically (`tau <namespace> <resource> <verb>`, TEP-0003 C4), with no alias for any other form. Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
 
 | Namespace.resource | Verbs |
 | :--- | :--- |
 | `docs` | `check`; `docs.index` `render`; `docs.glossary` `render` |
-| `ci.run` | `list` (stats), `create` (emit telemetry), `export` (telemetry log, JSONL) |
+| `ci.telemetry` | `list`, `create`, `export` (telemetry log, JSONL) |
 | `pr` | `check` (gates, read-only), `ready`, `merge` |
 | `release` | `plan`, `build`; `release.formula` `render` |
 | `config` | `get`, `list`, `check` |
 | `channel` | `get`, `list`, `update` |
-| `chatgpt.auth` | `login`, `check` |
+| `chatgpt.session` | `login`, `check` |
 | `chatgpt.conversation` | `list`, `search`, `export` (`format=json\|bundle`) |
 | `bus.member` | `join`, `leave`, `get`, `list` |
 | `bus.label` | `get` |
@@ -106,9 +108,10 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `bus.message` | `publish`, `send`, `export` (message log, JSONL) |
 | `bus.inbox` | `drain`, `watch` |
 | `bus.state` | `get`, `update` (Merge Patch + CAS), `list`, `export` (history, JSONL) |
-| `bus.trigger` | `create`, `delete`, `list` |
-| `bus.run` | `run` (one trigger run), `list`, `export` (run log, JSONL) |
-| `hook` | `run` (harness JSON in → decision out), `export` (decision log, JSONL) |
+| `bus.trigger` | `create`, `delete`, `list`, `run` (one trigger run) |
+| `bus.trigger_run` | `list`, `export` (trigger run log, JSONL) |
+| `mail.hook` | `run` (harness JSON in → decision out) |
+| `mail.hook_decision` | `export` (hook decision log, JSONL) |
 
 Identity is an argument: each `bus.*` action takes the acting member, resolved once per process from the terminal (a pane) or derived from the host (the trigger runner).
 

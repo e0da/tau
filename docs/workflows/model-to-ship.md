@@ -13,6 +13,8 @@ depends_on:
 
 # Model-to-Ship Delivery Spine
 
+> Terms updated by TEP-0003 (#209): archetype → package kind, substrate → runtime, `docs/adr/` → `docs/adrs/`.
+
 Every non-trivial feature, package, or infrastructure change follows this causal spine:
 
 ```text
@@ -21,7 +23,7 @@ Grill -> Model -> ADR / Spec -> Red-Green Build -> Independent Review -> Guarded
 
 ## Stages
 
-1. **Grill & Classify:** Confirm public vs. private visibility, reuse of existing `tau` modules, archetype (`script`/`tool`/`service`), substrate rationale, and **Ideal → Balanced** trade-offs. Update `GLOSSARY.md` if new terms appear.
+1. **Grill & Classify:** Confirm public vs. private visibility, reuse of existing `tau` modules, package kind (`script`/`tool`/`service`), runtime rationale, and **Ideal → Balanced** trade-offs. Update `GLOSSARY.md` if new terms appear.
 2. **Model (right-sized to risk):**
    - **Level 1 (default):** Strict domain types + algebraic invariants in the spec → Hypothesis/Proptest property tests.
    - **Level 2 (stateful systems, channels, CI/release pipelines, concurrency):** Executable formal model (**Z3** SMT solver or **Quint**) verified via `mise run model:check` *before* freezing the spec; counterexamples become regression tests.

@@ -115,7 +115,7 @@ def test_model_bus_state_never_loses_an_update() -> None:
     assert not _lost(good)
     assert any(set(s.done) == {"A", "B"} for s in good)  # both writes do land
     # Seeded bug 1: compare-and-set, but the retry rewrites the value computed from the first
-    # read (tau.app.bus.set_state before partial updates).
+    # read (the bus's state write before partial updates).
     assert _lost(_reachable(Store(), _writes("whole")))
     # Seeded bug 2: no compare-and-set; the last writer wins.
     assert _lost(_reachable(Store(), _writes("blind")))
@@ -123,7 +123,7 @@ def test_model_bus_state_never_loses_an_update() -> None:
 
 # --- Invariant 3: a subscription, once created, stays until deleted -----------------------
 # Two subscribes for one member run at once (a harness hook and the agent). "list" stores the
-# member's patterns as one list rewritten from a read (tau.app.bus.subscribe before this model);
+# member's patterns as one list rewritten from a read (the bus's subscribe before this model);
 # "each" makes every pattern its own durable consumer, created atomically.
 
 

@@ -11,7 +11,7 @@ depends_on:
 
 # Retro 0010: Design-First Slicing, Stacks Merged as Units, and Questions Checked Against What Is Settled
 
-> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
 
 The cross-runtime lessons from a session grooming feature work into tickets in a private repo. The repo-specific misses and their gates live in that repo's own retro; these rows hold only what applies to any agent planning work.
 
@@ -20,7 +20,7 @@ The cross-runtime lessons from a session grooming feature work into tickets in a
 - Checking a groomed plan's cited code against the current main branch, not only at the commit it was frozen at, before calling it sound.
 - Reading the recorded decisions before pressing a question: one decision already answered most of it.
 
-## Misses Converted into Durable Gates (Hill-Climbed)
+## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate / Follow-Up |
 | :--- | :--- | :--- |

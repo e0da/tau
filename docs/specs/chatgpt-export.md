@@ -13,7 +13,9 @@ evidence:
   - docs/specs/chatgpt-export.feature
 ---
 
-# Spec: `chatgpt-export` (`tool` Archetype)
+# Spec: `chatgpt-export` (`tool` Package Kind)
+
+> Terms updated by TEP-0003 (#209): archetype → package kind.
 
 ## Outcome
 

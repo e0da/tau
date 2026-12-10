@@ -2,17 +2,19 @@
 id: adr-0002
 kind: adr
 status: accepted
-title: Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats
+title: Runtime Selection, Toolchain Stack, Native Deps, and Canonical Formats
 applies_to: repo
 ---
 
-# ADR-0002: Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats
+# ADR-0002: Runtime Selection, Toolchain Stack, Native Deps, and Canonical Formats
+
+> Terms updated by TEP-0003 (#209): substrate → runtime.
 
 ## Decision
 
-### 1. Substrate Selection Ladder
+### 1. Runtime Selection Ladder
 
-Choose the implementation substrate in this priority order, documenting reasoning and alternatives considered whether following or deviating:
+Choose the implementation runtime in this priority order, documenting reasoning and alternatives considered whether following or deviating:
 
 1. **Frontend (devX, CI, ops):** `mise`
 2. **Default:** Python (`uv`, strict typing) unless not a good fit

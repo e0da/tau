@@ -28,7 +28,7 @@ SMALL = Glossary(
                     "Package kind",
                     "A package's shape.",
                     (),
-                    replaces=("archetype",),
+                    replaces=("blueprint",),
                     never=(Forbidden(r"\b(complexity|package) tiers?\b", "package kind"),),
                 ),
             ),
@@ -62,7 +62,7 @@ def test_render_lays_out_the_registry_in_reader_order() -> None:
     assert "| `bus` | — | `buses` |" in text
     assert "| `message` | `bus` | `messages` |" in text
     assert "| `get` | Standard | Fetch one. |" in text
-    assert "| archetype | Package kind |" in text
+    assert "| blueprint | Package kind |" in text
     assert r"| `\b(complexity\|package) tiers?\b` | package kind |" in text
     assert text.startswith("<!-- Rendered from schemas/vocabulary.cue")
     assert text.endswith("|\n") and not text.endswith("\n\n")

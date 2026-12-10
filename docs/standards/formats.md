@@ -10,6 +10,8 @@ depends_on:
 
 # Canonical Formats & Schema Pipeline
 
+> Terms updated by TEP-0003 (#209): substrate → runtime.
+
 Favor **consistency across `tau`** wherever we own the format. Deviate only when an external tool mandates a specific format (`package.json`, `mix.exs`, `.github/workflows/*.yml`).
 
 | Use Case | Canonical Format | Notes |
@@ -34,7 +36,7 @@ Favor **consistency across `tau`** wherever we own the format. Deviate only when
 
 Prefer **standalone template files** (e.g., `templates/<name>.<ext>.tmpl`) over manual string concatenation or inline multi-line strings whenever generating structured text, code, or config. Load template assets in `adapters/` (e.g., `importlib.resources.files(...)` in Python) and pass the template text into pure `domain/` renderers.
 
-| Substrate | Simple Substitution (Default) | Complex Templates (Loops / Conditionals) |
+| Runtime | Simple Substitution (Default) | Complex Templates (Loops / Conditionals) |
 | :--- | :--- | :--- |
 | **Python (`py/`)** | `string.Template` (stdlib, zero deps, pure `domain/`-safe) | `jinja2` |
 | **Elixir (`ex/`)** | `EEx` (stdlib) | `EEx` (stdlib) |

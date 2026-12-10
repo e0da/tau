@@ -1,4 +1,4 @@
-"""`mail.hook`: one harness hook call, answered from the mailbox."""
+"""`mail.hook.run`: one harness hook call, answered from the mailbox."""
 
 from __future__ import annotations
 

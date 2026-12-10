@@ -1,4 +1,4 @@
-"""Governed docs (`docs.check`) and the docs they generate: `docs.index`, `docs.glossary`."""
+"""Governed docs (`docs.check`) and the docs rendered from them (`docs.index`, `docs.glossary`)."""
 
 from __future__ import annotations
 

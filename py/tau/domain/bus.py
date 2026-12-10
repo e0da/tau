@@ -1,4 +1,4 @@
-"""Pure bus rules: members, direct topics, the envelope, take-once and hop limits (model-0007)."""
+"""Pure bus rules: members, direct topics, the envelope, at-most-once processing, hop limits."""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ def state_changed(current: bytes | None, new: bytes) -> bool:
 
 
 def subject_matches(pattern: str, subject: str) -> bool:
-    """NATS subject matching: `*` matches one token, a trailing `>` one or more."""
+    """Topic pattern matching: `*` matches one token, a trailing `>` one or more."""
     pat, sub = pattern.split("."), subject.split(".")
     for i, part in enumerate(pat):
         if part == ">":

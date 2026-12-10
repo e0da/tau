@@ -6,7 +6,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `adr-0000` | `adr` | `proposed` | [The ADR Standard](adrs/0000-adr-standard.md) | `standard-formats` |
 | `adr-0001` | `adr` | `accepted` | [Repository Charter, Ecosystem Boundaries, and Distribution](adrs/0001-repo-charter-and-ecosystem.md) | — |
-| `adr-0002` | `adr` | `accepted` | [Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats](adrs/0002-substrate-and-toolchain-stack.md) | — |
+| `adr-0002` | `adr` | `accepted` | [Runtime Selection, Toolchain Stack, Native Deps, and Canonical Formats](adrs/0002-substrate-and-toolchain-stack.md) | — |
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adrs/0003-architecture-and-governance-invariants.md) | — |
 | `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adrs/0004-mcp-adoption-criteria.md) | `adr-0003` |
 | `adr-0005` | `adr` | `accepted` | [Agent Mail Listeners Poll the Mailbox Instead of Waiting on File Events](adrs/0005-agent-mail-polls.md) | `adr-0003`, `model-0006-agent-mail`, `spec-agent-mail` |
@@ -18,11 +18,11 @@
 | `model-0005-causal-graph` | `model` | `active` | [Formal Model of the Causal Graph, Breakage Propagation, and Pinned Provenance](models/0005-causal-graph.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom](models/0006-agent-mail.md) | `adr-0003`, `workflow-model-to-ship` |
 | `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `workflow-model-to-ship`, `model-0006-agent-mail` |
-| `principle-engineering` | `principle` | `active` | [Engineering Principles and Computational Impedance Matching](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
+| `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
 | `retro-0003-chatgpt-export-flat-layout` | `retro` | `active` | [ChatGPT Export & Flat Layout Retrospective](retros/0003-chatgpt-export-and-flat-layout-retro.md) | `adr-0003`, `spec-chatgpt-export`, `workflow-model-to-ship` |
-| `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Receipts or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `workflow-git-and-github`, `workflow-pr-review`, `workflow-model-to-ship` |
+| `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Evidence or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `workflow-git-and-github`, `workflow-pr-review`, `workflow-model-to-ship` |
 | `retro-0005-flat-py-tau-and-release-build` | `retro` | `active` | [Flat py/tau Fold, Executable Model+BDD Chain, and Release Build Retrospective](retros/0005-flat-py-tau-and-release-build-retro.md) | `adr-0003`, `model-0002-release-pipeline`, `model-0003-chatgpt-export`, `spec-release-build`, `spec-chatgpt-export`, `workflow-model-to-ship`, `workflow-pr-review` |
 | `retro-0006-semantic-config-and-async-policy` | `retro` | `active` | [Semantic Typed Config Surface, Async Policy, and Hermetic Test Gates Retrospective](retros/0006-semantic-config-and-async-policy-retro.md) | `adr-0003`, `model-0004-config-precedence`, `spec-config-surface`, `workflow-pr-review`, `workflow-worktrees` |
 | `retro-0007-api-and-entrypoints` | `retro` | `active` | [Resource-Oriented API & Declarative Entrypoints Retrospective](retros/0007-api-and-entrypoints-retro.md) | `adr-0003`, `standard-api-and-entrypoints`, `workflow-model-to-ship` |

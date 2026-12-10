@@ -13,7 +13,7 @@ depends_on:
 
 # Retro 0002: Delivery Workflow Miss (Unbranched Edit on `main`)
 
-> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
 
 ## What Happened
 
@@ -28,7 +28,7 @@ When asked to build `chatgpt-export` after `/grill-me`, the agent wrote the enti
 - `AGENTS.md` listed `git-and-github.md` and `worktrees.md` only as passive progressive-disclosure links rather than `Hard Guardrails`, and omitted `model-to-ship.md` and `pr-review.md`.
 - `lefthook.yml` had no `pre-commit` branch guard blocking direct commits on `main`.
 
-## Misses Converted into Durable Gates (Hill-Climbed)
+## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate Landed |
 | :--- | :--- | :--- |

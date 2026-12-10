@@ -11,8 +11,8 @@ labels: enhancement
 ## Upfront Classification
 
 - **Visibility:** Public (`tau`) — confirmed no private `theta`/`psi`/`ops` or work IP
-- **Archetype:** `script` | `tool` | `service`
-- **Substrate & rationale:** (default Python; note alternatives if deviating)
+- **Package kind:** `script` | `tool` | `service`
+- **Runtime & rationale:** (default Python; note alternatives if deviating)
 - **Reuse check:** What existing `tau` module/package can this build on?
 
 ## Design Notes
