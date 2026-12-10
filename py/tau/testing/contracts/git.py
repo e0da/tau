@@ -1,15 +1,34 @@
 """The git port's contract (TEP-0004): every driver and `FakeGit` pass the same checks.
 
 Subclass `GitContract` as `Test<Driver>Git` with `open(history)`: a git port on a repository
-whose one line of history is `history`, oldest first, with HEAD at its last commit.
+holding `history`, oldest first, with HEAD at its last commit (see `Committed`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tau.contracts.git import Commit, Git
+from tau.contracts.git import Commit, Git, GitError
 from tau.testing.fakes.git import Committed
+
+RESTACK = (
+    Committed("base"),
+    Committed("lower", files={"lower.txt": "lower\n"}, tags=("lower",)),
+    Committed("upper", files={"upper.txt": "upper\n"}, tags=("reviewed",)),
+    Committed(
+        "lower, amended", files={"lower.txt": "lower, amended\n"}, on="lower", tags=("moved",)
+    ),
+    Committed("upper", files={"upper.txt": "upper\n"}, tags=("restacked",)),
+    Committed(
+        "upper, edited", files={"upper.txt": "upper, edited\n"}, on="moved", tags=("edited",)
+    ),
+    Committed(
+        "indented", files={"code.py": "if x:\n    a()\n    b()\n"}, on="moved", tags=("indented",)
+    ),
+    Committed(
+        "dedented", files={"code.py": "if x:\n    a()\nb()\n"}, on="moved", tags=("dedented",)
+    ),
+)
 
 
 class GitContract:
@@ -42,10 +61,66 @@ class GitContract:
     def test_log_keeps_only_commits_that_change_the_path(self) -> None:
         git = self.open(
             [
-                Committed("py", paths=("py/tau/a.py",)),
-                Committed("docs", paths=("docs/a.md",)),
-                Committed("near", paths=("py/tau_lint/a.py",)),
-                Committed("both", paths=("py/tau/b.py", "docs/b.md")),
+                Committed("py", files={"py/tau/a.py": "a"}),
+                Committed("docs", files={"docs/a.md": "a"}),
+                Committed("near", files={"py/tau_lint/a.py": "a"}),
+                Committed("both", files={"py/tau/b.py": "b", "docs/b.md": "b"}),
             ]
         )
         assert [c.subject for c in git.log("py/tau", since=None)] == ["both", "py"]
+
+    def test_log_since_a_tag_on_a_path_applies_both(self) -> None:
+        git = self.open(
+            [
+                Committed("py", files={"py/tau/a.py": "a"}),
+                Committed("docs", files={"docs/a.md": "a"}, tags=("v1",)),
+                Committed("py again", files={"py/tau/a.py": "b"}),
+                Committed("docs again", files={"docs/a.md": "b"}),
+            ]
+        )
+        assert git.log("py/tau", since="v1") == (Commit("py again", ""),)
+
+    def test_a_path_may_end_in_a_slash(self) -> None:
+        git = self.open([Committed("py", files={"py/tau/a.py": "a"}), Committed("docs")])
+        assert git.log("py/tau/", since=None) == (Commit("py", ""),)
+
+    def test_a_body_has_no_trailing_newlines(self) -> None:
+        git = self.open([Committed("one", body="why\n\n")])
+        assert git.log(".", since=None) == (Commit("one", "why"),)
+
+    def test_a_change_replayed_onto_a_moved_base_keeps_its_patch_id(self) -> None:
+        git = self.open(RESTACK)
+        reviewed = git.patch_id("reviewed~1", "reviewed")
+        assert reviewed
+        assert git.patch_id("moved", "restacked") == reviewed
+
+    def test_a_different_change_has_a_different_patch_id(self) -> None:
+        git = self.open(RESTACK)
+        assert git.patch_id("moved", "edited") != git.patch_id("reviewed~1", "reviewed")
+
+    def test_whitespace_is_part_of_the_change(self) -> None:
+        git = self.open(RESTACK)
+        assert git.patch_id("moved", "indented") != git.patch_id("moved", "dedented")
+
+    def test_no_change_has_an_empty_patch_id(self) -> None:
+        assert self.open(RESTACK).patch_id("restacked", "restacked") == ""
+
+    def test_the_merge_base_is_the_common_ancestors_commit_id(self) -> None:
+        git = self.open(RESTACK)
+        assert git.merge_base("reviewed", "restacked") == git.merge_base("lower", "lower")
+        assert git.patch_id(git.merge_base("reviewed", "edited"), "lower") == ""
+
+    def test_has_commit_knows_tags_parents_and_head_and_nothing_else(self) -> None:
+        git = self.open(RESTACK)
+        assert git.has_commit("reviewed") and git.has_commit("reviewed~2")
+        assert git.has_commit("HEAD")
+        assert not git.has_commit("reviewed~3")
+        assert not git.has_commit("f" * 40)
+
+    def test_fetching_a_commit_origin_lacks_raises(self) -> None:
+        git = self.open(RESTACK)
+        try:
+            git.fetch("f" * 40)
+        except GitError:
+            return
+        raise AssertionError("fetched a commit nobody has")

@@ -104,7 +104,7 @@ def test_build_python_release_bdd_scenarios(
             out_dir=tmp_path / "dist2",
             notes_out=tmp_path / "notes2.md",
             repo="e0da/tau",
-            git=FakeGit(()),
+            git=FakeGit((Committed("build: start"),)),
         )
 
 
@@ -124,8 +124,8 @@ def test_the_sdist_holds_only_source_never_test_caches(
 HISTORY = (
     Committed("feat: start", tags=("tau/v0.2.0",)),
     Committed("fix: old", tags=("tau/v0.10.0", "tau/vnext", "other/v9.0.0")),
-    Committed("feat: new thing", paths=("py/tau/a.py",)),
-    Committed("fix: elsewhere", paths=("docs/a.md",)),
+    Committed("feat: new thing", files={"py/tau/a.py": "a"}),
+    Committed("fix: elsewhere", files={"docs/a.md": "a"}),
 )
 
 
@@ -147,3 +147,15 @@ def test_plan_without_a_tag_is_the_initial_release_of_every_commit() -> None:
     notes = release.plan("other-cli", git=FakeGit(HISTORY[2:]))
     assert notes.startswith("# other-cli v0.1.0 (initial)\n")
     assert "- **fix:** elsewhere\n" in notes
+
+
+def test_plan_reads_a_breaking_change_from_a_commits_body() -> None:
+    git = FakeGit(
+        (
+            Committed("feat: start", tags=("tau/v1.2.0",)),
+            Committed("fix: drop the old flag", body="BREAKING CHANGE: --old is gone"),
+        )
+    )
+    notes = release.plan("tau", git=git)
+    assert notes.startswith("# tau v2.0.0 (major)\n")
+    assert "- **fix!:** drop the old flag\n" in notes

@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
-from pathlib import Path
 from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
-from tau.adapters.git_patch import SubprocessPatchIds
-from tau.contracts.pr import GhPort, PatchPort, PRPayload
+from tau.contracts.git import Git, GitError
+from tau.contracts.pr import GhPort, PRPayload
 from tau.domain.pr_gate import PROTECTED_BASE, approved_commits, evaluate_pr
 
 
@@ -19,7 +17,19 @@ def _report(pr_number: int, errors: list[str]) -> None:
         print(f"ERROR: PR #{pr_number}: {err}", file=sys.stderr)
 
 
-def _same_change(payload: PRPayload, patches: PatchPort) -> frozenset[str]:
+def _same_patch(git: Git, *, base: str, head: str, reviewed: str, commits: int) -> bool:
+    """True when the PR's change at `reviewed` (its last `commits` commits) equals head's.
+
+    An empty change is never the same change: it would match any other empty change.
+    """
+    for revision in (base, head, reviewed):
+        if not git.has_commit(revision):
+            git.fetch(revision)
+    head_id = git.patch_id(git.merge_base(base, head), head)
+    return bool(head_id) and head_id == git.patch_id(f"{reviewed}~{commits}", reviewed)
+
+
+def _same_change(payload: PRPayload, git: Git) -> frozenset[str]:
     """Approved commits of a stacked layer whose change equals the head's, so a restack keeps
     its approval. On main, GitHub's own stale-review dismissal already decides this."""
     head = str(payload.get("headRefOid") or "")
@@ -31,36 +41,33 @@ def _same_change(payload: PRPayload, patches: PatchPort) -> frozenset[str]:
     same: set[str] = set()
     for reviewed in set(approved_commits(payload)) - {head}:
         try:
-            if patches.same_change(base=base, head=head, reviewed=reviewed, commits=commits):
+            if _same_patch(git, base=base, head=head, reviewed=reviewed, commits=commits):
                 same.add(reviewed)
-        except subprocess.CalledProcessError:
+        except GitError:
             continue
     return frozenset(same)
 
 
-def _evaluate(payload: PRPayload, patches: PatchPort, *, allow_draft: bool) -> list[str]:
-    return evaluate_pr(payload, allow_draft=allow_draft, same_change=_same_change(payload, patches))
+def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
+    return evaluate_pr(payload, allow_draft=allow_draft, same_change=_same_change(payload, git))
 
 
-def ready(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None) -> int:
+def ready(pr_number: int, *, gh: GhPort | None = None, git: Git) -> int:
     """Mark a PR ready once it has a current approval and green checks at its head."""
     port = gh or SubprocessGh()
-    errors = _evaluate(
-        port.view_pr(pr_number), patches or SubprocessPatchIds(Path.cwd()), allow_draft=True
-    )
+    errors = _evaluate(port.view_pr(pr_number), git, allow_draft=True)
     if errors:
         _report(pr_number, errors)
         return 1
     return port.mark_ready(pr_number)
 
 
-def merge(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None) -> int:
+def merge(pr_number: int, *, gh: GhPort | None = None, git: Git) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
     GitHub re-checks the ruleset at each merge, and `--match-head-commit` refuses a moved head.
     """
     port = gh or SubprocessGh()
-    diffs = patches or SubprocessPatchIds(Path.cwd())
     try:
         prs = port.stack_prs(pr_number)
     except (RuntimeError, json.JSONDecodeError) as err:
@@ -70,7 +77,7 @@ def merge(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None
     failed = False
     for num in prs:
         payload = port.view_pr(num)
-        errors = _evaluate(payload, diffs, allow_draft=False)
+        errors = _evaluate(payload, git, allow_draft=False)
         _report(num, errors)
         failed = failed or bool(errors)
         pinned.append((num, str(payload.get("headRefOid") or "")))
