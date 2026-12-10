@@ -63,17 +63,51 @@ def _check_errors(payload: dict[str, object]) -> list[str]:
     return errors
 
 
+def _login(item: dict[str, object]) -> str:
+    author = item.get("author")
+    return (
+        str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
+    )
+
+
+def _approved_at_head(payload: dict[str, object], head: str) -> bool:
+    """GitHub's decision, recomputed for a layer whose base isn't protected.
+
+    Each reviewer other than the author counts by their latest approve or change request.
+    The PR passes when one of them approved the head and none still requests changes.
+    """
+    raw = payload.get("reviews")
+    items = cast(list[object], raw) if isinstance(raw, list) else []
+    reviews = [cast(dict[str, object], r) for r in items if isinstance(r, dict)]
+    author = _login(payload)
+    latest: dict[str, dict[str, object]] = {}
+    for item in sorted(reviews, key=lambda r: str(r.get("submittedAt") or "")):
+        login = _login(item)
+        if login and login != author and item.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
+            latest[login] = item
+    states = [
+        (r.get("state"), cast(dict[str, object], r.get("commit") or {})) for r in latest.values()
+    ]
+    return all(state == "APPROVED" for state, _ in states) and any(
+        commit.get("oid") == head for _, commit in states
+    )
+
+
 def evaluate_pr(payload: dict[str, object], *, allow_draft: bool) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
     GitHub's `reviewDecision` already applies the ruleset: it is APPROVED only when a current
-    approval exists, stale approvals are dismissed and no reviewer still requests changes.
+    approval exists, stale approvals are dismissed and no reviewer still requests changes. It is
+    null for a stacked layer, whose base isn't protected, so the reviews are read instead; the
+    ruleset still judges each layer when it merges into main.
     """
-    if not str(payload.get("headRefOid") or "").strip():
+    head = str(payload.get("headRefOid") or "").strip()
+    if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]
     errors: list[str] = []
     decision = str(payload.get("reviewDecision") or "").upper()
-    if decision != "APPROVED":
+    approved = decision == "APPROVED" or (not decision and _approved_at_head(payload, head))
+    if not approved:
         errors.append(
             f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
             "(GitHub can report NONE while a review thread is unresolved)."

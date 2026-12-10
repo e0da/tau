@@ -264,3 +264,47 @@ def test_status_contexts_are_ordered_by_created_at() -> None:
 def test_a_payload_without_a_head_sha_is_refused(head: str | None) -> None:
     errors = evaluate_pr({**payload(), "headRefOid": head}, allow_draft=False)
     assert any("head" in e.lower() for e in errors)
+
+
+def review(login: str, state: str, sha: str = SHA_A, at: str = "2026-12-10T02:00:00Z") -> object:
+    return {"author": {"login": login}, "state": state, "commit": {"oid": sha}, "submittedAt": at}
+
+
+def stacked(*reviews: object) -> dict[str, object]:
+    """A layer whose base is another branch: GitHub computes no review decision for it."""
+    return {**payload(decision=""), "author": {"login": "owner"}, "reviews": list(reviews)}
+
+
+def test_a_stacked_layer_passes_on_an_approval_at_its_head() -> None:
+    assert evaluate_pr(stacked(review("bot", "APPROVED")), allow_draft=False) == []
+
+
+@pytest.mark.parametrize(
+    "reviews",
+    [
+        [],
+        [review("owner", "APPROVED")],
+        [review("bot", "APPROVED", SHA_B)],
+        [review("bot", "COMMENTED")],
+        [review("bot", "DISMISSED")],
+        [
+            review("bot", "APPROVED", at="2026-12-10T02:00:00Z"),
+            review("bot", "CHANGES_REQUESTED", at="2026-12-10T03:00:00Z"),
+        ],
+        [review("bot", "APPROVED"), review("other", "CHANGES_REQUESTED")],
+    ],
+)
+def test_a_stacked_layer_without_a_standing_approval_at_its_head_is_refused(
+    reviews: list[object],
+) -> None:
+    errors = evaluate_pr(stacked(*reviews), allow_draft=False)
+    assert any("review" in e.lower() for e in errors)
+
+
+def test_a_later_approval_clears_the_same_reviewers_change_request() -> None:
+    reviews = [
+        review("bot", "CHANGES_REQUESTED", SHA_B, "2026-12-10T01:00:00Z"),
+        review("bot", "COMMENTED", SHA_A, "2026-12-10T01:30:00Z"),
+        review("bot", "APPROVED", SHA_A, "2026-12-10T02:00:00Z"),
+    ]
+    assert evaluate_pr(stacked(*reviews), allow_draft=False) == []
