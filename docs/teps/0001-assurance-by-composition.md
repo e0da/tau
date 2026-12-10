@@ -58,7 +58,7 @@ glossary:
     definition: A judged or audited result, recorded as a causal-graph node resting on the hashes it judged.
   - term: Audit
     definition: T4's comparison of full results with what earlier tiers recorded, reused or skipped.
-  - term: Selection miss
+  - term: Unsafe selection
     definition: A result T4 finds that contradicts a verdict an earlier tier reused or skipped.
   - term: Conformance
     definition: "The guarantee class C1 to C5: canonical schemas, generated bindings, layering and convergent design."
@@ -136,7 +136,7 @@ Each guarantee is owned by the lowest rung that can establish it (**push down**)
 | 6. **Integration** | Checked on samples, against the real dependency | High; network or process |
 | 7. **Judged** (review, entailment, eval) | Judged by a person or a model, statistically | Highest; nondeterministic |
 
-This extends tau's hill-climb ladder (type/schema → gate/lint → test → doc rule) with models and judged evidence, in cost order. A miss's fix goes to the lowest rung that would have caught it.
+This extends tau's corrective-action ladder (type/schema → gate/lint → test → doc rule) with models and judged evidence, in cost order. A miss's fix goes to the lowest rung that would have caught it.
 
 **Refinement rule.** A model proves the design, not the code. Every model invariant names the property test that checks the code against it. `docs:check` fails a model invariant that names none. Without that link, a model is documentation, not evidence.
 
@@ -145,8 +145,8 @@ This extends tau's hill-climb ladder (type/schema → gate/lint → test → doc
 | Tier | Where | Budget | Runs |
 | --- | --- | --- | --- |
 | **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo; rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
-| **T2 change** | CI on each PR head | `t2.p90_s` (median today 140 s) | Everything T1 runs, again, because CI is the trust boundary; the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the receipt gate |
-| **T3 merge** | One local pass checks every receipt against its diff, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
+| **T2 change** | CI on each PR head | `t2.p90_s` (median today 140 s) | Everything T1 runs, again, because CI is the trust boundary; the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the verdict-record gate |
+| **T3 merge** | One local pass checks every verdict record against its diff, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
 | **T4 nightly** | One machine | `t4.hard_s` | Full mutation; every real half; smoke end to end; flake reruns; the selection audit; agent evals |
 | **T5 release** | `release.yml` | As today | Check, build, attestation, smoke |
 
@@ -220,7 +220,7 @@ The owners. The rungs and tiers above an owner assume its guarantee and don't re
 | G21 | Skill and agent files are well formed | 2, T1 | G23 |
 | G22 | A behavior a hook or tool can enforce is enforced there | 1 and 2 | Evals don't test it |
 | G23 | Judgment behavior of agents | 7, T4 and on demand; never on push | Nothing above |
-| G24 | An independent reviewer read this exact diff | 2, T2 (receipt stamped with the head SHA; carried forward only on a byte-identical diff) | Merge |
+| G24 | An independent reviewer read this exact diff | 2, T2 (verdict record stamped with the head SHA; carried forward only on a byte-identical diff) | Merge |
 | G25 | Review covers intent, scope and design | 7, T2 | Nothing above |
 | G26 | Selection and reuse are safe | Differential test, T1; audit, T4 | Every reused verdict |
 | G27 | Each tier stays within its budget | Run record, every tier | REQ-2 |
@@ -244,7 +244,7 @@ Conformance is the class of guarantees that the code and docs keep the architect
 
 | Id | Guarantee | Owner |
 | --- | --- | --- |
-| C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (receipts, run records, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
+| C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (run records, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
 | C2 | Language types at a boundary are generated from the exported JSON Schema, not written by hand, so the fake, the real adapter and every runtime share one definition | Rung 1, plus a freshness check (rung 2): regenerating them produces no diff |
 | C3 | Generated types keep the schema's strictness | Rung 4: each schema has conformance fixtures (`schemas/conformance/`) with valid documents and one refusal per constraint, run against every generated binding |
 | C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0003 (planned) |
@@ -264,7 +264,7 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 
 ## The audit loop
 
-- At T4, every result that contradicts a result an earlier tier recorded, reused or skipped is a **miss**, attributed to that result's owner. The kinds are a selection miss, a contract gap, a type gap, a flaky test, and a budget overrun.
+- At T4, every result that contradicts a result an earlier tier recorded, reused or skipped is a **miss**, attributed to that result's owner. The kinds are an unsafe selection, a contract gap, a type gap, a flaky test, and a budget overrun.
 - Misses and non-blocking review notes are filed in #61's harvestable format and triaged in batches. A miss's fix lands at the owner it names, red-green: a failing test of the selector, the type, the contract or the fixture, then the fix.
 - A reviewer's finding that a lower rung could have caught is a miss for that rung (G25). The fix pushes the rule down: a type, a lint, a test.
 
@@ -274,7 +274,7 @@ Three records, kept minimal:
 
 1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, result and deferred work. It enforces K2, K3 and K4. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
 2. **Result cache.** Per test or mutant: the closure hashes and the verdict. It's a local cache, not a record of truth, and the differential test (G26) keeps it honest.
-3. **Verdict record.** Kept only for judged and audited results: reviews, entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review receipt is a verdict record at rung 7, rendered on the PR.
+3. **Verdict record.** Kept only for judged and audited results: reviews, entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review is a verdict record at rung 7, rendered on the PR.
 
 Every one of them has a CUE schema (C1).
 
@@ -295,7 +295,7 @@ Run records and verdict records accumulate in a store of plain files, queried wi
 - **Retunes and audits are queries.** Saved queries kept in the repo compute, per tier and stage over `window_days`:
   - the run count, median, p90 and maximum, with load;
   - deferred work that has no later record (K2);
-  - T4 contradictions (selection misses, contract gaps, flaky tests).
+  - T4 contradictions (unsafe selections, contract gaps, flaky tests).
 
   A retune commit cites the output of the budget query.
 - **The schema decides what is shared.** Schemas are closed (C1), so a record can't carry a field the schema doesn't name. A public base defines only fields that are safe to publish. An overlay may extend a schema with private fields, kept in its own store.
@@ -319,7 +319,7 @@ Ordered by dependency. Each step is red-green, and each is measured against the 
 2. **Run records** (K4) with load, `schemas/assurance.cue` with the starting budget values, the local telemetry layout and the budget query, and the T1 budget check. Syncing to the owner's store follows; it is a copy.
 3. **Exact tool pins** (REQ-5), with `mise use`.
 4. **The model** (MI1 to MI4).
-5. **CUE for boundary shapes** (C1 to C3): port payloads first, then receipts, run records and front matter. Generated bindings and conformance fixtures.
+5. **CUE for boundary shapes** (C1 to C3): port payloads first, then verdict records, run records and front matter. Generated bindings and conformance fixtures.
 6. **The contract-suite rule** (G6), `gh` and the bus first. The bus scenarios move to the fake.
 7. **Function-scoped mutation with closure-key reuse** at T1, and the full run at T4.
 8. **T4 nightly:** real halves, flake reruns, the audit, filing misses. Then drop the coverage-percentage gate (REQ-10), once function-scoped mutation (step 7) owns adequacy.
@@ -355,7 +355,7 @@ What changes in each governed doc:
 - `standard-testing-and-ci`: its "Four Verification Tiers" become this TEP's tiers; mutation "scoped to `domain/` only" becomes changed functions everywhere; "where practical" goes; the ≥90% `domain/` coverage floor goes (REQ-10).
 - `adr-0003` §4: the 4-tier cadence, `domain/`-only mutation, and the CI telemetry line. Its "swappable sink adapter" becomes the telemetry store.
 - `workflow-model-to-ship`: stage 2 gains the refinement link; stage 4 loses the ≥90% coverage line.
-- `workflow-pr-review`: receipts are verdict records, and findings a lower rung could catch are misses.
+- `workflow-pr-review`: a review is a verdict record, and findings a lower rung could catch are misses.
 - `standard-formats`: CUE owns every boundary shape, and language types are generated.
 
 ## Decisions
