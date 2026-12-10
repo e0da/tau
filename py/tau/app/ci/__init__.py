@@ -1,7 +1,44 @@
-"""CI (C4 namespace `ci`): its telemetry."""
+"""CI (C4 namespace `ci`): its telemetry, and the one CI entry point (`ci.run`)."""
 
 from __future__ import annotations
 
-from tau.app.ci import telemetry
+import sys
+from collections.abc import Callable
+from pathlib import Path
 
-__all__ = ["telemetry"]
+from tau.adapters.ci_stage import run_stage
+from tau.adapters.overlay_fs import FsOverlay
+from tau.app import repo
+from tau.app.ci import telemetry
+from tau.domain.ci_plan import RepoKind, plan
+
+__all__ = ["run", "telemetry"]
+
+NOT_FOUND_EXIT = 5
+
+
+def _kind(start: Path) -> RepoKind | None:
+    try:
+        repo.get(start)
+    except FileNotFoundError:
+        return RepoKind.OVERLAY if FsOverlay.find(start) is not None else None
+    return RepoKind.TAU
+
+
+def run(
+    *,
+    kind: RepoKind | None = None,
+    start: Path | None = None,
+    runner: Callable[[tuple[str, ...]], int] = run_stage,
+) -> int:
+    """Run the CI plan for the repo at `start`: tau's checks, or an overlay's. Exit 5 if neither."""
+    found = kind or _kind(start or Path.cwd())
+    if found is None:
+        print("ERROR: not inside tau or an overlay (no config/tau.toml here).", file=sys.stderr)
+        return NOT_FOUND_EXIT
+    for stage in plan(found):
+        print(f"== {stage.name}: {' '.join(stage.argv)}", flush=True)
+        code = runner(stage.argv)
+        if code:
+            return code
+    return 0
