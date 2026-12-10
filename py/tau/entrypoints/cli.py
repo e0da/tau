@@ -8,7 +8,20 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tau.app import bus, ci, docs, mail, pr, release, repo
+from tau.app.repo import git_hook
 from tau.contracts.bus import BusError
+
+
+def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
+    repo_sub = repo_parser.add_subparsers(dest="repo_resource", required=True)
+    git_hook_parser = repo_sub.add_parser("git-hook", help="Commands git hooks run")
+    git_hook_sub = git_hook_parser.add_subparsers(dest="git_hook_action", required=True)
+    git_hook_run = git_hook_sub.add_parser(
+        "run",
+        help="Run one git hook command; on failure keep its output in <git common dir>/hook-logs/",
+    )
+    git_hook_run.add_argument("name")
+    git_hook_run.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the command")
 
 
 def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
@@ -56,6 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     merge_parser.add_argument("pr_number", type=int)
     ready_parser = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
     ready_parser.add_argument("pr_number", type=int)
+    _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -197,6 +211,17 @@ def _cmd_bus(args: argparse.Namespace) -> int:
         return 1
 
 
+def _cmd_git_hook_run(args: argparse.Namespace) -> int:
+    name = str(args.name)
+    result = git_hook.run(name, list(args.argv))
+    if result.kept is not None:
+        print(
+            f"git-hook: {name} failed (exit {result.status}); output kept in {result.kept}",
+            file=sys.stderr,
+        )
+    return result.status
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
@@ -213,8 +238,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(pr.merge(int(args.pr_number)))
     if args.command == "pr" and args.pr_action == "ready":
         raise SystemExit(pr.ready(int(args.pr_number)))
-    if args.command in ("mail", "bus"):
-        raise SystemExit(_cmd_mail(args) if args.command == "mail" else _cmd_bus(args))
+    if args.command in ("mail", "bus", "repo"):
+        handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
+        raise SystemExit(handlers[args.command](args))
     if args.command == "release":
         raise SystemExit(_cmd_release(repo.find_root(), args))
 

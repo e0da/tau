@@ -2,16 +2,14 @@ pre-commit:
   parallel: true
   commands:
     no-commit-main:
-      run: |
-        branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
-        if [ "$branch" = "main" ]; then
-          echo "Direct commits to main are blocked; branch via wt + gh stack." >&2
-          exit 1
-        fi
+      run: >-
+        uv run --project py tau repo git-hook run no-commit-main -- sh -c
+        'test "$(git symbolic-ref --short HEAD 2>/dev/null)" != main ||
+        { echo "Direct commits to main are blocked; branch via wt + gh stack." >&2; exit 1; }'
     gitleaks:
-      run: mise exec -- gitleaks protect --staged --no-banner
+      run: uv run --project py tau repo git-hook run gitleaks -- mise exec -- gitleaks protect --staged --no-banner
     repo-check:
-      run: mise run check
+      run: uv run --project py tau repo git-hook run repo-check -- mise run check
 
 commit-msg:
   commands:
