@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tau.adapters.release_build import build_python_release
+from tau.app import release
 from tau.domain.release import (
     CommitEntry,
     SemVer,
@@ -17,6 +17,7 @@ from tau.domain.release import (
     parse_release_tag,
     render_release_notes,
 )
+from tau.testing.fakes.git import Committed, FakeGit
 
 
 def test_semver_parse_and_format() -> None:
@@ -97,12 +98,13 @@ def test_build_python_release_bdd_scenarios(
 
     # Scenario 2: unknown CLI target is rejected before building
     with pytest.raises(ValueError, match="Unknown CLI target"):
-        build_python_release(
+        release.build(
             repo_root,
             tag="unknown-cli/v0.1.0",
             out_dir=tmp_path / "dist2",
             notes_out=tmp_path / "notes2.md",
             repo="e0da/tau",
+            git=FakeGit(()),
         )
 
 
@@ -117,3 +119,31 @@ def test_the_sdist_holds_only_source_never_test_caches(
     with tarfile.open(sdist) as tar:
         tops = {name.split("/")[1] for name in tar.getnames() if name.count("/")}
     assert tops <= {"tau", "tau_lint", "pyproject.toml", "uv.lock", "PKG-INFO", ".gitignore"}
+
+
+HISTORY = (
+    Committed("feat: start", tags=("tau/v0.2.0",)),
+    Committed("fix: old", tags=("tau/v0.10.0", "tau/vnext", "other/v9.0.0")),
+    Committed("feat: new thing", paths=("py/tau/a.py",)),
+    Committed("fix: elsewhere", paths=("docs/a.md",)),
+)
+
+
+def test_plan_bumps_the_highest_semver_tag_by_the_commits_since_it_on_the_path() -> None:
+    notes = release.plan("tau", path="py/tau", git=FakeGit(HISTORY))
+    assert notes == (
+        "# tau v0.11.0 (minor)\n\n## Changes since last release\n\n- **feat:** new thing\n"
+    )
+
+
+def test_plan_for_a_tag_leaves_that_tag_out_and_names_its_version() -> None:
+    tagged = (*HISTORY[:-1], Committed("fix: elsewhere", tags=("tau/v0.10.1",)))
+    notes = release.plan("tau", for_tag="tau/v0.10.1", git=FakeGit(tagged))
+    assert notes.startswith("# tau v0.10.1 (minor)\n")
+    assert "- **fix:** elsewhere\n" in notes
+
+
+def test_plan_without_a_tag_is_the_initial_release_of_every_commit() -> None:
+    notes = release.plan("other-cli", git=FakeGit(HISTORY[2:]))
+    assert notes.startswith("# other-cli v0.1.0 (initial)\n")
+    assert "- **fix:** elsewhere\n" in notes

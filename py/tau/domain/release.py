@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 _SEMVER_RE = re.compile(r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)$")
@@ -43,6 +44,25 @@ def parse_release_tag(tag: str) -> tuple[str, SemVer]:
     except ValueError as err:
         raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}") from err
     return cli, version
+
+
+def latest_tag(
+    tags: Iterable[str], package: str, *, exclude: str | None
+) -> tuple[str, SemVer] | None:
+    """The highest `<package>/vX.Y.Z` tag and its version, leaving out `exclude` and any tag
+    whose version isn't SemVer."""
+    found: list[tuple[SemVer, str]] = []
+    for tag in tags:
+        if tag == exclude or not tag.startswith(f"{package}/v"):
+            continue
+        try:
+            found.append((SemVer.parse(tag.removeprefix(f"{package}/")), tag))
+        except ValueError:
+            continue
+    if not found:
+        return None
+    version, tag = max(found, key=lambda item: item[0])
+    return tag, version
 
 
 @dataclass(frozen=True)

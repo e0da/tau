@@ -187,9 +187,7 @@ def _cmd_docs(action: str, root: Path) -> int:
 
 def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     if args.rel_action == "plan":
-        notes = actions.release_plan(
-            root, str(args.package), path=str(args.path), for_tag=args.for_tag
-        )
+        notes = actions.release_plan(str(args.package), path=str(args.path), for_tag=args.for_tag)
         print(notes, end="")
         return 0
     if args.rel_action == "formula":

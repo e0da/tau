@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters.release_build import build_python_release, load_pyproject_scripts
+from tau.adapters.release_build import load_pyproject_scripts
+from tau.app import release
+from tau.testing.fakes.git import FakeGit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "release-build.feature"))
@@ -46,12 +48,13 @@ def _build_release(
     out_dir = release_ctx["out_dir"]
     notes_out = release_ctx["notes_out"]
     assert isinstance(out_dir, Path) and isinstance(notes_out, Path)
-    formula_path, _ = build_python_release(
+    formula_path, _ = release.build(
         REPO_ROOT,
         tag=tag,
         out_dir=out_dir,
         notes_out=notes_out,
         repo="e0da/tau",
+        git=FakeGit(()),
     )
     release_ctx["formula_path"] = formula_path
 
@@ -62,12 +65,13 @@ def _attempt_build_release(release_ctx: dict[str, object], tag: str) -> None:
     notes_out = release_ctx["notes_out"]
     assert isinstance(out_dir, Path) and isinstance(notes_out, Path)
     try:
-        build_python_release(
+        release.build(
             REPO_ROOT,
             tag=tag,
             out_dir=out_dir,
             notes_out=notes_out,
             repo="e0da/tau",
+            git=FakeGit(()),
         )
     except ValueError as err:
         release_ctx["error"] = str(err)
