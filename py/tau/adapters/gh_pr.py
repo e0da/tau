@@ -43,7 +43,7 @@ class SubprocessGh:
         self._run = run
 
     def view_pr(self, pr_number: int) -> PRPayload:
-        fields = "author,headRefOid,isDraft,reviewDecision,reviews,statusCheckRollup"
+        fields = "author,baseRefName,headRefOid,isDraft,reviewDecision,reviews,statusCheckRollup"
         result = self._run(
             ["gh", "pr", "view", str(pr_number), "--json", fields],
             text=True,
@@ -51,7 +51,34 @@ class SubprocessGh:
             env=_gh_env(),
             check=True,
         )
-        return cast(PRPayload, json.loads(result.stdout))
+        payload = cast(PRPayload, json.loads(result.stdout))
+        payload["unresolvedThreads"] = self._unresolved_threads(pr_number)
+        return payload
+
+    def _unresolved_threads(self, pr_number: int) -> int:
+        query = (
+            "query($owner:String!,$repo:String!,$n:Int!,$cursor:String){"
+            "repository(owner:$owner,name:$repo){pullRequest(number:$n){"
+            "reviewThreads(first:100,after:$cursor){"
+            "pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
+        )
+        total = 0
+        cursor: list[str] = []
+        while True:
+            result = self._run(
+                ["gh", "api", "graphql", "-f", f"query={query}", "-F", "owner={owner}"]
+                + ["-F", "repo={repo}", "-F", f"n={pr_number}"]
+                + [arg for c in cursor for arg in ("-f", f"cursor={c}")],
+                text=True,
+                capture_output=True,
+                env=_gh_env(),
+                check=True,
+            )
+            page = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]
+            total += sum(1 for node in page["nodes"] if not node["isResolved"])
+            if not page["pageInfo"]["hasNextPage"]:
+                return total
+            cursor = [str(page["pageInfo"]["endCursor"])]
 
     def stack_prs(self, pr_number: int) -> list[int]:
         res = subprocess.run(

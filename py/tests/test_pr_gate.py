@@ -38,6 +38,8 @@ def payload(
     checks: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     return {
+        "baseRefName": "main",
+        "unresolvedThreads": 0,
         "headRefOid": SHA_A,
         "isDraft": draft,
         "reviewDecision": decision,
@@ -125,6 +127,8 @@ class FakeGh:
     def view_pr(self, pr_number: int) -> dict[str, object]:
         pr = self.prs[pr_number]
         return {
+            "baseRefName": "main",
+            "unresolvedThreads": 0,
             "headRefOid": pr.head_sha,
             "isDraft": pr.is_draft,
             "reviewDecision": pr.decision,
@@ -272,7 +276,12 @@ def review(login: str, state: str, sha: str = SHA_A, at: str = "2026-12-10T02:00
 
 def stacked(*reviews: object) -> dict[str, object]:
     """A layer whose base is another branch: GitHub computes no review decision for it."""
-    return {**payload(decision=""), "author": {"login": "owner"}, "reviews": list(reviews)}
+    return {
+        **payload(decision=""),
+        "baseRefName": "lower-layer",
+        "author": {"login": "owner"},
+        "reviews": list(reviews),
+    }
 
 
 def test_a_stacked_layer_passes_on_an_approval_at_its_head() -> None:
@@ -308,3 +317,15 @@ def test_a_later_approval_clears_the_same_reviewers_change_request() -> None:
         review("bot", "APPROVED", SHA_A, "2026-12-10T02:00:00Z"),
     ]
     assert evaluate_pr(stacked(*reviews), allow_draft=False) == []
+
+
+def test_a_main_based_pr_never_falls_back_to_reading_reviews() -> None:
+    on_main = {**stacked(review("bot", "APPROVED")), "baseRefName": "main"}
+    assert any("review" in e.lower() for e in evaluate_pr(on_main, allow_draft=True))
+
+
+@pytest.mark.parametrize("base", ["main", "lower-layer"])
+def test_an_unresolved_review_thread_is_refused_on_any_base(base: str) -> None:
+    approved = {**stacked(review("bot", "APPROVED")), "reviewDecision": "APPROVED"}
+    pr = {**approved, "baseRefName": base, "unresolvedThreads": 1}
+    assert any("thread" in e for e in evaluate_pr(pr, allow_draft=True))

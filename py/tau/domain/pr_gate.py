@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
+PROTECTED_BASE = "main"
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 
 
@@ -98,20 +99,27 @@ def evaluate_pr(payload: dict[str, object], *, allow_draft: bool) -> list[str]:
 
     GitHub's `reviewDecision` already applies the ruleset: it is APPROVED only when a current
     approval exists, stale approvals are dismissed and no reviewer still requests changes. It is
-    null for a stacked layer, whose base isn't protected, so the reviews are read instead; the
-    ruleset still judges each layer when it merges into main.
+    null for a stacked layer, whose base isn't protected, so only there the reviews are read
+    instead; the ruleset still judges each layer when it merges into main. Unresolved review
+    threads block on any base, so "ready" means ready for a human.
     """
     head = str(payload.get("headRefOid") or "").strip()
     if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]
     errors: list[str] = []
     decision = str(payload.get("reviewDecision") or "").upper()
-    approved = decision == "APPROVED" or (not decision and _approved_at_head(payload, head))
+    stacked = str(payload.get("baseRefName") or "") != PROTECTED_BASE
+    approved = decision == "APPROVED" or (
+        stacked and not decision and _approved_at_head(payload, head)
+    )
     if not approved:
         errors.append(
             f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
             "(GitHub can report NONE while a review thread is unresolved)."
         )
+    threads = payload.get("unresolvedThreads")
+    if not isinstance(threads, int) or threads:
+        errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
     errors.extend(_check_errors(payload))
     if not allow_draft and bool(payload.get("isDraft")):
         errors.append("PR is still a draft; mark it ready for review before merging.")
