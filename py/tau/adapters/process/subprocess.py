@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
@@ -28,6 +28,11 @@ class _Child:
 
 
 class SubprocessProcess:
+    """Runs programs in `environment()`, tau's environment as it stands, unless a run gives one."""
+
+    def __init__(self, environment: Callable[[], Mapping[str, str]]) -> None:
+        self._environment = environment
+
     def run(
         self,
         argv: Sequence[str],
@@ -39,7 +44,7 @@ class SubprocessProcess:
         done = subprocess.run(
             list(argv),
             cwd=cwd,
-            env=None if env is None else dict(env),
+            env=dict(self._environment() if env is None else env),
             input=stdin,
             capture_output=True,
             check=False,
@@ -48,7 +53,12 @@ class SubprocessProcess:
 
     def tee(self, argv: Sequence[str]) -> Exit:
         chunks: list[bytes] = []
-        with subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as proc:
+        with subprocess.Popen(
+            list(argv),
+            env=dict(self._environment()),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        ) as proc:
             stream = cast(io.BufferedReader, proc.stdout)
             while chunk := stream.read1(65536):
                 sys.stdout.buffer.write(chunk)
@@ -58,5 +68,10 @@ class SubprocessProcess:
 
     def start(self, argv: Sequence[str]) -> Running:
         return _Child(
-            subprocess.Popen(list(argv), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(
+                list(argv),
+                env=dict(self._environment()),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         )

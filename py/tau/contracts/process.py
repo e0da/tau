@@ -36,7 +36,8 @@ class ProcessError(Exception):
     """A program exited non-zero."""
 
     def __init__(self, exit: Exit) -> None:
-        super().__init__(f"{' '.join(exit.argv)} exited {exit.status}: {exit.err.strip()}")
+        stderr = exit.stderr.decode(errors="replace").strip()
+        super().__init__(f"{' '.join(exit.argv)} exited {exit.status}: {stderr}")
         self.exit = exit
 
 

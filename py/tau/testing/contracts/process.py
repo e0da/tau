@@ -14,6 +14,7 @@ Subclass `ProcessContract` as `Test<Driver>Process` with `open()`, a process por
 from __future__ import annotations
 
 import io
+import signal
 import tempfile
 import time
 from contextlib import redirect_stdout
@@ -67,12 +68,18 @@ class ProcessContract:
         assert given.out == "set"
         assert process.run(self.program("env", "HOME"), env={"TAU_PROBE": "set"}).out == ""
 
+    def test_run_gives_an_empty_stdin_by_default(self) -> None:
+        assert self.open().run(self.program("stdin")).stdout == b""
+
     def test_a_missing_program_raises_file_not_found(self) -> None:
-        try:
-            self.open().run(["tau-no-such-program"])
-        except FileNotFoundError:
-            return
-        raise AssertionError("a missing program ran")
+        process = self.open()
+        missing = ["tau-no-such-program"]
+        for start in (process.run, process.tee, process.start):
+            try:
+                start(missing)
+            except FileNotFoundError:
+                continue
+            raise AssertionError(f"{start.__name__} ran a missing program")
 
     def test_tee_echoes_both_streams_merged_and_captures_them(self) -> None:
         echoed = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
@@ -86,10 +93,12 @@ class ProcessContract:
 
     def test_tee_reports_failure(self) -> None:
         with redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
-            assert self.open().tee(self.program("fail")).status == FAIL_STATUS
+            done = self.open().tee(self.program("fail"))
+        assert (done.status, done.stdout, done.stderr) == (FAIL_STATUS, b"boom\n", b"")
 
-    def test_a_started_program_runs_until_stopped(self) -> None:
+    def test_a_started_program_runs_until_stopped_once_however_often_stopped(self) -> None:
         running = self.open().start(self.program("sleep"))
         began = time.monotonic()
-        assert running.stop() < 0
+        assert running.stop() == -signal.SIGTERM
         assert time.monotonic() - began < STOP_S
+        assert running.stop() == -signal.SIGTERM
