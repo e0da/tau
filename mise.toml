@@ -114,6 +114,10 @@ run = "uv --directory py run basedpyright"
 description = "Verify hexagonal import boundaries across active workspaces"
 run = "uv --directory py run lint-imports"
 
+[tasks."architecture:burndown"]
+description = "Report TEP-0004's contract and layout counts; report only, never fails on a count"
+run = "uv --directory py run python -m tau_lint.burndown"
+
 [tasks."model:check"]
 description = "Run executable Z3 formal model checks"
 run = "uv --directory py run pytest -k model"
