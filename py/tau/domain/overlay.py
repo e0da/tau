@@ -7,7 +7,6 @@ values stay in tau; the merge returns only what the chain contributes.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterable, Mapping
 from typing import cast
 
@@ -78,10 +77,14 @@ def _flatten(table: Mapping[str, object], prefix: str = "") -> dict[str, object]
 
 def _reasons(table: Mapping[str, object], name: str) -> dict[str, str]:
     raw = table.get(name, {})
-    declared: Mapping[str, object] = (
-        cast(Mapping[str, object], raw) if isinstance(raw, Mapping) else {}
-    )
-    return {str(k): str(v) for k, v in declared.items()}
+    if not isinstance(raw, Mapping):
+        raise OverlayConflict(f"[{name}] must be a table of dotted key to reason")
+    reasons: dict[str, str] = {}
+    for key, reason in _flatten(cast(Mapping[str, object], raw)).items():
+        if not isinstance(reason, str):
+            raise OverlayConflict(f"[{name}] {key}: the reason must be a string")
+        reasons[key] = reason
+    return reasons
 
 
 def parse_contribution(repo: str, table: Mapping[str, object]) -> ConfigContribution:
@@ -96,13 +99,24 @@ def parse_contribution(repo: str, table: Mapping[str, object]) -> ConfigContribu
     )
 
 
+_TOML_CONTROL = frozenset({*map(chr, range(0x20)), "\x7f"})
+"""Characters a TOML basic string may not hold raw (TOML 1.0 ABNF, `basic-unescaped`)."""
+
+
+def _toml_string(text: str) -> str:
+    escaped = (
+        f"\\u{ord(c):04x}" if c in _TOML_CONTROL else "\\" + c if c in '"\\' else c for c in text
+    )
+    return '"' + "".join(escaped) + '"'
+
+
 def _toml_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int | float):
         return repr(value)
     if isinstance(value, str):
-        return json.dumps(value)
+        return _toml_string(value)
     raise OverlayConflict(f"config value {value!r} is not a string, number or boolean")
 
 
@@ -118,7 +132,6 @@ def render_config(merged: Mapping[str, object], reasons: Mapping[str, str]) -> s
         if key in reasons:
             lines.append(f"# override of tau's default: {' '.join(reasons[key].split())}")
         lines.append(f"{leaf} = {_toml_value(merged[key])}")
-    blocks = [
-        "\n".join(([f"[{table}]"] if table else []) + lines) for table, lines in tables.items()
-    ]
+    ordered = sorted(tables.items(), key=lambda item: item[0] != "")
+    blocks = ["\n".join(([f"[{table}]"] if table else []) + lines) for table, lines in ordered]
     return GENERATED_HEADER + "".join(f"\n{block}\n" for block in blocks)
