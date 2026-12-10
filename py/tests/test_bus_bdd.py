@@ -405,8 +405,8 @@ def test_cluster_startup_retries_on_port_collision(tmp_path: Path) -> None:
 
 
 def test_bus_leave_succeeds_when_no_labels_exist(nats_cluster: str) -> None:
-    """bus.leave() must succeed cleanly when bus_labels has no keys (NoKeysError)."""
+    """bus.member.leave() must succeed cleanly when bus_labels has no keys (NoKeysError)."""
     member = str(TypeID("member"))
     with env.scope({"TAU_BUS_URL": nats_cluster, "TAU_BUS_DOMAIN": "t1"}):
         asyncio.run(_reset_jetstream(nats_cluster))
-        bus.leave(member)
+        bus.member.leave(member)
