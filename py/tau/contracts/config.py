@@ -20,7 +20,7 @@ _PATH_KEYS: frozenset[str] = frozenset(
 )
 
 
-class ConfigBackend(Protocol):
+class Config(Protocol):
     """Port satisfied by ConfigStore for typed semantic config access."""
 
     def get(self, path: str) -> object: ...
@@ -31,7 +31,7 @@ class ConfigBackend(Protocol):
 class TauConfig:
     """Typed semantic dotted-path view over a ConfigStore."""
 
-    def __init__(self, backend: ConfigBackend) -> None:
+    def __init__(self, backend: Config) -> None:
         self._backend = backend
 
     @overload

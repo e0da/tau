@@ -60,7 +60,7 @@ class ExportResult:
         return {"bundle_path": str(self.bundle_path), "manifest": self.manifest.to_dict()}
 
 
-class PageEvaluator(Protocol):
+class Browser(Protocol):
     """Port for executing authenticated page-context operations in a browser tab."""
 
     def navigate(self, url: str, wait_s: float = 1.5) -> None: ...

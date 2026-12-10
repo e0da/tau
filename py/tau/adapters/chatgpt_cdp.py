@@ -1,4 +1,4 @@
-"""Authenticated ChatGPT browser-session adapter over PageEvaluator."""
+"""Authenticated ChatGPT browser-session adapter over Browser."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from typing import cast
 
 from tau.contracts.chatgpt import (
     AuthRequiredError,
+    Browser,
     ConversationSummary,
-    PageEvaluator,
     ResourceRecord,
     ResourceRef,
 )
@@ -24,7 +24,7 @@ _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _HTTP_OK = 200
 
 
-def _fetch_session_token(cdp: PageEvaluator, *, allow_navigate: bool = False) -> str | None:
+def _fetch_session_token(cdp: Browser, *, allow_navigate: bool = False) -> str | None:
     js = """
     (async () => {
       if (!['chatgpt.com', 'chat.openai.com'].includes(location.hostname)) {
@@ -50,7 +50,7 @@ def _fetch_session_token(cdp: PageEvaluator, *, allow_navigate: bool = False) ->
 
 
 def ensure_authenticated(
-    cdp: PageEvaluator,
+    cdp: Browser,
     *,
     interactive: bool,
     timeout_s: float = 300.0,
@@ -76,7 +76,7 @@ def ensure_authenticated(
     raise AuthRequiredError("Timed out waiting for ChatGPT sign-in in browser.")
 
 
-def _backend_get_json(cdp: PageEvaluator, token: str, path: str) -> dict[str, object]:
+def _backend_get_json(cdp: Browser, token: str, path: str) -> dict[str, object]:
     js = f"""
     (async () => {{
       const res = await fetch({json.dumps(path)}, {{
@@ -103,7 +103,7 @@ def _backend_get_json(cdp: PageEvaluator, token: str, path: str) -> dict[str, ob
 
 
 def fetch_conversation_raw(
-    cdp: PageEvaluator,
+    cdp: Browser,
     token: str,
     conversation_id: str,
 ) -> dict[str, object]:
@@ -111,7 +111,7 @@ def fetch_conversation_raw(
 
 
 def list_conversations(
-    cdp: PageEvaluator,
+    cdp: Browser,
     token: str,
     *,
     archived: bool = False,
@@ -168,7 +168,7 @@ def _safe_resource_filename(index: int, ref: ResourceRef, content_type: str | No
 
 
 def _download_bytes(
-    cdp: PageEvaluator,
+    cdp: Browser,
     token: str,
     file_id: str,
     conversation_id: str,
@@ -210,7 +210,7 @@ def _download_bytes(
 
 
 def download_resources(
-    cdp: PageEvaluator,
+    cdp: Browser,
     token: str,
     conversation_id: str,
     refs: tuple[ResourceRef, ...],

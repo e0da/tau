@@ -24,7 +24,7 @@ class WatchResult:
     silent_peers: tuple[str, ...] = ()
 
 
-class Mailbox(Protocol):
+class MailStore(Protocol):
     """Port for a mailbox shared by agents."""
 
     def deliver(self, recipient: str, name: str, body: str) -> None: ...
@@ -52,7 +52,7 @@ class HookInput:
     passthrough: bool = False
 
 
-class HookCodec(Protocol):
+class Harness(Protocol):
     """Port: translate one harness's hook JSON to and from the normalized form."""
 
     def parse(self, raw: str) -> HookInput: ...

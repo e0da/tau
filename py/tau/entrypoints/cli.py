@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     ready_parser.add_argument("pr_number", type=int)
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
-    mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
+    mail_parser.add_argument("--root", type=Path, default=None, help="MailStore root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
     send_parser = mail_sub.add_parser("send", help="Send stdin as one message")
     send_parser.add_argument("--from", dest="sender", required=True)

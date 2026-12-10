@@ -16,10 +16,10 @@ from tau.adapters.chatgpt_cdp import (
 )
 from tau.contracts.chatgpt import (
     AmbiguousMatchError,
+    Browser,
     ConversationSummary,
     ExportRequest,
     ExportResult,
-    PageEvaluator,
     ResourceRecord,
     ResourceRef,
     SessionConfig,
@@ -30,7 +30,7 @@ MatchSelector = Callable[[tuple[ConversationSummary, ...]], Sequence[str]]
 
 
 @contextmanager
-def _authenticated_cdp(session: SessionConfig) -> Generator[tuple[PageEvaluator, str]]:
+def _authenticated_cdp(session: SessionConfig) -> Generator[tuple[Browser, str]]:
     with (
         BrowserSession(
             cdp_url=session.cdp_url,
@@ -44,7 +44,7 @@ def _authenticated_cdp(session: SessionConfig) -> Generator[tuple[PageEvaluator,
 
 
 def _collect_filtered(
-    cdp: PageEvaluator,
+    cdp: Browser,
     token: str,
     *,
     archived: bool,
@@ -85,7 +85,7 @@ def search(
 
 
 def _export_with_evaluator(
-    cdp: PageEvaluator,
+    cdp: Browser,
     token: str,
     conversation_id: str,
     out_dir: Path,

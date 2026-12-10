@@ -38,10 +38,10 @@ from tau.contracts.chatgpt import SessionConfig
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
-from tau.contracts.mail import Mailbox
+from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
-from tau.contracts.pr import GhPort
+from tau.contracts.pr import Forge
 from tau.domain.ci_stats import JobSummary
 
 
@@ -185,7 +185,7 @@ def mail_drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:
     return mail.drain(agent, root=root)
 
 
-def mail_get(root: Path | None = None) -> Mailbox:
+def mail_get(root: Path | None = None) -> MailStore:
     return mail.get(root)
 
 
@@ -201,11 +201,11 @@ def mail_hook_run(agent: str, harness: str, raw: str, *, root: Path | None = Non
     return mail_hook.run(agent, harness, raw, root=root)
 
 
-def pr_merge(pr_number: int, *, gh: GhPort | None = None) -> int:
+def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.merge(pr_number, gh=gh, git=composition.git())
 
 
-def pr_ready(pr_number: int, *, gh: GhPort | None = None) -> int:
+def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
 
 

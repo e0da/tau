@@ -10,19 +10,19 @@ from tau.adapters.config import config
 from tau.adapters.mail_antigravity import AntigravityCodec
 from tau.adapters.mail_claude import ClaudeCodec
 from tau.adapters.mail_fs import FsMailbox
-from tau.contracts.mail import HookCodec, Mailbox, Message, WatchResult
+from tau.contracts.mail import Harness, MailStore, Message, WatchResult
 from tau.domain.mail import hook_decision as hook_decision
 from tau.domain.mail import message_name, sender_of, silent_peers
 
 # A running watch beats every poll; a beat older than this means no listener is armed.
 LISTENER_FRESH = timedelta(seconds=10)
-CODECS: dict[str, HookCodec] = {
+CODECS: dict[str, Harness] = {
     "antigravity": AntigravityCodec(),
     "claude": ClaudeCodec(),
 }
 
 
-def get(root: Path | None = None) -> Mailbox:
+def get(root: Path | None = None) -> MailStore:
     """The mailbox: every agent's inbox, under `root` or tau's data directory."""
     return FsMailbox(root if root is not None else config.get("paths.data_dir") / "mail")
 

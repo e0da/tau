@@ -35,7 +35,7 @@ def _extract_stack_pr_numbers(data: object) -> list[int]:
 
 
 class SubprocessGh:
-    """Default GhPort backed by the `gh` CLI."""
+    """Default Forge backed by the `gh` CLI."""
 
     def __init__(
         self, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run

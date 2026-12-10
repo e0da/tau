@@ -7,7 +7,7 @@ from typing import Protocol
 PRPayload = dict[str, object]
 
 
-class GhPort(Protocol):
+class Forge(Protocol):
     """Port for the GitHub CLI calls the PR ready and merge actions make."""
 
     def view_pr(self, pr_number: int) -> PRPayload: ...
