@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 from datetime import datetime
 from typing import cast
 
@@ -16,6 +17,9 @@ def _env(token: str) -> dict[str, str]:
 
 
 class GhCheckRuns:
+    def __init__(self, api: Callable[[str, str, dict[str, str]], object] | None = None) -> None:
+        self._api = api or _api
+
     def create(self, repo: str, *, token: str, fields: dict[str, str]) -> int:
         args = [arg for key, value in fields.items() for arg in ("-f", f"{key}={value}")]
         res = subprocess.run(
@@ -32,17 +36,22 @@ class GhCheckRuns:
     def runs(
         self, repo: str, *, ref: str, name: str, token: str, since: datetime
     ) -> list[CheckRun]:
-        """Runs named `name` on `ref`'s head and on its commits since `since`."""
-        recent = _api(
-            token,
-            f"repos/{repo}/commits",
-            {"sha": ref, "since": since.isoformat(), "per_page": "100"},
+        """Runs named `name` on `ref`'s first-parent commits since `since`, and on the commit
+        `ref` pointed to at `since`, where a run made before a later merge sits."""
+        recent = cast(
+            list[dict[str, object]],
+            self._api(
+                token,
+                f"repos/{repo}/commits",
+                {"sha": ref, "since": since.isoformat(), "per_page": "100"},
+            ),
         )
-        shas = [ref, *(str(c["sha"]) for c in cast(list[dict[str, object]], recent))]
-        return [run for sha in dict.fromkeys(shas) for run in self._on(repo, sha, name, token)]
+        return [
+            run for sha in _first_parents(ref, recent) for run in self._on(repo, sha, name, token)
+        ]
 
     def _on(self, repo: str, sha: str, name: str, token: str) -> list[CheckRun]:
-        found = _api(
+        found = self._api(
             token,
             f"repos/{repo}/commits/{sha}/check-runs",
             {"check_name": name, "filter": "latest"},
@@ -59,6 +68,19 @@ class GhCheckRuns:
             )
             for run in runs
         ]
+
+
+def _first_parents(ref: str, recent: list[dict[str, object]]) -> list[str]:
+    if not recent:
+        return [ref]
+    by_sha = {str(c["sha"]): c for c in recent}
+    chain = [str(recent[0]["sha"])]
+    while chain[-1] in by_sha:
+        parents = cast(list[dict[str, str]], by_sha[chain[-1]].get("parents") or [])
+        if not parents:
+            break
+        chain.append(parents[0]["sha"])
+    return chain
 
 
 def _api(token: str, path: str, query: dict[str, str]) -> object:

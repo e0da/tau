@@ -7,12 +7,14 @@ from pathlib import Path
 
 import pytest
 
+from tau.adapters.gh_check_run import GhCheckRuns
 from tau.app.ci import check_run
 from tau.contracts.ci import CheckRun
 from tau.domain.ci_check_run import freshest, staleness
 
 NOW = datetime(2026, 12, 11, 4, 0, tzinfo=UTC)
 DAY = timedelta(hours=26)
+MINTED = "t0k"
 
 
 def run(*, hours_ago: float | None, status: str = "completed") -> CheckRun:
@@ -122,14 +124,46 @@ def test_check_exits_by_freshness(found: tuple[CheckRun, ...], expected: int) ->
     assert checks.since == NOW - DAY
 
 
-def test_a_merge_since_the_nightly_does_not_make_it_stale() -> None:
-    head_has_none_yet, nightly_on_an_older_commit = (), run(hours_ago=5)
-    checks = FakeChecks(*head_has_none_yet, nightly_on_an_older_commit)
-    code = check_run.check(
-        repo="owner/repo",
-        ref="main",
-        name="nightly / check",
-        max_age_hours=26,
-        ports=check_run.Ports(checks=checks, token=lambda: "t0k", now=lambda: NOW),
+class FakeApi:
+    """GitHub's REST answers for a ref whose head B merged after the nightly ran on A."""
+
+    def __init__(self, commits: list[dict[str, object]], runs: dict[str, list[str]]) -> None:
+        self.commits, self.runs_by_sha, self.asked = commits, runs, list[str]()
+
+    def __call__(self, token: str, path: str, query: dict[str, str]) -> object:
+        if path.endswith("/commits"):
+            return self.commits
+        sha = path.split("/")[-2]
+        self.asked.append(sha)
+        done = (NOW - timedelta(hours=11)).isoformat()
+        return {
+            "check_runs": [
+                {"name": n, "status": "completed", "conclusion": "success", "completed_at": done}
+                for n in self.runs_by_sha.get(sha, [])
+            ]
+        }
+
+
+def _commit(sha: str, parent: str) -> dict[str, object]:
+    return {"sha": sha, "parents": [{"sha": parent}]}
+
+
+def test_a_nightly_on_the_commit_before_the_window_is_found_after_a_merge() -> None:
+    api = FakeApi([_commit("B", "A")], {"A": ["nightly / check"]})
+    found = GhCheckRuns(api=api).runs(
+        "o/r", ref="main", name="nightly / check", token=MINTED, since=NOW - DAY
     )
-    assert code == 0
+    assert [r.name for r in found] == ["nightly / check"]
+    assert api.asked == ["B", "A"]
+
+
+def test_a_quiet_ref_asks_only_its_head() -> None:
+    api = FakeApi([], {})
+    GhCheckRuns(api=api).runs("o/r", ref="main", name="n", token=MINTED, since=NOW - DAY)
+    assert api.asked == ["main"]
+
+
+def test_commits_in_the_window_are_asked_once_each_along_first_parents() -> None:
+    api = FakeApi([_commit("C", "B"), _commit("side", "A"), _commit("B", "A")], {})
+    GhCheckRuns(api=api).runs("o/r", ref="main", name="n", token=MINTED, since=NOW - DAY)
+    assert api.asked == ["C", "B", "A"]
