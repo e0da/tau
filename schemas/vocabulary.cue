@@ -25,7 +25,7 @@ _entry: {
 #Term: {
 	_entry
 	head:  string // its primitive, or "domain" for a domain noun
-	group: string // its GLOSSARY.md section
+	group: string // its GLOSSARY.md section, a registered group
 }
 
 #Verb: {
@@ -40,7 +40,11 @@ _entry: {
 
 #Vocabulary: {
 	primitives: [#Word]: #Primitive
-	terms: [string]: #Term & {head: "domain" | or([for p, _ in primitives {p}])}
+	groups: [string]: {intro?: string & !=""} // GLOSSARY.md's sections, in order
+	terms: [string]: #Term & {
+		head:  "domain" | or([for p, _ in primitives {p}])
+		group: or([for g, _ in groups {g}])
+	}
 	verbs: [#Identifier]: #Verb
 	resources: [#Identifier]: #Resource & {parent?: or([for r, _ in resources {r}])}
 	events: [#Identifier]: {semantics: string & !=""}
@@ -70,7 +74,7 @@ vocabulary: #Vocabulary & {
 			never: [{pattern: "(?<!trigger )(?<!gate )\\brun logs?\\b", use: "trigger run log or gate run log"}]
 		}
 		id: {
-			definition: "A TypeID: <prefix>_<UUIDv7>. The prefix is the full noun of what the id names, registered in schemas/vocabulary.cue."
+			definition: "A TypeID: `<prefix>_<UUIDv7>`. The prefix is the full noun of what the id names, registered in `schemas/vocabulary.cue`."
 			source: ["TypeID spec v0.3", "RFC 9562"]
 		}
 		digest: {
@@ -78,7 +82,7 @@ vocabulary: #Vocabulary & {
 			source: ["OCI image spec", "in-toto"]
 		}
 		key: {
-			definition: "A name that addresses one value in a store or cache, such as the tracked-state key pr.73.review."
+			definition: "A name that addresses one value in a store or cache, such as the tracked-state key `pr.73.review`."
 			source: ["Key-value stores", "Bazel action key"]
 		}
 		subject: {
@@ -108,7 +112,7 @@ vocabulary: #Vocabulary & {
 			source: ["Lockfiles", "TEP-0002"]
 		}
 		sync: {
-			definition: "Make a target match its source, idempotently. --check reports drift without writing."
+			definition: "Make a target match its source, idempotently. `--check` reports drift without writing."
 			source: ["Kubernetes reconcile loop"]
 		}
 		run: {
@@ -125,7 +129,7 @@ vocabulary: #Vocabulary & {
 			source: ["Quality gate"]
 		}
 		tier: {
-			definition: "When a gate runs, one of T1 to T5 (TEP-0001), each with a budget."
+			definition: "When a gate runs, one of `T1` to `T5` (TEP-0001), each with a budget."
 			source: ["CI presubmit, postsubmit, nightly and release stages", "TEP-0001"]
 			never: [{pattern: "\\bconfig tiers?\\b", use: "config level"}, {pattern: "\\b(complexity|package) tiers?\\b", use: "package kind"}]
 		}
@@ -140,7 +144,7 @@ vocabulary: #Vocabulary & {
 			plural: "misses"
 		}
 		resource: {
-			definition: "A singular domain noun with its own lifecycle (conversation, subscription, state), registered once across tau and every overlay. One module per resource in app/."
+			definition: "A singular domain noun with its own lifecycle (`conversation`, `subscription`, `state`), registered once across tau and every overlay. One module per resource in `app/`."
 			source: ["Google AIP-121", "Google AIP-122"]
 		}
 		verb: {
@@ -148,7 +152,7 @@ vocabulary: #Vocabulary & {
 			source: ["Google AIP-131 to AIP-136"]
 		}
 		namespace: {
-			definition: "The parent resource of a child resource (AIP-122), one level deep: app/<namespace>/<resource>.py. Never called a domain."
+			definition: "The parent resource of a child resource (AIP-122), one level deep: `app/<namespace>/<resource>.py`. Never called a domain."
 			source: ["Google AIP-122"]
 		}
 		registry: {
@@ -156,6 +160,21 @@ vocabulary: #Vocabulary & {
 			source: ["CUE", "TEP-0002"]
 			plural: "registries"
 		}
+	}
+	groups: {
+		"Architecture (hexagonal)": {intro: "Create only the layer directories a package actually uses (a pure library omits `entrypoints/`; a `script` uses no layer directories)."}
+		"API model": {}
+		"Vocabulary": {}
+		"Runtime": {}
+		"Bus participants": {intro: "The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus_nats`."}
+		"Bus messages": {}
+		"Bus tracked state": {}
+		"Bus reactions": {}
+		"Agent attention": {}
+		"Bus transport (NATS, adapter-only)": {}
+		"Agent mail": {}
+		"Repository and delivery": {}
+		"Process, modeling and verification": {}
 	}
 	terms: {
 		"Layer": {
@@ -184,49 +203,49 @@ vocabulary: #Vocabulary & {
 			group: "Architecture (hexagonal)"
 		}
 		"app/": {
-			definition: "Transport-agnostic, library-first action layer composing adapters/ and domain/ into [<namespace>.]<resource>.<verb> actions. Zero CLI/HTTP/UI formatting or input()/print()."
+			definition: "Transport-agnostic, library-first action layer composing `adapters/` and `domain/` into `[<namespace>.]<resource>.<verb>` actions. Zero CLI/HTTP/UI formatting or `input()`/`print()`."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"entrypoints/": {
-			definition: "Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to app/ actions, render output, and translate contracts/ errors to exit codes or statuses. Forbidden from importing adapters/."
+			definition: "Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to `app/` actions, render output, and translate `contracts/` errors to exit codes or statuses. Forbidden from importing `adapters/`."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Composition root": {
-			definition: "tau.bootstrap: the one module that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports adapters/."
+			definition: "`tau.bootstrap`: the one module that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`."
 			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Port": {
-			definition: "A contracts/ Protocol naming one capability app/ needs from the outside world (Terminal, Bus, Git). Its payload types are generated from its CUE schema."
+			definition: "A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema."
 			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Driver": {
-			definition: "One adapter implementing one port, at adapters/<port>/<driver>.py, named for its technology (rex, nats, gh). It imports contracts/ and the libraries it owns, and decides nothing."
+			definition: "One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing."
 			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Architecture registry": {
-			definition: "schemas/architecture.cue: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it."
+			definition: "`schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it."
 			source: ["tep-0004"]
 			head:  "registry"
 			group: "Architecture (hexagonal)"
 		}
 		"Owned library": {
-			definition: "A third-party or raw-IO module (nats, httpx, os) that exactly one driver may import."
+			definition: "A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import."
 			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Boundary": {
-			definition: "Enforced seam between layers or packages verified by import-fencing linters (import-linter, boundary, dependency-cruiser) or compiler visibility (pub(crate))."
+			definition: "Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`)."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
@@ -238,55 +257,55 @@ vocabulary: #Vocabulary & {
 			group: "Architecture (hexagonal)"
 		}
 		"Context": {
-			definition: "Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical scope(...) function."
+			definition: "Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Action": {
-			definition: "One [<namespace>.]<resource>.<verb> function in app/: the unit every control surface calls."
+			definition: "One `[<namespace>.]<resource>.<verb>` function in `app/`: the unit every control surface calls."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "API model"
 		}
 		"Partial update": {
-			definition: "update changes only what the caller names, as a JSON Merge Patch applied to the freshly read value inside a compare-and-set loop. A non-object patch replaces the value; null deletes a field."
+			definition: "`update` changes only what the caller names, as a JSON Merge Patch applied to the freshly read value inside a compare-and-set loop. A non-object patch replaces the value; `null` deletes a field."
 			source: ["Google AIP-134", "RFC 7396"]
 			head:  "domain"
 			group: "API model"
 		}
 		"Log query": {
-			definition: "The one way to select from any log, shared by every export: a span (since/until times, or after/through entry ids), a topic pattern, a trace (every entry in one trace), and an optional jq expression."
+			definition: "The one way to select from any log, shared by every `export`: a span (`since`/`until` times, or `after`/`through` entry ids), a topic pattern, a trace (every entry in one trace), and an optional `jq` expression."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "API model"
 		}
 		"Trace": {
-			definition: "W3C Trace Context (traceparent), carried by every message as the CloudEvents distributed-tracing extension and read and written only through OpenTelemetry's propagator. Every reply and trigger run continues its cause's trace."
+			definition: "W3C Trace Context (`traceparent`), carried by every message as the CloudEvents distributed-tracing extension and read and written only through OpenTelemetry's propagator. Every reply and trigger run continues its cause's trace."
 			source: ["W3C Trace Context", "CloudEvents distributed tracing extension"]
 			head:  "domain"
 			group: "API model"
 		}
 		"JSONL": {
-			definition: "JSON Lines: one JSON object per line, UTF-8, newline-terminated. The one format for streams and exported logs; each line carries a schema version (v)."
+			definition: "JSON Lines: one JSON object per line, UTF-8, newline-terminated. The one format for streams and exported logs; each line carries a schema version (`v`)."
 			source: ["JSON Lines"]
 			head:  "domain"
 			group: "API model"
 		}
 		"Error kind": {
-			definition: "One of the contracts/ error bases in the exit-code table. Every raised error belongs to exactly one."
+			definition: "One of the `contracts/` error bases in the exit-code table of [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes). Every raised error belongs to exactly one."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "API model"
 		}
 		"Exit code": {
-			definition: "The process status an entrypoint returns for an error kind. One table for all of tau."
+			definition: "The process status an entrypoint returns for an error kind. One table for all of tau, in [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes)."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "API model"
 		}
 		"Primitive": {
-			definition: "One of the words every other term is built from. A term is a primitive, a qualifier plus a primitive, or a domain noun. The primitives are registered in schemas/vocabulary.cue."
+			definition: "One of the words every other term is built from. A term is a primitive, a qualifier plus a primitive, or a domain noun. The primitives are registered in `schemas/vocabulary.cue`."
 			source: ["tep-0003"]
 			head:  "domain"
 			group: "Vocabulary"
@@ -304,13 +323,13 @@ vocabulary: #Vocabulary & {
 			group: "Vocabulary"
 		}
 		"Event word": {
-			definition: "A registered past participle naming what happened to a resource (created, updated, deleted, changed). The last segment of a CloudEvent type. No event word is a resource noun."
+			definition: "A registered past participle naming what happened to a resource (`created`, `updated`, `deleted`, `changed`). The last segment of a CloudEvent type. No event word is a resource noun."
 			source: ["tep-0003", "CloudEvents"]
 			head:  "domain"
 			group: "Vocabulary"
 		}
 		"Package kind": {
-			definition: "A package's shape: script (flat POSIX or single file), tool (library and CLI) or service (long-running app with control plane, telemetry and channels)."
+			definition: "A package's shape: `script` (flat POSIX or single file), `tool` (library and CLI) or `service` (long-running app with control plane, telemetry and channels)."
 			source: ["tep-0003"]
 			replaces: ["archetype"]
 			head:  "domain"
@@ -329,56 +348,56 @@ vocabulary: #Vocabulary & {
 			group: "Runtime"
 		}
 		"Config level": {
-			definition: "One of config's precedence levels (Default, File, Env, Override, Context)."
+			definition: "One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Context`)."
 			source: ["tep-0003", "model-0004-config-precedence"]
 			replaces: ["config layer", "config tier"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Feature flag": {
-			definition: "Strictly boolean hierarchical toggle controlling flat if/else routing, optimized for deletion."
+			definition: "Strictly boolean hierarchical toggle controlling flat `if/else` routing, optimized for deletion."
 			source: ["model-0001-software-channels"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Channel": {
-			definition: "Named, cascading inheritable map of feature flags (stable total base, then beta, then alpha, then dev/test overrides), supporting live switching. Never a messaging term."
+			definition: "Named, cascading inheritable map of feature flags (`stable` total base → `beta` → `alpha` → dev/test overrides), supporting live switching. Never a messaging term."
 			source: ["model-0001-software-channels"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Observer": {
-			definition: "An in-process callback registered with observe(...) on config or a channel, called when its value changes. Never a bus subscription."
+			definition: "An in-process callback registered with `observe(...)` on config or a channel, called when its value changes. Never a bus subscription."
 			source: ["model-0004-config-precedence"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Identity": {
-			definition: "Who an action acts as. Resolved once by the entrypoint's app/ call and passed explicitly; never read ambiently deep in app/."
+			definition: "Who an action acts as. Resolved once by the entrypoint's `app/` call and passed explicitly; never read ambiently deep in `app/`."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Control surface": {
-			definition: "Any explicit interface through which a human or agent invokes or observes a capability (CLI, harness hook, TUI, GUI, HTTP/WebSocket, MCP, Unix socket, mise task, or library import)."
+			definition: "Any explicit interface through which a human or agent invokes or observes a capability (CLI, harness hook, TUI, GUI, HTTP/WebSocket, MCP, Unix socket, `mise` task, or library import)."
 			source: ["adr-0004"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Control plane": {
-			definition: "The composed set of control surfaces (plus live full-duplex introspection on service apps) that lets humans and agents operate, debug, test, and evolve a system."
+			definition: "The composed set of control surfaces (plus live full-duplex introspection on `service` apps) that lets humans and agents operate, debug, test, and evolve a system."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Control socket": {
-			definition: "Default local Unix-domain-socket adapter implementing a service control plane, exposing the same action names as the CLI."
+			definition: "Default local Unix-domain-socket adapter implementing a `service` control plane, exposing the same action names as the CLI."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Backing service": {
-			definition: "External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in adapters/."
+			definition: "External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`."
 			source: ["The Twelve-Factor App, IV"]
 			head:  "domain"
 			group: "Runtime"
@@ -393,243 +412,243 @@ vocabulary: #Vocabulary & {
 			definition: "A machine on the tailnet, addressed by its bare hostname. Runs one leaf. Never a terminal or pane."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Agent": {
 			definition: "An LLM working in a harness session. Addressed by its member or label, never by its LLM's name."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Harness": {
 			definition: "The agent program a pane runs (Claude Code, Antigravity). Harness hooks connect it to the bus. Never an address."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Pane": {
 			definition: "One terminal pane that runs one agent session."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Terminal": {
-			definition: "Port (contracts.terminal.Terminal) for the program that holds panes: gives a pane's identity and shows its label. Rex is one driver."
+			definition: "Port (`contracts.terminal.Terminal`) for the program that holds panes: gives a pane's identity and shows its label. Rex is one driver."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Member": {
-			definition: "Anything that has joined the bus: a pane, a trigger runner, a script. Identified by a member TypeID, unique across hosts and stable for its life. Has one inbox and one address."
+			definition: "Anything that has joined the bus: a pane, a trigger runner, a script. Identified by a `member` TypeID, unique across hosts and stable for its life. Has one inbox and one address."
 			source: ["model-0007-bus", "TypeID spec v0.3"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Label": {
-			definition: "A unique, human-chosen name ([a-z0-9-]+, never containing _, so a label never looks like an id) a member claims at join, such as reviewer. Released at leave. Shown on the pane by its terminal."
+			definition: "A unique, human-chosen name (`[a-z0-9-]+`, never containing `_`, so a label never looks like an id) a member claims at join, such as `reviewer`. Released at leave. Shown on the pane by its terminal."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: participants"
+			group: "Bus participants"
 		}
 		"Topic": {
-			definition: "A dot-separated name messages are published on. Patterns use * (one token) and a trailing > (one or more)."
+			definition: "A dot-separated name messages are published on. Patterns use `*` (one token) and a trailing `>` (one or more)."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Reserved topic": {
-			definition: "A topic tau owns, derived as <resource>.<id-or-key>: member.<member-id> and label.<label> (addresses), state.<key> (changes)."
+			definition: "A topic tau owns, derived as `<resource>.<id-or-key>`: `member.<member-id>` and `label.<label>` (addresses), `state.<key>` (changes)."
 			source: ["model-0007-bus", "tep-0003"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Message": {
-			definition: "One published item, as a CloudEvent (structured JSON mode of the NATS binding): id (a message TypeID), type (derived by C4 as tau.bus.<resource>.<event word>), source (/member/<member-id>), time, data, and its trace."
+			definition: "One published item, as a CloudEvent (structured JSON mode of the NATS binding): `id` (a `message` TypeID), `type` (derived by C4 as `tau.bus.<resource>.<event word>`), `source` (`/member/<member-id>`), `time`, `data`, and its trace."
 			source: ["CloudEvents v1.0.2", "model-0007-bus"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Message log": {
-			definition: "Every message the hub holds, in order. bus.message.export writes it as JSONL, one CloudEvent per line."
+			definition: "Every message the hub holds, in order. `bus.message.export` writes it as JSONL, one CloudEvent per line."
 			source: ["model-0007-bus"]
 			head:  "log"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Subscription": {
 			definition: "A topic pattern a member listens to, held by NATS as one durable consumer, so creating or deleting it is atomic and there is no list to race over."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Inbox": {
 			definition: "Every message waiting on a member's subscriptions, kept while the member is away. Drained across its consumers in id order; a message two patterns both match is taken once."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Address": {
-			definition: "A member's reserved topics (member.<member-id>, label.<label>). Not a separate mechanism: just topics every member subscribes to."
+			definition: "A member's reserved topics (`member.<member-id>`, `label.<label>`). Not a separate mechanism: just topics every member subscribes to."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"At-most-once processing": {
 			definition: "A member takes each message id at most once, even when the transport redelivers after its dedupe window (model-0007 invariant 1)."
 			source: ["tep-0003", "model-0007-bus"]
 			replaces: ["take once", "take-once"]
 			head:  "domain"
-			group: "Bus: messages"
+			group: "Bus messages"
 		}
 		"Revision": {
 			definition: "The number of a key's current value. Every write makes a new one."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: tracked state"
+			group: "Bus tracked state"
 		}
 		"Compare-and-set (CAS)": {
 			definition: "A write that lands only if the key is still at the revision the writer read. A stale writer re-reads, re-applies its partial update, and retries, so no update is lost (model-0007 invariant 2)."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: tracked state"
+			group: "Bus tracked state"
 		}
 		"Change": {
-			definition: "The message published on state.<key> when a write changes the value: the whole new value and its revision, never the patch. A write that changes nothing publishes nothing."
+			definition: "The message published on `state.<key>` when a write changes the value: the whole new value and its revision, never the patch. A write that changes nothing publishes nothing."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: tracked state"
+			group: "Bus tracked state"
 		}
 		"Snapshot": {
-			definition: "The current value, routed to a member's own address when it subscribes to state.<key>, with state.<key> as its message topic, so a late subscriber starts current and no one else is told."
+			definition: "The current value, routed to a member's own address when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: tracked state"
+			group: "Bus tracked state"
 		}
 		"History": {
 			definition: "The log of a key's last values with their revisions. Exports as JSONL."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: tracked state"
+			group: "Bus tracked state"
 		}
 		"Trigger": {
 			definition: "A subscription bound to a command: each matching message runs the command with the body on stdin."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: reactions"
+			group: "Bus reactions"
 		}
 		"Trigger runner": {
-			definition: "The member, one per host, that runs that host's triggers, one trigger run at a time with a timeout. Its UUID is derived from the host name (UUIDv5), so there is nothing to store. Supervised by the OS (launchd). Never a CI runner."
+			definition: "The member, one per host, that runs that host's triggers, one trigger run at a time with a timeout. Its UUID is derived from the host name (UUIDv5), so there is nothing to store. Supervised by the OS (`launchd`). Never a CI runner."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: reactions"
+			group: "Bus reactions"
 		}
 		"Trigger run": {
-			definition: "One run of a trigger's command for one message. Identified by a trigger_run TypeID."
+			definition: "One run of a trigger's command for one message. Identified by a `trigger_run` TypeID."
 			source: ["model-0007-bus", "tep-0003"]
 			head:  "run"
-			group: "Bus: reactions"
+			group: "Bus reactions"
 		}
 		"Trigger run log": {
-			definition: "Each trigger run: trigger, message id, trace, start, duration, exit code, output tail. Kept in the host's leaf stream and sourced to the hub, so one export covers every host. bus.trigger_run.export writes it as JSONL."
+			definition: "Each trigger run: trigger, message id, trace, start, duration, exit code, output tail. Kept in the host's leaf stream and sourced to the hub, so one export covers every host. `bus.trigger_run.export` writes it as JSONL."
 			source: ["model-0007-bus", "tep-0003"]
 			head:  "log"
-			group: "Bus: reactions"
+			group: "Bus reactions"
 		}
 		"Hops": {
 			definition: "How many trigger runs led to a message. A message a trigger publishes carries its parent's hops plus one."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: reactions"
+			group: "Bus reactions"
 		}
 		"Hop limit": {
 			definition: "The most hops a message may carry (4). A trigger never publishes past it, so trigger loops end."
 			source: ["model-0007-bus"]
 			head:  "domain"
-			group: "Bus: reactions"
+			group: "Bus reactions"
 		}
 		"Harness hook": {
-			definition: "A harness's own extension point (Claude Code PostToolUse/Stop, Antigravity PreInvocation/Stop) running tau mail hook run. An entrypoint, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down."
+			definition: "A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. An entrypoint, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down."
 			source: ["model-0006-agent-mail"]
 			head:  "domain"
-			group: "Bus: agent attention"
+			group: "Agent attention"
 		}
 		"Hook decision": {
-			definition: "One harness hook's outcome (inject, block or allow), identified by a hook_decision TypeID."
+			definition: "One harness hook's outcome (`inject`, `block` or `allow`), identified by a `hook_decision` TypeID."
 			source: ["model-0006-agent-mail", "tep-0003"]
 			head:  "domain"
-			group: "Bus: agent attention"
+			group: "Agent attention"
 		}
 		"Wake": {
 			definition: "A hint that an inbox may have changed. May be lost; correctness never depends on it."
 			source: ["model-0006-agent-mail"]
 			head:  "domain"
-			group: "Bus: agent attention"
+			group: "Agent attention"
 		}
 		"Steering": {
 			definition: "Delivering messages into a running turn (between tool calls) rather than queuing them for the next one."
 			source: ["model-0006-agent-mail"]
 			head:  "domain"
-			group: "Bus: agent attention"
+			group: "Agent attention"
 		}
 		"Idle gate": {
 			definition: "A harness hook that blocks an agent going idle while its inbox has messages."
 			source: ["model-0006-agent-mail"]
 			head:  "gate"
-			group: "Bus: agent attention"
+			group: "Agent attention"
 		}
 		"Lost wakeup": {
 			definition: "Every agent idle while messages wait. The bus must make it unreachable (model-0006)."
 			source: ["model-0006-agent-mail"]
 			replaces: ["silent stop"]
 			head:  "domain"
-			group: "Bus: agent attention"
+			group: "Agent attention"
 		}
 		"Hub": {
 			definition: "The always-on NATS server every leaf links to. Holds the hub stream and the key-value buckets."
 			source: ["NATS leaf nodes", "model-0007-bus"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"Leaf": {
 			definition: "The NATS server on each host. Local clients connect to it. Keeps accepting publishes while the hub is away."
 			source: ["NATS leaf nodes"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"JetStream domain": {
-			definition: "The name that keeps a leaf's streams apart from the hub's (hub, or the host name). Unrelated to domain/."
+			definition: "The name that keeps a leaf's streams apart from the hub's (`hub`, or the host name). Unrelated to `domain/`."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"Leaf stream / Hub stream": {
-			definition: "BUS_<jetstream-domain> takes this host's publishes; BUS on the hub sources every leaf stream into one. The hub stream is the message log."
+			definition: "`BUS_<jetstream-domain>` takes this host's publishes; `BUS` on the hub sources every leaf stream into one. The hub stream is the message log."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"Durable consumer": {
-			definition: "NATS's queue for one subscription: named <member-id>_<pattern-hash>, filtered to its one topic pattern."
+			definition: "NATS's queue for one subscription: named `<member-id>_<pattern-hash>`, filtered to its one topic pattern."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"KV bucket": {
-			definition: "A hub key-value store: bus_labels (create claims), bus_seen (taken ids, 30-day TTL), bus_state (tracked state, history 16)."
+			definition: "A hub key-value store: `bus_labels` (create claims), `bus_seen` (taken ids, 30-day TTL), `bus_state` (tracked state, history 16)."
 			source: ["NATS JetStream key-value"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"Dedupe window": {
-			definition: "How long NATS drops a repeated Nats-Msg-Id. Too short to rely on alone, which is why at-most-once processing keeps its own record."
+			definition: "How long NATS drops a repeated `Nats-Msg-Id`. Too short to rely on alone, which is why at-most-once processing keeps its own record."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"nats CLI": {
-			definition: "The tool for anything below tau's vocabulary: streams, consumers, buckets, servers. tau bus status shows only members, labels, inboxes, state and triggers, and never rebuilds a NATS admin view."
+			definition: "The tool for anything below tau's vocabulary: streams, consumers, buckets, servers. `tau bus status` shows only members, labels, inboxes, state and triggers, and never rebuilds a NATS admin view."
 			source: ["NATS"]
 			head:  "domain"
-			group: "Bus: transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, adapter-only)"
 		}
 		"Mailbox": {
 			definition: "Agent mail's store of every agent's inbox."
@@ -639,20 +658,20 @@ vocabulary: #Vocabulary & {
 			group: "Agent mail"
 		}
 		"Runtime": {
-			definition: "A language and its toolchain, one workspace each (py/, rs/, ex/, js/)."
+			definition: "A language and its toolchain, one workspace each (`py/`, `rs/`, `ex/`, `js/`)."
 			source: ["tep-0003", "adr-0002"]
 			replaces: ["substrate"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"Workspace": {
-			definition: "Top-level runtime directory (py/, ex/, rs/, js/) owning shared lint, typecheck, and boundary rules."
+			definition: "Top-level runtime directory (`py/`, `ex/`, `rs/`, `js/`) owning shared lint, typecheck, and boundary rules."
 			source: ["adr-0001"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"Package": {
-			definition: "Single flat runtime-native package per workspace (py/tau/ and py/pyproject.toml). Programs are thin files under entrypoints/ exposed in [project.scripts]; never a loose executable."
+			definition: "Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `entrypoints/` exposed in `[project.scripts]`; never a loose executable."
 			source: ["adr-0001"]
 			head:  "domain"
 			group: "Repository and delivery"
@@ -684,20 +703,20 @@ vocabulary: #Vocabulary & {
 			group: "Repository and delivery"
 		}
 		"Schema": {
-			definition: "Canonical versioned schema authored in CUE (schemas/*.cue) and exported deterministically to JSON Schema 2020-12 for cross-runtime validation and code generation."
+			definition: "Canonical versioned schema authored in CUE (`schemas/*.cue`) and exported deterministically to JSON Schema 2020-12 for cross-runtime validation and code generation."
 			source: ["tep-0003", "JSON Schema 2020-12"]
 			replaces: ["interchange IR"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"Provenance / Attestation": {
-			definition: "Cryptographic binding (git tag -s, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact."
+			definition: "Cryptographic binding (`git tag -s`, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact."
 			source: ["GitHub Artifact Attestations", "SLSA"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"Deprecation": {
-			definition: "Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and ast-grep caller auditing until callers hit zero."
+			definition: "Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero."
 			source: ["workflow-releases-and-deprecation"]
 			head:  "domain"
 			group: "Repository and delivery"
@@ -721,50 +740,50 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Spec": {
-			definition: "Behavioral specification (docs/specs/<slug>.md) linked to an upstream model doc and backed by an executable Gherkin .feature file run in mise run test."
+			definition: "Behavioral specification (`docs/specs/<slug>.md`) linked to an upstream model doc and backed by an executable Gherkin `.feature` file run in `mise run test`."
 			source: ["workflow-model-to-ship"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Governed doc": {
-			definition: "Markdown file under docs/ with CUE-validated YAML front matter, indexed in docs/INDEX.md."
+			definition: "Markdown file under `docs/` with CUE-validated YAML front matter, indexed in `docs/INDEX.md`."
 			source: ["standard-formats"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Git hook": {
-			definition: "A gate run by git through lefthook (pre-commit, commit-msg, pre-push). Each command runs through tau repo git-hook run. Never a harness hook."
+			definition: "A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook."
 			source: ["git hooks", "lefthook"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Review": {
-			definition: "A GitHub pull request review: an author, a commit_id and a review verdict. GitHub keeps the record; tau keeps no copy."
+			definition: "A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy."
 			source: ["tep-0003", "GitHub pull request reviews"]
 			replaces: ["review receipt"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Review verdict": {
-			definition: "A review's outcome, one of GitHub's review states: APPROVED, CHANGES_REQUESTED, COMMENTED or DISMISSED. GitHub's field name, state, stays inside the forge adapter (C9)."
+			definition: "A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9)."
 			source: ["tep-0003", "GitHub review states"]
 			head:  "verdict"
 			group: "Process, modeling and verification"
 		}
 		"Approval": {
-			definition: "A review whose verdict is APPROVED, by someone other than the pull request's author, kept current while its change kind to the head is not REWORK."
+			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."
 			source: ["tep-0003"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Change kind": {
-			definition: "Gerrit's classification of how a commit differs from a reviewed one: NO_CHANGE, NO_CODE_CHANGE, TRIVIAL_REBASE or REWORK. On a stacked pull request, tau's gate tells REWORK from the rest by comparing git patch-id --verbatim."
+			definition: "Gerrit's classification of how a commit differs from a reviewed one: `NO_CHANGE`, `NO_CODE_CHANGE`, `TRIVIAL_REBASE` or `REWORK`. On a stacked pull request, tau's gate tells `REWORK` from the rest by comparing `git patch-id --verbatim`."
 			source: ["tep-0003", "Gerrit"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Nit": {
-			definition: "A non-blocking review finding, filed as a nit issue. A review ranks each finding Blocker or Nit."
+			definition: "A non-blocking review finding, filed as a `nit` issue. A review ranks each finding Blocker or Nit."
 			source: ["tep-0003", "tep-0000"]
 			head:  "domain"
 			group: "Process, modeling and verification"
@@ -795,13 +814,13 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Red-green / Green-red-green": {
-			definition: "Causal test discipline: observe a failing test before fixing (red-green), or pin legacy behavior then verify breakage (green-red-green)."
+			definition: "Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`)."
 			source: ["workflow-model-to-ship"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Stack": {
-			definition: "Ordered linear chain of dependent stacked PRs managed by gh stack (foundational at bottom)."
+			definition: "Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom)."
 			source: ["workflow-git-and-github"]
 			head:  "domain"
 			group: "Process, modeling and verification"
@@ -819,7 +838,7 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Conformance fixture": {
-			definition: "Language-agnostic golden input/output fixture in schemas/conformance/, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema."
+			definition: "Language-agnostic golden input/output fixture in `schemas/conformance/`, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema."
 			source: ["tep-0001"]
 			head:  "domain"
 			group: "Process, modeling and verification"
@@ -883,6 +902,7 @@ vocabulary: #Vocabulary & {
 		telemetry: {parent: "ci", plural: "telemetry"}
 		docs: {plural: "docs"}
 		index: {parent: "docs", plural: "indexes"}
+		glossary: {parent: "docs", plural: "glossaries"}
 		mail: {}
 		hook: {parent: "mail"}
 		hook_decision: {parent: "mail"}

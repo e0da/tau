@@ -42,6 +42,11 @@ def _path(resource: Resource) -> list[str]:
     return [resource.parent, resource.name] if resource.parent else [resource.name]
 
 
+def collection(resource: Resource) -> str:
+    """C4's collection: the registered plural, or `<noun>s`."""
+    return resource.plural or f"{resource.name}s"
+
+
 def derive(vocabulary: Vocabulary, resource: str, verb: str) -> Derived:
     """Every name C4 derives for `verb` on `resource`."""
     entry = _resource(vocabulary, resource)
@@ -56,7 +61,7 @@ def derive(vocabulary: Vocabulary, resource: str, verb: str) -> Derived:
         type_id_prefix=entry.name,
         cue_definition="#" + "".join(w.title() for w in entry.name.split("_")),
         topic=entry.name,
-        collection=entry.plural or f"{entry.name}s",
+        collection=collection(entry),
         not_found=f"no such {entry.name.replace('_', ' ')}",
     )
 
