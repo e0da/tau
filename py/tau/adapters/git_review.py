@@ -45,3 +45,23 @@ class SubprocessChangeDiffs:
     def reviewed_diff(self, reviewed_sha: str, commits: int) -> bytes:
         self._ensure(reviewed_sha)
         return self._git(*_DIFF, f"{reviewed_sha}~{commits}", reviewed_sha)
+
+    def boundary_in_base(self, reviewed_sha: str, commits: int, base_sha: str) -> bool:
+        boundary = self._git("rev-parse", f"{reviewed_sha}~{commits}").decode().strip()
+        ancestor = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", boundary, base_sha],
+            cwd=self._repo,
+            env=self._env,
+            capture_output=True,
+            check=False,
+        )
+        if ancestor.returncode == 0:
+            return True
+        if ancestor.returncode != 1:
+            raise RuntimeError(f"git merge-base --is-ancestor: {ancestor.stderr.decode()}")
+        if self._git("cherry", base_sha, boundary, f"{boundary}~1").startswith(b"-"):
+            return True
+        tree = self._git("rev-parse", f"{boundary}^{{tree}}").strip()
+        merge_base = self._git("merge-base", boundary, base_sha).decode().strip()
+        base_trees = self._git("log", "--first-parent", "--format=%T", f"{merge_base}..{base_sha}")
+        return tree in base_trees.split()

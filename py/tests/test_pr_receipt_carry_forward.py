@@ -160,3 +160,59 @@ def test_subprocess_gh_view_pr_requests_base_ref_oid() -> None:
 
     SubprocessGh(run=fake_run).view_pr(40)
     assert "baseRefOid" in seen[0][seen[0].index("--json") + 1].split(",")
+
+
+def test_dropping_a_leading_commit_needs_new_review(
+    rebased: Rebased, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(rebased.repo, rebased.env, "rebase", "-q", "--onto", "main", "feat~1", "feat")
+    assert _ready(rebased) == 1
+    assert "needs a new review" in capsys.readouterr().err
+
+
+def _stacked(tmp_path: Path, env: dict[str, str]) -> tuple[Path, str, str]:
+    """main <- lower (2 commits) <- feat (2 commits); returns repo, reviewed feat, lower head."""
+    repo = tmp_path / "stack"
+    repo.mkdir()
+    _git(repo, env, "init", "-q", "-b", "main")
+    _commit(repo, env, "a.txt", "one\n", "base")
+    _git(repo, env, "switch", "-q", "-c", "lower")
+    _commit(repo, env, "l.txt", "l1\n", "lower 1")
+    lower = _commit(repo, env, "l.txt", "l1\nl2\n", "lower 2")
+    _git(repo, env, "switch", "-q", "-c", "feat")
+    _commit(repo, env, "f.txt", "f1\n", "feat 1")
+    reviewed = _commit(repo, env, "f.txt", "f1\nf2\n", "feat 2")
+    return repo, reviewed, lower
+
+
+def _ready_at(repo: Path, env: dict[str, str], reviewed: str, base: str) -> int:
+    head = _git(repo, env, "rev-parse", "feat")
+    pr = FakePR(
+        number=42,
+        head_sha=head,
+        base_sha=base,
+        comments=[{"createdAt": "2026-12-10T01:00:00Z", "body": review_receipt(reviewed)}],
+    )
+    return ready_pr_guarded(42, gh=FakeGh({42: pr}), git=SubprocessChangeDiffs(repo, env=env))
+
+
+def test_lower_layer_rebased_unchanged_keeps_receipt_valid(
+    rebased: Rebased, tmp_path: Path
+) -> None:
+    repo, reviewed, lower = _stacked(tmp_path, rebased.env)
+    _git(repo, rebased.env, "switch", "-q", "main")
+    _commit(repo, rebased.env, "c.txt", "sea\n", "main moves")
+    _git(repo, rebased.env, "rebase", "-q", "main", "lower")
+    new_lower = _git(repo, rebased.env, "rev-parse", "lower")
+    _git(repo, rebased.env, "rebase", "-q", "--onto", new_lower, lower, "feat")
+    assert _ready_at(repo, rebased.env, reviewed, new_lower) == 0
+
+
+def test_squash_merged_lower_layer_keeps_receipt_valid(rebased: Rebased, tmp_path: Path) -> None:
+    repo, reviewed, lower = _stacked(tmp_path, rebased.env)
+    _git(repo, rebased.env, "switch", "-q", "main")
+    _git(repo, rebased.env, "merge", "-q", "--squash", "lower")
+    _git(repo, rebased.env, "commit", "-q", "-m", "lower (#1)")
+    main = _git(repo, rebased.env, "rev-parse", "main")
+    _git(repo, rebased.env, "rebase", "-q", "--onto", "main", lower, "feat")
+    assert _ready_at(repo, rebased.env, reviewed, main) == 0

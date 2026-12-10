@@ -52,13 +52,16 @@ def _carry_forward_error(
     try:
         new_diff, commits = git.change_diff(base, head)
         old_diff = git.reviewed_diff(reviewed, commits)
+        in_base = git.boundary_in_base(reviewed, commits, base)
     except RuntimeError as err:
         return f"needs a new review: cannot compare {reviewed} with {head} ({err})."
-    if old_diff != new_diff:
-        return (
-            f"needs a new review: the diff at {head} differs from the reviewed diff at {reviewed}."
-        )
-    return None
+    if not in_base:
+        why = f"{reviewed}~{commits} is not in the base, so the PR's commits differ"
+    elif old_diff != new_diff:
+        why = f"the diff at {head} differs from the reviewed diff at {reviewed}"
+    else:
+        return None
+    return f"needs a new review: {why}."
 
 
 def _carried_receipt(payload: PRPayload, git: ChangeDiffPort) -> tuple[str | None, list[str]]:

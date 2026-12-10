@@ -30,3 +30,8 @@ class ChangeDiffPort(Protocol):
     def reviewed_diff(self, reviewed_sha: str, commits: int) -> bytes:
         """Diff of the last `commits` commits ending at `reviewed_sha`."""
         ...
+
+    def boundary_in_base(self, reviewed_sha: str, commits: int, base_sha: str) -> bool:
+        """True when `reviewed_sha~commits` is in `base_sha`'s history, patch-equivalent there,
+        or has the same tree as a first-parent commit of the base (a squash merge)."""
+        ...
