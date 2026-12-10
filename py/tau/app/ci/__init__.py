@@ -18,10 +18,13 @@ NOT_FOUND_EXIT = 5
 
 
 def _kind(start: Path) -> RepoKind | None:
+    """An overlay is found first: it may carry tau's own markers (mise.toml, schemas/)."""
+    if FsOverlay.find(start) is not None:
+        return RepoKind.OVERLAY
     try:
         repo.get(start)
     except FileNotFoundError:
-        return RepoKind.OVERLAY if FsOverlay.find(start) is not None else None
+        return None
     return RepoKind.TAU
 
 

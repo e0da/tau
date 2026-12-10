@@ -44,3 +44,18 @@ def test_validate_refuses_a_conflict_and_never_writes(tmp_path: Path) -> None:
     (repo / "config" / "tau.toml").write_text("[team]\nsize = 3\n", encoding="utf-8")
     assert sync(validate=True, store=FsOverlay(repo, target)) == 0
     assert not target.exists()
+
+
+def test_an_overlay_with_its_own_mise_and_schemas_is_still_an_overlay(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "tau.toml").write_text("", encoding="utf-8")
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "mise.toml").write_text("", encoding="utf-8")
+    seen: list[tuple[str, ...]] = []
+
+    def runner(argv: tuple[str, ...]) -> int:
+        seen.append(argv)
+        return 0
+
+    assert run(start=tmp_path, runner=runner) == 0
+    assert seen == [s.argv for s in plan(RepoKind.OVERLAY)]
