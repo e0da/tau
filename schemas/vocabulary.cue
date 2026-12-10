@@ -915,6 +915,7 @@ vocabulary: #Vocabulary & {
 		bundle: {parent: "chatgpt"}
 		session: {parent: "chatgpt"}
 		pr: {}
+		overlay: {plural: "overlays"}
 		trace: {}
 	}
 	events: {

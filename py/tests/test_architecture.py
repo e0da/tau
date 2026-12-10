@@ -79,6 +79,16 @@ def test_public_app_functions_are_registered_verbs() -> None:
     )
 
 
+def test_every_app_module_is_a_registered_resource() -> None:
+    """Each module under tau.app is one resource (TEP-0003), so its name must be registered."""
+    resources = load_vocabulary(REGISTRY).resources
+    modules = {m for m, _ in _public_app_functions()} - {tau.app.__name__}
+    missing = {m for m in modules if m.rsplit(".", 1)[-1] not in resources}
+    assert missing == set(), "app/ modules whose resource is not registered:\n" + "\n".join(
+        f"  {m}" for m in sorted(missing)
+    )
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REPO_FOLDERS = frozenset({".config", ".github", ".vscode", "docs", "schemas"})
 
