@@ -341,7 +341,7 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 | Check | What fails it | Reads |
 | :--- | :--- | :--- |
 | **Verb check** (PR #143) | A public `app/` function named by a word that isn't a registered verb | `verbs` |
-| **Derivation check** | An action whose module, CLI path, TypeID prefix, CUE definition or CloudEvent type differs from C4's derivation of its resource noun; an action whose resource isn't registered | `resources`, `verbs`, `events` |
+| **Derivation check** | An `app/` module, CLI command, TypeID prefix or CloudEvent type literal that differs from C4's derivation of its resource noun; a command with no action; an action whose resource isn't registered. A resource's CUE definition joins the check when TEP-0004's port schemas (`schemas/<port>.cue`) give a resource one: none has one yet | `resources`, `verbs`, `events`, `id_prefixes` |
 | **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix | `id_prefixes` |
 | **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote and the three files that list every forbidden word: `schemas/vocabulary.cue`, GLOSSARY.md and this TEP; GLOSSARY.md out of date | the whole registry |
 
