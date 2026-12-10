@@ -329,3 +329,17 @@ def test_an_unresolved_review_thread_is_refused_on_any_base(base: str) -> None:
     approved = {**stacked(review("bot", "APPROVED")), "reviewDecision": "APPROVED"}
     pr = {**approved, "baseRefName": base, "unresolvedThreads": 1}
     assert any("thread" in e for e in evaluate_pr(pr, allow_draft=True))
+
+
+def test_an_approval_of_the_same_patch_on_an_older_commit_counts() -> None:
+    pr = stacked(review("bot", "APPROVED", SHA_B))
+    assert evaluate_pr(pr, allow_draft=False, same_change=frozenset({SHA_B})) == []
+    assert evaluate_pr(pr, allow_draft=False, same_change=frozenset()) != []
+
+
+def test_a_later_change_request_outweighs_a_same_patch_approval() -> None:
+    pr = stacked(
+        review("bot", "APPROVED", SHA_B, "2026-12-10T01:00:00Z"),
+        review("bot", "CHANGES_REQUESTED", SHA_A, "2026-12-10T02:00:00Z"),
+    )
+    assert evaluate_pr(pr, allow_draft=False, same_change=frozenset({SHA_B})) != []
