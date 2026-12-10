@@ -12,6 +12,7 @@
 | `adr-0005` | `adr` | `accepted` | [Agent Mail Listeners Poll the Mailbox Instead of Waiting on File Events](adrs/0005-agent-mail-polls.md) | `adr-0003`, `model-0006-agent-mail`, `spec-agent-mail` |
 | `adr-0006` | `adr` | `accepted` | [The Bus Runs on NATS JetStream, Hub on an Always-On Host, Leaf Node per Machine](adrs/0006-bus-on-nats.md) | `adr-0003`, `adr-0005`, `model-0007-bus` |
 | `adr-0007` | `adr` | `accepted` | [Bus Delivery, Retention, Lease, and State-Event Contract](adrs/0007-bus-delivery-contract.md) | `adr-0006`, `model-0007-bus` |
+| `guide-agent-operations` | `guide` | `active` | [Running a Team of Agents](guides/agent-operations.md) | `guide-pr-review` |
 | `guide-git-and-github` | `guide` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](guides/git-and-github.md) | — |
 | `guide-model-to-ship` | `guide` | `active` | [Model-to-Ship Delivery Spine](guides/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `guide-pr-review` |
 | `guide-pr-review` | `guide` | `active` | [AI-Driven Pull Request Review Standard](guides/pr-review.md) | `guide-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
