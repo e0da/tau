@@ -1,0 +1,74 @@
+package schemas
+
+// The architecture registry (TEP-0004). `layers` is a TEP-0002 constraint: no
+// overlay changes it. `ports` and `programs` are registries: an overlay adds
+// entries, and replaces a port's default driver by registering its own.
+#Layer: "contracts" | "domain" | "app" | "adapters" | "bootstrap" | "entrypoints"
+
+#Architecture: {
+	layers: close({[#Layer]: {
+		rank: int & >=0
+		may_import: [...#Layer]
+		// AI1: every import points strictly down a rank, so the table has no cycle.
+		_lower: [for t in may_import {layers[t].rank < rank}]
+		_lower: [...true]
+	}}) // AI5: closed, so no overlay adds a layer
+
+	ports: [#Identifier]: {
+		ambient: *false | true // reached through the Context, not a parameter
+		drivers: [#Identifier]: {
+			owns: [...string] // libraries only this driver may import
+			uses: [...or([for p, _ in ports {p}])] // AI4: other ports bootstrap hands it
+		}
+		default: or([for d, _ in drivers {d}]) // AI2: one driver, and a registered one
+	}
+
+	// AI3: each library has exactly one owner.
+	_owners: {for p, port in ports for d, driver in port.drivers for lib in driver.owns {
+		(lib): "\(p)/\(d)": true
+	}}
+	_single: {for lib, owners in _owners {(lib): len(owners) & 1}}
+
+	programs: [#Identifier]: {
+		entrypoint: =~"^tau\\.entrypoints\\.[a-z_]+:[a-z_]+$"
+		kind:       "script" | "tool" | "service"
+	}
+}
+
+architecture: #Architecture & {
+	layers: {
+		contracts: {rank: 0, may_import: []}
+		domain: {rank: 1, may_import: ["contracts"]}
+		app: {rank: 2, may_import: ["domain", "contracts"]}
+		adapters: {rank: 2, may_import: ["contracts"]}
+		bootstrap: {rank: 3, may_import: ["app", "adapters", "domain", "contracts"]}
+		entrypoints: {rank: 4, may_import: ["bootstrap", "contracts"]}
+	}
+
+	ports: {
+		process: {drivers: subprocess: {owns: ["subprocess"]}, default: *"subprocess" | _}
+		env: {ambient: true, drivers: os: {owns: ["os"]}, default: *"os" | _}
+		config: {ambient: true, drivers: file: {owns: ["tomllib"], uses: ["env"]}, default: *"file" | _}
+		telemetry: {ambient: true, drivers: jsonl: {}, default: *"jsonl" | _}
+		bus: {drivers: nats: {owns: ["nats"]}, default: *"nats" | _}
+		terminal: {drivers: rex: {uses: ["process"]}, default: *"rex" | _}
+		browser: {drivers: cdp: {owns: ["httpx", "websockets"]}, default: *"cdp" | _}
+		chatgpt: {drivers: web: {uses: ["browser"]}, default: *"web" | _}
+		bundle: {drivers: fs: {}, default: *"fs" | _}
+		docs: {drivers: fs: {uses: ["process"]}, default: *"fs" | _}
+		forge: {drivers: gh: {uses: ["process"]}, default: *"gh" | _}
+		git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
+		mail_store: {drivers: fs: {}, default: *"fs" | _}
+		harness: {
+			drivers: {claude: {}, antigravity: {}}
+			default: *"claude" | _
+		}
+		build: {drivers: uv: {uses: ["process"]}, default: *"uv" | _}
+		templates: {drivers: package: {owns: ["importlib.resources"]}, default: *"package" | _}
+	}
+
+	programs: {
+		tau: {entrypoint: "tau.entrypoints.cli:main", kind: "tool"}
+		chatgpt_export: {entrypoint: "tau.entrypoints.chatgpt_export:main", kind: "tool"}
+	}
+}

@@ -1,0 +1,246 @@
+{
+    "layers": {
+        "contracts": {
+            "rank": 0,
+            "may_import": []
+        },
+        "domain": {
+            "rank": 1,
+            "may_import": [
+                "contracts"
+            ]
+        },
+        "app": {
+            "rank": 2,
+            "may_import": [
+                "domain",
+                "contracts"
+            ]
+        },
+        "adapters": {
+            "rank": 2,
+            "may_import": [
+                "contracts"
+            ]
+        },
+        "bootstrap": {
+            "rank": 3,
+            "may_import": [
+                "app",
+                "adapters",
+                "domain",
+                "contracts"
+            ]
+        },
+        "entrypoints": {
+            "rank": 4,
+            "may_import": [
+                "bootstrap",
+                "contracts"
+            ]
+        }
+    },
+    "ports": {
+        "process": {
+            "ambient": false,
+            "drivers": {
+                "subprocess": {
+                    "owns": [
+                        "subprocess"
+                    ],
+                    "uses": []
+                }
+            },
+            "default": "subprocess"
+        },
+        "env": {
+            "ambient": true,
+            "drivers": {
+                "os": {
+                    "owns": [
+                        "os"
+                    ],
+                    "uses": []
+                }
+            },
+            "default": "os"
+        },
+        "config": {
+            "ambient": true,
+            "drivers": {
+                "file": {
+                    "owns": [
+                        "tomllib"
+                    ],
+                    "uses": [
+                        "env"
+                    ]
+                }
+            },
+            "default": "file"
+        },
+        "telemetry": {
+            "ambient": true,
+            "drivers": {
+                "jsonl": {
+                    "owns": [],
+                    "uses": []
+                }
+            },
+            "default": "jsonl"
+        },
+        "bus": {
+            "ambient": false,
+            "drivers": {
+                "nats": {
+                    "owns": [
+                        "nats"
+                    ],
+                    "uses": []
+                }
+            },
+            "default": "nats"
+        },
+        "terminal": {
+            "ambient": false,
+            "drivers": {
+                "rex": {
+                    "owns": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "rex"
+        },
+        "browser": {
+            "ambient": false,
+            "drivers": {
+                "cdp": {
+                    "owns": [
+                        "httpx",
+                        "websockets"
+                    ],
+                    "uses": []
+                }
+            },
+            "default": "cdp"
+        },
+        "chatgpt": {
+            "ambient": false,
+            "drivers": {
+                "web": {
+                    "owns": [],
+                    "uses": [
+                        "browser"
+                    ]
+                }
+            },
+            "default": "web"
+        },
+        "bundle": {
+            "ambient": false,
+            "drivers": {
+                "fs": {
+                    "owns": [],
+                    "uses": []
+                }
+            },
+            "default": "fs"
+        },
+        "docs": {
+            "ambient": false,
+            "drivers": {
+                "fs": {
+                    "owns": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "fs"
+        },
+        "forge": {
+            "ambient": false,
+            "drivers": {
+                "gh": {
+                    "owns": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "gh"
+        },
+        "git": {
+            "ambient": false,
+            "drivers": {
+                "cli": {
+                    "owns": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "cli"
+        },
+        "mail_store": {
+            "ambient": false,
+            "drivers": {
+                "fs": {
+                    "owns": [],
+                    "uses": []
+                }
+            },
+            "default": "fs"
+        },
+        "harness": {
+            "ambient": false,
+            "drivers": {
+                "claude": {
+                    "owns": [],
+                    "uses": []
+                },
+                "antigravity": {
+                    "owns": [],
+                    "uses": []
+                }
+            },
+            "default": "claude"
+        },
+        "build": {
+            "ambient": false,
+            "drivers": {
+                "uv": {
+                    "owns": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "uv"
+        },
+        "templates": {
+            "ambient": false,
+            "drivers": {
+                "package": {
+                    "owns": [
+                        "importlib.resources"
+                    ],
+                    "uses": []
+                }
+            },
+            "default": "package"
+        }
+    },
+    "programs": {
+        "tau": {
+            "entrypoint": "tau.entrypoints.cli:main",
+            "kind": "tool"
+        },
+        "chatgpt_export": {
+            "entrypoint": "tau.entrypoints.chatgpt_export:main",
+            "kind": "tool"
+        }
+    }
+}
