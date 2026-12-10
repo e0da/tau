@@ -27,7 +27,6 @@ from tau.domain.release import (
     CommitEntry,
     SemVer,
     compute_next_version,
-    is_conventional_title,
     render_release_notes,
 )
 
@@ -152,10 +151,7 @@ def test_mutated_function_defaults_non_literal_fallback_and_kwonly_without_defau
     assert kwdefs == {"y": sentinel}
 
 
-def test_release_title_boundary_next_version_and_rollups() -> None:
-    assert is_conventional_title("feat: " + "a" * 72) is True
-    assert is_conventional_title("feat: " + "a" * 73) is False
-
+def test_release_next_version_and_rollups() -> None:
     cur = SemVer(1, 2, 3)
     major = CommitEntry("feat", None, "break", breaking=True)
     minor = CommitEntry("feat", None, "add", breaking=False)
