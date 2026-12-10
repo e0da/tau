@@ -12,7 +12,7 @@ depends_on:
   - tep-0007
 occurrences:
   - date: 2026-12-10
-    ref: https://github.com/e0da/tau/blob/main/docs/teps/0008-hosts-as-desired-state.md
+    ref: https://github.com/e0da/tau/pull/296
     note: "A host that runs private CI needed server settings (never sleep, restart after power loss, wake on network) applied by hand. Nothing recorded which settings it should have, or noticed when one changed."
 glossary:
   - term: Desired state
