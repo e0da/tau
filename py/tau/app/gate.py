@@ -58,7 +58,7 @@ def _default_runner(
     )
 
 
-def run_gate_for_tree(
+def run(
     root: Path,
     tree_sha: str | None = None,
     gate_dir: Path | None = None,

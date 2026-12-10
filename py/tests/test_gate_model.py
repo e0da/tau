@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tau.adapters.gate_lock import acquire_gate_lock, git_tree_sha
-from tau.app.gate import run_gate_for_tree
+from tau.app import gate
 from tau.contracts.mutation import MutationReport
 
 
@@ -67,13 +67,13 @@ def test_model4_gate_tests_exact_tree_not_dirty_working_disk(tmp_path: Path) -> 
         seen_content.append((exported_tree / "app.py").read_text(encoding="utf-8").strip())
         return _ok_report()
 
-    verdict = run_gate_for_tree(repo, tree_sha=tree1, gate_dir=gate_dir, runner=stub_runner)
+    verdict = gate.run(repo, tree_sha=tree1, gate_dir=gate_dir, runner=stub_runner)
     assert verdict.status == "passed"
     assert seen_content == ["VALUE = 'committed_v1'"]
 
     # Invalid tree SHA is refused
     with pytest.raises(ValueError, match="Invalid git tree"):
-        run_gate_for_tree(repo, tree_sha="deadbeef" * 5, gate_dir=gate_dir, runner=stub_runner)
+        gate.run(repo, tree_sha="deadbeef" * 5, gate_dir=gate_dir, runner=stub_runner)
 
 
 def test_model4_failed_verdict_is_not_cached_forever(tmp_path: Path) -> None:
@@ -82,14 +82,10 @@ def test_model4_failed_verdict_is_not_cached_forever(tmp_path: Path) -> None:
     gate_dir = tmp_path / "gate"
     tree1 = git_tree_sha(repo)
 
-    v1 = run_gate_for_tree(
-        repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: _fail_report()
-    )
+    v1 = gate.run(repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: _fail_report())
     assert v1.status == "failed"
 
-    v2 = run_gate_for_tree(
-        repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: _ok_report()
-    )
+    v2 = gate.run(repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: _ok_report())
     assert v2.status == "passed"
 
 
@@ -146,7 +142,7 @@ def test_model4_zero_mutants_fails_gate_and_mismatched_verdict_tree_rejected(
     uncovered_report = MutationReport(
         total=1, killed=0, survived=0, no_coverage=1, cached=0, duration_ms=0.0, survivors=()
     )
-    v_uncovered = run_gate_for_tree(
+    v_uncovered = gate.run(
         repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: uncovered_report
     )
     assert v_uncovered.status == "failed"
@@ -154,7 +150,7 @@ def test_model4_zero_mutants_fails_gate_and_mismatched_verdict_tree_rejected(
     docs_only_report = MutationReport(
         total=0, killed=0, survived=0, no_coverage=0, cached=0, duration_ms=0.0, survivors=()
     )
-    v_docs = run_gate_for_tree(
+    v_docs = gate.run(
         repo, tree_sha=tree1, gate_dir=gate_dir, force=True, runner=lambda _e, _r: docs_only_report
     )
     assert v_docs.status == "passed"
@@ -174,7 +170,7 @@ def test_model4_zero_mutants_fails_gate_and_mismatched_verdict_tree_rejected(
     )
     saved = save_verdict(store_dir, wrong)
     saved.rename(store_dir / f"{tree1}.json")
-    rerun = run_gate_for_tree(
+    rerun = gate.run(
         repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: uncovered_report
     )
     assert (rerun.tree_sha, rerun.status) == (tree1, "failed")
@@ -210,7 +206,7 @@ def test_model4_real_runner_detects_known_survivor(tmp_path: Path) -> None:
     )
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "add calc")
-    verdict = run_gate_for_tree(repo, gate_dir=tmp_path / "gate", force=True)
+    verdict = gate.run(repo, gate_dir=tmp_path / "gate", force=True)
     assert verdict.status == "failed"
     assert verdict.survived >= 1
     assert verdict.killed == 0
@@ -246,7 +242,7 @@ def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) ->
     _git(repo, "commit", "-m", "docs")
 
     assert resolve_diff_base(repo) == main_sha
-    verdict = run_gate_for_tree(repo, gate_dir=tmp_path / "gate", force=True)
+    verdict = gate.run(repo, gate_dir=tmp_path / "gate", force=True)
     assert verdict.status == "failed"
 
 
@@ -255,7 +251,7 @@ def test_model4_round11_changed_function_only_and_names_untested(tmp_path: Path)
     import sys
 
     from tau.adapters.gate_lock import resolve_diff_base
-    from tau.app.mutation import run_mutation_suite
+    from tau.app import mutation
     from tau.contracts.mutation import MutationOptions
 
     repo = _init_repo(tmp_path)
@@ -282,7 +278,7 @@ def test_model4_round11_changed_function_only_and_names_untested(tmp_path: Path)
     assert diff_base is not None
     sys.path.insert(0, str(repo))
     try:
-        report = run_mutation_suite(
+        report = mutation.run(
             test_path=repo / "test_calc_mod.py",
             target_dir=repo,
             module_prefix="calc_mod",

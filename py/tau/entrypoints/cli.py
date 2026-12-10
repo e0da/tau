@@ -324,7 +324,7 @@ def _cmd_gate(root: Path, args: argparse.Namespace) -> int:
 
     gate_dir = Path(str(args.gate_dir)) if args.gate_dir else None
     tree = str(args.tree) if args.tree else None
-    verdict = gate.run_gate_for_tree(root, tree_sha=tree, gate_dir=gate_dir, force=bool(args.force))
+    verdict = gate.run(root, tree_sha=tree, gate_dir=gate_dir, force=bool(args.force))
     print(
         f"gate {verdict.status} tree={verdict.tree_sha[:12]} "
         f"killed={verdict.killed} survived={verdict.survived}"
