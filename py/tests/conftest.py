@@ -2,13 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import pytest
 
 from tau.adapters import env
 from tau.adapters.config import MANAGED_ENV_KEYS, reload_config
+
+GIT_KEEP_PREFIXES = ("GIT_CONFIG_", "GIT_AUTHOR_", "GIT_COMMITTER_")
+
+
+def clean_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return env with GIT_* repo/hook vars stripped (keeping CONFIG/AUTHOR/COMMITTER)."""
+    source = env.snapshot() if base is None else base
+    return {
+        k: v
+        for k, v in source.items()
+        if not k.startswith("GIT_") or k.startswith(GIT_KEEP_PREFIXES)
+    }
+
+
+@pytest.fixture
+def git_env() -> dict[str, str]:
+    return clean_git_env()
 
 
 @pytest.fixture(autouse=True)
