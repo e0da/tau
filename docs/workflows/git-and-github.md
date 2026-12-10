@@ -44,7 +44,7 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/runtime rationale when applicable), Verification (Red → Green), Defenses, and Principles cited.
 - **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for human spot-check or `mise run pr:merge`.
-- Verify no secrets, unencrypted `.env` files, work IP, or private `theta`/`psi`/`ops` references appear in the diff before pushing.
+- Verify no secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets appear in the diff before pushing. tau can't know overlay names, so an overlay may supply its own deny-list (ADR-0001 rule 3; the hook is planned).
 
 ## Releases & Tags
 

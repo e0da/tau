@@ -5,7 +5,7 @@
 | ID | Kind | Status | Title | Depends On |
 | :--- | :--- | :--- | :--- | :--- |
 | `adr-0000` | `adr` | `proposed` | [The ADR Standard](adrs/0000-adr-standard.md) | `standard-formats` |
-| `adr-0001` | `adr` | `accepted` | [Repository Charter, Ecosystem Boundaries, and Distribution](adrs/0001-repo-charter-and-ecosystem.md) | — |
+| `adr-0001` | `adr` | `accepted` | [Repository Charter, Overlay Boundaries, and Distribution](adrs/0001-repo-charter-and-ecosystem.md) | — |
 | `adr-0002` | `adr` | `accepted` | [Runtime Selection, Toolchain Stack, Native Deps, and Canonical Formats](adrs/0002-runtime-and-toolchain-stack.md) | — |
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adrs/0003-architecture-and-governance-invariants.md) | — |
 | `adr-0004` | `adr` | `accepted` | [MCP Adoption Criteria and CLI-First Agent Interfaces](adrs/0004-mcp-adoption-criteria.md) | `adr-0003` |

@@ -18,7 +18,7 @@ depends_on:
 2. Create an annotated, SSH-signed semantic tag: `git tag -s <cli>/vX.Y.Z -m "<cli> vX.Y.Z"` and push it (`git push origin <cli>/vX.Y.Z`).
 3. GitHub Tag Rulesets enforce immutability on `v*` and `*/v*`.
 4. `.github/workflows/release.yml` runs `mise run check`, builds the artifact, Homebrew formula, and release notes via `mise run release:build "$TAG"`, emits **GitHub Artifact Attestations** (`actions/attest-build-provenance`), and publishes the GitHub Release.
-5. **Homebrew distribution:** Public artifacts publish formulas and composable bundles to `e0da/homebrew-tap` (pinned by tarball SHA-256); private `e0da/theta` artifacts publish to `e0da/homebrew-theta`.
+5. **Homebrew distribution:** Public artifacts publish formulas and composable bundles to `e0da/homebrew-tap` (pinned by tarball SHA-256). An overlay publishes to its own tap.
 6. **Safe rollback:** Never delete or rewrite a published tag. Roll back by cutting a forward revert release (`<pkg>/vX.Y.(Z+1)`) or pinning the previous formula revision.
 
 ## Deprecation Lifecycle
