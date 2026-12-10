@@ -10,7 +10,7 @@ from pathlib import Path
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from tau.app.mutation import run_mutation_suite
+from tau.app import mutation
 from tau.contracts.mutation import MutationOptions, MutationReport
 
 
@@ -21,7 +21,7 @@ def _run_toy(
 ) -> MutationReport:
     sys.path.insert(0, str(project_dir))
     try:
-        return run_mutation_suite(
+        return mutation.run(
             test_path=project_dir / "test_subject.py",
             target_dir=project_dir,
             module_prefix=module_prefix,

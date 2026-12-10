@@ -180,7 +180,7 @@ def _cmd_mut(root: Path, args: argparse.Namespace) -> int:
         kill_matrix_path=km_path,
         operators=args.operators,
     )
-    report = mutation.run_mutation_suite(
+    report = mutation.run(
         test_path=root / str(args.tests),
         target_dir=root / str(args.target),
         module_prefix=str(args.prefix),

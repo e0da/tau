@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.app.mutation import run_mutation_suite
+from tau.app import mutation
 from tau.contracts.mutation import CacheEntry, MutantSpec, MutationOptions, MutationReport
 from tau.domain.mutation import generate_mutant_specs, make_cache_key, schedule_tests
 
@@ -147,7 +147,7 @@ def _run_e2e(mut_ctx: dict[str, Any]) -> None:
     tmp: Path = mut_ctx["mod_dir"]
     sys.path.insert(0, str(tmp))
     try:
-        mut_ctx["report"] = run_mutation_suite(
+        mut_ctx["report"] = mutation.run(
             test_path=mut_ctx["test_path"],
             target_dir=tmp,
             module_prefix="mini_target",

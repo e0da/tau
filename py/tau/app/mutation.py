@@ -6,7 +6,7 @@ from tau.adapters.mutation_runner import execute_mutation_run, plan_diff_scope
 from tau.contracts.mutation import MutationOptions, MutationReport
 
 
-def run_mutation_suite(
+def run(
     test_path: Path,
     target_dir: Path,
     module_prefix: str = "tau.domain.",
