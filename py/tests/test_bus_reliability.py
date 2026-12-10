@@ -340,7 +340,7 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
 
     async def scenario() -> tuple[bool, bytes, bytes]:
         hb_unblock, hb_stopped = asyncio.Event(), asyncio.Event()
-        async with connect(bus.settings()) as nb1, connect(bus.settings()) as nb2:
+        async with connect(bus.connection.get()) as nb1, connect(bus.connection.get()) as nb2:
             seen = await nb1._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
             await nb1.subscribe(member, topic, ack_wait=0.25)
             await nb1.publish(
@@ -386,7 +386,7 @@ def test_b1_commit_and_rollback_cas_do_not_overwrite_reclaimed_lease(leaf: str) 
     topic = "room.cas_commit_rb"
 
     async def scenario() -> tuple[tuple[Envelope, ...], bytes, bytes]:
-        async with connect(bus.settings()) as nb:
+        async with connect(bus.connection.get()) as nb:
             seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
             await nb.subscribe(member, topic, ack_wait=0.5)
 
