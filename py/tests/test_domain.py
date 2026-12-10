@@ -17,23 +17,23 @@ from tau.domain.docs import (
 
 def test_extract_frontmatter_valid() -> None:
     text = "---\nid: adr-0001\n---\n# Title\n"
-    assert extract_frontmatter(text, "docs/adr/0001.md") == "id: adr-0001\n"
+    assert extract_frontmatter(text, "docs/adrs/0001.md") == "id: adr-0001\n"
 
 
 def test_extract_frontmatter_missing_start() -> None:
     with pytest.raises(ValueError, match="missing YAML front matter"):
-        extract_frontmatter("# No front matter\n", "docs/adr/0001.md")
+        extract_frontmatter("# No front matter\n", "docs/adrs/0001.md")
 
 
 def test_extract_frontmatter_unterminated() -> None:
     with pytest.raises(ValueError, match="unterminated YAML front matter"):
-        extract_frontmatter("---\nid: adr-0001\n# forgot closing fence\n", "docs/adr/0001.md")
+        extract_frontmatter("---\nid: adr-0001\n# forgot closing fence\n", "docs/adrs/0001.md")
 
 
 def test_validate_graph_catches_duplicates_and_dangling_refs() -> None:
     docs = [
-        GovernedDoc("a", "adr", "accepted", "A", "docs/adr/a.md"),
-        GovernedDoc("a", "adr", "accepted", "A2", "docs/adr/a2.md"),
+        GovernedDoc("a", "adr", "accepted", "A", "docs/adrs/a.md"),
+        GovernedDoc("a", "adr", "accepted", "A2", "docs/adrs/a2.md"),
         GovernedDoc(
             "b",
             "spec",
@@ -95,11 +95,11 @@ def test_validate_graph_enforces_executable_model_and_bdd_evidence() -> None:
 def test_render_index_is_deterministic_and_sorted() -> None:
     docs = [
         GovernedDoc("b", "workflow", "active", "B", "docs/workflows/b.md", depends_on=("a",)),
-        GovernedDoc("a", "adr", "accepted", "A", "docs/adr/a.md"),
+        GovernedDoc("a", "adr", "accepted", "A", "docs/adrs/a.md"),
     ]
     rendered = render_index(docs)
     assert rendered.index("`a`") < rendered.index("`b`")
-    assert "[A](adr/a.md)" in rendered
+    assert "[A](adrs/a.md)" in rendered
     assert "`a`" in rendered.splitlines()[-1]
 
 

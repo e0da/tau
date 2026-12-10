@@ -1,4 +1,4 @@
-"""Async Unix-domain-socket NDJSON control plane adapter for service-archetype apps."""
+"""Async Unix-domain-socket NDJSON control plane adapter for `service` package-kind apps."""
 
 from __future__ import annotations
 

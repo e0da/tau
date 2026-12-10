@@ -81,7 +81,7 @@ _docFields: {
 	definition: string & strings.MinRunes(1)
 }
 
-// Front matter for an Architecture Decision Record (docs/adr/NNNN-slug.md).
+// Front matter for an Architecture Decision Record (docs/adrs/NNNN-slug.md).
 // ADR-0000 defines the standard; this narrows the shared doc fields for kind "adr".
 #ADR: {
 	_docFields

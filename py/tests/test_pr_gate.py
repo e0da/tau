@@ -2,20 +2,21 @@
 
 from __future__ import annotations
 
-import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
-from tau.app.pr import merge_stack_guarded, ready_pr_guarded
+from tau.app.pr import merge, ready
 from tau.domain.pr_gate import approved_commits, evaluate_pr
+from tau.testing.fakes.git import Committed, FakeGit
 
 SHA_A = "a" * 40
 SHA_B = "b" * 40
+NO_GIT = FakeGit(())
 
 
 def run(name: str, conclusion: str, started: str = "2026-12-10T01:00:00Z") -> dict[str, object]:
@@ -161,8 +162,8 @@ def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one
     approved = FakePR(1, decision="APPROVED")
     unapproved = FakePR(2)
     gh = FakeGh({1: approved, 2: unapproved})
-    assert ready_pr_guarded(1, gh=gh) == 0 and not approved.is_draft
-    assert ready_pr_guarded(2, gh=gh) == 1 and unapproved.is_draft
+    assert ready(1, gh=gh, git=NO_GIT) == 0 and not approved.is_draft
+    assert ready(2, gh=gh, git=NO_GIT) == 1 and unapproved.is_draft
 
 
 def test_merge_pins_each_head_and_reports_a_half_merged_stack(
@@ -173,7 +174,7 @@ def test_merge_pins_each_head_and_reports_a_half_merged_stack(
     def push(_num: int) -> None:
         raced.head_sha = SHA_B
 
-    assert merge_stack_guarded(20, gh=FakeGh({20: raced}, on_before_merge=push)) == 1
+    assert merge(20, gh=FakeGh({20: raced}, on_before_merge=push), git=NO_GIT) == 1
     assert raced.merged_sha is None
 
     lower = FakePR(21, is_draft=False, decision="APPROVED")
@@ -184,7 +185,7 @@ def test_merge_pins_each_head_and_reports_a_half_merged_stack(
             upper.decision = "REVIEW_REQUIRED"
 
     gh = FakeGh({21: lower, 22: upper}, stack=[21, 22], on_after_merge=dismiss_upper)
-    assert merge_stack_guarded(22, gh=gh) == 1
+    assert merge(22, gh=gh, git=NO_GIT) == 1
     assert lower.merged_sha == SHA_A and upper.merged_sha is None
     err = capsys.readouterr().err
     assert "Merged: [21]" in err and "remaining: [22]" in err
@@ -192,11 +193,11 @@ def test_merge_pins_each_head_and_reports_a_half_merged_stack(
 
 def test_merge_fails_closed_on_stack_lookup_draft_and_red_layer() -> None:
     pr = FakePR(1, is_draft=False, decision="APPROVED")
-    assert merge_stack_guarded(1, gh=FakeGh({1: pr}, fail_stack_lookup=True)) == 1
+    assert merge(1, gh=FakeGh({1: pr}, fail_stack_lookup=True), git=NO_GIT) == 1
     draft = FakePR(2, decision="APPROVED")
-    assert merge_stack_guarded(2, gh=FakeGh({2: draft})) == 1
+    assert merge(2, gh=FakeGh({2: draft}), git=NO_GIT) == 1
     red = FakePR(3, is_draft=False, decision="APPROVED", green=False)
-    assert merge_stack_guarded(3, gh=FakeGh({3: red})) == 1
+    assert merge(3, gh=FakeGh({3: red}), git=NO_GIT) == 1
     assert pr.merged_sha is None and draft.merged_sha is None and red.merged_sha is None
 
 
@@ -229,7 +230,7 @@ class PRGateMachine(RuleBasedStateMachine):
     @rule(num=st.sampled_from([1, 2]))
     def ready(self, num: int) -> None:
         pr = self.prs[num]
-        if pr.merged_sha is None and ready_pr_guarded(num, gh=self.gh) == 0:
+        if pr.merged_sha is None and ready(num, gh=self.gh, git=NO_GIT) == 0:
             self.invalid |= pr.decision != "APPROVED" or not pr.green
 
     @rule()
@@ -237,7 +238,7 @@ class PRGateMachine(RuleBasedStateMachine):
         if any(p.merged_sha for p in self.prs.values()):
             return
         before = {n: (p.decision, p.green, p.is_draft) for n, p in self.prs.items()}
-        if merge_stack_guarded(2, gh=self.gh) == 0:
+        if merge(2, gh=self.gh, git=NO_GIT) == 0:
             self.invalid |= any(d != "APPROVED" or not g or dr for d, g, dr in before.values())
 
     @invariant()
@@ -356,19 +357,6 @@ def test_approved_commits_skip_the_author_and_reviews_without_a_commit() -> None
     assert approved_commits(pr) == [SHA_B]
 
 
-@dataclass
-class FakePatches:
-    same: bool = True
-    fail: bool = False
-    calls: list[str] = field(default_factory=list)
-
-    def same_change(self, *, base: str, head: str, reviewed: str, commits: int) -> bool:
-        self.calls.append(reviewed)
-        if self.fail:
-            raise subprocess.CalledProcessError(128, ["git", "fetch"])
-        return self.same and commits > 0 and bool(base and head)
-
-
 class OnePR:
     def __init__(self, payload: dict[str, object]) -> None:
         self.payload = payload
@@ -397,19 +385,104 @@ def restacked(base: str = "lower-layer") -> dict[str, object]:
     }
 
 
-def test_ready_keeps_a_stacked_approval_across_a_restack() -> None:
-    gh, patches = OnePR(restacked()), FakePatches()
-    assert ready_pr_guarded(1, gh=gh, patches=patches) == 0
-    assert gh.readied and patches.calls == [SHA_B]
+UPPER = {"upper.txt": "upper\n"}
 
 
-def test_ready_fails_closed_when_git_cannot_compare() -> None:
-    gh = OnePR(restacked())
-    assert ready_pr_guarded(1, gh=gh, patches=FakePatches(fail=True)) == 1
+def _restack(upper: dict[str, str], *, reviewed: dict[str, str] | None = None) -> FakeGit:
+    """A layer approved at SHA_B, then replayed onto a moved base as SHA_A, with `upper` as its
+    change there and `reviewed` its change at SHA_B."""
+    return FakeGit(
+        (
+            Committed("lower", files={"lower.txt": "lower\n"}, tags=("lower",)),
+            Committed("upper", files=UPPER if reviewed is None else reviewed, tags=(SHA_B,)),
+            Committed("amended", files={"lower.txt": "amended\n"}, on="lower", tags=("d" * 40,)),
+            Committed("upper", files=upper, tags=(SHA_A,)),
+        )
+    )
+
+
+TWO_COMMITS = FakeGit(
+    (
+        Committed("lower", files={"lower.txt": "lower\n"}, tags=("lower",)),
+        Committed("one", files={"one.txt": "1\n"}),
+        Committed("two", files={"two.txt": "2\n"}, tags=(SHA_B,)),
+        Committed("amended", files={"lower.txt": "amended\n"}, on="lower", tags=("d" * 40,)),
+        Committed("one", files={"one.txt": "1\n"}),
+        Committed("two", files={"two.txt": "2\n"}, tags=(SHA_A,)),
+    )
+)
+BASE_MOVED_ON = FakeGit(
+    (
+        Committed("lower", files={"lower.txt": "lower\n"}, tags=("lower",)),
+        Committed("upper", files=UPPER, tags=(SHA_B,)),
+        Committed("amended", files={"lower.txt": "amended\n"}, on="lower", tags=("moved",)),
+        Committed("upper", files=UPPER, tags=(SHA_A,)),
+        Committed("more lower", files={"lower2.txt": "more\n"}, on="moved", tags=("d" * 40,)),
+    )
+)
+
+
+@pytest.mark.parametrize(
+    ("git", "commits"),
+    [
+        (_restack(UPPER), [{"oid": SHA_A}]),
+        (TWO_COMMITS, [{"oid": "1" * 40}, {"oid": SHA_A}]),
+        (BASE_MOVED_ON, [{"oid": SHA_A}]),
+    ],
+    ids=["one commit", "two commits", "the base moved on"],
+)
+def test_ready_keeps_a_stacked_approval_across_a_restack(
+    git: FakeGit, commits: list[object]
+) -> None:
+    gh = OnePR({**restacked(), "commits": commits})
+    assert ready(1, gh=gh, git=git) == 0
+    assert gh.readied
+
+
+@pytest.mark.parametrize(
+    ("git", "commits"),
+    [
+        (_restack({"upper.txt": "upper, edited\n"}), [{"oid": SHA_A}]),
+        (_restack(UPPER), []),
+        (_restack({}, reviewed={}), [{"oid": SHA_A}]),
+        (FakeGit(()), [{"oid": SHA_A}]),
+    ],
+    ids=["an edit", "no commits", "an empty change", "git cannot compare"],
+)
+def test_ready_refuses_a_stacked_approval_of_another_change(
+    git: FakeGit, commits: list[object]
+) -> None:
+    gh = OnePR({**restacked(), "commits": commits})
+    assert ready(1, gh=gh, git=git) == 1
     assert not gh.readied
 
 
+class Untouched(FakeGit):
+    """A git port that fails the test when the gate consults it."""
+
+    def has_commit(self, revision: str) -> bool:
+        raise AssertionError(f"the gate consulted git about {revision}")
+
+
 def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
-    gh, patches = OnePR({**restacked("main"), "reviewDecision": "REVIEW_REQUIRED"}), FakePatches()
-    assert ready_pr_guarded(1, gh=gh, patches=patches) == 1
-    assert patches.calls == []
+    gh = OnePR({**restacked("main"), "reviewDecision": "REVIEW_REQUIRED"})
+    assert ready(1, gh=gh, git=Untouched(_restack(UPPER).history)) == 1
+
+
+def test_ready_fetches_a_reviewed_commit_origin_alone_holds() -> None:
+    lower, upper, *rest = _restack(UPPER).history
+    origin_only = replace(upper, tags=(SHA_B, "reviewed"))
+    git = FakeGit((lower, origin_only, *rest), frozenset({"reviewed"}))
+    assert not git.has_commit(SHA_B)
+    assert ready(1, gh=OnePR(restacked()), git=git) == 0
+
+
+def test_a_comparison_git_refuses_does_not_end_the_search() -> None:
+    lost = review("bot", "APPROVED", "c" * 40, "2026-12-10T01:00:00Z")
+    gh = OnePR({**restacked(), "reviews": [lost, review("bot", "APPROVED", SHA_B)]})
+    assert ready(1, gh=gh, git=_restack(UPPER)) == 0
+
+
+def test_merge_keeps_a_stacked_approval_across_a_restack() -> None:
+    assert merge(1, gh=OnePR(restacked()), git=_restack(UPPER)) == 0
+    assert merge(1, gh=OnePR(restacked()), git=_restack({"upper.txt": "edited\n"})) == 1

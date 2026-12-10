@@ -37,7 +37,7 @@ glossary:
   - term: Export surface
     definition: "What a repo offers overlays: its listed modules, the files under export/, and its testing extra. A breaking change to it must be marked '!'."
   - term: Deny-list
-    definition: "Terms an overlay forbids in the base, supplied as a config layer that the base's leak check reads. Holds only where the overlay is installed."
+    definition: "Terms an overlay forbids in the base, supplied as a config level that the base's leak check reads. Holds only where the overlay is installed."
   - term: Qualified id
     definition: "A doc id prefixed with the distribution name of the repo that owns it, <repo>:<doc-id>[#<anchor>], such as tau:tep-0001. Used only to cite a repo beneath; a bare id always means the citing repo's own doc."
   - term: Namespace
@@ -55,6 +55,10 @@ makes_stale:
 ---
 
 # TEP-0002: Overlays
+
+> Terms updated by TEP-0003 (#209): config layer → config level, `max_layer_lines` → `max_pr_lines`, private overlay → overlay.
+
+> Terms updated by TEP-0004: contract suite → conformance suite.
 
 ## Summary
 
@@ -104,8 +108,8 @@ The model comes from CUE, where all three are checkable today:
 // Registry: an overlay adds keys; changing an existing key fails.
 #Kinds: [string]: {governed: bool}
 #Kinds: adr: {governed: true}
-// A policy: a default an overlay above may replace, with a declared reason.
-#Policy: {stack_tool: *"gh-stack" | string, max_layer_lines: *300 | int}
+// A policy: an overlay above may replace it, with a declared reason, up to its bound.
+#Policy: {stack_tool: *"gh-stack" | string, max_pr_lines: *300 | int & <=400}
 ```
 
 Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum. tau's own `#DocFrontMatter: #TEP | #ADR | #OtherDoc` shows the shape: the disjunction stays closed, the shared `kind` enum becomes a registry, and an overlay gives its own kind a schema by narrowing `#OtherDoc` (`if kind == "<its-kind>" {…}`). Checked in CUE: an overlay's kind validates against its own fields, tau's kinds are unaffected, and an unregistered kind is refused.
@@ -128,7 +132,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 
 - An overlay pins **exactly one** repo beneath it, with the native command (`uv add "<repo> @ git+<url>@<tag-or-sha>#subdirectory=py"`) and a committed lockfile. The lockfile's commit is the pin; a tag is only a name for it.
 - The chain's order is the dependency order. Nothing else declares it.
-- Everything a repo exports to overlays is its **export surface**: the modules it lists as exported, the files under `<package>/export/`, and its `testing` extra (contract suites, TEP-0001 OV2). A test builds the wheel and asserts every exported path is in it.
+- Everything a repo exports to overlays is its **export surface**: the modules it lists as exported, the files under `<package>/export/`, and its `testing` extra (conformance suites, TEP-0001 OV2). A test builds the wheel and asserts every exported path is in it.
 
 ### Register
 
@@ -139,7 +143,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 ### Sync
 
 - `tau overlay sync` writes every file under the pinned package's `export/` into `.tau/` in the overlay. `.tau/` is generated and gitignored; it is rebuilt by the overlay's setup task, and `tau overlay sync --check` runs in its gate. A committed copy would get hand-edited.
-- On the **top overlay** of a machine, sync also generates the chain's user-level files: the agent harness and tau's config layers. These are never edited by hand.
+- On the **top overlay** of a machine, sync also generates the chain's user-level files: the agent harness and tau's config levels. These are never edited by hand.
 - `tau overlay check` validates the whole chain: registrations, overrides and the rendered rules.
 - Both are idempotent: a second sync writes nothing, and `--check` exits 0 after sync and 1 after any hand edit.
 
@@ -148,14 +152,14 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 | Extension point | What an overlay does | Mechanism | Kinds |
 | --- | --- | --- | --- |
 | **Actions** | Adds `<namespace>.<resource>.<verb>` actions. The CLI derives `tau <namespace> <resource> <verb>` from them (API standard), so an overlay needs no binary. A new registered verb meets tau's bar ("names a real-world transition CRUD would hide") and goes in the overlay's glossary | Register | Registry; tau's verbs and the exit-code table are guarantees |
-| **Drivers** | Implements a tau port with its own driver, and runs tau's contract suite for that port against it (TEP-0001 OV2) | Pin, register | Registry; replacing tau's driver is a policy override |
+| **Drivers** | Implements a tau port with its own driver, and runs tau's conformance suite for that port against it (TEP-0001 OV2) | Pin, register | Registry; replacing tau's driver is a policy override |
 | **Schemas** | Unifies its own `.cue` files with `.tau/*.cue`: narrows tau's shapes and adds registry entries | Pin, sync | Guarantee, registry |
-| **Lint configuration** | Extends tau's ruff configuration (`extend = ".tau/ruff.toml"`), instantiates tau's import-linter contract *types* for its own root package, and adds ast-grep rules from `.tau/` | Sync; import-linter loads contract types by dotted path, no file needed | Policy; a change either way is an override with a reason |
+| **Lint configuration** | Extends tau's ruff configuration (`extend = ".tau/ruff.toml"`), instantiates tau's import-linter contract *types* for its own root package, and adds ast-grep rules from `.tau/` | Sync; import-linter loads contract types by dotted path, no file needed | Guarantee; a relaxation is an override with a reason |
 | **Gate stages** | Its tasks and hooks call `tau gate` stages rather than copying them, and add stages of its own. CI, where an overlay has it, runs the same gate | Pin | Registry (stages); budgets are policies |
 | **Docs and rules** | Adds its own governed docs; overrides a tau rule by its id with `overrides:` and a reason; resolves `depends_on` across the chain against the synced docs index | Sync, check | Policy or guarantee per rule; registry (its own docs) |
 | **Agent harness** | Contributes skills, agents, rules, hooks and settings from its `harness/` directory | Sync (top overlay) | Registry by name; a same name needs a declared override |
 | **Topics** | Claims a namespace for topics and CloudEvent types, with a payload schema per topic | Register | Registry; reserved topics (`member.*`, `label.*`, `state.*`) and `tau.*` types are guarantees |
-| **Config and flags** | Adds config keys and flags, sets tau's policies, and contributes config layers | Register, sync | Policy or guarantee (values), registry (keys, flags) |
+| **Config and flags** | Adds config keys and flags, sets tau's policies, and contributes config levels | Register, sync | Policy or guarantee (values), registry (keys, flags) |
 
 ### Doc ids across a chain
 
@@ -182,12 +186,12 @@ Sync renders `.tau/AGENTS.md` from tau's `AGENTS.md`, with each overridden rule 
 
 ### Deny-lists
 
-tau's leak check must refuse terms tau can't know (ADR-0001 rule 3). Each overlay contributes its terms to a `leaks.deny` config key through sync, and tau's pre-commit check reads it from its config layers. tau's public CI can't see a private list, so **this guarantee is local**: it holds on every machine where the overlay is installed, and nowhere else.
+tau's leak check must refuse terms tau can't know (ADR-0001 rule 3). Each overlay contributes its terms to a `leaks.deny` config key through sync, and tau's pre-commit check reads it from its config levels. tau's public CI can't see a private list, so **this guarantee is local**: it holds on every machine where the overlay is installed, and nowhere else.
 
 ## Breaking changes
 
-- An overlay sees nothing until it bumps its pin. A bump is: change the pin, `tau overlay sync`, `tau overlay check`, the type check, and the contract suites whose contract changed (TEP-0001 OV4).
-- What fails, at the cheapest rung: the type checker (a driver no longer satisfies a port's `Protocol`); `tau overlay check` (an override names a removed id, a registration no longer validates); a contract suite (behavior changed).
+- An overlay sees nothing until it bumps its pin. A bump is: change the pin, `tau overlay sync`, `tau overlay check`, the type check, and the conformance suites whose contract changed (TEP-0001 OV4).
+- What fails, at the cheapest rung: the type checker (a driver no longer satisfies a port's `Protocol`); `tau overlay check` (an override names a removed id, a registration no longer validates); a conformance suite (behavior changed).
 - tau can't see an overlay's call sites, so the deprecation workflow's caller audit can't cross the boundary. Instead, a diff of tau's **export surface** that the commit doesn't mark breaking (`!`) fails tau's commit check.
 - No compatibility shims (REQ-6). The bump and its fixes land together in the overlay.
 - A break on a bump that tau didn't mark breaking is a miss filed against tau, naming no overlay (TEP-0001 OV5).
@@ -250,7 +254,7 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 - **Value.** It removes observed failures: a pinned package that can carry only code, so an overlay would copy every rule, schema and config, and the copies would drift (the installed wheel holds only `py/tau/`, Motivation 2); harness files of the same name replacing each other with no report (Motivation 3); and an override that left agents reading two answers to one question, a review Blocker on ADR-0001's own amendment (Motivation 4).
 - **No added steps.** tau's routine work gains none: the export-surface diff runs inside the existing commit check. An overlay's routine work gains none: sync runs in its setup task, `--check` runs inside its gate, and `tau overlay check` runs in the gate and at a pin bump, which is already a deliberate step. Copying tau's files by hand at every bump, and reconciling the copies, goes away.
 - **Removable.** Each check names what to delete if it never catches anything, judged from TEP-0001's run records:
-  - `tau overlay check`: if a year of gate runs and pin bumps across every overlay shows it never refused a contribution that the type checker, `cue vet` or a contract suite didn't also refuse, delete it and keep those.
+  - `tau overlay check`: if a year of gate runs and pin bumps across every overlay shows it never refused a contribution that the type checker, `cue vet` or a conformance suite didn't also refuse, delete it and keep those.
   - The export-surface diff: if a year passes in which it never fails a commit and no miss is filed against tau for a break on a bump (TEP-0001 OV5), delete it. Misses filed under OV5 then remain the only signal.
   - `tau overlay sync --check`: if a year shows no drift, drop it from the gate. Sync itself stays: it is how the exported files reach an overlay.
   - The deny-list config key: if no overlay sets `leaks.deny` within a year of this TEP's acceptance, delete the key and its read in the leak check.
@@ -259,7 +263,7 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
 
-- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. If PR #135 has merged, **Overlay** replaces its **Overlay** row; if not, it replaces the **Private overlay** row on `main`.
+- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery.
 - `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a guarantee-or-policy marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery policy.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
@@ -274,7 +278,7 @@ What changes in each governed doc:
 - `workflow-pr-review`: line 28 calls a stacked PR a "layer".
 - `workflow-releases-and-deprecation`: the Deprecation Lifecycle gains the export-surface diff.
 - `standard-api-and-entrypoints`: actions may come from overlays.
-- `standard-testing-and-ci`: contract suites ship in the `testing` extra (with TEP-0001).
+- `standard-testing-and-ci`: conformance suites ship in the `testing` extra (with TEP-0001).
 - `model-0001-software-channels`: line 16 names `tau-core`.
 
 ## Decisions

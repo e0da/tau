@@ -12,6 +12,8 @@ depends_on:
 
 # AI-Driven PR Review Standard
 
+> Terms updated by TEP-0003 (#209): human owner → maintainer.
+
 Deterministic gates catch mechanical errors; AI review catches intent drift, boundary erosion, and logic bugs.
 
 ## Core Rules
@@ -25,5 +27,5 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
 5. **High-Precision Findings Only:**
    - Every finding cites `path:line`, names the concrete failure mode or violated invariant, and is ranked strictly as **Blocker** (must fix before merge) or **Note** (filed as a `nit` issue, rule 3).
    - Drop style nitpicks and speculative refactors—low-precision noise degrades trust.
-6. **Human-on-the-Loop Escalation:** Escalate architectural trade-offs, irreversible changes, and unresolved blockers to the human owner.
+6. **Human-on-the-Loop Escalation:** Escalate architectural trade-offs, irreversible changes, and unresolved blockers to the maintainer.
 7. **Corrective Actions for Misses:** When a review catches a recurring mechanical bug class, convert it into a lint, boundary, or `ast-grep` rule in a follow-up layer.

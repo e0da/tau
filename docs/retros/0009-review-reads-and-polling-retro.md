@@ -11,7 +11,7 @@ depends_on:
 
 # Retro 0009: Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync
 
-> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
 
 The cross-runtime lessons from a session that took a two-PR stack through review and a merge queue in a private repo. The repo-specific misses and their gates live in that repo's own retro; these rows hold only what applies to any agent working on any PR.
 
@@ -21,7 +21,7 @@ The cross-runtime lessons from a session that took a two-PR stack through review
 - Mutation-checking a reviewer's "this branch is untested" note: removing the branch turned both new tests red.
 - Stopping before a script whose first step would overwrite unpushed local work, and saying why, instead of running it and recovering afterwards.
 
-## Misses Converted into Durable Gates (Hill-Climbed)
+## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate / Follow-Up |
 | :--- | :--- | :--- |

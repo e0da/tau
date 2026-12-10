@@ -16,9 +16,9 @@ depends_on:
 
 # Retro 0005: Flat `py/tau/`, Executable Model+BDD Chain & `release:build`
 
-> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+> Terms updated by TEP-0003 (#209): hill-climb → corrective action, private overlay → overlay, kept private, `tau ci stats` → `tau ci telemetry list`.
 
-## Misses Converted into Durable Gates (Hill-Climbed)
+## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate Landed |
 | :--- | :--- | :--- |
@@ -31,20 +31,20 @@ depends_on:
 | Read truncated `transcript.jsonl` instead of `transcript_full.jsonl` when auditing prior session requirements | `repo` | Extracted and audited 100% of all 5 past `tau` transcripts (`tau-bootstrap`, `tau-chatgpt-export-v1`, `homebrew-tap`, `markdownlint-md025`, `aihero-pstack`); persisted the complete prioritized recovery queue below |
 | Layered fixups into top-of-stack PR #47 instead of amending unmerged downstack layers (#43–#44) in place | `repo` | Added **Fix downstack, never paper over** rule to `docs/workflows/git-and-github.md` (`#43`) and rebuilt Stack #46 cleanly so every layer is correct on its first commit with zero top-of-stack fixup churn |
 
-## Prioritized Hill-Climb Queue for Subsequent Sessions
+## Prioritized Corrective-Action Queue for Subsequent Sessions
 
 ### Tier 1 — Missing Executable Gates & Core `tau-bootstrap` Requirements
 1. **`feat/mutation-testing`:** Install `mutmut` (`uv --directory py add --dev mutmut`), add `mise run mutate` (diff-scoped on PRs, full sweep nightly on `tau.domain`) with Red→Green weak-assertion proof.
 2. **`feat/ast-grep-gates`:** Install `ast-grep` (`mise use ast-grep`); add cross-language rules banning bare `except` in `domain/`, silent `pass`, nested feature flags, raw `os.environ` outside `tau/adapters/env.py`, URL substring checks (`"..." in url` / `.includes(...)`), and wire `mise run deprecations:audit`.
 3. **`feat/tiered-rollups-and-prerelease`:** Wire `since_minor` / `since_major` rollup tag lookups in `git_release.py` / `release_build.py` / `cli.py`, and support pre-release SemVer (`-pre.N`, `-alpha.N`, `-beta.N`) with Z3 proofs in `model-0002-release-pipeline`.
-4. **`feat/ci-model-and-dag`:** Add `docs/models/0004-ci-dag.md` + Z3 cache-soundness proof, affected-only PR CI routing, `cache_hit` / `affected_packages` telemetry fields, `.tau-cache/` caching in `tau ci stats` (<1s), and declarative `schemas/registry.cue` (Rule of 3 already hit in `mise.toml`).
+4. **`feat/ci-model-and-dag`:** Add `docs/models/0004-ci-dag.md` + Z3 cache-soundness proof, affected-only PR CI routing, `cache_hit` / `affected_packages` telemetry fields, `.tau-cache/` caching in `tau ci telemetry list` (<1s), and declarative `schemas/registry.cue` (Rule of 3 already hit in `mise.toml`).
 5. **`feat/conformance-and-audits`:** Add `docs/standards/runtime-matrix.md`, `schemas/conformance/` golden fixtures, `tau flags audit` (`owner` + `review_after` / `permanent: true` on `schemas/channels.cue`), plus `griffe` API diffing, `syrupy`, `jscpd`, and `pip-audit` / `osv-scanner` on merge-to-main.
 
 ### Tier 2 — `chatgpt-export`, Hygiene, Homebrew Tap & Ecosystem
 6. **`fix/chatgpt-export-parity`:** Restore contract-local `manifest.json` CUE schema, adopt `ConfigStore` + `scope(...)`, fix review notes (zero-match `--search` → exit `1`, remove dead `system` branch in `_is_visible_message`, align `ConversationNode` → `MessageNode`), verify live against Chrome CDP, then update `~/.agents/skills/chatgpt-export/SKILL.md`.
 7. **`chore/tau-hygiene`:** Add `slots=True` to remaining frozen dataclasses (`release.py`, `ci_stats.py`), filter PEP 508 `marker` fields in `tau.domain.homebrew`, extract shared `gh_cli.py` helper + unit tests for `git_release.py` / `cli.py`, and inspect the missed comment on merged PR #25.
 8. **`feat/homebrew-tap-rollout`:** Incremental `e0da/homebrew-tap` rollout (minimal `README.md` → manual `brew install e0da/tap/chatgpt-export` verification → automated formula & composable meta-bundle publishing from `release.yml`).
-9. **`feat/theta-and-actions`:** Tag `tau/v0.1.0`, bootstrap `e0da/theta` thin private overlay (`e0da/homebrew-theta`, SOPS+age, OSS `semgrep`), and move shared GitHub workflows to `e0da/actions`.
+9. **`feat/theta-and-actions`:** Tag `tau/v0.1.0`, bootstrap `e0da/theta` thin overlay, kept private (`e0da/homebrew-theta`, SOPS+age, OSS `semgrep`), and move shared GitHub workflows to `e0da/actions`.
 
 ### Explicitly Rejected / Deferred (Do Not Build Speculatively)
 - **Rejected:** `e0da/agency`, `mattpocock/skills`, and `poteto/pstack`.

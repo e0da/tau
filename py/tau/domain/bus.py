@@ -1,33 +1,36 @@
-"""Pure bus rules: members, direct topics, the envelope, take-once and hop limits (model-0007)."""
+"""Pure bus rules: members, direct topics, the envelope, at-most-once processing, hop limits."""
 
 from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
-from datetime import datetime
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
 from typeid import TypeID
 from typeid.codecs import base32
 from typeid.errors import TypeIDException
 
-ENVELOPE_VERSION = 1
+from tau.contracts.bus import Envelope
+
 MAX_HOPS = 4
 
 MEMBER_PREFIX = "member"
-MESSAGE_PREFIX = "msg"
+MESSAGE_PREFIX = "message"
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# typeid annotates from_string with a bare TypeID; the prefix it parses is a str.
+_parse_type_id = cast("Callable[[str], TypeID[str]]", TypeID.from_string)
 
 
 def parse_member(member: str) -> str:
     """A member id is a `member_` TypeID (a UUID with its type prefix, glossary: Id)."""
     try:
-        prefix, _, suffix = member.rpartition("_")
-        typeid = TypeID(prefix=prefix, suffix=suffix)
+        typeid = _parse_type_id(member)
     except TypeIDException as err:
         raise ValueError(f"not a member id (member_<base32>): {member!r}") from err
-    if typeid.prefix != MEMBER_PREFIX or str(typeid) != member:  # "member_" would mint a suffix
+    if typeid.prefix != MEMBER_PREFIX or str(typeid) != member:
         raise ValueError(f"not a member id (member_<base32>): {member!r}")
     return member
 
@@ -38,8 +41,13 @@ def member_id(uuid: UUID) -> str:
 
 
 def new_message_id() -> str:
-    """A fresh `msg_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
+    """A fresh `message_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
     return str(TypeID(prefix=MESSAGE_PREFIX))
+
+
+def new_envelope(topic: str, publisher: str, body: str, *, hops: int = 0) -> Envelope:
+    """A message to publish now: a fresh id and the current time."""
+    return Envelope(new_message_id(), topic, publisher, datetime.now(tz=UTC), hops, body)
 
 
 def direct_topic(target: str) -> str:
@@ -61,45 +69,6 @@ def _is_uuid(text: str) -> bool:
     return True
 
 
-@dataclass(frozen=True, slots=True)
-class Envelope:
-    """One message as it travels: id, topic, publisher member, time, hops, body."""
-
-    id: str
-    topic: str
-    publisher: str
-    sent_at: datetime
-    hops: int
-    body: str
-
-    def encode(self) -> bytes:
-        return json.dumps(
-            {
-                "v": ENVELOPE_VERSION,
-                "id": self.id,
-                "topic": self.topic,
-                "publisher": self.publisher,
-                "sent_at": self.sent_at.isoformat(),
-                "hops": self.hops,
-                "body": self.body,
-            }
-        ).encode()
-
-    @classmethod
-    def decode(cls, raw: bytes) -> Envelope:
-        data = json.loads(raw)
-        if data.get("v") != ENVELOPE_VERSION:
-            raise ValueError(f"unsupported envelope version: {data.get('v')!r}")
-        return cls(
-            id=str(data["id"]),
-            topic=str(data["topic"]),
-            publisher=str(data["publisher"]),
-            sent_at=datetime.fromisoformat(str(data["sent_at"])),
-            hops=int(data["hops"]),
-            body=str(data["body"]),
-        )
-
-
 def take_once(seen: frozenset[str], message_id: str) -> tuple[bool, frozenset[str]]:
     """Take a message unless its id was taken before (model-0007 invariant 1)."""
     if message_id in seen:
@@ -118,7 +87,7 @@ def state_changed(current: bytes | None, new: bytes) -> bool:
 
 
 def subject_matches(pattern: str, subject: str) -> bool:
-    """NATS subject matching: `*` matches one token, a trailing `>` one or more."""
+    """Topic pattern matching: `*` matches one token, a trailing `>` one or more."""
     pat, sub = pattern.split("."), subject.split(".")
     for i, part in enumerate(pat):
         if part == ">":
@@ -147,3 +116,9 @@ def merge_patch(target: Json, patch: Json) -> Json:
 def canonical_json(value: Json) -> str:
     """The one stored form of a value: sorted keys, no spaces, so equal values compare equal."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def validate_retention(*, max_bytes: int, max_msgs: int) -> None:
+    """Enforce positive byte/msg stream bounds (streams never age out; no silent loss)."""
+    if max_bytes <= 0 or max_msgs <= 0:
+        raise ValueError("bus.max_bytes and bus.max_msgs must be > 0")

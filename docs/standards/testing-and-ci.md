@@ -10,6 +10,8 @@ depends_on:
 
 # Testing, Static Analysis & CI Standard
 
+> Terms updated by TEP-0003 (#209): capability matrix → support matrix.
+
 ## Causal Testing, BDD & Seam Selection
 
 - **Model-first & Executable BDD:** Every `kind: model` doc in `docs/models/` must declare an executable `test_*_model.py` proof in `evidence` (verified by `mise run model:check`). Every Z3 model test must pair its `UNSAT` invariant proof with a seeded-bug `SAT` counterexample so proofs cannot degrade into vacuous `P ∧ ¬P` tautologies. Every `kind: spec` doc in `docs/specs/` must link to a `model-*` doc in `depends_on` and declare an executable `.feature` Gherkin file in `evidence` executed by `pytest-bdd` in `mise run test` (prose-only BDD is forbidden).
@@ -17,7 +19,7 @@ depends_on:
 - **Green → Red → Green** is mandatory when pinning legacy/untested code.
 - **Test at deep module seams:**
   - `domain/`: behavioral, property-based (`hypothesis`/`proptest`/`stream_data`), and differential tests (fast/GPU impl vs. pure reference oracle). No internal mocking.
-  - `adapters/`: shared contract tests run against both real IO and in-memory fakes where practical.
+  - `adapters/`: shared conformance suites run against both real IO and in-memory fakes where practical.
   - `entrypoints/`: thin end-to-end smoke and snapshot tests.
 - **Mutation testing:** Scoped to `domain/` only—diff-scoped on PRs, full sweeps nightly. Target ≥90% `domain/` branch coverage; mark equivalent mutants explicitly rather than chasing dogmatic 100%.
 
@@ -41,7 +43,7 @@ Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) b
 
 ## Cross-Runtime Parity Loop
 
-1. **Capability Matrix:** Track repo-wide invariants across `py`, `ex`, `rs`, `js`, `sh` (`enforced` | `deferred` | `n/a`).
+1. **Support Matrix:** Track repo-wide invariants across `py`, `ex`, `rs`, `js` (`enforced` | `deferred` | `n/a`).
 2. **Conformance Fixtures (`schemas/conformance/`):** Language-agnostic golden fixtures shared across all runtime implementations.
 3. **Scope-Tagged Corrective Actions for Misses:** Tag every miss `package` | `runtime` | `cross-runtime`; promote cross-runtime rules to `ast-grep`.
 4. **JIT Runtime Activation:** Wire deferred repo-wide invariants the moment the first package in a new runtime is created.

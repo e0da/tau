@@ -2,7 +2,7 @@
 id: principle-engineering
 kind: principle
 status: active
-title: Engineering Principles and Computational Impedance Matching
+title: Engineering Principles and Risk-Proportionate Effort
 applies_to: repo
 depends_on:
   - adr-0001
@@ -10,6 +10,8 @@ depends_on:
 ---
 
 # Engineering Principles
+
+> Terms updated by TEP-0003 (#209): computational impedance matching → risk-proportionate effort.
 
 Every non-trivial decision in `tau` cites which principles shaped it and what choice changed.
 
@@ -33,7 +35,7 @@ Every non-trivial decision in `tau` cites which principles shaped it and what ch
 - **Test Behavior, Not Implementation:** Assert observable contracts at deep module seams, not private helper wiring.
 - **Explain the Number:** Ground every metric or benchmark in how it was measured.
 
-## Computational Impedance Matching (Agentic Execution)
+## Risk-Proportionate Effort (Agentic Execution)
 
 Treat **reasoning effort**, **execution scope**, and **verification depth** as independent controls:
 

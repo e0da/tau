@@ -3,7 +3,7 @@
 <!-- What changed and why in 1–3 plain sentences. Link driving ADR, spec, model, or issue. -->
 
 <!-- Optional (stacked PRs layer 2+): one sentence on what the layer below established and where to focus review. -->
-<!-- Optional (new package, library, or substrate deviation): rationale and alternatives considered. -->
+<!-- Optional (new package, library, or runtime deviation): rationale and alternatives considered. -->
 
 ## Verification
 

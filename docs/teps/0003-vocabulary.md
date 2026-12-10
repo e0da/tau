@@ -215,7 +215,7 @@ A namespace is the parent resource (AIP-122), one level deep: a child resource h
 
 **C8. No abbreviations in derived names.** Write `message`, not `msg`, and `revision`, not `rev`. Initialisms that are standards in their own right are allowed, and the registry lists them: ADR, TEP, CAS, CI, JSONL, KV, PR, URL.
 
-**C9. The standard's word, unless it clashes with a primitive.** When it does, the primitive wins, and the standard's word stays inside the adapter that speaks it, as NATS's *subject* and *stream* stay in `adapters/bus_nats.py`.
+**C9. The standard's word, unless it clashes with a primitive.** When it does, the primitive wins, and the standard's word stays inside the adapter that speaks it, as NATS's *subject* and *stream* stay in `adapters/bus/nats.py`.
 
 **C10. A kind is a field value, not a head noun.** Kinds of one record go in its `kind` field: a miss record's kind is `unsafe_selection`, `contract_gap` or `flaky_test`. The record's name ends in its primitive; its kinds needn't.
 
@@ -250,6 +250,7 @@ Every other rename this TEP makes:
 | private overlay | overlay | TEP-0002 |
 | TypeID `msg`, `rev`, `hook`, `run` | `message`, `revision`, `hook_decision`, `trigger_run` | C4, C8: the prefix is the full noun of what it names |
 | `docs/adr/` | `docs/adrs/` | C4: every other collection directory is plural |
+| `chatgpt.auth` | `chatgpt.session` | C8: `auth` abbreviates two words; the resource is the authenticated browser session |
 
 And the 17 functions the verb check catches on `main`, renamed by derivation. The PR gate redesign beneath this TEP deletes one of them:
 
@@ -290,7 +291,7 @@ _entry: {
 #Term: {
 	_entry
 	head:  string // its primitive, or "domain" for a domain noun
-	group: string // its GLOSSARY.md section
+	group: string // its GLOSSARY.md section, a registered group
 }
 #Verb: {kind: "standard" | "registered", semantics: string}
 #Resource: {
@@ -300,12 +301,16 @@ _entry: {
 
 #Vocabulary: {
 	primitives: [#Word]: #Primitive
-	terms: [string]: #Term & {head: "domain" | or([for p, _ in primitives {p}])}
+	groups: [string]: {intro?: string & !=""} // GLOSSARY.md's sections, in order
+	terms: [string]: #Term & {
+		head:  "domain" | or([for p, _ in primitives {p}])
+		group: or([for g, _ in groups {g}])
+	}
 	verbs: [#Identifier]: #Verb
 	resources: [#Identifier]: #Resource
 	events: [#Identifier]: {semantics: string}
 	initialisms: [string]: {expands: string}
-	id_prefixes: [#Identifier]: {names: or([for r, _ in resources {r}])}
+	id_prefixes: [#Identifier]~(P, _): {names: P & or([for r, _ in resources {r}])} // C4: the noun
 
 	for n, r in resources {
 		if n =~ "(s|x|z|ch|sh|y)$" {resources: (n): plural!: string}
@@ -323,10 +328,12 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 - a namespace that isn't a registered resource;
 - a child of a child;
 - a noun ending in s, x, z, ch, sh or y with no registered plural (`bus` must register `buses`);
-- an event word that is also a resource noun.
+- an event word that is also a resource noun;
+- a term in a group that isn't registered;
+- two resources that derive one collection (a registered plural equal to another noun's collection).
 
 - `plural` is the inflection table: the derivation reads it, so an irregular plural is registered once.
-- `replaces` is provenance. The rename is recorded on the term that won, and the glossary lint forbids the old word everywhere outside a quotation.
+- `replaces` is provenance. The rename is recorded on the term that won, and the glossary lint forbids the old word everywhere outside a quotation, the registry, GLOSSARY.md and this TEP, which list it.
 - GLOSSARY.md is rendered from the registry by `tau docs glossary render`. `tau docs check` fails when the committed file differs. A TEP's `glossary` front matter holds terms it *proposes*; accepting the TEP moves them into the registry.
 
 ## Checks
@@ -334,11 +341,11 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 | Check | What fails it | Reads |
 | :--- | :--- | :--- |
 | **Verb check** (PR #143) | A public `app/` function named by a word that isn't a registered verb | `verbs` |
-| **Derivation check** | An action whose module, CLI path, TypeID prefix, CUE definition or CloudEvent type differs from C4's derivation of its resource noun; an action whose resource isn't registered | `resources`, `verbs`, `events` |
+| **Derivation check** | An `app/` module, CLI command, TypeID prefix or CloudEvent type literal that differs from C4's derivation of its resource noun; a command with no action; an action whose resource isn't registered. A resource's CUE definition joins the check when TEP-0004's port schemas (`schemas/<port>.cue`) give a resource one: none has one yet | `resources`, `verbs`, `events`, `id_prefixes` |
 | **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix | `id_prefixes` |
-| **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote; a bare primitive from C7's list in a heading or field name; GLOSSARY.md out of date | the whole registry |
+| **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote and the three files that list every forbidden word: `schemas/vocabulary.cue`, GLOSSARY.md and this TEP; GLOSSARY.md out of date | the whole registry |
 
-The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. When a quoted word is confusing, annotate it next to the quote rather than edit it.
+The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. C7 stays a review rule, not a lint: no check can tell *run* the noun from *runs* the verb in a heading, and a field may drop its unit when its record supplies it. When a quoted word is confusing, annotate it next to the quote rather than edit it.
 
 ## Provenance of renamed docs
 
@@ -350,7 +357,7 @@ The rename layer updates every governed doc to the current terms, retrospectives
 
 | Id | Invariant | Seeded bug the test must catch |
 | :--- | :--- | :--- |
-| **VI1** | Injective: distinct `(resource, verb)` pairs derive distinct modules, actions and CLI paths; distinct `(resource, event)` pairs derive distinct CloudEvent types; distinct resources derive distinct TypeID prefixes, CUE definitions, topics and collections | Namespace and resource joined with `_`, so `a_b.c` and `a.b_c` collide |
+| **VI1** | Injective: distinct `(resource, verb)` pairs derive distinct actions and CLI paths; distinct `(resource, event)` pairs derive distinct CloudEvent types; distinct resources derive distinct modules, TypeID prefixes, CUE definitions, topics and collections | Namespace and resource joined with `_`, so `a_b.c` and `a.b_c` collide |
 | **VI2** | Total over the registry: every registered resource, verb and event word derives every form | `derive` ignores a registered plural and appends `s` |
 | **VI3** | Reversible: an action parses back to its `(resource, verb)`, and a CloudEvent type to its `(resource, event)` | A two-word resource split at the wrong underscore |
 
@@ -360,7 +367,7 @@ On the TEP stack, above the PR gate redesign:
 
 1. This TEP.
 2. `schemas/vocabulary.cue` with tau's primitives, terms, verbs, initialisms and id prefixes; `domain/vocabulary.py` with `derive` and its property tests; the verb check reads the registry instead of GLOSSARY.md's table; GLOSSARY.md is rendered.
-3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes with a one-time rewrite of stored ids (a prefix change is lossless, because the suffix is the UUID), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
+3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes (a stored id keeps its prefix: a log is never edited, nothing reads an id's prefix, and the suffix alone makes it unique), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
 4. The derivation check, the TypeID prefix check and the glossary lint, each red on the layer beneath step 3 and green on step 3.
 
 ## Minimalism test

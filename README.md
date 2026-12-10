@@ -3,7 +3,7 @@
 Personal public monorepo for CLIs, TUIs, utilities, services, games, 2D/3D, and ML software.
 
 - **Public software:** `e0da/tau` → distributed via `e0da/homebrew-tap`
-- **Private overlay:** `e0da/theta` → distributed via `e0da/homebrew-theta`
+- **Overlay (private):** `e0da/theta` → distributed via `e0da/homebrew-theta`
 - **Personal config & data:** `e0da/psi`
 - **Reusable GitHub Actions:** `e0da/actions`
 
@@ -20,4 +20,4 @@ mise run check
 
 - [AGENTS.md](AGENTS.md) — Repo invariants, commands, and progressive-disclosure entrypoints
 - [GLOSSARY.md](GLOSSARY.md) — Canonical vocabulary across all workspaces
-- [docs/adr/](docs/adr/) — Architecture Decision Records
+- [docs/adrs/](docs/adrs/) — Architecture Decision Records

@@ -11,6 +11,8 @@ depends_on:
 
 # Standard: Resource-Oriented APIs & Declarative Entrypoints
 
+> Terms updated by TEP-0003 (#209): `ci.run` and `ci.stats` → `ci.telemetry`, `chatgpt.auth` → `chatgpt.session`, `app/<resource>.py` → `app/<resource>/__init__.py`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
+
 Every `tool` and `service` in `tau` exposes a **library-first, transport-agnostic API** in `app/` and wires inbound surfaces (CLI, TUI, HTTP, MCP, control socket) as thin, declarative files in `entrypoints/`.
 
 ## 1. Layer Flow & Mechanical Boundary
@@ -25,7 +27,7 @@ entrypoints/  ──►  app/  ──►  adapters/  ──►  domain/  ──�
 
 ## 2. Resource-Oriented Naming (`<resource>.<verb>` & `<namespace>.<resource>.<verb>`)
 
-Organize `app/` by resource first, then use the canonical verbs from [GLOSSARY.md](../../GLOSSARY.md#standard-api-verb-vocabulary-appresourceverb) (standard: `get`, `list`, `search`, `create`, `update`, `delete`, `check`, `watch`, `run`, `export`; registered: `plan`, `render`, `sync`, `build`, `login`, `ready`, `merge`, `join`, `leave`, `publish`, `send`, `drain`):
+Organize `app/` by resource first, then use a verb from the registry, `schemas/vocabulary.cue` (rendered in [GLOSSARY.md](../../GLOSSARY.md#verbs)):
 
 - **Prefer:** `chatgpt.conversation.list(...)`, `chatgpt.conversation.export(...)`, `release.plan(...)`
 - **Avoid:** flat `list_conversations(...)`, `search_conversations(...)`, `export_conversation(...)`
@@ -34,8 +36,8 @@ Because verb semantics are uniform across namespaces, `contracts/` protocols (`L
 
 ### Namespace Grouping & Nesting Rules
 
-- **Flat by default (`app/<resource>.py` → `<resource>.<verb>`):** Use top-level resource modules for repo/platform-wide, unambiguous nouns (`docs.check`, `ci.stats`, `pr.merge`, `release.plan`).
-- **Nest one level (`app/<namespace>/<resource>.py` → `<namespace>.<resource>.<verb>`):** Nest under a namespace folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`auth`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/auth.py` and `app/chatgpt/conversation.py`).
+- **Top-level by default (`app/<resource>/__init__.py` → `<resource>.<verb>`):** Use top-level resource packages for repo/platform-wide, unambiguous nouns (`docs.check`, `repo.get`, `pr.merge`, `release.plan`).
+- **Nest one level (`app/<namespace>/<resource>.py` → `<namespace>.<resource>.<verb>`):** Nest under a namespace folder when a tool owns 2+ coupled resources sharing a session/config **or** uses generic nouns (`session`, `conversation`, `account`, `sync`) that would collide across tools (e.g., `app/chatgpt/session.py` and `app/chatgpt/conversation.py`).
 - **Max depth = 2:** Never nest deeper than `<namespace>/<resource>` (no `app/integrations/providers/openai/v1/...`). Split by sibling resources instead of deeper hierarchies (*Minimize Reader Load*).
 
 ## 3. The Four Allowed Responsibilities of an Entrypoint
@@ -88,29 +90,50 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 ## 6. The tau API Model
 
-Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically by `cyclopts`, from each action's typed signature and docstring (`tau <namespace> <resource> <verb>`), so no hand-written argument parsing or dispatch table exists, with shortcuts only for the hottest agent paths (`tau bus send|drain|watch`). Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
+Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically (`tau <namespace> <resource> <verb>`, TEP-0003 C4), with no alias for any other form. Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
 
 | Namespace.resource | Verbs |
 | :--- | :--- |
-| `docs` | `check`; `docs.index` `render` |
-| `ci.run` | `list` (stats), `create` (emit telemetry), `export` (telemetry log, JSONL) |
+| `repo` | `get` |
+| `repo.git_hook` | `run` |
+| `docs` | `check`; `docs.index` `render`; `docs.glossary` `render` |
+| `ci.telemetry` | `list`, `create`, `export` (telemetry log, JSONL) |
 | `pr` | `check` (gates, read-only), `ready`, `merge` |
 | `release` | `plan`, `build`; `release.formula` `render` |
 | `config` | `get`, `list`, `check` |
 | `channel` | `get`, `list`, `update` |
-| `chatgpt.auth` | `login`, `check` |
+| `chatgpt.session` | `login`, `check` |
 | `chatgpt.conversation` | `list`, `search`, `export` (`format=json\|bundle`) |
+| `chatgpt.bundle` | `create` |
 | `bus.member` | `join`, `leave`, `get`, `list` |
 | `bus.label` | `get` |
 | `bus.subscription` | `create`, `delete`, `list` |
 | `bus.message` | `publish`, `send`, `export` (message log, JSONL) |
 | `bus.inbox` | `drain`, `watch` |
 | `bus.state` | `get`, `update` (Merge Patch + CAS), `list`, `export` (history, JSONL) |
-| `bus.trigger` | `create`, `delete`, `list` |
-| `bus.run` | `run` (one trigger run), `list`, `export` (run log, JSONL) |
-| `hook` | `run` (harness JSON in → decision out), `export` (decision log, JSONL) |
+| `bus.trigger` | `create`, `delete`, `list`, `run` (one trigger run) |
+| `bus.trigger_run` | `list`, `export` (trigger run log, JSONL) |
+| `mail` | `get` (the mailbox) |
+| `mail.hook` | `run` (harness JSON in → decision out) |
+| `mail.hook_decision` | `export` (hook decision log, JSONL) |
 
 Identity is an argument: each `bus.*` action takes the acting member, resolved once per process from the terminal (a pane) or derived from the host (the trigger runner).
+
+### Error Kinds and Exit Codes
+
+| Exit | Error kind (`contracts/`) | Examples |
+| :---: | :--- | :--- |
+| `0` | — | Success; `watch` found something waiting. |
+| `1` | `Failure` | Unexpected or backing-service error (NATS down, `gh` failed). |
+| `2` | `InvalidInput` | Bad arguments, topic, label, config value, patch. |
+| `3` | `NotYet` | `watch` timed out with nothing waiting. |
+| `4` | `Conflict` | Label taken, gate refused (no current approval), stale write after retries, hop limit reached. |
+| `5` | `NotFound` | No such key, doc, conversation, or address holder. |
+| `6` | `AuthRequired` | Missing or expired credentials (ChatGPT, NATS, GitHub). |
+
+### Output
+
+Every command that returns data prints human text by default and JSON with `--json`; streams and exported logs are JSONL. Data goes to stdout; prompts, progress and errors go to stderr.
 
 ## 7. Polyglot Mapping
 

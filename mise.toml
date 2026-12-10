@@ -24,6 +24,8 @@ outputs = [
   "schemas/generated/doc-frontmatter.schema.json",
   "schemas/generated/ci-telemetry.schema.json",
   "schemas/generated/channels.schema.json",
+  "schemas/generated/vocabulary.schema.json",
+  "schemas/generated/architecture.json",
 ]
 run = """
 #!/bin/sh
@@ -32,20 +34,34 @@ mkdir -p schemas/generated
 cue export schemas/doc-frontmatter.cue -e '#DocFrontMatter' --out jsonschema > schemas/generated/doc-frontmatter.schema.json
 cue export schemas/ci-telemetry.cue -e '#CITelemetryEvent' --out jsonschema > schemas/generated/ci-telemetry.schema.json
 cue export schemas/channels.cue -e '#ChannelRegistry' --out jsonschema > schemas/generated/channels.schema.json
+cue export schemas/vocabulary.cue -e '#Vocabulary' --out jsonschema > schemas/generated/vocabulary.schema.json
+cue export schemas/architecture.cue schemas/vocabulary.cue -e architecture --out json > schemas/generated/architecture.json
 """
 
 [tasks."ci:stats"]
 description = "Summarize recent CI telemetry artifacts"
-run = "uv --directory py run tau ci stats"
+run = "uv --directory py run tau ci telemetry list"
 
 [tasks."docs:index"]
 description = "Generate deterministic docs/INDEX.md from governed doc front matter"
 sources = ["docs/**/*.md", "schemas/doc-frontmatter.cue", "py/tau/**/*.py"]
 outputs = ["docs/INDEX.md"]
-run = "uv --directory py run tau docs index"
+run = "uv --directory py run tau docs index render"
+
+[tasks."composition:render"]
+description = "Render py/tau/composition/actions.py: every action, bound to the composition root's providers"
+sources = ["py/tau/app/**/*.py", "py/tau/composition/__init__.py", "py/tau_dev/composition.py", "schemas/generated/architecture.json"]
+outputs = ["py/tau/composition/actions.py"]
+run = "uv --directory py run python -m tau_dev.composition tau"
+
+[tasks."docs:glossary"]
+description = "Render GLOSSARY.md from the vocabulary registry"
+sources = ["schemas/vocabulary.cue", "py/tau/**/*.py"]
+outputs = ["GLOSSARY.md"]
+run = "uv --directory py run tau docs glossary render"
 
 [tasks."docs:check"]
-description = "Validate governed doc front matter, causal links, and docs/INDEX.md freshness"
+description = "Validate governed doc front matter and causal links; fail on a stale docs/INDEX.md or GLOSSARY.md"
 run = "uv --directory py run tau docs check"
 
 [tasks."ci:lint"]
@@ -66,7 +82,7 @@ run = "uv --directory py run tau release plan"
 
 [tasks."release:formula"]
 description = "Render a Homebrew Python formula from uv.lock and a built sdist"
-run = "uv --directory py run tau release formula"
+run = "uv --directory py run tau release formula render"
 
 [tasks."release:build"]
 description = "Build release artifacts, Homebrew formula, and release notes for a tag"
@@ -97,6 +113,10 @@ run = "uv --directory py run basedpyright"
 [tasks.boundaries]
 description = "Verify hexagonal import boundaries across active workspaces"
 run = "uv --directory py run lint-imports"
+
+[tasks."architecture:burndown"]
+description = "Report TEP-0004's contract and layout counts; report only, never fails on a count"
+run = "uv --directory py run python -m tau_dev.burndown"
 
 [tasks."model:check"]
 description = "Run executable Z3 formal model checks"

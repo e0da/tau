@@ -1,11 +1,11 @@
-"""Repository root discovery (`repo.find_root`)."""
+"""`repo`: the tau monorepo this process runs in."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 
-def find_root(start: Path | None = None) -> Path:
+def get(start: Path | None = None) -> Path:
     """Locate the tau monorepo root containing mise.toml and schemas/."""
     origin = start if start is not None else Path.cwd()
     for candidate in (origin, *origin.parents):

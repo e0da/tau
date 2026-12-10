@@ -13,6 +13,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from tau.adapters.mail_fs import FsMailbox
 from tau.app import mail
+from tau.app.mail import hook as mail_hook
 from tau.contracts.mail import WatchResult
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -124,7 +125,7 @@ def _listener(ctx: Ctx, agent: str) -> None:
 
 def _call(ctx: Ctx, event: str, *, continuing: bool = False) -> None:
     raw = json.dumps({"hook_event_name": event, "stop_hook_active": continuing})
-    ctx.answer = json.loads(mail.hook("claude", "claude", raw, root=ctx.root))
+    ctx.answer = json.loads(mail_hook.run("claude", "claude", raw, root=ctx.root))
 
 
 @when("claude's harness calls the steering hook")
@@ -174,7 +175,9 @@ def _call_agy(
         "continuationActive": continuing,
         "terminationReason": reason,
     }
-    ctx.answer = json.loads(mail.hook("gemini", "antigravity", json.dumps(payload), root=ctx.root))
+    ctx.answer = json.loads(
+        mail_hook.run("gemini", "antigravity", json.dumps(payload), root=ctx.root)
+    )
 
 
 @when("gemini's antigravity harness calls PreInvocation")

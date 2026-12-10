@@ -24,6 +24,13 @@ Feature: The Bus
     When "builder" sends "anyone?" to "ghost"
     Then the send fails naming "ghost"
 
+  Scenario: A direct message reaches a member whose pattern matches its label
+    Given member "alpha" has joined with label "builder"
+    And member "beta" has joined with label "reviewer"
+    And "reviewer" subscribes to "label.*"
+    When "builder" sends "anyone?" to "ghost"
+    Then "reviewer" drains "anyone?"
+
   Scenario: Publishing to a topic nobody watches succeeds
     Given member "alpha" has joined with label "builder"
     When "builder" publishes "for later" to "notes.unwatched"
