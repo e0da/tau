@@ -328,7 +328,7 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
     """Stalled heartbeat + late handler completion must not overwrite a reclaimed lease."""
     import threading
 
-    from tau.adapters import bus_nats
+    from tau.adapters.bus import nats as bus_nats
 
     del leaf
     monkeypatch.setattr(bus_nats, "_LEASE_S", 0.2)
@@ -348,7 +348,10 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
 
     async def scenario() -> tuple[bool, bytes, bytes]:
         hb_unblock, hb_stopped = asyncio.Event(), asyncio.Event()
-        async with connect(composition.bus_settings()) as nb1, connect(composition.bus_settings()) as nb2:
+        async with (
+            connect(composition.bus_settings()) as nb1,
+            connect(composition.bus_settings()) as nb2,
+        ):
             seen = await nb1._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
             await nb1.subscribe(member, topic, ack_wait=0.25)
             await nb1.publish(
