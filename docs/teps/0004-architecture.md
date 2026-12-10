@@ -241,6 +241,10 @@ On the stack above TEP-0003's rename layer:
 - **D2** Capabilities come in as keyword-only parameters, and ambient services through the Context. All-through-Context was rejected because it hides what an action touches. All-as-parameters was rejected because config would then sit in every signature.
 - **D3** Adapters may import only `contracts`. Allowing `domain` was rejected: then a driver can decide things, and a conformance suite can't see what it decided.
 - **D4** The model is CUE data read by a custom import-linter contract type. A generated `importlinter` file was rejected, because it is a second copy that could drift.
+- **D5** Outer layer names. The outer layers keep the folder names `entrypoints/` and `adapters/`, and the hexagon's terms live in their definitions: `entrypoints/` holds the driving adapters, how the outside calls in, and `adapters/` the driven adapters, how tau calls out. The criterion is what is clearest and most obvious to a reader, agent or person: someone opening the tree cold should guess each folder's contents and which way its imports point. They are also Cosmic Python's names. Rejected:
+  - `driving/` and `driven/`: they need hexagonal vocabulary to read, and they are adjectives where a folder wants a noun. This was built in #285, which was closed unmerged; its branch is kept as a backup ref.
+  - `inbound/` and `outbound/`: they give a direction but not what the folder holds.
+  - `cli/` and `integrations/`: the first stops being true at a second entry point, such as the control socket or a harness hook.
 
 ## References
 
