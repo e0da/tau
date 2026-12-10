@@ -224,6 +224,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `docs` | — | `docs` |
 | `index` | `docs` | `indexes` |
 | `glossary` | `docs` | `glossaries` |
+| `overlay` | — | `overlays` |
 | `subscription` | `bus` | `subscriptions` |
 | `state` | `bus` | `states` |
 | `member` | `bus` | `members` |

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Protocol
 
 
 @dataclass(frozen=True)
@@ -23,3 +24,13 @@ class ConfigContribution:
 
 class OverlayConflict(Exception):
     """A contribution the chain refuses: an undeclared override, a missing reason, or a clash."""
+
+
+class OverlayPort(Protocol):
+    """Where the top overlay's own contribution is read and the generated config is written."""
+
+    @property
+    def repo(self) -> str: ...
+    def contribution(self) -> Mapping[str, object]: ...
+    def generated(self) -> str | None: ...
+    def write_generated(self, text: str) -> None: ...

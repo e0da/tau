@@ -932,6 +932,7 @@ vocabulary: #Vocabulary & {
 		pr: {}
 		bookkeeping: {parent: "pr", plural: "bookkeeping"}
 		context: {parent: "pr"}
+		overlay: {plural: "overlays"}
 		trace: {}
 		architecture: {}
 	}
