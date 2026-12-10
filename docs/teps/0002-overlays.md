@@ -137,6 +137,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 
 - `tau overlay sync` writes every file under the pinned package's `export/` into `.tau/` in the overlay. `.tau/` is generated and gitignored; it is rebuilt by the overlay's setup task, and `tau overlay sync --check` runs in its gate. A committed copy would get hand-edited.
 - On the **top overlay** of a machine, sync also generates the chain's user-level files: the agent harness and tau's config levels. These are never edited by hand.
+- The host is the innermost layer. Its own values live in `host.toml` beside tau's generated config file, under the same rules as any overlay: each override names its reason, and a guarantee from any repo in the chain refuses it. Sync merges it last, so `--check` accepts its declared overrides; `--validate` (CI) leaves it out, because CI judges the chain, not a machine.
 - `tau overlay check` validates the whole chain: registrations, overrides and the rendered rules.
 - Both are idempotent: a second sync writes nothing, and `--check` exits 0 after sync and 1 after any hand edit.
 

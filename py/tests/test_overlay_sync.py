@@ -43,7 +43,7 @@ def test_sync_writes_the_chain_config_and_a_second_sync_writes_nothing(tmp_path:
     assert sync(store=store) == 0
     written = target.read_text(encoding="utf-8")
     assert tomllib.loads(written)["bus"] == {"url": "nats://hub.example:4222"}
-    assert "# override of tau's default: This machine joins the shared hub." in written
+    assert "# override: This machine joins the shared hub." in written
     mtime = target.stat().st_mtime_ns
     assert sync(store=store) == 0
     assert target.stat().st_mtime_ns == mtime
@@ -101,3 +101,48 @@ def test_a_declaration_that_is_not_a_reason_is_refused() -> None:
         parse_contribution("ov", tomllib.loads('[overrides]\n"bus.url" = 3\n'))
     with pytest.raises(OverlayConflict, match="table"):
         parse_contribution("ov", {"overrides": "bus.url"})
+
+
+def test_a_host_override_with_a_reason_is_kept_and_check_accepts_it(tmp_path: Path) -> None:
+    repo, target = overlay(tmp_path)
+    host = target.with_name("host.toml")
+    host.parent.mkdir(parents=True)
+    host.write_text(
+        '[bus]\nurl = "nats://localhost:4222"\n'
+        '[overrides]\n"bus.url" = "This host runs its own hub."\n',
+        encoding="utf-8",
+    )
+    store = FsOverlay(repo, target)
+    assert sync(store=store) == 0
+    written = target.read_text(encoding="utf-8")
+    assert tomllib.loads(written)["bus"] == {"url": "nats://localhost:4222"}
+    assert "This host runs its own hub." in written
+    assert sync(check=True, store=store) == 0
+
+
+def test_a_host_value_without_a_declared_override_is_refused(tmp_path: Path) -> None:
+    repo, target = overlay(tmp_path)
+    host = target.with_name("host.toml")
+    host.parent.mkdir(parents=True)
+    host.write_text('[bus]\nurl = "nats://localhost:4222"\n', encoding="utf-8")
+    assert sync(store=FsOverlay(repo, target)) == 4
+    assert not target.exists()
+
+
+def test_the_host_layer_may_not_override_a_guarantee(tmp_path: Path) -> None:
+    repo, target = overlay(tmp_path, '[team]\nsize = 3\n[guarantees]\n"team.size" = "charter"\n')
+    host = target.with_name("host.toml")
+    host.parent.mkdir(parents=True)
+    host.write_text(
+        '[team]\nsize = 9\n[overrides]\n"team.size" = "bigger here"\n', encoding="utf-8"
+    )
+    assert sync(store=FsOverlay(repo, target)) == 4
+    assert not target.exists()
+
+
+def test_validate_judges_the_chain_without_this_host(tmp_path: Path) -> None:
+    repo, target = overlay(tmp_path)
+    host = target.with_name("host.toml")
+    host.parent.mkdir(parents=True)
+    host.write_text('[bus]\nurl = "x"\n', encoding="utf-8")
+    assert sync(validate=True, store=FsOverlay(repo, target)) == 0

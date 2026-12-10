@@ -18,14 +18,14 @@ def sync(*, check: bool = False, validate: bool = False, store: OverlayPort | No
     """Write tau's user-level config from the chain.
 
     With `check`, report drift from the written file (exit 1). With `validate`, only merge:
-    refuse a conflict (exit 4) and write nothing, whatever the user-level file holds (for CI).
+    refuse a conflict (exit 4) and write nothing, whatever this host's files hold (for CI).
     """
     overlay = store or FsOverlay.find(Path.cwd())
     if overlay is None:
         print("ERROR: not inside an overlay (no config/tau.toml above here).", file=sys.stderr)
         return NOT_FOUND_EXIT
     try:
-        text = _render(overlay)
+        text = _render(overlay, host=not validate)
     except OverlayConflict as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return CONFLICT_EXIT
@@ -38,7 +38,9 @@ def sync(*, check: bool = False, validate: bool = False, store: OverlayPort | No
     return 0
 
 
-def _render(overlay: OverlayPort) -> str:
+def _render(overlay: OverlayPort, *, host: bool) -> str:
     chain = [parse_contribution(overlay.repo, overlay.contribution())]
+    if host:
+        chain.append(parse_contribution("this host", overlay.host()))
     reasons = {k: v for layer in chain for k, v in layer.overrides.items()}
     return render_config(merge_config(default_keys(), chain, base_guarantees=GUARANTEES), reasons)
