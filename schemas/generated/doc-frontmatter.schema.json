@@ -45,6 +45,29 @@
                 "term"
             ]
         },
+        "Occurrence": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "date": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                },
+                "note": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "ref": {
+                    "type": "string",
+                    "description": "Link to the PR, issue, run, or note where it was seen.",
+                    "minLength": 1
+                }
+            },
+            "required": [
+                "date",
+                "ref"
+            ]
+        },
         "OtherDoc": {
             "type": "object",
             "additionalProperties": false,
@@ -134,29 +157,6 @@
                 "title"
             ]
         },
-        "Sighting": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-                "date": {
-                    "type": "string",
-                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-                },
-                "note": {
-                    "type": "string",
-                    "minLength": 1
-                },
-                "ref": {
-                    "type": "string",
-                    "description": "Link to the PR, issue, run, or note where it was seen.",
-                    "minLength": 1
-                }
-            },
-            "required": [
-                "date",
-                "ref"
-            ]
-        },
         "TEP": {
             "type": "object",
             "description": "Front matter for a Tau Enhancement Proposal (docs/teps/NNNN-slug.md).\nTEP-0000 defines the process; this narrows the shared doc fields for kind \"tep\".",
@@ -187,11 +187,11 @@
                         "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
                     }
                 },
-                "sightings": {
+                "occurrences": {
                     "type": "array",
                     "description": "Each time the problem or the idea's value was observed. The count, first and\nlast dates are the TEP's statistics; they are derived, never stored.",
                     "items": {
-                        "$ref": "#/$defs/Sighting"
+                        "$ref": "#/$defs/Occurrence"
                     }
                 },
                 "status": {

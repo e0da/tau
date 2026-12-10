@@ -51,7 +51,7 @@ _docFields: {
 
 	// Each time the problem or the idea's value was observed. The count, first and
 	// last dates are the TEP's statistics; they are derived, never stored.
-	sightings?: [...#Sighting]
+	occurrences?: [...#Occurrence]
 
 	// The check that failed before the change and gates after it (test node id or
 	// command). Required while accepted; promotion past "proposed" needs it.
@@ -69,7 +69,7 @@ _docFields: {
 	}
 }
 
-#Sighting: {
+#Occurrence: {
 	date: =~"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 	// Link to the PR, issue, run, or note where it was seen.
 	ref:   string & strings.MinRunes(1)
