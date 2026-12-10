@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from tau.adapters.gh_pr import SubprocessGh
-from tau.contracts.pr import GhPort
-from tau.domain.pr_gate import evaluate_pr_merge_payload
+from tau.adapters.git_review import SubprocessChangeDiffs
+from tau.contracts.pr import ChangeDiffPort, GhPort, PRPayload
+from tau.domain.pr_gate import carry_forward_candidate, evaluate_pr_merge_payload
 
 _DRAFT_REVERT_ATTEMPTS = 3
 
@@ -41,9 +43,43 @@ def _check_threads_and_alerts(pr_number: int, port: GhPort) -> list[str]:
     return errors
 
 
-def _verify_pr_full(pr_number: int, port: GhPort, *, allow_draft: bool) -> tuple[list[str], str]:
+def _carry_forward_error(
+    payload: PRPayload, head: str, reviewed: str, git: ChangeDiffPort
+) -> str | None:
+    base = str(payload.get("baseRefOid") or "").strip()
+    if not base:
+        return "needs a new review: payload has no baseRefOid to diff against."
+    try:
+        new_diff, commits = git.change_diff(base, head)
+        old_diff = git.reviewed_diff(reviewed, commits)
+        in_base = git.boundary_in_base(reviewed, commits, base)
+    except RuntimeError as err:
+        return f"needs a new review: cannot compare {reviewed} with {head} ({err})."
+    if not in_base:
+        why = f"{reviewed}~{commits} is not in the base, so the PR's commits differ"
+    elif old_diff != new_diff:
+        why = f"the diff at {head} differs from the reviewed diff at {reviewed}"
+    else:
+        return None
+    return f"needs a new review: {why}."
+
+
+def _carried_receipt(payload: PRPayload, git: ChangeDiffPort) -> tuple[str | None, list[str]]:
+    """S-106: carry a receipt across a rebase only when the PR's diff is byte-identical."""
+    head = str(payload.get("headRefOid") or "").strip()
+    reviewed = carry_forward_candidate(payload, head)
+    if reviewed is None:
+        return None, []
+    err = _carry_forward_error(payload, head, reviewed, git)
+    return (None, [err]) if err else (reviewed, [])
+
+
+def _verify_pr_full(
+    pr_number: int, port: GhPort, git: ChangeDiffPort, *, allow_draft: bool
+) -> tuple[list[str], str]:
     payload = port.view_pr(pr_number)
-    errors = evaluate_pr_merge_payload(payload)
+    carried, errors = _carried_receipt(payload, git)
+    errors.extend(evaluate_pr_merge_payload(payload, carried_sha=carried))
     if not allow_draft and bool(payload.get("isDraft")):
         errors.append("PR is still a draft; mark Ready for Review before merging.")
     if not port.checks_green(pr_number):
@@ -59,13 +95,16 @@ def _revert_to_draft_confirmed(port: GhPort, pr_number: int) -> bool:
     return False
 
 
-def ready_pr_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
+def ready_pr_guarded(
+    pr_number: int, *, gh: GhPort | None = None, git: ChangeDiffPort | None = None
+) -> int:
     """Flip draft PR to ready when mergeable, CI, body, and a PASS receipt all pass.
 
     Reviewer independence is enforced by signed receipts (PR 91).
     """
     port = gh or SubprocessGh()
-    errors, checked_sha = _verify_pr_full(pr_number, port, allow_draft=True)
+    diffs = git or SubprocessChangeDiffs(Path.cwd())
+    errors, checked_sha = _verify_pr_full(pr_number, port, diffs, allow_draft=True)
     if errors:
         for err in errors:
             print(f"ERROR: PR #{pr_number}: {err}", file=sys.stderr)
@@ -98,9 +137,12 @@ def _merge_pinned_layer(port: GhPort, num: int, head_sha: str) -> int:
     return port.merge_pr(num, head_sha=head_sha)
 
 
-def merge_stack_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
+def merge_stack_guarded(
+    pr_number: int, *, gh: GhPort | None = None, git: ChangeDiffPort | None = None
+) -> int:
     """Verify every PR in the stack (gates + CI + mergeable + non-draft), then merge pinned."""
     port = gh or SubprocessGh()
+    diffs = git or SubprocessChangeDiffs(Path.cwd())
     try:
         prs = port.stack_prs(pr_number)
     except (RuntimeError, json.JSONDecodeError) as err:
@@ -112,7 +154,7 @@ def merge_stack_guarded(pr_number: int, *, gh: GhPort | None = None) -> int:
     pinned: list[tuple[int, str]] = []
     all_errors: list[tuple[int, str]] = []
     for num in prs:
-        errors, head_sha = _verify_pr_full(num, port, allow_draft=False)
+        errors, head_sha = _verify_pr_full(num, port, diffs, allow_draft=False)
         all_errors.extend((num, err) for err in errors)
         pinned.append((num, head_sha))
     if all_errors:
