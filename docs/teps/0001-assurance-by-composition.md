@@ -78,7 +78,7 @@ Every guarantee tau makes has one **owner**: the cheapest rung of evidence, at t
 
 The per-commit tier starts with a budget of under 1 minute, and never more than 5, measured on the machine as it is really used: busy with parallel agents. Every budget is a named parameter that can be tuned.
 
-This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make verdicts checkable. The rules of structural conformance belong to TEP-0003, planned and not yet filed. The overlay mechanism is TEP-0002.
+This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make verdicts checkable. The rules of structural conformance belong to TEP-0004, planned and not yet filed. The overlay mechanism is TEP-0002.
 
 ## Motivation
 
@@ -146,7 +146,7 @@ This extends tau's corrective-action ladder (type/schema → gate/lint → test 
 | --- | --- | --- | --- |
 | **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo; rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
 | **T2 change** | CI on each PR head | `t2.p90_s` (median today 140 s) | Everything T1 runs, again, because CI is the trust boundary; the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the verdict-record gate |
-| **T3 merge** | One local pass checks every verdict record against its diff, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
+| **T3 merge** | GitHub's ruleset requires a current approving review, green checks and resolved threads, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
 | **T4 nightly** | One machine | `t4.hard_s` | Full mutation; every real half; smoke end to end; flake reruns; the selection audit; agent evals |
 | **T5 release** | `release.yml` | As today | Check, build, attestation, smoke |
 
@@ -220,7 +220,7 @@ The owners. The rungs and tiers above an owner assume its guarantee and don't re
 | G21 | Skill and agent files are well formed | 2, T1 | G23 |
 | G22 | A behavior a hook or tool can enforce is enforced there | 1 and 2 | Evals don't test it |
 | G23 | Judgment behavior of agents | 7, T4 and on demand; never on push | Nothing above |
-| G24 | An independent reviewer read this exact diff | 2, T2 (verdict record stamped with the head SHA; carried forward only on a byte-identical diff) | Merge |
+| G24 | An independent reviewer read this exact diff | 2, T2 (a GitHub review approving the head; GitHub dismisses it when the diff changes and keeps it across a rebase that doesn't) | Merge |
 | G25 | Review covers intent, scope and design | 7, T2 | Nothing above |
 | G26 | Selection and reuse are safe | Differential test, T1; audit, T4 | Every reused verdict |
 | G27 | Each tier stays within its budget | Run record, every tier | REQ-2 |
@@ -240,14 +240,14 @@ Corollary: scenarios that run against a real service at T1 move to the fake, and
 
 ### Architecture and design conformance (a guarantee class)
 
-Conformance is the class of guarantees that the code and docs keep the architecture's shapes, boundaries and decisions. Its rules will be TEP-0003, planned and not yet filed; until then the existing rung-2 checks stand. This TEP fixes the owners:
+Conformance is the class of guarantees that the code and docs keep the architecture's shapes, boundaries and decisions. Its rules will be TEP-0004, planned and not yet filed; until then the existing rung-2 checks stand. This TEP fixes the owners:
 
 | Id | Guarantee | Owner |
 | --- | --- | --- |
 | C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (run records, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
 | C2 | Language types at a boundary are generated from the exported JSON Schema, not written by hand, so the fake, the real adapter and every runtime share one definition | Rung 1, plus a freshness check (rung 2): regenerating them produces no diff |
 | C3 | Generated types keep the schema's strictness | Rung 4: each schema has conformance fixtures (`schemas/conformance/`) with valid documents and one refusal per constraint, run against every generated binding |
-| C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0003 (planned) |
+| C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0004 (planned) |
 | C5 | Design converges: a doc that extends, overrides or supersedes another names that doc's id, and `docs:check` resolves it | Rung 2 |
 
 A probe of C2 and C3, run for this TEP: a closed CUE definition (a pattern, an enum, an integer bound, a non-empty list, a non-empty string), exported with `cue export --out jsonschema`, generated into Pydantic v2 with `datamodel-codegen` (strict types, forbidden extras, frozen models). It refused all 9 invalid fixtures, and the models are immutable, with one condition. CUE's `!=""` exports as `not: {const: ""}`, which the generator silently drops. Written as `strings.MinRunes(1)`, it exports as `minLength: 1`, and the generated model enforces it. So C3's refusal fixtures are required, not optional: a constraint can vanish between the schema and the language without any error.
@@ -274,7 +274,7 @@ Three records, kept minimal:
 
 1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, result and deferred work. It enforces K2, K3 and K4. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
 2. **Result cache.** Per test or mutant: the closure hashes and the verdict. It's a local cache, not a record of truth, and the differential test (G26) keeps it honest.
-3. **Verdict record.** Kept only for judged and audited results: reviews, entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review is a verdict record at rung 7, rendered on the PR.
+3. **Verdict record.** Kept only for judged and audited results outside pull requests: entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review is a verdict record at rung 7, rendered on the PR.
 
 Every one of them has a CUE schema (C1).
 
@@ -355,7 +355,7 @@ What changes in each governed doc:
 - `standard-testing-and-ci`: its "Four Verification Tiers" become this TEP's tiers; mutation "scoped to `domain/` only" becomes changed functions everywhere; "where practical" goes; the ≥90% `domain/` coverage floor goes (REQ-10).
 - `adr-0003` §4: the 4-tier cadence, `domain/`-only mutation, and the CI telemetry line. Its "swappable sink adapter" becomes the telemetry store.
 - `workflow-model-to-ship`: stage 2 gains the refinement link; stage 4 loses the ≥90% coverage line.
-- `workflow-pr-review`: a review is a verdict record, and findings a lower rung could catch are misses.
+- `workflow-pr-review`: a review is a GitHub review, and findings a lower rung could catch are misses.
 - `standard-formats`: CUE owns every boundary shape, and language types are generated.
 
 ## Decisions
