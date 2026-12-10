@@ -19,6 +19,13 @@ REGISTRY: dict[str, Any] = {
         "entrypoints": {"rank": 4, "may_import": ["composition", "contracts"]},
     },
     "testing": {"may_import": ["contracts"]},
+    "paths": {
+        "port": "contracts/{port}.py",
+        "driver": "adapters/{port}/{driver}.py",
+        "fake": "testing/fakes/{port}.py",
+        "suite": "testing/conformance/{port}.py",
+        "actions": "app",
+    },
     "ports": {
         "bus": {"default": "nats", "drivers": {"nats": {"owns": ["nats"], "uses": []}}},
         "env": {"default": "os", "drivers": {"os": {"owns": ["os"], "uses": []}}},
@@ -125,6 +132,25 @@ def test_the_adapters_package_bridges_no_ports(importer: str, imported: str, rea
 
 def test_modules_outside_the_root_are_not_judged() -> None:
     assert breaks(_model(), _graph(("other.app", "other.adapters"), ("other.app", "nats"))) == []
+
+
+def test_the_drivers_layer_and_owners_are_read_from_the_model() -> None:
+    layers = {"outbound" if k == "adapters" else k: v for k, v in REGISTRY["layers"].items()}
+    paths = {**REGISTRY["paths"], "driver": "outbound/{port}/{driver}.py"}
+    model = load({**REGISTRY, "layers": layers, "paths": paths}, "x")
+    graph = grimp.ImportGraph()
+    for importer, imported in [
+        ("x.outbound.bus.nats", "nats"),
+        ("x.outbound.bus.nats", "x.outbound.env.os"),
+    ]:
+        graph.add_import(importer=importer, imported=imported, line_number=1, line_contents="")
+    assert breaks(model, graph) == [
+        Break(
+            "x.outbound.bus.nats",
+            "x.outbound.env.os",
+            "x.outbound.bus may not import x.outbound.env",
+        )
+    ]
 
 
 def _contract(registry: Path, *, externals: bool = True) -> ArchitectureContract:

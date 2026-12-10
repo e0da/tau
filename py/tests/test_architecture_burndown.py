@@ -1,13 +1,17 @@
 """TEP-0004's burn-down report: the contract and layout counts, against the base, report only."""
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+import tau_dev
 from tau_dev.burndown import Counts, main, measure, report
 from tau_dev.layout import problems
+
+TOOLS = Path(tau_dev.__file__).parent
 
 REGISTRY: dict[str, Any] = {
     "layers": {
@@ -19,6 +23,13 @@ REGISTRY: dict[str, Any] = {
         "entrypoints": {"rank": 4, "may_import": ["composition", "contracts"]},
     },
     "testing": {"may_import": ["contracts"]},
+    "paths": {
+        "port": "contracts/{port}.py",
+        "driver": "adapters/{port}/{driver}.py",
+        "fake": "testing/fakes/{port}.py",
+        "suite": "testing/conformance/{port}.py",
+        "actions": "app",
+    },
     "ports": {
         "bus": {"default": "nats", "drivers": {"nats": {"owns": ["nats"], "uses": [], "data": []}}}
     },
@@ -36,9 +47,14 @@ TREE = {
 }
 
 
-def _checkout(path: Path, tree: dict[str, str]) -> Path:
-    """A checkout holding the exported registry and a `tau` package."""
+def _checkout(path: Path, tree: dict[str, str], *, tools: bool = True) -> Path:
+    """A checkout holding the exported registry, a `tau` package and, unless told not to, a copy of
+    these tools."""
     (path / "schemas/generated").mkdir(parents=True)
+    if tools:
+        shutil.copytree(
+            TOOLS, path / "py" / TOOLS.name, ignore=shutil.ignore_patterns("__pycache__")
+        )
     (path / "schemas/generated/architecture.json").write_text(json.dumps(REGISTRY))
     for name, text in {**TREE, **tree}.items():
         (path / "py/tau" / name).parent.mkdir(parents=True, exist_ok=True)
@@ -56,6 +72,16 @@ def test_a_checkout_is_measured_with_its_own_package(tmp_path: Path) -> None:
 
 def test_a_checkout_without_the_registry_is_not_measured(tmp_path: Path) -> None:
     assert measure(tmp_path) is None
+
+
+def test_a_checkout_is_measured_by_its_own_checker(tmp_path: Path) -> None:
+    """A base whose folders or tools were since renamed is judged by the rules it had then."""
+    root = _checkout(tmp_path, {}, tools=False)
+    tools = root / "py/older_tools"
+    tools.mkdir()
+    (tools / "__init__.py").write_text("")
+    (tools / "burndown.py").write_text('print(\'{"contract": 7, "layout": 9}\')\n')
+    assert measure(root) == Counts(contract=7, layout=9)
 
 
 def test_the_report_shows_both_counts_against_the_base() -> None:

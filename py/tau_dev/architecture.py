@@ -30,6 +30,7 @@ def _within(module: str, package: str) -> bool:
 class Model:
     root: str
     may_import: Mapping[str, frozenset[str]]
+    drivers: str
     owners: Mapping[str, str]
     programs: Mapping[str, str]
 
@@ -43,7 +44,7 @@ class Model:
 
     def port(self, module: str) -> str | None:
         parts = module.split(".")
-        return ".".join(parts[:3]) if self.layer(module) == "adapters" and parts[2:] else None
+        return ".".join(parts[:3]) if self.layer(module) == self.drivers and parts[2:] else None
 
     def program(self, module: str) -> str | None:
         return next((name for m, name in self.programs.items() if _within(module, m)), None)
@@ -54,6 +55,7 @@ def load(registry: Mapping[str, Any], root: str) -> Model:
     layers = cast("dict[str, dict[str, list[str]]]", registry["layers"])
     ports = cast("dict[str, dict[str, dict[str, dict[str, list[str]]]]]", registry["ports"])
     programs = cast("dict[str, dict[str, str]]", registry["programs"])
+    driver = cast("dict[str, str]", registry["paths"])["driver"]
     return Model(
         root=root,
         may_import={
@@ -61,10 +63,12 @@ def load(registry: Mapping[str, Any], root: str) -> Model:
             # `testing` sits outside the layers, and no layer's may_import names it
             "testing": frozenset(cast("dict[str, list[str]]", registry["testing"])["may_import"]),
         },
+        drivers=driver.split("/")[0],
         owners={
-            library: f"{root}.adapters.{port}.{driver}"
+            library: f"{root}."
+            + driver.format(port=port, driver=name).removesuffix(".py").replace("/", ".")
             for port, entry in ports.items()
-            for driver, owned in entry["drivers"].items()
+            for name, owned in entry["drivers"].items()
             for library in owned["owns"]
         },
         programs={
@@ -95,7 +99,7 @@ def _owned(model: Model, importer: str, imported: str) -> str | None:
 
 
 def _ports(model: Model, importer: str, imported: str) -> str | None:
-    if not model.layer(importer) == model.layer(imported) == "adapters":
+    if not model.layer(importer) == model.layer(imported) == model.drivers:
         return None
     source, target = model.port(importer) or importer, model.port(imported) or imported
     return f"{source} may not import {target}" if source != target else None

@@ -13,6 +13,13 @@ REGISTRY: dict[str, Any] = {
         for layer in ("contracts", "domain", "app", "adapters", "composition", "entrypoints")
     },
     "testing": {"may_import": ["contracts"]},
+    "paths": {
+        "port": "contracts/{port}.py",
+        "driver": "adapters/{port}/{driver}.py",
+        "fake": "testing/fakes/{port}.py",
+        "suite": "testing/conformance/{port}.py",
+        "actions": "app",
+    },
     "ports": {
         "bus": {"drivers": {"nats": {"owns": ["nats"], "uses": [], "data": []}}},
         "mail_store": {"drivers": {"fs": {"owns": [], "uses": [], "data": ["templates"]}}},
@@ -53,6 +60,32 @@ def _package(tmp_path: Path, tree: dict[str, str | None]) -> Path:
 
 def test_a_package_at_its_derived_paths_has_no_problems(tmp_path: Path) -> None:
     assert problems(REGISTRY, _package(tmp_path, {})) == []
+
+
+def test_every_path_is_read_from_the_model(tmp_path: Path) -> None:
+    """Moving a folder is one edit to the model: the checks keep no folder name of their own."""
+    moved = {
+        "adapters/": "outbound/",
+        "testing/fakes/": "testing/doubles/",
+        "testing/conformance/": "testing/suites/",
+        "app/": "actions/",
+    }
+
+    def move(text: str) -> str:
+        for old, new in moved.items():
+            text = text.replace(old, new)
+        return text
+
+    layers = {move(f"{layer}/").rstrip("/"): entry for layer, entry in REGISTRY["layers"].items()}
+    paths = {thing: move(path + "/").rstrip("/") for thing, path in REGISTRY["paths"].items()}
+    registry = {**REGISTRY, "layers": layers, "paths": paths}
+    package = _package(tmp_path / "moved", {})
+    for path in sorted(package.rglob("*.py")):
+        target = package / move(path.relative_to(package).as_posix())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        path.rename(target)
+    assert problems(registry, package) == []
+    assert problems(REGISTRY, package)
 
 
 @pytest.mark.parametrize(

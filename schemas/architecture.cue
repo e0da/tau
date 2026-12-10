@@ -1,5 +1,7 @@
 package schemas
 
+import "strings"
+
 // The architecture registry (TEP-0004). `layers` is a TEP-0002 constraint: no
 // overlay changes it. `ports` and `programs` are registries: an overlay adds
 // entries, and replaces a port's default driver by registering its own.
@@ -17,6 +19,18 @@ package schemas
 	// tau/testing/, the `testing` extra, sits outside the layers: it may import
 	// `contracts`, and nothing in the package imports it. Fixed, like the layers.
 	testing: may_import: ["contracts"]
+
+	// TEP-0004's layout table: where each thing lives, relative to the root
+	// package. The checks derive every folder name from it. Fixed, like the
+	// layers, and each path starts in a layer or in `testing`.
+	paths: {
+		port:    "contracts/{port}.py"
+		driver:  "adapters/{port}/{driver}.py"
+		fake:    "testing/fakes/{port}.py"
+		suite:   "testing/conformance/{port}.py"
+		actions: "app"
+	}
+	_homes: [for _, path in paths {strings.SplitN(path, "/", 2)[0] & (#Layer | "testing")}]
 
 	ports: [#Identifier]: {
 		ambient: *false | true // reached through the Context, not a parameter

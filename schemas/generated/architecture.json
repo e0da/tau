@@ -45,6 +45,13 @@
             "contracts"
         ]
     },
+    "paths": {
+        "port": "contracts/{port}.py",
+        "driver": "adapters/{port}/{driver}.py",
+        "fake": "testing/fakes/{port}.py",
+        "suite": "testing/conformance/{port}.py",
+        "actions": "app"
+    },
     "ports": {
         "process": {
             "ambient": false,
