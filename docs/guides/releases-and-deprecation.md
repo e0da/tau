@@ -1,13 +1,13 @@
 ---
-id: workflow-releases-and-deprecation
-kind: workflow
+id: guide-releases-and-deprecation
+kind: guide
 status: active
 title: Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle
 applies_to: repo
 depends_on:
   - adr-0001
   - adr-0003
-  - workflow-git-and-github
+  - guide-git-and-github
 ---
 
 # Releases, Homebrew Distribution & Deprecation

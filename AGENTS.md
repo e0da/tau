@@ -10,9 +10,9 @@
 - **No unrequested defense:** Every `try/catch`, fallback, guard, default, or optional parameter must serve a named requirement (spec line, trust boundary, integrity invariant, or observed failure).
 - **Load-bearing comments only:** Almost never write inline code comments. Only comment to document a non-obvious invariant, external constraint, or surprising "why" that cannot be expressed through clear names and types—never narrate what the code does or explain why a PR/test exists.
 - **No half-measures:** This is a single-user monorepo—refactor all callers in one stack rather than leaving transitional layouts, legacy exceptions, or compatibility shims. Version and compatibility pinning is handled by channels, feature flags, and Homebrew/tag pinning.
-- **Model-first & BDD:** Every non-trivial change follows `Model (Z3/invariants) → BDD Spec (Given/When/Then) → Red-Green Build` ([model-to-ship.md](docs/workflows/model-to-ship.md)).
+- **Model-first & BDD:** Every non-trivial change follows `Model (Z3/invariants) → BDD Spec (Given/When/Then) → Red-Green Build` ([model-to-ship.md](docs/guides/model-to-ship.md)).
 - **Causal testing:** Observe the failing test before fixing (`red-green`), or pin legacy behavior and verify breakage (`green-red-green`). Test behavior at deep module boundaries, not private helpers.
-- **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/workflows/worktrees.md)), plan a `gh stack` (≤200–300 logic lines/layer) before writing code ([git-and-github.md](docs/workflows/git-and-github.md)), and follow [model-to-ship.md](docs/workflows/model-to-ship.md) through independent review ([pr-review.md](docs/workflows/pr-review.md)) and `mise run pr:merge`.
+- **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/guides/worktrees.md)), plan a `gh stack` (≤200–300 logic lines/layer) before writing code ([git-and-github.md](docs/guides/git-and-github.md)), and follow [model-to-ship.md](docs/guides/model-to-ship.md) through independent review ([pr-review.md](docs/guides/pr-review.md)) and `mise run pr:merge`.
 
 ## Zen of Tau
 
@@ -45,10 +45,10 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Canonical formats & standalone templates: [docs/standards/formats.md](docs/standards/formats.md)
 - Resource-oriented APIs & declarative entrypoints: [docs/standards/api-and-entrypoints.md](docs/standards/api-and-entrypoints.md)
 - Architectural decisions: [docs/adrs/](docs/adrs/)
-- Model-to-ship spine: [docs/workflows/model-to-ship.md](docs/workflows/model-to-ship.md)
-- Git & GitHub workflow: [docs/workflows/git-and-github.md](docs/workflows/git-and-github.md)
-- AI PR review standard: [docs/workflows/pr-review.md](docs/workflows/pr-review.md)
-- Agent worktrees (`wt`): [docs/workflows/worktrees.md](docs/workflows/worktrees.md)
+- Model-to-ship spine: [docs/guides/model-to-ship.md](docs/guides/model-to-ship.md)
+- Git & GitHub workflow: [docs/guides/git-and-github.md](docs/guides/git-and-github.md)
+- AI PR review standard: [docs/guides/pr-review.md](docs/guides/pr-review.md)
+- Agent worktrees (`wt`): [docs/guides/worktrees.md](docs/guides/worktrees.md)
 
 ## Engineering Principles
 

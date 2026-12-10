@@ -92,9 +92,34 @@ def test_validate_graph_enforces_executable_model_and_bdd_evidence() -> None:
     assert validate_graph(good_docs) == []
 
 
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [
+        ("standard", "docs/guides/g.md"),
+        ("guide", "docs/standards/s.md"),
+        ("retro", "docs/principles/p.md"),
+    ],
+)
+def test_validate_graph_refuses_a_kind_outside_its_directory(kind: str, path: str) -> None:
+    errors = validate_graph([GovernedDoc("x", kind, "active", "X", path)])
+    assert errors == [f"{path}: kind '{kind}' does not belong in {path.rsplit('/', 1)[0]}/"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [
+        ("guide", "docs/guides/g.md"),
+        ("standard", "docs/standards/s.md"),
+        ("principle", "docs/principles/p.md"),
+    ],
+)
+def test_validate_graph_accepts_each_kind_in_its_directory(kind: str, path: str) -> None:
+    assert validate_graph([GovernedDoc("x", kind, "active", "X", path)]) == []
+
+
 def test_render_index_is_deterministic_and_sorted() -> None:
     docs = [
-        GovernedDoc("b", "workflow", "active", "B", "docs/workflows/b.md", depends_on=("a",)),
+        GovernedDoc("b", "guide", "active", "B", "docs/guides/b.md", depends_on=("a",)),
         GovernedDoc("a", "adr", "accepted", "A", "docs/adrs/a.md"),
     ]
     rendered = render_index(docs)

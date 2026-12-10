@@ -15,8 +15,8 @@ glossary:
   - term: Escalation path
     definition: The five steps a piece of feedback can land on (nit, issue comment, issue, TEP, ADR); use the lowest that holds it.
 makes_stale:
-  - workflow-pr-review
-  - workflow-git-and-github
+  - guide-pr-review
+  - guide-git-and-github
 ---
 
 # TEP-0000: The TEP Process
@@ -115,7 +115,7 @@ Evidence accumulates in the TEP itself, so the idea and its record travel togeth
 
 ## Promotion through a check that fails first
 
-A TEP is promoted past `proposed` only by naming a check (a test, lint, schema or gate) and showing it fail on `main`. The same check passing in a gate shows the work is done. A TEP whose effect can't be checked is not accepted: rewrite it until it can be, or reject it. This is tau's red-green rule (see `workflow-model-to-ship`) applied to process.
+A TEP is promoted past `proposed` only by naming a check (a test, lint, schema or gate) and showing it fail on `main`. The same check passing in a gate shows the work is done. A TEP whose effect can't be checked is not accepted: rewrite it until it can be, or reject it. This is tau's red-green rule (see `guide-model-to-ship`) applied to process.
 
 ## The minimalism test
 

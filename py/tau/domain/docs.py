@@ -6,6 +6,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+KIND_BY_DIR = {
+    "adrs": "adr",
+    "guides": "guide",
+    "models": "model",
+    "principles": "principle",
+    "retros": "retro",
+    "specs": "spec",
+    "standards": "standard",
+    "teps": "tep",
+}
+
+
 @dataclass(frozen=True, slots=True)
 class GovernedDoc:
     id: str
@@ -58,6 +70,9 @@ def _validate_doc_refs(doc: GovernedDoc, by_id: dict[str, GovernedDoc]) -> list[
         if ref not in by_id
     )
     errors.extend(_validate_evidence(doc, by_id))
+    folder = doc.path.split("/")[1]
+    if KIND_BY_DIR.get(folder) != doc.kind:
+        errors.append(f"{doc.path}: kind '{doc.kind}' does not belong in docs/{folder}/")
     return errors
 
 

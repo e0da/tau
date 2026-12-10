@@ -8,7 +8,7 @@ depends_on:
   - tep-0000
   - adr-0001
   - standard-api-and-entrypoints
-  - workflow-releases-and-deprecation
+  - guide-releases-and-deprecation
 glossary:
   - term: Base
     definition: "The repo every overlay chain starts from: e0da/tau. It names no overlay."
@@ -46,9 +46,9 @@ makes_stale:
   - tep-0001
   - adr-0001
   - tep-0000
-  - workflow-git-and-github
-  - workflow-pr-review
-  - workflow-releases-and-deprecation
+  - guide-git-and-github
+  - guide-pr-review
+  - guide-releases-and-deprecation
   - standard-api-and-entrypoints
   - standard-testing-and-ci
   - model-0001-software-channels
@@ -167,7 +167,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 TEP-0000 has each repo number its own TEPs and ADRs, so `tep-0001` can exist in tau and in every overlay. Numbers are never coordinated across repos: tau can't know an overlay's numbers (ADR-0001 rule 1), and a shared range would have to name them.
 
 - **Bare ids are local.** Within a repo an id is bare (`tep-0001`) and always means that repo's own doc. A bare id never falls through to a repo beneath it, so an overlay that later files its own `tep-0001` can't silently rebind an earlier citation.
-- **Qualified ids cross the chain.** A citation of another repo's doc is qualified by that repo's distribution name: `tau:tep-0001`. A rule adds its anchor: `tau:workflow-git-and-github#stack-first`. Distribution names are already unique within one lockfile, so the qualifier needs no registry of its own. Harness items use the same qualifier (`overrides: tau:<name>`).
+- **Qualified ids cross the chain.** A citation of another repo's doc is qualified by that repo's distribution name: `tau:tep-0001`. A rule adds its anchor: `tau:guide-git-and-github#stack-first`. Distribution names are already unique within one lockfile, so the qualifier needs no registry of its own. Harness items use the same qualifier (`overrides: tau:<name>`).
 - **Qualified ids point down.** The named repo must be in the citing repo's lock. `docs:check` resolves the id against that repo's synced docs index at the pinned commit (TEP-0001 OV3). An id that names a repo above or beside, or a doc missing at the pin, fails.
 - **tau writes no qualifiers.** Its own ids stay bare, and it never cites a repo above it.
 - **Grammar.** `[<repo>:]<doc-id>[#<anchor>]`, each part `[a-z0-9]+(-[a-z0-9]+)*`. As a CUE pattern it accepts `tau:tep-0001` and `adr-0003#rule-2`, and refuses `Tau:tep-0001`, `tau::tep-0001`, `tau:tep_0001` and `tau:`.
@@ -275,9 +275,9 @@ What changes in each governed doc:
 
 - `adr-0001`: "How an overlay plugs in is not settled yet" (this TEP settles it) and rule 3's "No hook for that exists yet" (the deny-list config key). Also the naming (D2), rule 2's polarity (D1), the `tau-gov` pin and the `tau-*` packages row: PR #135 carries those fixes, so if it merges first they are already done; if it doesn't, this TEP's first rollout step makes them.
 - `tep-0000` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
-- `workflow-git-and-github`: lines 25-32 call stacked PRs "layers", against the glossary's **Stacked PR**; lines 20-21 use `tau-core` as a scope example.
-- `workflow-pr-review`: line 28 calls a stacked PR a "layer".
-- `workflow-releases-and-deprecation`: the Deprecation Lifecycle gains the export-surface diff.
+- `guide-git-and-github`: lines 25-32 call stacked PRs "layers", against the glossary's **Stacked PR**; lines 20-21 use `tau-core` as a scope example.
+- `guide-pr-review`: line 28 calls a stacked PR a "layer".
+- `guide-releases-and-deprecation`: the Deprecation Lifecycle gains the export-surface diff.
 - `standard-api-and-entrypoints`: actions may come from overlays.
 - `standard-testing-and-ci`: conformance suites ship in the `testing` extra (with TEP-0001).
 - `model-0001-software-channels`: line 16 names `tau-core`.

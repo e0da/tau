@@ -7,18 +7,8 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
-from tau.domain.docs import GovernedDoc, extract_frontmatter
+from tau.domain.docs import KIND_BY_DIR, GovernedDoc, extract_frontmatter
 
-GOVERNED_DIRS = (
-    "adrs",
-    "models",
-    "principles",
-    "retros",
-    "specs",
-    "standards",
-    "teps",
-    "workflows",
-)
 
 
 def validate_and_parse_yaml(yaml_text: str, schema_file: Path, rel_path: str) -> dict[str, object]:
@@ -68,7 +58,7 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
     docs: list[GovernedDoc] = []
     errors: list[str] = []
 
-    for subdir in GOVERNED_DIRS:
+    for subdir in KIND_BY_DIR:
         folder = docs_dir / subdir
         if not folder.is_dir():
             errors.append(f"docs/{subdir}/ is missing")
