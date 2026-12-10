@@ -225,7 +225,7 @@
             "drivers": {
                 "package": {
                     "owns": [
-                        "importlib.resources"
+                        "importlib"
                     ],
                     "uses": []
                 }
