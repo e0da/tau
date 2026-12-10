@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib
 import inspect
 import pkgutil
@@ -13,7 +14,8 @@ import tau
 import tau.app
 from tau.adapters.vocabulary import load_vocabulary
 
-REGISTRY = Path(__file__).resolve().parents[2] / "schemas" / "vocabulary.cue"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = REPO_ROOT / "schemas" / "vocabulary.cue"
 
 
 def test_protocols_live_only_in_tau_contracts() -> None:
@@ -79,7 +81,6 @@ def test_public_app_functions_are_registered_verbs() -> None:
     )
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 REPO_FOLDERS = frozenset({".config", ".github", ".vscode", "docs", "schemas"})
 
 
@@ -109,3 +110,55 @@ def test_no_tracked_file_is_executable() -> None:
 def test_top_level_directories_are_workspaces_or_repo_folders() -> None:
     directories = {path.split("/", 1)[0] for path in _tracked("ls-files") if "/" in path}
     assert directories - _workspaces() - REPO_FOLDERS == set()
+
+
+def _str_constants(tree: ast.Module) -> dict[str, str]:
+    """Module-level `NAME = "text"` assignments."""
+    return {
+        target.id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Constant)
+        and isinstance(node.value.value, str)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+
+
+def _prefix(call: ast.Call, constants: dict[str, str]) -> str:
+    """The prefix a TypeID call names, or `?` when it is not a string constant."""
+    given = [kw.value for kw in call.keywords if kw.arg == "prefix"] or call.args[:1]
+    match given:
+        case [ast.Constant(value=str(text))]:
+            return text
+        case [ast.Name(id=name)]:
+            return constants.get(name, "?")
+        case _:
+            return "?"
+
+
+def _type_id_calls() -> dict[str, str]:
+    """`path:line` → the prefix, for every `TypeID(...)` call in tau."""
+    found: dict[str, str] = {}
+    for path in sorted((REPO_ROOT / "py" / "tau").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        constants = _str_constants(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and (
+                (isinstance(node.func, ast.Name) and node.func.id == "TypeID")
+                or (isinstance(node.func, ast.Attribute) and node.func.attr == "TypeID")
+            ):
+                found[f"{path.relative_to(REPO_ROOT)}:{node.lineno}"] = _prefix(node, constants)
+    return found
+
+
+def test_type_id_walk_finds_the_minted_prefixes() -> None:
+    """The walk resolves constants, so the prefix test cannot pass on an empty walk."""
+    assert {"member", "message"} <= set(_type_id_calls().values())
+
+
+def test_every_type_id_prefix_is_a_registered_constant() -> None:
+    """TEP-0003's TypeID prefix check: each `TypeID(...)` names a prefix in `id_prefixes`."""
+    registered = load_vocabulary(REGISTRY).type_id_prefixes
+    violations = {site: p for site, p in _type_id_calls().items() if p not in registered}
+    assert violations == {}, "TypeID calls naming an unregistered or non-constant prefix"

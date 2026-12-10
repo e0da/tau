@@ -310,7 +310,7 @@ _entry: {
 	resources: [#Identifier]: #Resource
 	events: [#Identifier]: {semantics: string}
 	initialisms: [string]: {expands: string}
-	id_prefixes: [#Identifier]: {names: or([for r, _ in resources {r}])}
+	id_prefixes: [#Identifier]~(P, _): {names: P & or([for r, _ in resources {r}])} // C4: the noun
 
 	for n, r in resources {
 		if n =~ "(s|x|z|ch|sh|y)$" {resources: (n): plural!: string}

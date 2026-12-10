@@ -147,6 +147,24 @@
                 "kind",
                 "semantics"
             ]
+        },
+        "id_prefixes": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z][a-z0-9]*(_[a-z0-9]+)*$": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "names": {
+                            "$ref": "#/$defs/id_prefixes"
+                        }
+                    },
+                    "required": [
+                        "names"
+                    ]
+                }
+            }
         }
     },
     "type": "object",
@@ -196,7 +214,9 @@
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
-                        "names": true
+                        "names": {
+                            "$ref": "#/$defs/id_prefixes"
+                        }
                     },
                     "required": [
                         "names"

@@ -42,7 +42,9 @@ def vocabularies(draw: st.DrawFn) -> Vocabulary:
     verbs = frozenset(draw(st.lists(_word, min_size=1, max_size=3)))
     events = frozenset(draw(st.lists(_word, min_size=1, max_size=3))) - set(resources)
     assume(events)
-    vocabulary = Vocabulary(resources=resources, verbs=verbs, events=events)
+    vocabulary = Vocabulary(
+        resources=resources, verbs=verbs, events=events, type_id_prefixes=frozenset()
+    )
     assume(_distinct([r.plural or f"{r.name}s" for r in resources.values()]))
     return vocabulary
 
@@ -61,6 +63,7 @@ COLLIDING = Vocabulary(
     },
     verbs=frozenset({"get"}),
     events=frozenset({"created"}),
+    type_id_prefixes=frozenset(),
 )
 
 
@@ -109,6 +112,7 @@ def test_derive_follows_c4_for_a_child_and_a_top_level_resource() -> None:
         },
         verbs=frozenset({"run", "get"}),
         events=frozenset({"created"}),
+        type_id_prefixes=frozenset(),
     )
 
     child = derive(vocabulary, "git_hook", "run")
@@ -158,6 +162,7 @@ def test_a_name_c4_did_not_derive_is_refused(
         },
         verbs=frozenset({"run"}),
         events=frozenset({"created"}),
+        type_id_prefixes=frozenset(),
     )
     with pytest.raises(ValueError, match="no such"):
         parse(vocabulary, text)

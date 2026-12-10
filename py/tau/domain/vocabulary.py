@@ -18,6 +18,7 @@ class Vocabulary:
     resources: Mapping[str, Resource]
     verbs: frozenset[str]
     events: frozenset[str]
+    type_id_prefixes: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,4 +130,5 @@ def vocabulary_from(data: Mapping[str, Mapping[str, Mapping[str, str]]]) -> Voca
         },
         verbs=frozenset(data["verbs"]),
         events=frozenset(data["events"]),
+        type_id_prefixes=frozenset(data["id_prefixes"]),
     )
