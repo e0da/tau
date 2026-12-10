@@ -180,6 +180,19 @@ def _bus_print(text: str) -> int:
     return 0
 
 
+def _bus_drain(me: str) -> int:
+    def _emit(envelopes: tuple[bus.Envelope, ...]) -> None:
+        print(
+            "\n".join(
+                f"=== {e.topic} from {e.publisher} at {e.sent_at.isoformat()}\n{e.body}"
+                for e in envelopes
+            )
+        )
+
+    bus.drain(me, on_messages=_emit)
+    return 0
+
+
 _BUS_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
     "join": lambda me, a: bus.join(me, a.label) or 0,
     "leave": lambda me, _a: bus.leave(me) or 0,
@@ -188,12 +201,7 @@ _BUS_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
     "subscriptions": lambda me, _a: _bus_print("\n".join(bus.subscriptions(me))),
     "publish": lambda me, a: _bus_print(bus.publish(me, str(a.topic), sys.stdin.read()).id),
     "send": lambda me, a: _bus_print(bus.send(me, str(a.target), sys.stdin.read()).id),
-    "drain": lambda me, _a: _bus_print(
-        "\n".join(
-            f"=== {e.topic} from {e.publisher} at {e.sent_at.isoformat()}\n{e.body}"
-            for e in bus.drain(me)
-        )
-    ),
+    "drain": lambda me, _a: _bus_drain(me),
     "watch": lambda me, a: 0 if bus.watch(me, timeout_s=float(a.timeout)) else 3,
     "set": lambda me, a: bus.set_state(me, str(a.key), str(a.value)) and 0,
 }
