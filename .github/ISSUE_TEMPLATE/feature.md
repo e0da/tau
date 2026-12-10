@@ -10,6 +10,7 @@ labels: enhancement
 
 ## Upfront Classification
 
+- **Which repo?** This change names nothing private and nothing specific to one org; overlay-specific parts go to an overlay.
 - **Visibility:** Public (`tau`) — confirmed no private `theta`/`psi`/`ops` or work IP
 - **Package kind:** `script` | `tool` | `service`
 - **Runtime & rationale:** (default Python; note alternatives if deviating)
