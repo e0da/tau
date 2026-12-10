@@ -118,3 +118,24 @@ def test_main_writes_the_summary_and_warns_without_failing(
     assert main(["--head", str(head), "--base", str(base), "--summary", str(summary)]) == 0
     assert "| Contract breaks | 1 | 0 | +1 |" in summary.read_text(encoding="utf-8")
     assert "contract breaks rose from 0 to 1" in capsys.readouterr().out
+
+
+def test_a_checkout_with_two_development_packages_is_refused(tmp_path: Path) -> None:
+    """Picking one by name would measure with the wrong rules without saying so."""
+    root = _checkout(tmp_path, {})
+    shutil.copytree(root / "py/tau_dev", root / "py/zz_tools")
+    with pytest.raises(ValueError, match="tau_dev, zz_tools"):
+        measure(root)
+
+
+def test_the_checkouts_own_checker_runs_with_safe_path_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PYTHONSAFEPATH drops the working directory from sys.path; the checkout's tools still load."""
+    root = _checkout(tmp_path, {}, tools=False)
+    tools = root / "py/older_tools"
+    tools.mkdir()
+    (tools / "__init__.py").write_text("")
+    (tools / "burndown.py").write_text('print(\'{"contract": 7, "layout": 9}\')\n')
+    monkeypatch.setenv("PYTHONSAFEPATH", "1")
+    assert measure(root) == Counts(contract=7, layout=9)
