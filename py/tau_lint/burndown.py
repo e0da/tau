@@ -1,0 +1,99 @@
+"""TEP-0004's burn-down: the contract and layout counts of one checkout, against its base.
+
+Report only (TEP-0004, "Rollout"): it never fails a build. The checks become required when both
+counts reach zero. Until then CI prints the counts on every pull request and warns when one rises.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import grimp
+
+from tau_lint.architecture import breaks, load
+from tau_lint.layout import problems
+
+REGISTRY = "schemas/generated/architecture.json"
+ROOT = "tau"
+NAMES = {"contract": "Contract breaks", "layout": "Layout problems"}
+
+
+@dataclass(frozen=True)
+class Counts:
+    contract: int
+    layout: int
+
+
+def _measured(root: Path) -> Counts:
+    # The checkout's package must shadow the one installed with these tools, so this runs in its
+    # own process and grimp's cache, keyed by module name, stays off.
+    sys.path.insert(0, str(root / "py"))
+    registry = json.loads((root / REGISTRY).read_text(encoding="utf-8"))
+    graph = grimp.build_graph(ROOT, include_external_packages=True, cache_dir=None)
+    return Counts(
+        contract=len(breaks(load(registry, ROOT), graph)),
+        layout=len(problems(registry, root / "py" / ROOT)),
+    )
+
+
+def measure(root: Path) -> Counts | None:
+    """The counts of one checkout, or None when it has no exported registry to judge against."""
+    if not (root / REGISTRY).is_file():
+        return None
+    child = [sys.executable, "-m", "tau_lint.burndown", "--measure", str(root)]
+    return Counts(**json.loads(subprocess.run(child, check=True, stdout=subprocess.PIPE).stdout))
+
+
+def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
+    """A Markdown table of both counts against the base, and a warning for each that rose."""
+    rows = [
+        "### TEP-0004 burn-down",
+        "",
+        "Report only: the checks become required when both counts reach zero.",
+        "",
+        "| Count | This change | Base | Change |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    warnings: list[str] = []
+    for field, name in NAMES.items():
+        now = getattr(head, field)
+        if base is None:
+            rows.append(f"| {name} | {now} | not measured |  |")
+            continue
+        then = getattr(base, field)
+        change = f"{now - then:+d}" if now != then else "0"
+        rows.append(f"| {name} | {now} | {then} | {change} |")
+        if now > then:
+            warnings.append(
+                f"::warning title=TEP-0004 burn-down::{name.lower()} rose from {then} to {now}"
+            )
+    return "\n".join(rows) + "\n", warnings
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--head", type=Path, default=Path(__file__).resolve().parents[2])
+    parser.add_argument("--base", type=Path)
+    parser.add_argument("--summary", type=Path)
+    parser.add_argument("--measure", type=Path, help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.measure:
+        print(json.dumps(asdict(_measured(args.measure))))
+        return 0
+    head = measure(args.head)
+    if head is None:
+        raise SystemExit(f"{args.head} has no {REGISTRY}")
+    table, warnings = report(head, measure(args.base) if args.base else None)
+    print(table, *warnings, sep="\n")
+    if args.summary:
+        with args.summary.open("a", encoding="utf-8") as summary:
+            summary.write(table)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

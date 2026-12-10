@@ -225,8 +225,8 @@ The model changes when the code needs it to, and the change is in the open:
 On the stack above TEP-0003's rename layer:
 
 1. This TEP.
-2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type and its refusal fixtures. The contract replaces the nine in `pyproject.toml`, and the architecture tests are added. Red: 38 imports, plus every adapter path.
-3. `tau/bootstrap.py`. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and contract suites go in `tau/testing/`. Green. Split by namespace if the layer is too large to review. The check stays red until the last split lands, and only the last one removes the red.
+2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type, its refusal fixtures and the layout checks. They report without gating: `mise run architecture:burndown` counts the contract's breaks and the layout problems, and CI prints both counts on every pull request against its base, with a warning when either rises. The nine contracts in `pyproject.toml` stay the gate meanwhile. Red: 38 imports, plus every adapter path.
+3. `tau/bootstrap.py`. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and contract suites go in `tau/testing/`. Green. Split by namespace if the layer is too large to review; each split lowers the counts. The split that brings both to zero makes the checks required: the contract replaces the nine in `pyproject.toml`, the layout checks join `mise run check`, and the burn-down report is deleted.
 4. ADR-0003's section 1 is superseded by an ADR recording this model, per TEP-0000, because a layer change is expensive to reverse.
 
 ## Minimalism test
