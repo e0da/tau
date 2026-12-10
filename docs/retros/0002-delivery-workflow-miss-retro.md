@@ -13,6 +13,8 @@ depends_on:
 
 # Retro 0002: Delivery Workflow Miss (Unbranched Edit on `main`)
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 ## What Happened
 
 When asked to build `chatgpt-export` after `/grill-me`, the agent wrote the entire package and shared `tau-gov` Homebrew formula generator directly into the canonical human checkout (`~/src/tau`) on `main`, skipping:

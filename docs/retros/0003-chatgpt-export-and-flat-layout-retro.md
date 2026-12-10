@@ -12,6 +12,8 @@ depends_on:
 
 # Retro 0003: `chatgpt-export` Build & Flat `py/tau/` Pivot
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 ## What Worked
 
 - `/grill-me` converged cleanly on CDP over system Chrome (zero bundled browser), immutable atomic bundles, and loss-aware resource inventory.
