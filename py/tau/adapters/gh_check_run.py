@@ -29,25 +29,45 @@ class GhCheckRuns:
             print(res.stderr.strip())
         return res.returncode
 
-    def latest(self, repo: str, *, ref: str, name: str, token: str) -> CheckRun | None:
-        res = subprocess.run(
-            [
-                *("gh", "api", f"repos/{repo}/commits/{ref}/check-runs"),
-                *("-X", "GET", "-f", f"check_name={name}", "-f", "filter=latest"),
-            ],
-            env=_env(token),
-            text=True,
-            capture_output=True,
-            check=True,
+    def runs(
+        self, repo: str, *, ref: str, name: str, token: str, since: datetime
+    ) -> list[CheckRun]:
+        """Runs named `name` on `ref`'s head and on its commits since `since`."""
+        recent = _api(
+            token,
+            f"repos/{repo}/commits",
+            {"sha": ref, "since": since.isoformat(), "per_page": "100"},
         )
-        runs = cast(list[dict[str, str | None]], json.loads(res.stdout)["check_runs"])
-        if not runs:
-            return None
-        run = max(runs, key=lambda r: r.get("started_at") or "")
-        done = run.get("completed_at")
-        return CheckRun(
-            name=str(run["name"]),
-            status=str(run["status"]),
-            conclusion=str(run.get("conclusion") or ""),
-            completed_at=datetime.fromisoformat(done) if done else None,
+        shas = [ref, *(str(c["sha"]) for c in cast(list[dict[str, object]], recent))]
+        return [run for sha in dict.fromkeys(shas) for run in self._on(repo, sha, name, token)]
+
+    def _on(self, repo: str, sha: str, name: str, token: str) -> list[CheckRun]:
+        found = _api(
+            token,
+            f"repos/{repo}/commits/{sha}/check-runs",
+            {"check_name": name, "filter": "latest"},
         )
+        runs = cast(list[dict[str, str | None]], cast(dict[str, object], found)["check_runs"])
+        return [
+            CheckRun(
+                name=str(run["name"]),
+                status=str(run["status"]),
+                conclusion=str(run.get("conclusion") or ""),
+                completed_at=datetime.fromisoformat(done)
+                if (done := run.get("completed_at"))
+                else None,
+            )
+            for run in runs
+        ]
+
+
+def _api(token: str, path: str, query: dict[str, str]) -> object:
+    params = [arg for key, value in query.items() for arg in ("-f", f"{key}={value}")]
+    res = subprocess.run(
+        ["gh", "api", "-X", "GET", path, *params],
+        env=_env(token),
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    return json.loads(res.stdout)
