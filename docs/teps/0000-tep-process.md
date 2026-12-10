@@ -41,7 +41,7 @@ Feedback goes on the **lowest step that holds it**, and climbs only when evidenc
 | :--- | :--- | :--- |
 | 1. Nit | A non-blocking note on a PR. | A harvestable review note, as tau issue #61 defines. Dropped if nobody harvests it. |
 | 2. Comment on an existing issue | Another occurrence of a known problem. | A comment with the date and a link. |
-| 3. New issue | One concrete problem with a fix in sight. | #61's format: *Observed Behavior & Reproduction*, *Expected Behavior*, *Hill-Climb Target*. |
+| 3. New issue | One concrete problem with a fix in sight. | #61's format: *Observed Behavior & Reproduction*, *Expected Behavior*, *Corrective Action*. |
 | 4. TEP | An idea that changes how tau works, or a problem that needs evidence before anyone decides. | This document's schema. |
 | 5. ADR | A decision that is expensive to undo or violate. | ADR-0000. |
 
