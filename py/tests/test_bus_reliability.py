@@ -16,9 +16,10 @@ import pytest
 from typeid import TypeID
 
 from tau.adapters import env
-from tau.adapters.bus_nats import HUB_STREAM, PREFIX, connect
+from tau.adapters.bus.nats import HUB_STREAM, PREFIX, connect
 from tau.app import bus
-from tau.domain.bus import Envelope, new_message_id
+from tau.contracts.bus import Envelope
+from tau.domain.bus import new_message_id
 
 
 def _port() -> int:
@@ -248,7 +249,7 @@ def test_b1_slow_handler_outlasting_ack_wait_delivers_once(leaf: str) -> None:
 
 def test_b1_repeated_crash_deadletters_after_cap(leaf: str) -> None:
     """PR 86 round 3: after MAX_CRASH_DELIVERIES crashes, message is dead-lettered and termed."""
-    from tau.adapters.bus_nats import MAX_CRASH_DELIVERIES
+    from tau.adapters.bus.nats import MAX_CRASH_DELIVERIES
 
     del leaf
     member = str(TypeID("member"))

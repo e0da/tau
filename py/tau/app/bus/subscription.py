@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tau.adapters.bus_nats import NatsBus, run_with
+from tau.adapters.bus.nats import NatsBus, run_with
 from tau.app.bus import connection
 from tau.domain.bus import new_envelope
 

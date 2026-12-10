@@ -12,8 +12,7 @@ from tau.app.docs import index as docs_index
 from tau.app.mail import hook as mail_hook
 from tau.app.release import formula as release_formula
 from tau.app.repo import git_hook
-from tau.contracts.bus import BusError
-from tau.domain.bus import Envelope
+from tau.contracts.bus import BusError, Envelope
 from tau.domain.ci_stats import render_summary_table
 
 

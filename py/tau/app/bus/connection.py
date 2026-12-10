@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from tau.adapters.bus_nats import BusSettings
+from tau.adapters.bus.nats import BusSettings
 from tau.adapters.config import config
 from tau.contracts.bus import BusError
 

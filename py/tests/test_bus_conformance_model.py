@@ -21,10 +21,12 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 from nats.js.api import DiscardPolicy
 from typeid import TypeID
 
-from tau.adapters import bus_nats, env
-from tau.adapters.bus_nats import PREFIX, BusSettings, NatsBus, connect
+import tau.adapters.bus.nats as bus_nats
+from tau.adapters import env
+from tau.adapters.bus.nats import PREFIX, BusSettings, NatsBus, connect
 from tau.app import bus
-from tau.domain.bus import Envelope, new_message_id, subject_matches, validate_retention
+from tau.contracts.bus import Envelope
+from tau.domain.bus import new_message_id, subject_matches, validate_retention
 
 _TEST_LEASE_S = 0.3
 _TEST_ACK_WAIT_S = 0.5
@@ -251,7 +253,8 @@ class RealBusConformance(RuleBasedStateMachine):
             return
         child_code = (
             "import os\n"
-            "from tau.adapters import bus_nats, env\n"
+            "import tau.adapters.bus.nats as bus_nats\n"
+            "from tau.adapters import env\n"
             "from tau.app import bus\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"

@@ -93,7 +93,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 
 ## Bus participants
 
-The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus_nats`.
+The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus.nats`.
 
 | Term | Meaning |
 | :--- | :--- |
@@ -317,7 +317,7 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | capability matrix | Support matrix |
 | computational impedance matching | Risk-proportionate effort |
 | `(?<!trigger )(?<!gate )\brun logs?\b` | trigger run log or gate run log |
-| `\bNATS subjects?\b` | the NATS sense stays inside adapters/bus_nats.py (C9); elsewhere say topic |
+| `\bNATS subjects?\b` | the NATS sense stays inside adapters/bus/nats.py (C9); elsewhere say topic |
 | `\b(review )?receipts?\b` | review (GitHub keeps it); a judged result outside a pull request is a verdict record |
 | `\btier run\b` | gate run |
 | `\brun_[0-9a-z]{26}\b` | the trigger_run TypeID prefix |
