@@ -83,18 +83,16 @@ def _owned(model: Model, importer: str, imported: str) -> str | None:
     return f"{imported} is owned by {owner}" if owner and not _within(importer, owner) else None
 
 
-def _apart(source: str | None, target: str | None, label: str) -> str | None:
-    if source and target and source != target:
-        return f"{label}{source} may not import {label}{target}"
-    return None
-
-
 def _ports(model: Model, importer: str, imported: str) -> str | None:
-    return _apart(model.port(importer), model.port(imported), "")
+    source, target = model.port(importer), model.port(imported)
+    return f"{source} may not import {target}" if source and target and source != target else None
 
 
 def _programs(model: Model, importer: str, imported: str) -> str | None:
-    return _apart(model.program(importer), model.program(imported), "program ")
+    target = model.program(imported)
+    if target and model.program(importer) != target:
+        return f"program {target} is imported only from within it"
+    return None
 
 
 RULES: tuple[Callable[[Model, str, str], str | None], ...] = (_layers, _owned, _ports, _programs)

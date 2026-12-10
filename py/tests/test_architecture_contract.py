@@ -87,11 +87,11 @@ def test_adapter_ports_are_independent() -> None:
     ]
 
 
-def test_programs_are_independent() -> None:
-    assert breaks(_model(), _graph(("x.entrypoints.cli", "x.entrypoints.export"))) == [
-        Break(
-            "x.entrypoints.cli", "x.entrypoints.export", "program tau may not import program export"
-        )
+@pytest.mark.parametrize("importer", ["x.entrypoints.cli", "x.entrypoints.render"])
+def test_only_its_own_modules_import_a_program(importer: str) -> None:
+    """A helper that is in no program must not bridge two programs either."""
+    assert breaks(_model(), _graph((importer, "x.entrypoints.export"))) == [
+        Break(importer, "x.entrypoints.export", "program export is imported only from within it")
     ]
 
 
