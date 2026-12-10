@@ -1,0 +1,261 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$defs": {
+        "Forbidden": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "pattern": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "use": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                }
+            },
+            "required": [
+                "pattern",
+                "use"
+            ]
+        },
+        "Primitive": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "definition": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "never": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Forbidden"
+                    }
+                },
+                "plural": {
+                    "type": "string"
+                },
+                "replaces": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "prefixItems": [
+                        {
+                            "type": "string"
+                        }
+                    ],
+                    "minItems": 1
+                }
+            },
+            "required": [
+                "definition",
+                "source"
+            ]
+        },
+        "Resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "parent": {
+                    "type": "string"
+                },
+                "plural": {
+                    "type": "string"
+                }
+            }
+        },
+        "Term": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "definition": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                },
+                "group": {
+                    "type": "string"
+                },
+                "head": {
+                    "type": "string"
+                },
+                "never": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/$defs/Forbidden"
+                    }
+                },
+                "replaces": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "prefixItems": [
+                        {
+                            "type": "string"
+                        }
+                    ],
+                    "minItems": 1
+                }
+            },
+            "required": [
+                "definition",
+                "group",
+                "head",
+                "source"
+            ]
+        },
+        "Verb": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "standard",
+                        "registered"
+                    ]
+                },
+                "semantics": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
+                    }
+                }
+            },
+            "required": [
+                "kind",
+                "semantics"
+            ]
+        }
+    },
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "events": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z][a-z0-9]*(_[a-z0-9]+)*$": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "semantics": {
+                            "type": "string",
+                            "not": {
+                                "const": ""
+                            }
+                        }
+                    },
+                    "required": [
+                        "semantics"
+                    ]
+                }
+            }
+        },
+        "id_prefixes": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z][a-z0-9]*(_[a-z0-9]+)*$": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "names": true
+                    },
+                    "required": [
+                        "names"
+                    ]
+                }
+            }
+        },
+        "initialisms": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "expands": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
+                "required": [
+                    "expands"
+                ]
+            }
+        },
+        "primitives": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z]+$": {
+                    "$ref": "#/$defs/Primitive"
+                }
+            }
+        },
+        "resources": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z][a-z0-9]*(_[a-z0-9]+)*$": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "parent": true
+                    },
+                    "$ref": "#/$defs/Resource"
+                }
+            }
+        },
+        "terms": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "head": {
+                        "anyOf": [
+                            {
+                                "const": "domain"
+                            },
+                            true
+                        ]
+                    }
+                },
+                "$ref": "#/$defs/Term"
+            }
+        },
+        "verbs": {
+            "type": "object",
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z][a-z0-9]*(_[a-z0-9]+)*$": {
+                    "$ref": "#/$defs/Verb"
+                }
+            }
+        }
+    }
+}

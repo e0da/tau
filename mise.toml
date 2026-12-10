@@ -24,6 +24,7 @@ outputs = [
   "schemas/generated/doc-frontmatter.schema.json",
   "schemas/generated/ci-telemetry.schema.json",
   "schemas/generated/channels.schema.json",
+  "schemas/generated/vocabulary.schema.json",
 ]
 run = """
 #!/bin/sh
@@ -32,6 +33,7 @@ mkdir -p schemas/generated
 cue export schemas/doc-frontmatter.cue -e '#DocFrontMatter' --out jsonschema > schemas/generated/doc-frontmatter.schema.json
 cue export schemas/ci-telemetry.cue -e '#CITelemetryEvent' --out jsonschema > schemas/generated/ci-telemetry.schema.json
 cue export schemas/channels.cue -e '#ChannelRegistry' --out jsonschema > schemas/generated/channels.schema.json
+cue export schemas/vocabulary.cue -e '#Vocabulary' --out jsonschema > schemas/generated/vocabulary.schema.json
 """
 
 [tasks."ci:stats"]
