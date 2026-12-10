@@ -16,6 +16,8 @@ depends_on:
 
 # Retro 0005: Flat `py/tau/`, Executable Model+BDD Chain & `release:build`
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 ## Misses Converted into Durable Gates (Hill-Climbed)
 
 | Miss | Scope | Durable Gate Landed |

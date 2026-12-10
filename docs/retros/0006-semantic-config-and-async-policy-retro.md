@@ -14,6 +14,8 @@ depends_on:
 
 # Retro 0006: Semantic Typed Config Surface, Async Policy & Hermetic Test Gates
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 ## Misses Converted into Durable Gates (Hill-Climbed)
 
 | Miss | Scope | Durable Gate Landed |

@@ -1,6 +1,6 @@
 ---
 name: Bug / Miss Report
-about: Report a defect or agent-process miss for hill-climbing
+about: Report a defect or agent-process miss for corrective action
 labels: bug
 ---
 
@@ -10,7 +10,7 @@ labels: bug
 
 ## Expected Behavior
 
-## Hill-Climb Target
+## Corrective Action
 
 - **Scope:** `package` | `runtime` | `cross-runtime`
 - **Durable gate to add:** (type/schema → lint/boundary → regression test → doc rule)

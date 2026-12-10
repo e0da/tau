@@ -12,6 +12,8 @@ depends_on:
 
 # Retro 0001: Tau Monorepo Bootstrap (Phases 0–7)
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 **Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
 
 ## Outcome & Metrics

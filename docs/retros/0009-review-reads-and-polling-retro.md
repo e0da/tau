@@ -11,6 +11,8 @@ depends_on:
 
 # Retro 0009: Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 The cross-runtime lessons from a session that took a two-PR stack through review and a merge queue in a private repo. The repo-specific misses and their gates live in that repo's own retro; these rows hold only what applies to any agent working on any PR.
 
 ## What Worked

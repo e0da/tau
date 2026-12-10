@@ -60,7 +60,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | **`login`** | Registered | Establish credentials; non-interactive fail-fast by default, with an optional UI callback. |
 | **`ready` / `merge`** | Registered | Move a pull request through its gated transitions (draft → ready → merged). |
 | **`join` / `leave`** | Registered | Become, or stop being, a bus member. |
-| **`publish` / `send`** | Registered | Put a message on a topic / on a mailbox that must have a holder. |
+| **`publish` / `send`** | Registered | Put a message on a topic / on an address that must have a holder. |
 | **`drain`** | Registered | Take every message waiting in an inbox, each at most once. |
 
 ### Error Kinds and Exit Codes
@@ -72,7 +72,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `2` | `InvalidInput` | Bad arguments, topic, label, config value, patch. |
 | `3` | `NotYet` | `watch` timed out with nothing waiting. |
 | `4` | `Conflict` | Label taken, gate refused (no review receipt), stale write after retries, hop limit reached. |
-| `5` | `NotFound` | No such key, doc, conversation, or mailbox holder. |
+| `5` | `NotFound` | No such key, doc, conversation, or address holder. |
 | `6` | `AuthRequired` | Missing or expired credentials (ChatGPT, NATS, GitHub). |
 
 ### Output
@@ -117,12 +117,12 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | Term | Meaning |
 | :--- | :--- |
 | **Topic** | A dot-separated name messages are published on. Patterns use `*` (one token) and a trailing `>` (one or more). |
-| **Reserved topic** | A topic tau owns: `member.<member-id>` and `label.<label>` (mailboxes), `state.<key>` (changes). |
+| **Reserved topic** | A topic tau owns: `member.<member-id>` and `label.<label>` (addresses), `state.<key>` (changes). |
 | **Message** | One published item, as a CloudEvent (v1.0.2, structured JSON mode of the NATS binding): `id` (a `msg_` TypeID), `type` (`tau.bus.message`, `tau.bus.state.change`, `tau.bus.state.snapshot`), `source` (`/member/<member-id>`), `time`, `data`, and the extensions `topic`, `hops` and `traceparent`. No tau-specific envelope. Its topic names what it is about; where it is routed may differ (see **Snapshot**). |
 | **Message log** | Every message the hub holds, in order. `bus.message.export` writes it as JSONL, one CloudEvent per line. |
 | **Subscription** | A topic pattern a member listens to, held by NATS as one durable consumer, so creating or deleting it is atomic and there is no list to race over. |
 | **Inbox** | Every message waiting on a member's subscriptions, kept while the member is away. Drained across its consumers in id order; a message two patterns both match is taken once. |
-| **Mailbox** | A member's reserved topics (`member.<member-id>`, `label.<label>`). Not a separate mechanism: just topics every member subscribes to. |
+| **Address** | A member's reserved topics (`member.<member-id>`, `label.<label>`). Not a separate mechanism: just topics every member subscribes to. Formerly *mailbox*. |
 | **Take once** | A member takes each message id at most once, even when the transport redelivers after its dedupe window (model-0007 invariant 1). |
 
 ### Tracked State
@@ -133,7 +133,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Revision** | The number of a key's current value. Every write makes a new one. |
 | **Compare-and-set (CAS)** | A write that lands only if the key is still at the revision the writer read. A stale writer re-reads, re-applies its partial update, and retries, so no update is lost (model-0007 invariant 2). |
 | **Change** | The message published on `state.<key>` when a write changes the value: the whole new value and its revision, never the patch. A write that changes nothing publishes nothing. |
-| **Snapshot** | The current value, routed to a member's own mailbox when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told. |
+| **Snapshot** | The current value, routed to a member's own address when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told. |
 | **History** | The log of a key's last values with their revisions. Exports as JSONL. |
 
 ### Reactions
@@ -154,7 +154,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Wake** | A hint that an inbox may have changed. May be lost; correctness never depends on it. |
 | **Steering** | Delivering messages into a running turn (between tool calls) rather than queuing them for the next one. |
 | **Idle gate** | A harness hook that stops an agent going idle while its inbox has messages. |
-| **Silent stop** | Every agent idle while messages wait. The bus must make it unreachable (model-0006). |
+| **Lost wakeup** | Every agent idle while messages wait. The bus must make it unreachable (model-0006). Formerly *silent stop*. |
 
 ### Transport (NATS, adapter-only)
 
@@ -164,7 +164,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Leaf** | The NATS server on each host. Local clients connect to it. Keeps accepting publishes while the hub is away. |
 | **JetStream domain** | The name that keeps a leaf's streams apart from the hub's (`hub`, or the host name). Unrelated to `domain/`. |
 | **Leaf stream / Hub stream** | `BUS_<jetstream-domain>` takes this host's publishes; `BUS` on the hub *sources* every leaf stream into one. The hub stream is the message log. |
-| **Subject** | NATS's routing name. A message is routed on `bus.<topic>`, or on its recipient's mailbox for a snapshot. |
+| **Subject** | NATS's routing name. A message is routed on `bus.<topic>`, or on its recipient's address for a snapshot. |
 | **Durable consumer** | NATS's queue for one subscription: named `<member-id>_<pattern-hash>`, filtered to its one topic pattern. |
 | **KV bucket** | A hub key-value store: `bus_labels` (create claims), `bus_seen` (taken ids, 30-day TTL), `bus_state` (tracked state, history 16). |
 | **Dedupe window** | How long NATS drops a repeated `Nats-Msg-Id`. Too short to rely on alone, which is why take-once keeps its own record. |
@@ -196,8 +196,8 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Gate** | Automated executable check blocking non-conforming changes. |
 | **Git hook** | A gate run by git through lefthook (pre-commit, commit-msg, pre-push). Never a harness hook. |
 | **Receipt** | Observable evidence attached to a PR or agent report proving a gate or principle was met. A **review receipt** names the head commit and a verdict. |
-| **Miss** | A mistake a human caught that a gate should have. Each one is hill-climbed. |
-| **Hill-climb** | Converting a bug or miss into a durable regression test, lint rule, gate, or doc fix. |
+| **Miss** | A mistake a human caught that a gate should have. Each one gets a corrective action. |
+| **Corrective action** | Converting a bug or miss into a durable regression test, lint rule, gate, or doc fix. Formerly *hill-climb*. |
 | **Red-green / Green-red-green** | Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`). |
 | **Stack** | Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom). |
 | **Stacked PR** | One pull request in a stack. Never called a "layer". |

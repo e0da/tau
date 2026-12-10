@@ -12,6 +12,8 @@ depends_on:
 
 # Retro 0007: Resource-Oriented API (`app/`), Declarative Entrypoints & Hill-Climb Misses
 
+> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+
 ## What Worked
 
 - Attacking the premise with external evidence (`py/pyproject.toml` + `tau.entrypoints.cli`) immediately exposed the structural root cause: the 4-layer `import-linter` config left `entrypoints/` as the only layer above `adapters/`, forcing orchestration into CLIs.

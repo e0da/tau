@@ -186,7 +186,7 @@ def test_review_threads_paging_past_100() -> None:
 
 
 def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
-    """PR 88 CodeQL hill-climb: unresolved review threads or open alerts block ready & merge."""
+    """Unresolved review threads or open alerts block ready & merge (PR 88)."""
     for threads, alerts in ((1, 0), (0, 1)):
         pr = FakePR(
             number=30,
