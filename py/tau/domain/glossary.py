@@ -1,7 +1,9 @@
-"""GLOSSARY.md as a view of the vocabulary registry (TEP-0003): one pure render."""
+"""GLOSSARY.md as a view of the vocabulary registry (TEP-0003), and the lint for retired words."""
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from tau.domain.vocabulary import Resource, collection
@@ -57,6 +59,31 @@ class Glossary:
     verbs: tuple[tuple[str, str, str], ...]
     events: tuple[tuple[str, str], ...]
     initialisms: tuple[tuple[str, str], ...]
+
+
+def forbidden(glossary: Glossary) -> tuple[Forbidden, ...]:
+    """Each retired word: a `replaces` word (use the term that replaced it) or a `never` pattern."""
+    entries = (*glossary.primitives, *(term for group in glossary.groups for term in group.terms))
+    return tuple(
+        rule
+        for entry in entries
+        for rule in (
+            *(Forbidden(rf"\b{re.escape(word)}\b", entry.name) for word in entry.replaces),
+            *entry.never,
+        )
+    )
+
+
+def lint(path: str, text: str, rules: Sequence[Forbidden]) -> tuple[str, ...]:
+    """`path:line` for each retired word outside a blockquote (a record of what was said)."""
+    compiled = [(re.compile(rule.pattern, re.IGNORECASE), rule.use) for rule in rules]
+    return tuple(
+        f"{path}:{number}: {match.group(0)!r} is retired; use {use}"
+        for number, line in enumerate(text.splitlines(), 1)
+        if not line.lstrip().startswith(">")
+        for pattern, use in compiled
+        if (match := pattern.search(line))
+    )
 
 
 def _cell(text: str) -> str:

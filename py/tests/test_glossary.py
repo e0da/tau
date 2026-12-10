@@ -1,4 +1,5 @@
-"""docs check: GLOSSARY.md is the registry's rendering, and every governed directory exists."""
+"""docs check: GLOSSARY.md is the registry's rendering, no tracked file uses a retired word, and
+every governed directory exists."""
 
 from __future__ import annotations
 
@@ -7,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from tau.adapters.vocabulary import load_glossary
 from tau.app import docs
-from tau.domain.glossary import Entry, Forbidden, Glossary, Group, render_glossary
+from tau.domain.glossary import Entry, Forbidden, Glossary, Group, forbidden, lint, render_glossary
 from tau.domain.vocabulary import Resource
 from tau.entrypoints.cli import main
 
@@ -29,7 +31,7 @@ SMALL = Glossary(
                     "A package's shape.",
                     (),
                     replaces=("blueprint",),
-                    never=(Forbidden(r"\b(complexity|package) tiers?\b", "package kind"),),
+                    never=(Forbidden(r"\bshape tiers?\b", "package kind"),),
                 ),
             ),
         ),
@@ -63,7 +65,7 @@ def test_render_lays_out_the_registry_in_reader_order() -> None:
     assert "| `message` | `bus` | `messages` |" in text
     assert "| `get` | Standard | Fetch one. |" in text
     assert "| blueprint | Package kind |" in text
-    assert r"| `\b(complexity\|package) tiers?\b` | package kind |" in text
+    assert r"| `\bshape tiers?\b` | package kind |" in text
     assert text.startswith("<!-- Rendered from schemas/vocabulary.cue")
     assert text.endswith("|\n") and not text.endswith("\n\n")
 
@@ -77,6 +79,9 @@ def _root(tmp_path: Path) -> Path:
     return tmp_path
 
 
+STALE = "GLOSSARY.md is missing or stale. Run `mise run docs:glossary`."
+
+
 def test_docs_check_fails_on_a_stale_or_missing_glossary(tmp_path: Path) -> None:
     root = _root(tmp_path)
     assert docs.check(root).ok
@@ -84,10 +89,10 @@ def test_docs_check_fails_on_a_stale_or_missing_glossary(tmp_path: Path) -> None
     glossary = root / "GLOSSARY.md"
     glossary.write_text(glossary.read_text(encoding="utf-8") + "\nHand edit.\n", encoding="utf-8")
     stale = docs.check(root)
-    assert (stale.ok, stale.glossary_stale, stale.stale) == (False, True, False)
+    assert (stale.ok, stale.glossary_errors, stale.stale) == (False, (STALE,), False)
 
     glossary.unlink()
-    assert docs.check(root).glossary_stale
+    assert docs.check(root).glossary_errors == (STALE,)
 
 
 def test_glossary_render_writes_what_docs_check_expects(
@@ -116,3 +121,41 @@ def test_docs_check_fails_when_a_governed_directory_is_missing(tmp_path: Path) -
             (root / "docs" / entry.name).symlink_to(entry)
 
     assert "docs/adrs/ is missing" in docs.check(root).errors
+
+
+def test_lint_names_each_retired_word_outside_a_blockquote() -> None:
+    text = (
+        "A blueprint.\n> A quoted blueprint.\n  > Quoted, indented.\nOne shape tier.\nBlueprint.\n"
+    )
+
+    assert lint("a.md", text, forbidden(SMALL)) == (
+        "a.md:1: 'blueprint' is retired; use Package kind",
+        "a.md:4: 'shape tier' is retired; use package kind",
+        "a.md:5: 'Blueprint' is retired; use Package kind",
+    )
+
+
+def _a_retired_word() -> tuple[str, str]:
+    """A retired word read from the registry, so no source file has to hold one."""
+    glossary = load_glossary(REPO_ROOT / "schemas" / "vocabulary.cue")
+    return next(
+        (term.name, word)
+        for group in glossary.groups
+        for term in group.terms
+        for word in term.replaces
+    )
+
+
+def test_docs_check_fails_on_a_retired_word_in_a_tracked_file(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    readme = root / "README.md"
+    text = readme.read_text(encoding="utf-8")
+    readme.unlink()
+    entry, word = _a_retired_word()
+    readme.write_text(f"{text}\nOne more {word}.\n", encoding="utf-8")
+
+    result = docs.check(root)
+
+    line = len(text.splitlines()) + 2
+    assert result.glossary_errors == (f"README.md:{line}: {word!r} is retired; use {entry}",)
+    assert not result.ok

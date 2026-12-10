@@ -49,6 +49,20 @@ def _as_str_tuple(raw: object) -> tuple[str, ...]:
     return tuple(str(x) for x in cast(list[object], raw))
 
 
+def tracked_texts(root: Path) -> tuple[tuple[str, str], ...]:
+    """(path, text) for each file git tracks under root that reads as UTF-8."""
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"], capture_output=True, text=True, check=True
+    ).stdout
+    texts: list[tuple[str, str]] = []
+    for path in filter(None, listed.split("\0")):
+        try:
+            texts.append((path, (root / path).read_text(encoding="utf-8")))
+        except (UnicodeDecodeError, FileNotFoundError):  # binary, or deleted but not yet staged
+            continue
+    return tuple(texts)
+
+
 def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc], list[str]]:
     docs_dir = root / "docs"
     docs: list[GovernedDoc] = []
