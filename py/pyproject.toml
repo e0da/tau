@@ -21,6 +21,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["tau"]
 
+[tool.hatch.build.targets.sdist]
+only-include = ["tau", "pyproject.toml", "uv.lock"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"

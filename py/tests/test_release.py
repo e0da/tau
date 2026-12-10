@@ -104,3 +104,16 @@ def test_build_python_release_bdd_scenarios(
             notes_out=tmp_path / "notes2.md",
             repo="e0da/tau",
         )
+
+
+def test_the_sdist_holds_only_source_never_test_caches(
+    built_chatgpt_release: tuple[Path, Path, Path, int],
+) -> None:
+    """Test runs write caches under py/ while a release builds; the sdist must not pack them."""
+    import tarfile
+
+    out_dir = built_chatgpt_release[0]
+    (sdist,) = out_dir.glob("*.tar.gz")
+    with tarfile.open(sdist) as tar:
+        tops = {name.split("/")[1] for name in tar.getnames() if name.count("/")}
+    assert tops <= {"tau", "pyproject.toml", "uv.lock", "PKG-INFO", ".gitignore"}
