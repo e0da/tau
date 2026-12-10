@@ -34,35 +34,3 @@ def build_verdict(
         killed=killed,
         survived=survived,
     )
-
-
-def verdict_allows_push(verdict: GateVerdict | None, expected_tree_sha: str) -> bool:
-    """A push passes ONLY on a passed verdict for its exact tree SHA."""
-    if verdict is None:
-        return False
-    return verdict.tree_sha == expected_tree_sha and verdict.status == "passed"
-
-
-ZERO_SHA = "0" * 40
-MIN_PRE_PUSH_FIELDS = 2
-REMOTE_SHA_FIELD_INDEX = 3
-
-
-def parse_pre_push_ranges(stdin_text: str) -> list[tuple[str, str | None]]:
-    """Extract (local_sha, remote_sha_or_none) pairs from git pre-push stdin lines."""
-    ranges: list[tuple[str, str | None]] = []
-    for raw_line in stdin_text.splitlines():
-        parts = raw_line.strip().split()
-        if len(parts) >= MIN_PRE_PUSH_FIELDS and parts[1] != ZERO_SHA:
-            remote = (
-                parts[REMOTE_SHA_FIELD_INDEX]
-                if len(parts) > REMOTE_SHA_FIELD_INDEX and parts[REMOTE_SHA_FIELD_INDEX] != ZERO_SHA
-                else None
-            )
-            ranges.append((parts[1], remote))
-    return ranges
-
-
-def parse_pre_push_stdin(stdin_text: str) -> list[str]:
-    """Extract non-delete <local_sha> values from git pre-push stdin lines."""
-    return [local for local, _ in parse_pre_push_ranges(stdin_text)]

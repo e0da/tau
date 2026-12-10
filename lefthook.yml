@@ -26,14 +26,3 @@ commit-msg:
           echo "Got: $msg" >&2
           exit 1
         }
-
-post-commit:
-  commands:
-    tau-gate-start:
-      run: uv --directory py run tau gate start
-
-pre-push:
-  scripts:
-    "tau-gate-check.sh":
-      runner: sh
-      use_stdin: true

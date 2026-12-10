@@ -229,10 +229,8 @@ def load_verdict(store_dir: Path, tree_sha: str) -> GateVerdict | None:
         return None
 
 
-def resolve_diff_base(
-    root: Path, remote_sha: str | None = None, target_ref: str = "HEAD"
-) -> str | None:
-    """Resolve merge-base commit for diff-scoped gating (remote_sha -> origin/main -> main)."""
+def resolve_diff_base(root: Path, target_ref: str = "HEAD") -> str | None:
+    """Resolve merge-base commit for diff-scoped gating (origin/main -> main)."""
     git_clean = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
     head_proc = subprocess.run(
         [*git_clean, "-C", str(root), "rev-parse", target_ref],
@@ -241,9 +239,7 @@ def resolve_diff_base(
         check=False,
     )
     target_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
-    for ref, allow_same in ((remote_sha, True), ("origin/main", True), ("main", False)):
-        if not ref:
-            continue
+    for ref, allow_same in (("origin/main", True), ("main", False)):
         proc = subprocess.run(
             [*git_clean, "-C", str(root), "merge-base", target_ref, ref],
             capture_output=True,
@@ -331,25 +327,3 @@ def run_mut_in_exported_tree(
     if parsed[0]:
         return parsed
     return False, 0, 0, 0, ()
-
-
-def spawn_background_gate(root: Path, tree_sha: str, gate_dir: Path) -> int:
-    """Spawn a detached background `tau gate run` process for tree_sha."""
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "tau.entrypoints.cli",
-            "gate",
-            "run",
-            "--tree",
-            tree_sha,
-            "--gate-dir",
-            str(gate_dir),
-        ],
-        cwd=str(root),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    return proc.pid

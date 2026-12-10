@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tau.adapters.gate_lock import acquire_gate_lock, git_tree_sha
-from tau.app.gate import check_gate_for_push, run_gate_for_tree
+from tau.app.gate import run_gate_for_tree
 from tau.contracts.mutation import MutationReport
 
 
@@ -76,32 +76,6 @@ def test_model4_gate_tests_exact_tree_not_dirty_working_disk(tmp_path: Path) -> 
         run_gate_for_tree(repo, tree_sha="deadbeef" * 5, gate_dir=gate_dir, runner=stub_runner)
 
 
-def test_model4_pre_push_judges_pushed_ref_not_head(tmp_path: Path) -> None:
-    """Finding 3: Pre-push stdin checks HEAD~1 when pushing HEAD~1:main, not HEAD."""
-    repo = _init_repo(tmp_path)
-    gate_dir = tmp_path / "gate"
-    commit1 = _git(repo, "rev-parse", "HEAD")
-    tree1 = git_tree_sha(repo, commit1)
-
-    # Gate commit1 (passes)
-    run_gate_for_tree(repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: _ok_report())
-
-    # Make commit2 (ungated)
-    (repo / "app.py").write_text("VALUE = 'committed_v2'\n", encoding="utf-8")
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-m", "second")
-
-    # Pushing HEAD fails (commit2 ungated)
-    allowed_head, _ = check_gate_for_push(repo, gate_dir=gate_dir)
-    assert allowed_head is False
-
-    # Pushing commit1 via pre-push stdin succeeds!
-    stdin_line = f"refs/heads/main {commit1} refs/heads/main {'0' * 40}\n"
-    allowed_c1, verdict_c1 = check_gate_for_push(repo, gate_dir=gate_dir, stdin_text=stdin_line)
-    assert allowed_c1 is True
-    assert verdict_c1 is not None and verdict_c1.tree_sha == tree1
-
-
 def test_model4_failed_verdict_is_not_cached_forever(tmp_path: Path) -> None:
     """Finding 8: Re-running after a failed verdict re-evaluates instead of returning stale fail."""
     repo = _init_repo(tmp_path)
@@ -161,7 +135,7 @@ def test_model4_second_gate_waits_and_names_holder(tmp_path: Path) -> None:
 def test_model4_zero_mutants_fails_gate_and_mismatched_verdict_tree_rejected(
     tmp_path: Path,
 ) -> None:
-    """0 mutants cannot pass a gate; a verdict file with mismatched tree_sha is rejected."""
+    """0 mutants cannot pass a gate; a cached verdict naming another tree is not reused."""
     from tau.adapters.gate_lock import now_utc_iso, repo_cache_dir, save_verdict
     from tau.domain.gate import build_verdict
 
@@ -200,8 +174,10 @@ def test_model4_zero_mutants_fails_gate_and_mismatched_verdict_tree_rejected(
     )
     saved = save_verdict(store_dir, wrong)
     saved.rename(store_dir / f"{tree1}.json")
-    allowed, _ = check_gate_for_push(repo, gate_dir=gate_dir, tree_sha=tree1)
-    assert allowed is False
+    rerun = run_gate_for_tree(
+        repo, tree_sha=tree1, gate_dir=gate_dir, runner=lambda _e, _r: uncovered_report
+    )
+    assert (rerun.tree_sha, rerun.status) == (tree1, "failed")
 
 
 def test_model4_baseline_failure_in_exported_tree_fails_gate(tmp_path: Path) -> None:
@@ -243,15 +219,6 @@ def test_model4_real_runner_detects_known_survivor(tmp_path: Path) -> None:
 def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) -> None:
     """A 2-commit branch where commit 1 adds a survivor and commit 2 only edits README must fail."""
     from tau.adapters.gate_lock import resolve_diff_base
-    from tau.domain.gate import parse_pre_push_ranges
-
-    ranges = parse_pre_push_ranges(
-        "refs/heads/feat aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "
-        "refs/heads/feat bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
-        "refs/heads/new  cccccccccccccccccccccccccccccccccccccccc "
-        "refs/heads/new  0000000000000000000000000000000000000000\n"
-    )
-    assert ranges == [("a" * 40, "b" * 40), ("c" * 40, None)]
 
     repo = _init_repo(tmp_path)
     _git(repo, "branch", "-M", "main")
@@ -281,45 +248,6 @@ def test_model4_two_commit_push_catches_first_commit_survivor(tmp_path: Path) ->
     assert resolve_diff_base(repo) == main_sha
     verdict = run_gate_for_tree(repo, gate_dir=tmp_path / "gate", force=True)
     assert verdict.status == "failed"
-
-
-def test_model4_round11_remote_sha_and_head_eq_base(tmp_path: Path) -> None:
-    """(1) remote_sha holding old survivor + new docs commit passes; (2) HEAD==base passes."""
-    repo = _init_repo(tmp_path)
-    main_sha = _git(repo, "rev-parse", "main")
-
-    from tau.adapters.gate_lock import resolve_diff_base
-
-    # HEAD == remote_sha (or origin/main): resolve_diff_base returns main_sha -> passes immediately
-    assert resolve_diff_base(repo, remote_sha=main_sha) == main_sha
-    verdict_same = run_gate_for_tree(
-        repo, gate_dir=tmp_path / "gate_same", force=True, remote_sha=main_sha
-    )
-    assert verdict_same.status == "passed"
-
-    _git(repo, "checkout", "-b", "feat/remote-docs")
-    (repo / "py" / "tau" / "domain").mkdir(parents=True)
-    (repo / "py" / "tau" / "__init__.py").write_text("", encoding="utf-8")
-    (repo / "py" / "tau" / "domain" / "__init__.py").write_text("", encoding="utf-8")
-    (repo / "py" / "tau" / "domain" / "calc.py").write_text(
-        "def sub(a: int, b: int) -> int:\n    return a - b\n", encoding="utf-8"
-    )
-    _git(repo, "add", ".")
-    _git(repo, "commit", "-m", "old survivor")
-    remote_sha = _git(repo, "rev-parse", "HEAD")
-
-    (repo / "README.md").write_text("docs only\n", encoding="utf-8")
-    _git(repo, "add", "README.md")
-    _git(repo, "commit", "-m", "docs")
-    local_sha = _git(repo, "rev-parse", "HEAD")
-
-    ref = "refs/heads/feat/remote-docs"
-    stdin_line = f"{ref} {local_sha} {ref} {remote_sha}\n"
-    allowed, verdict = check_gate_for_push(
-        repo, gate_dir=tmp_path / "gate_push", stdin_text=stdin_line
-    )
-    assert allowed is True
-    assert verdict is not None and verdict.status == "passed"
 
 
 def test_model4_round11_changed_function_only_and_names_untested(tmp_path: Path) -> None:
