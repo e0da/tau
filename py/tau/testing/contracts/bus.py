@@ -74,7 +74,9 @@ class BusContract:
             await bus.subscribe("beta", "t.a")
             sent = envelope("t.a", "hello")
             await bus.publish(sent)
-            assert await take(bus, "alpha", 1) == (sent,)
+            handled: list[tuple[Envelope, ...]] = []
+            assert await take(bus, "alpha", 1, on_messages=handled.append) == (sent,)
+            assert handled == [(sent,)]
             assert await take(bus, "beta", 1) == (sent,)
             assert await bus.fetch("alpha", timeout=TIMEOUT_S) == ()
 
@@ -170,16 +172,21 @@ class BusContract:
     def test_waiting_counts_what_a_member_has_not_taken(self) -> None:
         async def check(bus: Bus) -> None:
             await bus.subscribe("alpha", "t.a")
+            await bus.subscribe("beta", "t.a")
             await bus.publish(envelope("t.a"))
             await bus.publish(envelope("t.a"))
             await waiting(bus, "alpha", 2)
+            await waiting(bus, "beta", 2)
             await take(bus, "alpha", 2)
-            assert await bus.waiting("alpha") == 0
+            assert (await bus.waiting("alpha"), await bus.waiting("beta")) == (0, 2)
 
         self._check(check)
 
     def test_a_failing_handler_leaves_its_messages_to_take_again(self) -> None:
-        def fail(_: tuple[Envelope, ...]) -> None:
+        handled: list[tuple[Envelope, ...]] = []
+
+        def fail(envelopes: tuple[Envelope, ...]) -> None:
+            handled.append(envelopes)
             raise RuntimeError("handler failed")
 
         async def check(bus: Bus) -> None:
@@ -194,6 +201,7 @@ class BusContract:
                     await bus.fetch("alpha", timeout=TIMEOUT_S, on_messages=fail)
                 except RuntimeError:
                     failed = True
+            assert handled == [(sent,)]
             assert await take(bus, "alpha", 1) == (sent,)
 
         self._check(check)
@@ -203,8 +211,10 @@ class BusContract:
             assert await bus.claim_label("builder", "alpha") is None
             assert await bus.claim_label("builder", "alpha") is None
             assert await bus.claim_label("builder", "beta") == "alpha"
+            assert await bus.claim_label("reviewer", "beta") is None
             await bus.release_labels("alpha")
-            assert await bus.claim_label("builder", "beta") is None
+            assert await bus.claim_label("builder", "gamma") is None
+            assert await bus.claim_label("reviewer", "gamma") == "beta"
 
         self._check(check)
 
@@ -220,5 +230,9 @@ class BusContract:
             assert not await bus.state_put("k", b"stale", revision)
             value, later = await bus.state_get("k")
             assert (value, later > revision) == (b"two", True)
+            assert await bus.state_get("j") == (None, 0)
+            assert await bus.state_put("j", b"other key", 0)
+            assert (await bus.state_get("k"))[0] == b"two"
+            assert (await bus.state_get("j"))[0] == b"other key"
 
         self._check(check)
