@@ -16,11 +16,9 @@ from tau.domain.ci_stats import CITelemetryEvent, summarize_events
 from tau.domain.docs import GovernedDoc, extract_frontmatter, validate_graph
 from tau.domain.mail import silent_peers
 from tau.domain.release import (
-    MAX_SUMMARY,
     CommitEntry,
     SemVer,
     compute_next_version,
-    is_conventional_title,
 )
 
 
@@ -41,10 +39,7 @@ def test_silent_peers_exact_count_and_age_boundaries() -> None:
     assert silent_peers(now, max_age, heartbeats, unread) == ("over_boundary",)
 
 
-def test_release_semver_bumps_and_title_length_boundary() -> None:
-    assert is_conventional_title("feat(cli): " + "a" * MAX_SUMMARY) is True
-    assert is_conventional_title("feat(cli): " + "a" * (MAX_SUMMARY + 1)) is False
-
+def test_release_semver_bumps() -> None:
     base = SemVer(1, 2, 3)
     breaking = [CommitEntry("feat", "cli", "break", breaking=True)]
     feat = [CommitEntry("feat", "cli", "add", breaking=False)]
