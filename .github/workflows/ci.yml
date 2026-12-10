@@ -40,7 +40,12 @@ jobs:
         run: echo "start_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
 
       - name: Scan for secrets
-        run: mise exec -- gitleaks git --no-banner
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            mise exec -- gitleaks git --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" --no-banner
+          else
+            mise exec -- gitleaks git --no-banner
+          fi
 
       - name: Run repo checks
         run: mise run check
