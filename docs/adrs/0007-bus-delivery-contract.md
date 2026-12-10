@@ -13,7 +13,7 @@ depends_on:
 
 ## Decision
 
-The NATS JetStream bus (`tau/adapters/bus_nats.py`, ADR-0006) enforces six concrete operational contracts. Each invariant below cites the test(s) that enforce it against a real local JetStream hub+leaf cluster:
+The NATS JetStream bus (`tau/adapters/bus/nats.py`, ADR-0006) enforces six concrete operational contracts. Each invariant below cites the test(s) that enforce it against a real local JetStream hub+leaf cluster:
 
 1. **At-least-once delivery with idempotent handlers:**
    - Subscriber-side dedupe (`bus_seen` KV) makes duplicate delivery rare, but callers must treat delivery as **at-least-once** and keep handlers idempotent.
@@ -42,5 +42,5 @@ The NATS JetStream bus (`tau/adapters/bus_nats.py`, ADR-0006) enforces six concr
 
 6. **Crash-safe state events from an incremental watermark:**
    - `bus.state.update` writes `{"by", "value"}` to `bus_state` KV with CAS and bounded retries; the KV revision is the event's identity (`state.<key>.<rev>`).
-   - `bus.inbox.drain` and `bus.inbox.watch` incrementally reconcile `KV_bus_state` from a CAS-advanced `bus_state_meta/watermark` using a single ordered consumer (`DeliverPolicy.BY_START_SEQUENCE`), recovering any event lost in a crash between `kv.put` and publish without per-key history scans or duplicate republishing.
-   - Enforced by `py/tests/test_bus_state_crash_model.py`: `test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries`, `test_state_reconcile_watermark_scales_and_does_not_republish`.
+   - `bus.inbox.drain` and `bus.inbox.watch` incrementally reconcile `KV_bus_state` from a CAS-advanced `bus_state_meta/watermark` through the `Bus` port's `state_revisions_since` and watermark methods (one ordered consumer, `DeliverPolicy.BY_START_SEQUENCE`, in the NATS driver), recovering any event lost in a crash between `kv.put` and publish without per-key history scans or duplicate republishing.
+   - Enforced by `py/tests/test_bus_state_crash_model.py`: `test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries`, `test_state_reconcile_watermark_scales_and_does_not_republish`; the port methods by `BusConformance` (`py/tau/testing/conformance/bus.py`) against NATS and `FakeBus`.
