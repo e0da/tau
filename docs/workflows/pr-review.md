@@ -21,7 +21,7 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
 3. **Harvest Every Note:** A non-blocking note is filed as an issue labelled `nit`, linked to its PR, and never left only in a review or a chat.
 4. **Two-Axis Review:**
    - **Axis 1 — Spec & Intent Alignment:** Does the diff deliver the stated outcome without unsolicited scope expansion? Are stack layers properly scoped (≤200–300 lines of logic, refactoring separated from features)?
-   - **Axis 2 — Standards & Deep Correctness:** Verify hexagonal boundaries, audit the PR's **Defenses** section (cut any unrequested catch, guard, default, optional, or fallback), check deep-module cohesion, verify Red→Green evidence, and check the public-repo boundary (`tau` must never leak `theta`/`psi`/`ops` or secrets).
+   - **Axis 2 — Standards & Deep Correctness:** Verify hexagonal boundaries, audit the PR's **Defenses** section (cut any unrequested catch, guard, default, optional, or fallback), check deep-module cohesion, verify Red→Green evidence, and check the public-repo boundary (`tau` must never contain any overlay's names, internals or secrets; an overlay may supply its own deny-list, since tau can't know those names; the hook is planned, ADR-0001 rule 3).
 5. **High-Precision Findings Only:**
    - Every finding cites `path:line`, names the concrete failure mode or violated invariant, and is ranked strictly as **Blocker** (must fix before merge) or **Note** (filed as a `nit` issue, rule 3).
    - Drop style nitpicks and speculative refactors—low-precision noise degrades trust.
