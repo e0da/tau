@@ -244,7 +244,7 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
 
-- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. The **Overlay** row is reworded in PR #135.
+- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. If PR #135 has merged, **Overlay** replaces its **Overlay** row; if not, it replaces the **Private overlay** row on `main`.
 - `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a constraint-or-default marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
@@ -253,7 +253,7 @@ The governed docs this TEP makes stale are listed in `makes_stale`. These other 
 
 What changes in each governed doc:
 
-- `adr-0001`: "How an overlay plugs in is not settled yet" (this TEP settles it) and rule 3's "No hook for that exists yet" (the deny-list config key). The naming, rule 2's polarity, the `tau-gov` pin and the `tau-*` packages row are fixed in PR #135 before it merges.
+- `adr-0001`: "How an overlay plugs in is not settled yet" (this TEP settles it) and rule 3's "No hook for that exists yet" (the deny-list config key). Also the naming (D2), rule 2's polarity (D1), the `tau-gov` pin and the `tau-*` packages row: PR #135 carries those fixes, so if it merges first they are already done; if it doesn't, this TEP's first rollout step makes them.
 - `tep-0000` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
 - `workflow-git-and-github`: lines 25-32 call stacked PRs "layers", against the glossary's **Stacked PR**; lines 20-21 use `tau-core` as a scope example.
 - `workflow-pr-review`: line 28 calls a stacked PR a "layer".
