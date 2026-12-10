@@ -98,7 +98,7 @@ ignore_imports = [
     "tau.app.mail -> tau.adapters.mail_claude",
     "tau.app.mail -> tau.adapters.mail_fs",
     "tau.app.pr -> tau.adapters.gh_pr",
-    "tau.app.pr -> tau.adapters.ssh_sign",
+    "tau.app.pr -> tau.adapters.git_review",
     "tau.app.release -> tau.adapters.git_release",
     "tau.app.release -> tau.adapters.release_build",
     "tau.app.release -> tau.adapters.templates",
