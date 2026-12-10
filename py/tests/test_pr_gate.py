@@ -244,3 +244,23 @@ PRGateMachine.TestCase.settings = settings(
     max_examples=100, stateful_step_count=20, derandomize=True, deadline=None
 )
 TestPRGateMachine = PRGateMachine.TestCase
+
+
+def test_a_queued_rerun_is_newer_than_an_older_success() -> None:
+    queued = {**run("Repo Checks", ""), "status": "QUEUED", "startedAt": None}
+    checks = [run("Repo Checks", "SUCCESS", "2026-12-10T01:00:00Z"), queued]
+    assert any("Repo Checks" in e for e in evaluate_pr(payload(checks=checks), allow_draft=False))
+
+
+def test_status_contexts_are_ordered_by_created_at() -> None:
+    checks: list[dict[str, object]] = [
+        {"context": "ci/ext", "state": "FAILURE", "createdAt": "2026-12-10T01:05:00Z"},
+        {"context": "ci/ext", "state": "SUCCESS", "createdAt": "2026-12-10T01:00:00Z"},
+    ]
+    assert any("ci/ext" in e for e in evaluate_pr(payload(checks=checks), allow_draft=False))
+
+
+@pytest.mark.parametrize("head", ["", None])
+def test_a_payload_without_a_head_sha_is_refused(head: str | None) -> None:
+    errors = evaluate_pr({**payload(), "headRefOid": head}, allow_draft=False)
+    assert any("head" in e.lower() for e in errors)

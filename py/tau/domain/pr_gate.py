@@ -12,15 +12,19 @@ def _check_key(check: dict[str, object]) -> tuple[str, str]:
     return str(check.get("workflowName") or ""), name
 
 
+def _recency(check: dict[str, object]) -> str:
+    """Sort key for runs of one check; a run that hasn't started yet is the newest."""
+    stamp = str(check.get("startedAt") or check.get("createdAt") or "")
+    return stamp or "~"
+
+
 def _latest_runs(checks: list[dict[str, object]]) -> list[dict[str, object]]:
     """Keep only the newest run of each check, so a superseded run never decides."""
     latest: dict[tuple[str, str], dict[str, object]] = {}
     for check in checks:
         key = _check_key(check)
         current = latest.get(key)
-        if current is None or str(check.get("startedAt") or "") >= str(
-            current.get("startedAt") or ""
-        ):
+        if current is None or _recency(check) >= _recency(current):
             latest[key] = check
     return list(latest.values())
 
@@ -65,10 +69,15 @@ def evaluate_pr(payload: dict[str, object], *, allow_draft: bool) -> list[str]:
     GitHub's `reviewDecision` already applies the ruleset: it is APPROVED only when a current
     approval exists, stale approvals are dismissed and no reviewer still requests changes.
     """
+    if not str(payload.get("headRefOid") or "").strip():
+        return ["PR payload has no head SHA; cannot pin the merge."]
     errors: list[str] = []
     decision = str(payload.get("reviewDecision") or "").upper()
     if decision != "APPROVED":
-        errors.append(f"Review decision is {decision or 'NONE'}; the PR needs a current approval.")
+        errors.append(
+            f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
+            "(GitHub can report NONE while a review thread is unresolved)."
+        )
     errors.extend(_check_errors(payload))
     if not allow_draft and bool(payload.get("isDraft")):
         errors.append("PR is still a draft; mark it ready for review before merging.")
