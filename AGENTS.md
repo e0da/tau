@@ -25,7 +25,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 
 ## Layout & Progressive Disclosure
 
-- Flat, runtime-native workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`): e.g., `py/tau/{domain,contracts,adapters,app,entrypoints}/` + `py/tests/`. Do **not** create `packages/<project>/` folders — programs are thin `entrypoints/` files exposed in `[project.scripts]` and emitted as Homebrew formulas (`tau` is the monolithic repo/platform CLI; standalone tools like `chatgpt-export` are top-level binaries).
+- Flat, runtime-native workspaces (`py/`, `ex/`, `rs/`, `js/`): e.g., `py/tau/{domain,contracts,adapters,app,entrypoints}/` + `py/tests/`. Do **not** create `packages/<project>/` folders — programs are thin `entrypoints/` files exposed in `[project.scripts]` and emitted as Homebrew formulas (`tau` is the monolithic repo/platform CLI; standalone tools like `chatgpt-export` are top-level binaries).
 - Load nested `<ws>/AGENTS.md` automatically when working inside a workspace.
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
 - Canonical formats & standalone templates: [docs/standards/formats.md](docs/standards/formats.md)
