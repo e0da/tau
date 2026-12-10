@@ -210,7 +210,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Corrective action** | Converting a bug or miss into a durable regression test, lint rule, gate, or doc fix. |
 | **Red-green / Green-red-green** | Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`). |
 | **Stack** | Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom). |
-| **Stacked PR** | One pull request in a stack. Never called a layer. |
+| **Stacked PR** | One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-0004). |
 | **Two-axis review** | Independent PR review evaluating (1) spec/intent alignment and (2) repo standards, boundaries, and deep correctness. |
 | **Conformance fixture** | Language-agnostic golden input/output fixture in `schemas/conformance/`, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema. |
 | **Support matrix** | Living table tracking which repo-wide invariants are enforced, deferred, or n/a across each runtime. |
@@ -351,3 +351,4 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\bconfig layers?\b` | config level |
 | `\bmax_layer_lines\b` | max_pr_lines |
 | `\b(bus\|member'?s?) mailbox(es)?\b` | address (a member's reserved topics) |
+| `\b(stack\|downstack\|upstack) layers?\b` | branch |

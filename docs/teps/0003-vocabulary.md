@@ -125,7 +125,7 @@ Each failure below is in `occurrences`. To re-run the counts on `main`: `git gre
 1. **A rule with no check.** GLOSSARY.md says "A test fails when a public `app/` function's name is not a registered verb." No test did, and 17 functions break the rule (`subscribe`, `set_state`, `stats`, `emit`, `formula`, `find_root`, `ready_pr_guarded` and ten more). The CLI follows them: `tau bus get <key>` names no resource. PR #143 adds the check, red on `main`.
 2. **One word, two meanings.** *Layer* means a hexagonal code layer in the glossary and a config precedence level in `config.py` (9 uses). *Tier* means TEP-0001's gate timing and also config precedence (5 uses) and a package's "complexity tier". *Mailbox* means agent mail's store of inboxes and a bus member's reserved topics (11 files). *Run* names a trigger run in the TypeID prefix `run` and a tier run in TEP-0001.
 3. **One meaning, several words.** *Receipt*, *review receipt* and *claim* were all one record (48 uses of *receipt* on `main`). The PR gate redesign replaces it with GitHub's own **review**, so tau keeps no record of its own. Abbreviated TypeID prefixes (`msg`, `rev`) sit beside full ones (`member`, `trace`).
-4. **Metaphors where standard words exist.** *Hill-climb* (ISO 9001's corrective action) and *silent stop* (the lost-wakeup problem), both renamed in the layer beneath this TEP; *take once* (at-most-once processing), *substrate* (runtime), *computational impedance matching* (risk-based testing).
+4. **Metaphors where standard words exist.** *Hill-climb* (ISO 9001's corrective action) and *silent stop* (the lost-wakeup problem), both renamed in the branch beneath this TEP; *take once* (at-most-once processing), *substrate* (runtime), *computational impedance matching* (risk-based testing).
 
 Nothing in tau stops any of these from recurring: the glossary is prose, and nothing reads it.
 
@@ -230,7 +230,7 @@ Each word keeps the one meaning in this table, and every other sense gets the ne
 | **owner** | Accountable party, always qualified | The person running tau → **operator**; "the human owner" in review → **maintainer** |
 | **run** | One execution of a named unit | TEP-0001's tier run → **gate run** (`#GateRunRecord`); TypeID `run` → `trigger_run`; *run log* → **trigger run log** |
 | **conformance** | An implementation meets a named spec | TEP-0001's class C → **architecture conformance**; *conformance fixtures* keep their name (cross-runtime parity) |
-| **mailbox** | Agent mail's store of inboxes | The bus sense → **address** (renamed in the layer beneath this TEP) |
+| **mailbox** | Agent mail's store of inboxes | The bus sense → **address** (renamed in the branch beneath this TEP) |
 | **note** | (no review sense) | Review severity *Note* → **Nit**, matching TEP-0000 step 1 |
 | **archetype** | (retired) | Package archetype → **package kind** (C10: a `kind` field) |
 | **verdict** | See Primitives | Receipt and review receipt → GitHub's **review**, whose verdict is a review state (the PR gate redesign beneath this TEP). *Verdict record* keeps only TEP-0001's sense: a judged result outside a pull request |
@@ -349,7 +349,7 @@ The derivation lives in `domain/vocabulary.py` as one pure function, `derive(res
 
 ## Provenance of renamed docs
 
-The rename layer updates every governed doc to the current terms, retrospectives included. Each doc it rewrites gets one blockquote line under its title: `> Terms updated by TEP-0003 (#<PR>): <old> → <new>, …`. The pull request number survives a squash merge, and git keeps the original. This replaces the "Written before the glossary renames" notes the term-renames layer beneath this TEP added to older retrospectives: those retrospectives are rewritten too, and their old words go. Frozen quotations are never rewritten.
+The rename branch updates every governed doc to the current terms, retrospectives included. Each doc it rewrites gets one blockquote line under its title: `> Terms updated by TEP-0003 (#<PR>): <old> → <new>, …`. The pull request number survives a squash merge, and git keeps the original. This replaces the "Written before the glossary renames" notes the term-renames branch beneath this TEP added to older retrospectives: those retrospectives are rewritten too, and their old words go. Frozen quotations are never rewritten.
 
 ## Model obligations (before building)
 
@@ -367,8 +367,8 @@ On the TEP stack, above the PR gate redesign:
 
 1. This TEP.
 2. `schemas/vocabulary.cue` with tau's primitives, terms, verbs, initialisms and id prefixes; `domain/vocabulary.py` with `derive` and its property tests; the verb check reads the registry instead of GLOSSARY.md's table; GLOSSARY.md is rendered.
-3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes (a stored id keeps its prefix: a log is never edited, nothing reads an id's prefix, and the suffix alone makes it unique), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
-4. The derivation check, the TypeID prefix check and the glossary lint, each red on the layer beneath step 3 and green on step 3.
+3. The renames not already made beneath this TEP, all in one branch: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes (a stored id keeps its prefix: a log is never edited, nothing reads an id's prefix, and the suffix alone makes it unique), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
+4. The derivation check, the TypeID prefix check and the glossary lint, each red on the branch beneath step 3 and green on step 3.
 
 ## Minimalism test
 

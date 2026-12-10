@@ -31,7 +31,7 @@ Every non-trivial decision in `tau` cites which principles shaped it and what ch
 
 - **Prove It Works:** A passing build or typecheck is not proof. Run the real flow and attach observable evidence.
 - **Fix Root Causes:** Resolve underlying defects rather than patching symptoms.
-- **Sequence Work into Verifiable Units:** Slice multi-part work into small, linear, independently testable stack layers.
+- **Sequence Work into Verifiable Units:** Slice multi-part work into small, linear, independently testable stacked branches.
 - **Test Behavior, Not Implementation:** Assert observable contracts at deep module seams, not private helper wiring.
 - **Explain the Number:** Ground every metric or benchmark in how it was measured.
 
