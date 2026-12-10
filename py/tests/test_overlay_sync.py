@@ -9,7 +9,8 @@ import pytest
 
 from tau.adapters.overlay_fs import FsOverlay
 from tau.app.overlay import sync
-from tau.domain.overlay import GENERATED_HEADER, render_config
+from tau.contracts.overlay import OverlayConflict
+from tau.domain.overlay import GENERATED_HEADER, parse_contribution, render_config
 
 OVERLAY_TOML = """\
 [bus]
@@ -75,3 +76,28 @@ def test_a_guarantee_in_the_overlay_file_is_read(tmp_path: Path) -> None:
     repo, target = overlay(tmp_path, '[team]\nsize = 3\n[guarantees]\n"team.size" = "charter"\n')
     assert sync(store=FsOverlay(repo, target)) == 0
     assert tomllib.loads(target.read_text(encoding="utf-8")) == {"team": {"size": 3}}
+
+
+def test_render_puts_top_level_keys_before_any_table() -> None:
+    assert tomllib.loads(render_config({"a.x": 1, "z": 2}, {})) == {"a": {"x": 1}, "z": 2}
+
+
+def test_render_round_trips_astral_unicode_and_control_characters() -> None:
+    value = "😀 line1\nline2\\path \x7f \x1b"
+    assert tomllib.loads(render_config({"bus.url": value}, {}))["bus"]["url"] == value
+
+
+def test_unquoted_dotted_keys_in_declarations_are_flattened() -> None:
+    table = tomllib.loads(
+        '[bus]\nurl = "x"\n[overrides]\nbus.url = "why"\n[guarantees]\nbus.url = "g"\n'
+    )
+    contribution = parse_contribution("ov", table)
+    assert contribution.overrides == {"bus.url": "why"}
+    assert contribution.guarantees == {"bus.url": "g"}
+
+
+def test_a_declaration_that_is_not_a_reason_is_refused() -> None:
+    with pytest.raises(OverlayConflict, match="reason"):
+        parse_contribution("ov", tomllib.loads('[overrides]\n"bus.url" = 3\n'))
+    with pytest.raises(OverlayConflict, match="table"):
+        parse_contribution("ov", {"overrides": "bus.url"})
