@@ -43,8 +43,7 @@ def vocabularies(draw: st.DrawFn) -> Vocabulary:
     events = frozenset(draw(st.lists(_word, min_size=1, max_size=3))) - set(resources)
     assume(events)
     vocabulary = Vocabulary(resources=resources, verbs=verbs, events=events)
-    collections = [derive(vocabulary, r, next(iter(verbs))).collection for r in resources]
-    assume(len(set(collections)) == len(collections))
+    assume(_distinct([r.plural or f"{r.name}s" for r in resources.values()]))
     return vocabulary
 
 
@@ -142,6 +141,9 @@ def test_derive_follows_c4_for_a_child_and_a_top_level_resource() -> None:
         (parse_action, "git_hook.run"),
         (parse_action, "repo.git_hook.fly"),
         (parse_cli, "tau git-hook run"),
+        (parse_cli, "tau repo git_hook run"),
+        (parse_cli, "tau"),
+        (parse_event_type, "created"),
         (parse_event_type, "tau.repo.git_hook.flew"),
         (parse_type_id, f"hook_{SUFFIX}"),
     ],

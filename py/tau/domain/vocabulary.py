@@ -84,20 +84,26 @@ def _verb(vocabulary: Vocabulary, verb: str) -> str:
     return verb
 
 
+def _split(text: str, sep: str, what: str) -> list[str]:
+    if sep not in text:
+        raise ValueError(f"no such {what}: {text}")
+    return text.split(sep)
+
+
 def parse_action(vocabulary: Vocabulary, action: str) -> tuple[str, str]:
-    *path, verb = action.split(".")
+    *path, verb = _split(action, ".", "action")
     return _parse_path(vocabulary, path), _verb(vocabulary, verb)
 
 
 def parse_cli(vocabulary: Vocabulary, cli: str) -> tuple[str, str]:
-    program, *path, verb = cli.split(" ")
-    if program != "tau":
-        raise ValueError(f"no such program: {program}")
+    program, *path, verb = _split(cli, " ", "command")
+    if program != "tau" or any("_" in p for p in path):
+        raise ValueError(f"no such command: {cli}")
     return _parse_path(vocabulary, [p.replace("-", "_") for p in path]), _verb(vocabulary, verb)
 
 
 def parse_event_type(vocabulary: Vocabulary, type_: str) -> tuple[str, str]:
-    prefix, *path, event = type_.split(".")
+    prefix, *path, event = _split(type_, ".", "event type")
     if prefix != "tau" or event not in vocabulary.events:
         raise ValueError(f"no such event type: {type_}")
     return _parse_path(vocabulary, path), event
