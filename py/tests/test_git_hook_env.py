@@ -5,47 +5,47 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters import env
+
+def _git(repo: Path, env: dict[str, str], *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], env=env, capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
-def test_git_env_fixture_strips_hook_git_vars(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_env: dict[str, str]
+def test_git_env_keeps_a_test_repo_isolated_from_the_callers_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Running git in a temp repo must work even when GIT_DIR/GIT_INDEX_FILE/GIT_WORK_TREE leak."""
+    """A git test touches only its own repo and identity, whatever git env and config it has."""
+    from conftest import clean_git_env
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    global_config = tmp_path / "global.gitconfig"
+    global_config.write_text("[user]\n\temail = caller@example.com\n", encoding="utf-8")
+    for key, value in {
+        "GIT_DIR": str(tmp_path / "other.git"),
+        "GIT_INDEX_FILE": str(tmp_path / "other.index"),
+        "GIT_WORK_TREE": str(elsewhere),
+        "GIT_COMMON_DIR": str(tmp_path / "other.common"),
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.worktree",
+        "GIT_CONFIG_VALUE_0": str(elsewhere),
+        "GIT_CONFIG_PARAMETERS": f"'core.worktree'='{elsewhere}'",
+        "GIT_CONFIG_GLOBAL": str(global_config),
+        "GIT_AUTHOR_EMAIL": "caller@example.com",
+        "HOME": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(key, value)
+    (tmp_path / ".gitconfig").write_text(global_config.read_text(), encoding="utf-8")
+
+    env = clean_git_env()
     repo = tmp_path / "repo"
     repo.mkdir()
-    with env.scope(
-        {
-            "GIT_DIR": str(tmp_path / "other.git"),
-            "GIT_INDEX_FILE": str(tmp_path / "other.index"),
-            "GIT_WORK_TREE": str(tmp_path / "other.work"),
-            "GIT_OBJECT_DIRECTORY": str(tmp_path / "other.objects"),
-            "GIT_COMMON_DIR": str(tmp_path / "other.common"),
-            "GIT_AUTHOR_NAME": "Test Author",
-        }
-    ):
-        monkeypatch.setenv("GIT_DIR", str(tmp_path / "other.git"))
-        monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "other.index"))
-        monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "other.work"))
-        monkeypatch.setenv("GIT_OBJECT_DIRECTORY", str(tmp_path / "other.objects"))
-        monkeypatch.setenv("GIT_COMMON_DIR", str(tmp_path / "other.common"))
+    _git(repo, env, "init", "-q", "-b", "main")
+    (repo / "a.txt").write_text("a\n", encoding="utf-8")
+    _git(repo, env, "add", ".")
+    _git(repo, env, "commit", "-qm", "a")
 
-        from conftest import clean_git_env
-
-        cleaned = clean_git_env()
-        assert "GIT_DIR" not in cleaned
-        assert "GIT_INDEX_FILE" not in cleaned
-        assert "GIT_WORK_TREE" not in cleaned
-        assert "GIT_OBJECT_DIRECTORY" not in cleaned
-        assert "GIT_COMMON_DIR" not in cleaned
-        assert cleaned.get("GIT_AUTHOR_NAME") == "Test Author"
-        assert "GIT_DIR" not in git_env
-
-        proc = subprocess.run(
-            ["git", "-C", str(repo), "init"],
-            env=cleaned,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert proc.returncode == 0, proc.stderr
+    assert _git(repo, env, "log", "-1", "--format=%ae %ce") == "test@example.com test@example.com"
+    assert _git(repo, env, "ls-files") == "a.txt"
+    assert list(elsewhere.iterdir()) == []
