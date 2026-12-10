@@ -129,9 +129,8 @@ def _str_constants(tree: ast.Module) -> dict[str, str]:
     }
 
 
-def _prefix(call: ast.Call, constants: dict[str, str]) -> str:
-    """The prefix a TypeID call names, or `?` when it is not a string constant."""
-    given = [kw.value for kw in call.keywords if kw.arg == "prefix"] or call.args[:1]
+def _resolve(given: list[ast.expr], constants: dict[str, str]) -> str:
+    """The text a prefix argument names, or `?` when it is not a string constant."""
     match given:
         case [ast.Constant(value=str(text))]:
             return text
@@ -141,31 +140,83 @@ def _prefix(call: ast.Call, constants: dict[str, str]) -> str:
             return "?"
 
 
-def _type_id_calls() -> dict[str, str]:
-    """`path:line` → the prefix, for every `TypeID(...)` call in tau."""
-    found: dict[str, str] = {}
-    for path in sorted((REPO_ROOT / "py" / "tau").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        constants = _str_constants(tree)
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and (
-                (isinstance(node.func, ast.Name) and node.func.id == "TypeID")
-                or (isinstance(node.func, ast.Attribute) and node.func.attr == "TypeID")
-            ):
-                found[f"{path.relative_to(REPO_ROOT)}:{node.lineno}"] = _prefix(node, constants)
-    return found
+def _type_id_names(tree: ast.Module) -> frozenset[str]:
+    """The names a module binds to the TypeID class: `from typeid import TypeID [as X]`."""
+    return frozenset(
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "typeid"
+        for alias in node.names
+        if alias.name == "TypeID"
+    )
+
+
+def _minted_prefix(call: ast.Call, names: frozenset[str], constants: dict[str, str]) -> str | None:
+    """The prefix a call mints a TypeID with (`?` if not a constant), or None if it mints none."""
+    func = call.func
+    keyword = [kw.value for kw in call.keywords if kw.arg == "prefix"]
+    if (isinstance(func, ast.Name) and func.id in names) or (
+        isinstance(func, ast.Attribute) and func.attr == "TypeID"
+    ):
+        return _resolve(keyword or call.args[:1], constants)
+    if (
+        isinstance(func, ast.Attribute)
+        and func.attr == "from_uuid"
+        and isinstance(func.value, ast.Name)
+        and func.value.id in names
+    ):
+        return _resolve(keyword or call.args[1:2], constants)
+    return None
+
+
+def _type_id_calls_in(source: str, tree: ast.Module) -> list[tuple[str, str]]:
+    """(`source:line:column`, prefix) for every call in one module that mints a TypeID."""
+    constants, names = _str_constants(tree), _type_id_names(tree)
+    return [
+        (f"{source}:{node.lineno}:{node.col_offset}", prefix)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (prefix := _minted_prefix(node, names, constants)) is not None
+    ]
+
+
+def _tau_modules() -> list[tuple[str, ast.Module]]:
+    return [
+        (str(path.relative_to(REPO_ROOT)), ast.parse(path.read_text(encoding="utf-8")))
+        for path in sorted((REPO_ROOT / "py" / "tau").rglob("*.py"))
+    ]
+
+
+def _type_id_calls() -> list[tuple[str, str]]:
+    return [call for source, tree in _tau_modules() for call in _type_id_calls_in(source, tree)]
+
+
+MINTING = """
+from typeid import TypeID as Tid
+P = "member"
+a, b = Tid(prefix=P), Tid(prefix="x")
+c = Tid.from_uuid(u, prefix="y")
+d = Tid.from_uuid(u, "z")
+e = Tid.from_string("q_01")
+"""
+
+
+def test_type_id_walk_follows_aliases_from_uuid_and_calls_sharing_a_line() -> None:
+    calls = _type_id_calls_in("m.py", ast.parse(MINTING))
+    assert sorted(prefix for _, prefix in calls) == ["member", "x", "y", "z"]
+    assert len({site for site, _ in calls}) == len(calls)
 
 
 def test_type_id_walk_finds_the_minted_prefixes() -> None:
     """The walk resolves constants, so the prefix test cannot pass on an empty walk."""
-    assert {"member", "message"} <= set(_type_id_calls().values())
+    assert {"member", "message"} <= {prefix for _, prefix in _type_id_calls()}
 
 
 def test_every_type_id_prefix_is_a_registered_constant() -> None:
     """TEP-0003's TypeID prefix check: each `TypeID(...)` names a prefix in `id_prefixes`."""
     registered = load_vocabulary(REGISTRY).type_id_prefixes
-    violations = {site: p for site, p in _type_id_calls().items() if p not in registered}
-    assert violations == {}, "TypeID calls naming an unregistered or non-constant prefix"
+    violations = [(site, p) for site, p in _type_id_calls() if p not in registered]
+    assert violations == [], "TypeID calls naming an unregistered or non-constant prefix"
 
 
 APP = REPO_ROOT / "py" / "tau" / "app"
@@ -225,14 +276,25 @@ def test_every_cli_command_is_derived_from_an_action() -> None:
     assert violations == []
 
 
-def _string_literals() -> dict[str, str]:
-    """`path:line` → text, for every string constant in tau."""
-    return {
-        f"{path.relative_to(REPO_ROOT)}:{node.lineno}": node.value
-        for path in sorted((REPO_ROOT / "py" / "tau").rglob("*.py"))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+def _string_literals_in(source: str, tree: ast.Module) -> list[tuple[str, str]]:
+    """(`source:line:column`, text) for every string constant in one module."""
+    return [
+        (f"{source}:{node.lineno}:{node.col_offset}", node.value)
+        for node in ast.walk(tree)
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+
+
+def test_string_walk_keeps_literals_sharing_a_line() -> None:
+    tree = ast.parse('EVENT = {"type": "tau.bus.message.published", "source": "/member/x"}')
+    found = _string_literals_in("m.py", tree)
+    assert {text for _, text in found} == {
+        "type",
+        "tau.bus.message.published",
+        "source",
+        "/member/x",
     }
+    assert len({site for site, _ in found}) == len(found)
 
 
 def test_every_cloudevent_type_literal_is_derived() -> None:
@@ -240,7 +302,8 @@ def test_every_cloudevent_type_literal_is_derived() -> None:
     vocabulary = load_vocabulary(REGISTRY)
     shaped = {
         site: text
-        for site, text in _string_literals().items()
+        for source, tree in _tau_modules()
+        for site, text in _string_literals_in(source, tree)
         if re.fullmatch(r"tau(\.[a-z_]+)+", text) and text.rpartition(".")[2] in vocabulary.events
     }
     violations: list[str] = []
