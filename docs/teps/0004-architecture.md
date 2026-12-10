@@ -53,7 +53,7 @@ It carries out TEP-0001's conformance guarantee C4 ("layering, fences, naming an
 
 ## Motivation
 
-Each failure below is in `occurrences`. To measure the target, put the two contracts under **The check** into a TOML file and run `uv --directory py run lint-imports --no-cache <file>`. On this TEP's base, the PR gate redesign at `5953ba8`, that reports 29 broken imports.
+Each failure below is in `occurrences`. To measure the target, write the contracts **The check** derives into a TOML file, one `forbidden` contract per layer with `allow_indirect_imports = true` (leave out `bootstrap`, which doesn't exist yet), and run `uv --directory py run lint-imports --no-cache <file>`. On this TEP's base, the PR gate redesign at `5953ba8`, that reports 38 broken imports: 18 from `app/` into 15 adapter modules, 11 from `adapters/` into `domain/`, and 9 from `entrypoints/` into `app/`.
 
 1. **`app/` is the composition root by accident.** It imports 15 adapter modules (18 imports). Every action builds its own drivers, so a test replaces one only by calling a second, private-looking function that takes them (`ready_pr_guarded`, `merge_stack_guarded`), and those are among the 17 names TEP-0003's verb check fails.
 2. **Adapters decide things.** 11 imports from `adapters/` into `domain/`: config precedence is merged in the config adapter, and the Homebrew formula is rendered in the release adapter. A driver swapped in under TEP-0002 would have to repeat that logic, and a contract suite can't tell whether it did.
@@ -144,12 +144,12 @@ The current adapters, mapped onto ports. Each port and driver name is a TEP-0003
 ```cue
 #Layer: "contracts" | "domain" | "app" | "adapters" | "bootstrap" | "entrypoints"
 
-layers: [#Layer]: {
+layers: close({[#Layer]: {
 	rank: int
 	may_import: [...#Layer]
 	_lower: [for t in may_import {layers[t].rank < rank}]
 	_lower: [...true] // AI1: imports point strictly down, so no cycle
-}
+}}) // AI5: closed, so no overlay adds a layer
 layers: {
 	contracts: {rank: 0, may_import: []}
 	domain: {rank: 1, may_import: ["contracts"]}
@@ -164,10 +164,8 @@ ports: [#Identifier]: {
 	drivers: [#Identifier]: {
 		owns: [...string]                   // libraries only this driver may import
 		uses: [...or([for p, _ in ports {p}])] // AI4: other ports bootstrap hands it
-		default: *false | true
 	}
-	_defaults: len([for _, d in drivers if d.default {d}])
-	_defaults: 1 // AI2
+	default: or([for dn, _ in drivers {dn}]) // AI2: one driver, and a registered one
 }
 
 _owners: {for p, port in ports for dn, d in port.drivers for lib in d.owns {(lib): "\(p)/\(dn)": true}}
@@ -176,14 +174,13 @@ _single: {for lib, o in _owners {(lib): len(o) & 1}} // AI3
 programs: [#Identifier]: {entrypoint: string, kind: "script" | "tool" | "service"}
 ```
 
-This was run with CUE v0.18.0, with `env/os`, `config/file` and `bus/nats` as entries. The base vets, and an overlay adding a port vets. Each seeded bug below is refused. `schemas:export` writes the registry to `schemas/generated/architecture.json` for the tools.
+tau's entries set each port's default as a CUE default, `default: *"nats" | _`, so an overlay replaces tau's driver by registering its own and naming it, which TEP-0002 calls a default override. This was run with CUE v0.18.0 (`cue vet -c`), with `env/os`, `config/file` and `bus/nats` as entries. The base vets. An overlay adding a port vets, and so does one that adds a `bus` driver and makes it the default. Each seeded bug below is refused, AI1 and AI3 also as standalone fixtures, so the invariant refuses them and not only a list conflict with the base. `schemas:export` writes the registry to `schemas/generated/architecture.json` for the tools.
 
 ## The check
 
 One import-linter contract type, `tau_architecture`, reads `architecture.json` and builds every contract from it:
 
-- one `layers` contract from `may_import`. For `py/` today that is `entrypoints`, then `bootstrap`, then `app | adapters` as independent siblings, then `domain`, then `contracts`;
-- a `forbidden` contract from `adapters` to `domain`;
+- for each layer, one `forbidden` contract to every layer outside its `may_import`, with indirect imports allowed, because a layer reaches the rest through the layers it may import (`entrypoints` reaches `app` through `bootstrap`). A `layers` contract can't express this, because it lets a layer import everything below it: `entrypoints` could import `app`, `adapters` and `domain`;
 - for each owned library, a `forbidden` contract from all of `tau` except its owner;
 - an `independence` contract over `adapters/<port>/` packages, and another over `programs`.
 
@@ -194,9 +191,9 @@ Architecture tests in `py/tests/test_architecture.py` cover what imports can't:
 - every port in the registry has a Protocol, a fake, a contract suite and at least one driver at its derived path;
 - every module under `adapters/` is a registered driver;
 - every action's port parameters are keyword-only and typed by a registered port;
-- every module is in a layer.
+- every module is in a layer. Package data such as `tau/templates/` belongs to the driver that reads it (`templates/package`).
 
-The named `check` is `mise run boundaries`. With the `tau_architecture` contract in place it fails with the 29 imports measured above, and it passes when rollout step 3 lands.
+The named `check` is `mise run boundaries`. With the `tau_architecture` contract in place it fails with 38 imports: the 29 measured above, plus 9 from `entrypoints` into `app` that go through `bootstrap` once it exists. It passes when rollout step 3 lands.
 
 ## Model obligations (before building)
 
@@ -205,10 +202,10 @@ The registry is small and closed, so CUE checks AI1 to AI3 and AI5 at T1, with a
 | Id | Invariant | Seeded bug the fixture must catch |
 | :--- | :--- | :--- |
 | **AI1** | `may_import` is acyclic, and `contracts` imports nothing | `contracts: may_import: ["domain"]` |
-| **AI2** | Each port has exactly one default driver | Two drivers marked `default` |
+| **AI2** | Each port's default is one of its registered drivers | `bus: default: "grpc"` with no `grpc` driver |
 | **AI3** | Each library has exactly one owner | `os` listed under `env/os` and `config/file` |
 | **AI4** | A driver's `uses` names registered ports (CUE) and makes no cycle (test) | `bus/nats` uses `nope`; `config/file` uses `config` |
-| **AI5** | No overlay changes `layers`: a different `may_import` is refused, narrower or wider | An overlay adds `app` to `adapters.may_import`; one drops `domain` from `app.may_import` |
+| **AI5** | No overlay changes `layers`: a new layer, or a different `may_import`, narrower or wider, is refused | An overlay adds a seventh layer; one adds `app` to `adapters.may_import`; one drops `domain` from `app.may_import` |
 
 
 ## Revisiting the model
@@ -224,13 +221,13 @@ The model changes when the code needs it to, and the change is in the open:
 On the stack above TEP-0003's rename layer:
 
 1. This TEP.
-2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type and its refusal fixtures. The contract replaces the nine in `pyproject.toml`, and the architecture tests are added. Red: 30 imports, plus every adapter path.
+2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type and its refusal fixtures. The contract replaces the nine in `pyproject.toml`, and the architecture tests are added. Red: 38 imports, plus every adapter path.
 3. `tau/bootstrap.py`. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and contract suites go in `tau/testing/`. Green. Split by namespace if the layer is too large to review. The check stays red until the last split lands, and only the last one removes the red.
 4. ADR-0003's section 1 is superseded by an ADR recording this model, per TEP-0000, because a layer change is expensive to reverse.
 
 ## Minimalism test
 
-- **Value.** It removes observed failures: 29 imports across the intended boundaries, three one-off fences, an inbound surface in the outbound layer, and test-only parameters that leak into action names (Motivation).
+- **Value.** It removes observed failures: 38 imports across the intended boundaries, three one-off fences, an inbound surface in the outbound layer, and test-only parameters that leak into action names (Motivation).
 - **No added steps.** Nine hand-written contracts become one entry. A new adapter needs one registry entry, which replaces a hand-written contract. Writing a test no longer needs a second, port-taking copy of an action.
 - **Removable.** If a year of gate runs shows that an architecture test never failed, delete it. If an overlay never instantiates the contract type, drop it from the `lint` extra, and keep it as tau's own contract.
 
