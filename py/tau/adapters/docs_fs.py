@@ -10,7 +10,6 @@ from typing import cast
 from tau.domain.docs import KIND_BY_DIR, GovernedDoc, extract_frontmatter
 
 
-
 def validate_and_parse_yaml(yaml_text: str, schema_file: Path, rel_path: str) -> dict[str, object]:
     vet = subprocess.run(
         ["cue", "vet", "-c", "-d", "#DocFrontMatter", str(schema_file), "yaml:", "-"],

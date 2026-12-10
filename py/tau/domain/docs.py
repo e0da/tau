@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-
 KIND_BY_DIR = {
     "adrs": "adr",
     "guides": "guide",
