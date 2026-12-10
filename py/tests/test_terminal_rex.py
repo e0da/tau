@@ -41,4 +41,4 @@ class OtherTerminal:
 def test_the_bus_takes_its_member_from_any_terminal() -> None:
     host: Terminal = OtherTerminal()
     with env.scope({"REX_BLOCK": ""}):
-        assert bus.me(host) == OTHER
+        assert bus.member.get(host) == OTHER

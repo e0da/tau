@@ -72,12 +72,6 @@ def test_app_walk_finds_the_actions() -> None:
 # left in it after a rename, as import-linter's unmatched_ignore_imports_alerting does.
 PREDATING_NON_VERBS = frozenset(
     {
-        "tau.app.bus.me",
-        "tau.app.bus.set_state",
-        "tau.app.bus.settings",
-        "tau.app.bus.subscribe",
-        "tau.app.bus.subscriptions",
-        "tau.app.bus.unsubscribe",
         "tau.app.chatgpt.conversation.bundle",
         "tau.app.chatgpt.conversation.export_with_evaluator",
         "tau.app.ci.emit",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from typeid import TypeID
@@ -40,6 +40,11 @@ def member_id(uuid: UUID) -> str:
 def new_message_id() -> str:
     """A fresh `msg_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
     return str(TypeID(prefix=MESSAGE_PREFIX))
+
+
+def new_envelope(topic: str, publisher: str, body: str, *, hops: int = 0) -> Envelope:
+    """A message to publish now: a fresh id and the current time."""
+    return Envelope(new_message_id(), topic, publisher, datetime.now(tz=UTC), hops, body)
 
 
 def direct_topic(target: str) -> str:

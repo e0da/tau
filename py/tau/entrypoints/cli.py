@@ -10,6 +10,7 @@ from pathlib import Path
 from tau.app import bus, ci, docs, mail, pr, release, repo
 from tau.app.repo import git_hook
 from tau.contracts.bus import BusError
+from tau.domain.bus import Envelope
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -24,27 +25,61 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     git_hook_run.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the command")
 
 
+_BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
+    "member": (
+        "This pane as a bus member",
+        {
+            "get": ("Print this pane's member id", ()),
+            "join": ("Make this pane a member", ()),
+            "leave": ("Remove every subscription of this pane", ()),
+        },
+    ),
+    "subscription": (
+        "This pane's topic patterns",
+        {
+            "create": ("Subscribe to a topic", ("topic",)),
+            "delete": ("Unsubscribe from a topic", ("topic",)),
+            "list": ("List this pane's topics", ()),
+        },
+    ),
+    "message": (
+        "Messages on topics",
+        {
+            "publish": ("Publish stdin to a topic", ("topic",)),
+            "send": ("Send stdin to a label or member", ("target",)),
+        },
+    ),
+    "inbox": (
+        "Messages waiting for this pane",
+        {
+            "drain": ("Print and take every message waiting", ()),
+            "watch": ("Exit 0 when messages wait, 3 on timeout", ()),
+        },
+    ),
+    "state": (
+        "Tracked values",
+        {
+            "get": ("Print a tracked value", ("key",)),
+            "update": ("Apply a JSON Merge Patch; publishes only on change", ("key", "patch")),
+        },
+    ),
+}
+
+
 def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
-    bus_sub = bus_parser.add_subparsers(dest="bus_action", required=True)
-    join_parser = bus_sub.add_parser("join", help="Make this pane a member")
-    join_parser.add_argument("--label", default=None)
-    bus_sub.add_parser("leave", help="Remove every subscription of this pane")
-    for verb in ("subscribe", "unsubscribe"):
-        bus_sub.add_parser(verb, help=f"{verb.title()} this pane to a topic").add_argument("topic")
-    bus_sub.add_parser("subscriptions", help="List this pane's topics")
-    bus_sub.add_parser("publish", help="Publish stdin to a topic").add_argument("topic")
-    bus_sub.add_parser("send", help="Send stdin to a label or block").add_argument("target")
-    bus_sub.add_parser("drain", help="Print and take every message delivered here")
-    bus_watch = bus_sub.add_parser(
-        "watch", help="Wait for messages: exit 0 on messages, 3 on timeout"
-    )
-    bus_watch.add_argument("--timeout", type=float, default=600.0)
-    bus_sub.add_parser("get", help="Print a tracked value").add_argument("key")
-    set_parser = bus_sub.add_parser(
-        "set", help="Apply a JSON Merge Patch to a tracked value; publishes only on change"
-    )
-    set_parser.add_argument("key")
-    set_parser.add_argument("value", metavar="patch")
+    """`tau bus <resource> <verb>` (C4)."""
+    resources = bus_parser.add_subparsers(dest="bus_resource", required=True)
+    made: dict[tuple[str, str], argparse.ArgumentParser] = {}
+    for resource, (resource_help, verbs) in _BUS_CLI.items():
+        verb_parsers = resources.add_parser(resource, help=resource_help).add_subparsers(
+            dest="bus_action", required=True
+        )
+        for verb, (verb_help, positionals) in verbs.items():
+            made[resource, verb] = verb_parser = verb_parsers.add_parser(verb, help=verb_help)
+            for positional in positionals:
+                verb_parser.add_argument(positional)
+    made["member", "join"].add_argument("--label", default=None)
+    made["inbox", "watch"].add_argument("--timeout", type=float, default=600.0)
 
 
 def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
@@ -191,7 +226,7 @@ def _bus_print(text: str) -> int:
 
 
 def _bus_drain(me: str) -> int:
-    def _emit(envelopes: tuple[bus.Envelope, ...]) -> None:
+    def _emit(envelopes: tuple[Envelope, ...]) -> None:
         print(
             "\n".join(
                 f"=== {e.topic} from {e.publisher} at {e.sent_at.isoformat()}\n{e.body}"
@@ -199,31 +234,37 @@ def _bus_drain(me: str) -> int:
             )
         )
 
-    bus.drain(me, on_messages=_emit)
+    bus.inbox.drain(me, on_messages=_emit)
     return 0
 
 
-_BUS_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
-    "join": lambda me, a: bus.join(me, a.label) or 0,
-    "leave": lambda me, _a: bus.leave(me) or 0,
-    "subscribe": lambda me, a: bus.subscribe(me, str(a.topic)) or 0,
-    "unsubscribe": lambda me, a: bus.unsubscribe(me, str(a.topic)) or 0,
-    "subscriptions": lambda me, _a: _bus_print("\n".join(bus.subscriptions(me))),
-    "publish": lambda me, a: _bus_print(bus.publish(me, str(a.topic), sys.stdin.read()).id),
-    "send": lambda me, a: _bus_print(bus.send(me, str(a.target), sys.stdin.read()).id),
-    "drain": lambda me, _a: _bus_drain(me),
-    "watch": lambda me, a: 0 if bus.watch(me, timeout_s=float(a.timeout)) else 3,
-    "set": lambda me, a: bus.set_state(me, str(a.key), str(a.value)) and 0,
+_BUS_COMMANDS: dict[tuple[str, str], Callable[[str, argparse.Namespace], int]] = {
+    ("member", "get"): lambda me, _a: _bus_print(me),
+    ("member", "join"): lambda me, a: bus.member.join(me, a.label) or 0,
+    ("member", "leave"): lambda me, _a: bus.member.leave(me) or 0,
+    ("subscription", "create"): lambda me, a: bus.subscription.create(me, str(a.topic)) or 0,
+    ("subscription", "delete"): lambda me, a: bus.subscription.delete(me, str(a.topic)) or 0,
+    ("subscription", "list"): lambda me, _a: _bus_print("\n".join(bus.subscription.list(me))),
+    ("message", "publish"): lambda me, a: _bus_print(
+        bus.message.publish(me, str(a.topic), sys.stdin.read()).id
+    ),
+    ("message", "send"): lambda me, a: _bus_print(
+        bus.message.send(me, str(a.target), sys.stdin.read()).id
+    ),
+    ("inbox", "drain"): lambda me, _a: _bus_drain(me),
+    ("inbox", "watch"): lambda me, a: 0 if bus.inbox.watch(me, timeout_s=float(a.timeout)) else 3,
+    ("state", "update"): lambda me, a: bus.state.update(me, str(a.key), str(a.patch)) and 0,
 }
 
 
 def _cmd_bus(args: argparse.Namespace) -> int:
-    """Run one bus verb; a BusError prints and exits 1."""
+    """Run one bus command; a BusError prints and exits 1."""
+    command = (str(args.bus_resource), str(args.bus_action))
     try:
-        if args.bus_action == "get":
-            value = bus.get(str(args.key))
+        if command == ("state", "get"):
+            value = bus.state.get(str(args.key))
             return 1 if value is None else _bus_print(value)
-        return _BUS_VERBS[str(args.bus_action)](bus.me(), args)
+        return _BUS_COMMANDS[command](bus.member.get(), args)
     except BusError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
