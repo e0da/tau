@@ -9,7 +9,7 @@ from typing import cast
 
 from tau.domain.docs import GovernedDoc, extract_frontmatter
 
-GOVERNED_DIRS = ("adr", "models", "principles", "retros", "specs", "standards", "workflows")
+GOVERNED_DIRS = ("adr", "models", "principles", "retros", "specs", "standards", "teps", "workflows")
 
 
 def validate_and_parse_yaml(yaml_text: str, schema_file: Path, rel_path: str) -> dict[str, object]:

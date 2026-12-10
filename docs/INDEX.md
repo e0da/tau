@@ -4,6 +4,7 @@
 
 | ID | Kind | Status | Title | Depends On |
 | :--- | :--- | :--- | :--- | :--- |
+| `adr-0000` | `adr` | `proposed` | [The ADR Standard](adr/0000-adr-standard.md) | `standard-formats` |
 | `adr-0001` | `adr` | `accepted` | [Repository Charter, Ecosystem Boundaries, and Distribution](adr/0001-repo-charter-and-ecosystem.md) | — |
 | `adr-0002` | `adr` | `accepted` | [Substrate Selection, Toolchain Stack, Native Deps, and Canonical Formats](adr/0002-substrate-and-toolchain-stack.md) | — |
 | `adr-0003` | `adr` | `accepted` | [Architecture, Verification, Telemetry, Channels, and Release Invariants](adr/0003-architecture-and-governance-invariants.md) | — |
@@ -36,6 +37,7 @@
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
+| `tep-0000` | `tep` | `draft` | [The TEP Process](teps/0000-tep-process.md) | `adr-0000`, `standard-formats` |
 | `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
 | `workflow-model-to-ship` | `workflow` | `active` | [Model-to-Ship Delivery Spine](workflows/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `workflow-pr-review` |
 | `workflow-pr-review` | `workflow` | `active` | [AI-Driven Pull Request Review Standard](workflows/pr-review.md) | `workflow-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
