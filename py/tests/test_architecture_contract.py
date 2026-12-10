@@ -14,9 +14,9 @@ REGISTRY: dict[str, Any] = {
         "contracts": {"rank": 0, "may_import": []},
         "domain": {"rank": 1, "may_import": ["contracts"]},
         "app": {"rank": 2, "may_import": ["domain", "contracts"]},
-        "adapters": {"rank": 2, "may_import": ["contracts"]},
-        "composition": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
-        "entrypoints": {"rank": 4, "may_import": ["composition", "contracts"]},
+        "driven": {"rank": 2, "may_import": ["contracts"]},
+        "composition": {"rank": 3, "may_import": ["app", "driven", "domain", "contracts"]},
+        "driving": {"rank": 4, "may_import": ["composition", "contracts"]},
     },
     "testing": {"may_import": ["contracts"]},
     "ports": {
@@ -24,22 +24,22 @@ REGISTRY: dict[str, Any] = {
         "env": {"default": "os", "drivers": {"os": {"owns": ["os"], "uses": []}}},
     },
     "programs": {
-        "tau": {"entrypoint": "x.entrypoints.cli:main", "kind": "tool"},
-        "export": {"entrypoint": "x.entrypoints.export:main", "kind": "tool"},
+        "tau": {"entrypoint": "x.driving.cli:main", "kind": "tool"},
+        "export": {"entrypoint": "x.driving.export:main", "kind": "tool"},
     },
 }
 
 ALLOWED = [
-    ("x.entrypoints.cli", "x.composition"),
-    ("x.entrypoints.cli", "x.entrypoints.render"),
+    ("x.driving.cli", "x.composition"),
+    ("x.driving.cli", "x.driving.render"),
     ("x.composition", "x.app.bus.message"),
-    ("x.composition", "x.adapters.bus.nats"),
+    ("x.composition", "x.driven.bus.nats"),
     ("x.app.bus.message", "x.domain.bus"),
     ("x.app.bus.message", "json"),
     ("x.domain.bus", "x.contracts.bus"),
-    ("x.adapters.bus.nats", "x.contracts.bus"),
-    ("x.adapters.bus.nats", "nats"),
-    ("x.adapters.bus.nats.codec", "nats"),
+    ("x.driven.bus.nats", "x.contracts.bus"),
+    ("x.driven.bus.nats", "nats"),
+    ("x.driven.bus.nats.codec", "nats"),
     ("x.testing.fakes.bus", "x.contracts.bus"),
 ]
 
@@ -63,9 +63,9 @@ def test_the_imports_the_model_allows_break_nothing() -> None:
 @pytest.mark.parametrize(
     ("importer", "imported", "reason"),
     [
-        ("x.app.bus.message", "x.adapters.bus.nats", "app may not import adapters"),
-        ("x.adapters.bus.nats", "x.domain.bus", "adapters may not import domain"),
-        ("x.entrypoints.cli", "x.app.bus.message", "entrypoints may not import app"),
+        ("x.app.bus.message", "x.driven.bus.nats", "app may not import driven"),
+        ("x.driven.bus.nats", "x.domain.bus", "driven may not import domain"),
+        ("x.driving.cli", "x.app.bus.message", "driving may not import app"),
         ("x.contracts.bus", "x.domain.bus", "contracts may not import domain"),
         ("x.app.bus.message", "x.testing.fakes.bus", "app may not import testing"),
         ("x.testing.fakes.bus", "x.app.bus.message", "testing may not import app"),
@@ -75,28 +75,28 @@ def test_a_layer_imports_only_what_it_may_import(importer: str, imported: str, r
     assert breaks(_model(), _graph((importer, imported))) == [Break(importer, imported, reason)]
 
 
-@pytest.mark.parametrize("importer", ["x.app.bus.message", "x.adapters.env.os", "x.composition"])
+@pytest.mark.parametrize("importer", ["x.app.bus.message", "x.driven.env.os", "x.composition"])
 def test_only_its_owner_imports_an_owned_library(importer: str) -> None:
     assert breaks(_model(), _graph((importer, "nats"))) == [
-        Break(importer, "nats", "nats is owned by x.adapters.bus.nats")
+        Break(importer, "nats", "nats is owned by x.driven.bus.nats")
     ]
 
 
 def test_adapter_ports_are_independent() -> None:
-    assert breaks(_model(), _graph(("x.adapters.bus.nats", "x.adapters.env.os"))) == [
+    assert breaks(_model(), _graph(("x.driven.bus.nats", "x.driven.env.os"))) == [
         Break(
-            "x.adapters.bus.nats",
-            "x.adapters.env.os",
-            "x.adapters.bus may not import x.adapters.env",
+            "x.driven.bus.nats",
+            "x.driven.env.os",
+            "x.driven.bus may not import x.driven.env",
         )
     ]
 
 
-@pytest.mark.parametrize("importer", ["x.entrypoints.cli", "x.entrypoints.render"])
+@pytest.mark.parametrize("importer", ["x.driving.cli", "x.driving.render"])
 def test_only_its_own_modules_import_a_program(importer: str) -> None:
     """A helper that is in no program must not bridge two programs either."""
-    assert breaks(_model(), _graph((importer, "x.entrypoints.export"))) == [
-        Break(importer, "x.entrypoints.export", "program export is imported only from within it")
+    assert breaks(_model(), _graph((importer, "x.driving.export"))) == [
+        Break(importer, "x.driving.export", "program export is imported only from within it")
     ]
 
 
@@ -104,7 +104,7 @@ def test_only_its_own_modules_import_a_program(importer: str) -> None:
     ("importer", "imported", "reason"),
     [
         ("x.domain.bus", "x", "x is in no layer"),
-        ("x", "x.adapters.bus.nats", "x is in no layer"),
+        ("x", "x.driven.bus.nats", "x is in no layer"),
         ("x.contracts.bus", "x.helper", "x.helper is in no layer"),
     ],
 )
@@ -115,16 +115,16 @@ def test_a_module_in_no_layer_bridges_nothing(importer: str, imported: str, reas
 @pytest.mark.parametrize(
     ("importer", "imported", "reason"),
     [
-        ("x.adapters.bus.nats", "x.adapters", "x.adapters.bus may not import x.adapters"),
-        ("x.adapters", "x.adapters.env.os", "x.adapters may not import x.adapters.env"),
+        ("x.driven.bus.nats", "x.driven", "x.driven.bus may not import x.driven"),
+        ("x.driven", "x.driven.env.os", "x.driven may not import x.driven.env"),
     ],
 )
-def test_the_adapters_package_bridges_no_ports(importer: str, imported: str, reason: str) -> None:
+def test_the_driven_package_bridges_no_ports(importer: str, imported: str, reason: str) -> None:
     assert breaks(_model(), _graph((importer, imported))) == [Break(importer, imported, reason)]
 
 
 def test_modules_outside_the_root_are_not_judged() -> None:
-    assert breaks(_model(), _graph(("other.app", "other.adapters"), ("other.app", "nats"))) == []
+    assert breaks(_model(), _graph(("other.app", "other.driven"), ("other.app", "nats"))) == []
 
 
 def _contract(registry: Path, *, externals: bool = True) -> ArchitectureContract:
@@ -144,7 +144,7 @@ def test_the_contract_reads_its_registry_and_reports_each_break(tmp_path: Path) 
     broken = contract.check(_graph(("x.app.bus.message", "nats")), verbose=False)
     assert not broken.kept
     assert broken.metadata == {
-        "breaks": [Break("x.app.bus.message", "nats", "nats is owned by x.adapters.bus.nats")]
+        "breaks": [Break("x.app.bus.message", "nats", "nats is owned by x.driven.bus.nats")]
     }
 
 
@@ -152,7 +152,7 @@ def test_the_contract_refuses_a_graph_without_its_root(tmp_path: Path) -> None:
     registry = tmp_path / "architecture.json"
     registry.write_text(json.dumps(REGISTRY), encoding="utf-8")
     graph = grimp.ImportGraph()
-    graph.add_import(importer="other.app", imported="other.adapters")
+    graph.add_import(importer="other.app", imported="other.driven")
     with pytest.raises(ValueError, match="root package x is not in the graph"):
         _contract(registry).check(graph, verbose=False)
 

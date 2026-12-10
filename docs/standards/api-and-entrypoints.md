@@ -13,17 +13,17 @@ depends_on:
 
 > Terms updated by TEP-0003 (#209): `ci.run` and `ci.stats` → `ci.telemetry`, `chatgpt.auth` → `chatgpt.session`, `app/<resource>.py` → `app/<resource>/__init__.py`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
 
-Every `tool` and `service` in `tau` exposes a **library-first, transport-agnostic API** in `app/` and wires inbound surfaces (CLI, TUI, HTTP, MCP, control socket) as thin, declarative files in `entrypoints/`.
+Every `tool` and `service` in `tau` exposes a **library-first, transport-agnostic API** in `app/` and wires inbound surfaces (CLI, TUI, HTTP, MCP, control socket) as thin, declarative files in `driving/`.
 
 ## 1. Layer Flow & Mechanical Boundary
 
 ```text
-entrypoints/  ──►  app/  ──►  adapters/  ──►  domain/  ──►  contracts/
+driving/  ──►  app/  ──►  driven/  ──►  domain/  ──►  contracts/
 (UI/CLI/HTTP)    (actions)   (outbound IO)    (pure)       (types/ports/errors)
 ```
 
-- **`app/` (Application / Action Layer):** Composes `adapters/` and `domain/` into named, resource-oriented actions. Owns session/resource lifecycles, adapter sequencing, and typed return values. **Zero** `argparse`, `print()`, `input()`, `sys.exit`, or ANSI formatting.
-- **`entrypoints/` (Inbound Surfaces):** Strictly declarative. Enforced by `import-linter` (and equivalent runtime boundary gates): **`entrypoints/` must never import `adapters/` or raw IO libraries directly.**
+- **`app/` (Application / Action Layer):** Composes `driven/` and `domain/` into named, resource-oriented actions. Owns session/resource lifecycles, adapter sequencing, and typed return values. **Zero** `argparse`, `print()`, `input()`, `sys.exit`, or ANSI formatting.
+- **`driving/` (Inbound Surfaces):** Strictly declarative. Enforced by `import-linter` (and equivalent runtime boundary gates): **`driving/` must never import `driven/` or raw IO libraries directly.**
 
 ## 2. Resource-Oriented Naming (`<resource>.<verb>` & `<namespace>.<resource>.<verb>`)
 
@@ -42,7 +42,7 @@ Because verb semantics are uniform across namespaces, `contracts/` protocols (`L
 
 ## 3. The Four Allowed Responsibilities of an Entrypoint
 
-Every line in an entrypoint (`entrypoints/<tool>.py`) must belong to one of four buckets:
+Every line in an entrypoint (`driving/<tool>.py`) must belong to one of four buckets:
 
 1. **Declarative command/option definition** (subcommands, flags, help text, `--json`, `--non-interactive`).
 2. **Command-to-action dispatch** (parse args → call `app.<resource>.<verb>(...)`).
@@ -57,12 +57,12 @@ Every line in an entrypoint (`entrypoints/<tool>.py`) must belong to one of four
 
 ## 5. Good vs. Bad Example (`chatgpt-export`)
 
-**Bad — orchestration leaked into `entrypoints/`:**
+**Bad — orchestration leaked into `driving/`:**
 
 ```python
-# py/tau/entrypoints/chatgpt_export.py (FORBIDDEN by import-linter)
-from tau.adapters.cdp import BrowserSession, CdpClient
-from tau.adapters.chatgpt_cdp import list_conversations
+# py/tau/driving/chatgpt_export.py (FORBIDDEN by import-linter)
+from tau.driven.cdp import BrowserSession, CdpClient
+from tau.driven.chatgpt_cdp import list_conversations
 
 def _run_list(args):
     with BrowserSession(...) as browser, CdpClient(...) as cdp:
@@ -71,14 +71,14 @@ def _run_list(args):
             print(item.title)
 ```
 
-**Good — `app/` owns the action; `entrypoints/` is declarative:**
+**Good — `app/` owns the action; `driving/` is declarative:**
 
 ```python
 # py/tau/app/chatgpt/conversation.py
 def list(session: SessionConfig, *, archived: bool = False, query: str | None = None) -> tuple[ConversationSummary, ...]:
     ...  # composes BrowserSession + CdpClient + chatgpt_cdp + domain filtering; returns typed tuple
 
-# py/tau/entrypoints/chatgpt_export.py
+# py/tau/driving/chatgpt_export.py
 from tau.app.chatgpt import conversation
 from tau.contracts.chatgpt import AuthRequiredError, SessionConfig
 
@@ -139,5 +139,5 @@ Every command that returns data prints human text by default and JSON with `--js
 
 - **Python (`py/`):** `tau/{contracts,domain,adapters,app,entrypoints}/` (`import-linter` forbids `entrypoints -> adapters`).
 - **Rust (`rs/`):** Public library API in `src/lib.rs` (`app` module) + thin binaries in `src/bin/*.rs`.
-- **Elixir (`ex/`):** Phoenix-style Context modules (`app`) + thin `Mix.Tasks` / controllers (`entrypoints`).
+- **Elixir (`ex/`):** Phoenix-style Context modules (`app`) + thin `Mix.Tasks` / controllers (`driving`).
 - **JS / Bun (`js/`):** `src/{contracts,domain,adapters,app,entrypoints}/` (`dependency-cruiser` forbids `entrypoints -> adapters`).

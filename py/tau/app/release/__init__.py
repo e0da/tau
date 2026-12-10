@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tau.adapters.release_build import build_python_release
-from tau.adapters.release_build import load_pyproject_scripts as load_pyproject_scripts
-from tau.adapters.templates import load_template as load_template
 from tau.contracts.git import Git
 from tau.domain.homebrew import FormulaSpec as FormulaSpec
 from tau.domain.homebrew import collect_lock_resources as collect_lock_resources
@@ -19,6 +16,9 @@ from tau.domain.release import (
     parse_release_tag,
     render_release_notes,
 )
+from tau.driven.release_build import build_python_release
+from tau.driven.release_build import load_pyproject_scripts as load_pyproject_scripts
+from tau.driven.templates import load_template as load_template
 
 
 def plan(package: str, *, path: str = ".", for_tag: str | None = None, git: Git) -> str:

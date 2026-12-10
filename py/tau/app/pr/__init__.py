@@ -6,10 +6,10 @@ import json
 import sys
 from typing import cast
 
-from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
 from tau.contracts.pr import GhPort, PRPayload
 from tau.domain.pr_gate import PROTECTED_BASE, approved_commits, evaluate_pr
+from tau.driven.gh_pr import SubprocessGh
 
 
 def _report(pr_number: int, errors: list[str]) -> None:

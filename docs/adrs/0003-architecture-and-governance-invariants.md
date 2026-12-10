@@ -10,17 +10,19 @@ applies_to: repo
 
 > Terms updated by TEP-0003 (#209): archetype → package kind, capability matrix → support matrix.
 
+> Terms updated by TEP-0004: `entrypoints/` → `driving/`, `adapters/` → `driven/`.
+
 ## Decision
 
 ### 1. Workspace Layout & Hexagonal Boundaries
 
 - Runtime-first top-level workspaces (`py/`, `ex/`, `rs/`, `js/`, `sh/`), organized using each runtime's **native flat monorepo semantics** (no `packages/<project>/src/<project>/` ceremony per CLI):
-  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,adapters,app,entrypoints}/` + `py/tests/` + `py/pyproject.toml`. No `py/packages/` workspace split—`tau` is the monolithic platform/governance CLI and standalone tools (e.g., `chatgpt-export`) are thin entrypoints exposed in `[project.scripts]`.
+  - **Python (`py/`):** One flat package `py/tau/{domain,contracts,driven,app,driving}/` + `py/tests/` + `py/pyproject.toml`. No `py/packages/` workspace split—`tau` is the monolithic platform/governance CLI and standalone tools (e.g., `chatgpt-export`) are thin entrypoints exposed in `[project.scripts]`.
   - **Elixir (`ex/`):** Native Mix (`ex/lib/tau/...`).
   - **Rust (`rs/`):** Native Cargo (`rs/src/...`, adding workspace crates only on a real compilation/isolation boundary).
   - **JS / Bun (`js/`):** Native Bun (`js/src/...`).
-- **Programs are emitted artifacts, not separate project folders:** CLIs and tools live as thin files under `entrypoints/` (e.g., `py/tau/entrypoints/chatgpt_export.py`), exposed via `[project.scripts]` and emitted as Homebrew formulas.
-- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `app/` (transport-agnostic, resource-oriented `<resource>.<verb>` library-first API composing `adapters/` + `domain/`), `entrypoints/` (thin, declarative inbound CLI/HTTP/TUI/MCP/control-plane dispatch, rendering, and error boundaries; forbidden from importing `adapters/` directly). See `docs/standards/api-and-entrypoints.md`.
+- **Programs are emitted artifacts, not separate project folders:** CLIs and tools live as thin files under `driving/` (e.g., `py/tau/driving/chatgpt_export.py`), exposed via `[project.scripts]` and emitted as Homebrew formulas.
+- Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `driven/` (import-fenced outbound IO including trust-boundary parsing and `env`), `app/` (transport-agnostic, resource-oriented `<resource>.<verb>` library-first API composing `driven/` + `domain/`), `driving/` (thin, declarative inbound CLI/HTTP/TUI/MCP/control-plane dispatch, rendering, and error boundaries; forbidden from importing `driven/` directly). See `docs/standards/api-and-entrypoints.md`.
 
 ### 2. Package Kinds, Context & Channels
 
@@ -28,7 +30,7 @@ applies_to: repo
 - **`tool`:** Hexagonal layers, library-first in-process API, typed Config + Env adapter, structured JSON/JSONL output, scoped cascading **Context**.
 - **`service`:** Everything in `tool` plus live full-duplex **Control Plane** (default `control socket` adapter or Elixir node/REPL), **OpenTelemetry** + JSONL logs, and **Software Channels** (`stable → beta → alpha` cascading boolean maps in CUE) supporting live channel switching, reactive subscriptions, and per-request/per-scope Context overrides.
 - Every flag is strictly boolean, flat `if/else` (optimized for deletion), and carries `owner` + `review_after` (or `permanent: true`).
-- **Sync-vs-Async & Config Boundary:** `domain/` and `contracts/` are always synchronous (**Sans-IO**). Config reads (`config.get(path)`) are strictly synchronous (**Pull-Sync, Push-Async**—reads never await IO; live reloads/watchers push snapshots asynchronously and `ContextVar` isolates concurrent `asyncio.Task` scopes). `script` and one-shot `tool` CLIs default to sync; `async` lives strictly at IO `adapters/` and `entrypoints/` for concurrent-IO tools and `service` apps.
+- **Sync-vs-Async & Config Boundary:** `domain/` and `contracts/` are always synchronous (**Sans-IO**). Config reads (`config.get(path)`) are strictly synchronous (**Pull-Sync, Push-Async**—reads never await IO; live reloads/watchers push snapshots asynchronously and `ContextVar` isolates concurrent `asyncio.Task` scopes). `script` and one-shot `tool` CLIs default to sync; `async` lives strictly at IO `driven/` and `driving/` for concurrent-IO tools and `service` apps.
 
 ### 3. Versioning, Releases & Tag Immutability
 

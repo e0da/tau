@@ -1,4 +1,4 @@
-"""Sole adapter allowed to consume tau.adapters.env to build the semantic TauConfig surface."""
+"""Sole adapter allowed to consume tau.driven.env to build the semantic TauConfig surface."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from tau.adapters.env import get_env, snapshot
 from tau.contracts.config import ConfigMap, TauConfig
 from tau.domain.config import ConfigLayer, ConfigStore
+from tau.driven.env import get_env, snapshot
 
 _CI_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("event_name", "GITHUB_EVENT_NAME"),

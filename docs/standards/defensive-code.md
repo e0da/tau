@@ -27,12 +27,12 @@ If none of the four applies, delete the branch. Record all added defenses in the
 
 | Anti-Pattern | Better Pattern |
 | :--- | :--- |
-| **Catch-and-swallow / log-and-continue** (`except Exception: return None`) | Catch only at the owning boundary (`entrypoints/` or `adapters/`) with a specific type and named recovery; otherwise let it propagate. |
+| **Catch-and-swallow / log-and-continue** (`except Exception: return None`) | Catch only at the owning boundary (`driving/` or `driven/`) with a specific type and named recovery; otherwise let it propagate. |
 | **Speculative fallbacks** (unrequested defaults or legacy fallback paths) | Make fallbacks explicit spec decisions; delete superseded paths. |
 | **Gratuitous optionality** (`str \| None = None` when callers always know) | Make parameters required; earn optionality from real domain absence or DSL/public ergonomics. |
 | **Redundant interior validation** (re-validating inside `domain/`) | **Parse, don't validate** once at the trust boundary into strict domain types. |
 | **Scattered env/config reads** (`os.environ.get(...)` in logic) | Import-fence raw env reads to the `env` adapter; query typed contextual Config. |
 | **Defensive shape probing** (`hasattr` / `None` checks on internal data) | Use strict schemas/sum types and fail loudly on impossible states. |
-| **Shotgun retries without a policy** | Retry only idempotent operations at the IO `adapters/` boundary under a spec'd backoff budget. |
-| **Over-mocked vacuous tests** | Test real `domain/` behavior at deep seams + contract-tested `adapters/`. |
+| **Shotgun retries without a policy** | Retry only idempotent operations at the IO `driven/` boundary under a spec'd backoff budget. |
+| **Over-mocked vacuous tests** | Test real `domain/` behavior at deep seams + contract-tested `driven/`. |
 | **Nested or compound feature flags** | Strictly boolean, flat `if flag: new else: old` optimized for deletion. |

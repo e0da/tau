@@ -43,8 +43,8 @@ def _port_paths(ports: Ports, package: Path) -> Iterator[str]:
             yield f"testing/contracts/{port}.py: port {port} has no contract suite"
         for driver in entry["drivers"]:
             cls = f"{camel(driver)}{name}"
-            if cls not in _classes(package / "adapters" / port / f"{driver}.py"):
-                yield f"adapters/{port}/{driver}.py: driver {port}/{driver} has no {cls}"
+            if cls not in _classes(package / "driven" / port / f"{driver}.py"):
+                yield f"driven/{port}/{driver}.py: driver {port}/{driver} has no {cls}"
 
 
 def _modules(package: Path, under: str = "") -> list[str]:
@@ -52,15 +52,15 @@ def _modules(package: Path, under: str = "") -> list[str]:
 
 
 def _drivers(ports: Ports, package: Path) -> Iterator[str]:
-    allowed = {"adapters/__init__.py"} | {
+    allowed = {"driven/__init__.py"} | {
         path
         for port, entry in ports.items()
         for path in (
-            f"adapters/{port}/__init__.py",
-            *(f"adapters/{port}/{driver}.py" for driver in entry["drivers"]),
+            f"driven/{port}/__init__.py",
+            *(f"driven/{port}/{driver}.py" for driver in entry["drivers"]),
         )
     }
-    for module in _modules(package, "adapters"):
+    for module in _modules(package, "driven"):
         if module not in allowed:
             yield f"{module}: not a registered driver"
 

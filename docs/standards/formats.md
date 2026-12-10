@@ -24,17 +24,17 @@ Favor **consistency across `tau`** wherever we own the format. Deviate only when
 | Analytical / OLAP rollups | **Parquet** (or JSONL) | Columnar, compressed, DuckDB-native. |
 | Transactional / OLTP state | **SQLite** (or Postgres) | Single-file ACID across Python/Elixir/Rust; Postgres for multi-node services. |
 | Encrypted secrets | **SOPS + age** | Never commit unencrypted secrets or `.env` files. |
-| High-throughput binary wire (measured only) | **CBOR** or **Protobuf** | Sits behind a pluggable serializer adapter in `adapters/`. |
+| High-throughput binary wire (measured only) | **CBOR** or **Protobuf** | Sits behind a pluggable serializer adapter in `driven/`. |
 
 ## Schema Export Pipeline
 
 1. Author canonical schemas in `schemas/*.cue`.
 2. Export universal JSON Schema (2020-12) IR via `mise run schemas:export`.
-3. Generate language-native types or validate directly against the exported IR; keep transport serialization pluggable behind `adapters/`.
+3. Generate language-native types or validate directly against the exported IR; keep transport serialization pluggable behind `driven/`.
 
 ## Structured Text & Code Generation (Templates)
 
-Prefer **standalone template files** (e.g., `templates/<name>.<ext>.tmpl`) over manual string concatenation or inline multi-line strings whenever generating structured text, code, or config. Load template assets in `adapters/` (e.g., `importlib.resources.files(...)` in Python) and pass the template text into pure `domain/` renderers.
+Prefer **standalone template files** (e.g., `templates/<name>.<ext>.tmpl`) over manual string concatenation or inline multi-line strings whenever generating structured text, code, or config. Load template assets in `driven/` (e.g., `importlib.resources.files(...)` in Python) and pass the template text into pure `domain/` renderers.
 
 | Runtime | Simple Substitution (Default) | Complex Templates (Loops / Conditionals) |
 | :--- | :--- | :--- |

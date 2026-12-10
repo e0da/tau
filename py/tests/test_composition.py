@@ -3,7 +3,7 @@
 import pytest
 
 from tau import composition
-from tau.adapters import env
+from tau.driven import env
 
 
 @pytest.mark.parametrize("bound", ["TAU_BUS_MAX_BYTES", "TAU_BUS_MAX_MSGS"])

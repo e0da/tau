@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import cast
 
 from tau import __version__
-from tau.adapters.chatgpt_parse import parse_conversation_json
 from tau.contracts.chatgpt import Manifest, ResourceRecord, ResourceRef
 from tau.domain.chatgpt import (
     build_manifest,
@@ -19,6 +18,7 @@ from tau.domain.chatgpt import (
     linearize_conversation,
     render_transcript_markdown,
 )
+from tau.driven.chatgpt_parse import parse_conversation_json
 
 ResourceFetcher = Callable[[tuple[ResourceRef, ...], Path], tuple[ResourceRecord, ...]]
 

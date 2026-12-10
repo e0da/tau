@@ -14,7 +14,7 @@ occurrences:
     ref: https://github.com/e0da/tau/pull/143
     note: GLOSSARY.md promised a test that fails when a public app/ function's name is not a registered verb. No such test existed, and 17 functions broke the rule.
   - date: 2026-12-10
-    ref: py/tau/domain/config.py, py/tau/adapters/config.py, docs/models/0004-config-precedence.md
+    ref: py/tau/domain/config.py, py/tau/driven/config.py, docs/models/0004-config-precedence.md
     note: Config precedence is called "layers" and "tiers", but the glossary gives layer to hexagonal code and TEP-0001 gives tier to gate timing.
   - date: 2026-12-10
     ref: GLOSSARY.md (Bus; Agent Mail)
@@ -111,6 +111,8 @@ makes_stale:
 ---
 
 # TEP-0003: Vocabulary
+
+> Terms updated by TEP-0004: `entrypoints/` → `driving/`, `adapters/` → `driven/`.
 
 ## Summary
 
@@ -215,7 +217,7 @@ A namespace is the parent resource (AIP-122), one level deep: a child resource h
 
 **C8. No abbreviations in derived names.** Write `message`, not `msg`, and `revision`, not `rev`. Initialisms that are standards in their own right are allowed, and the registry lists them: ADR, TEP, CAS, CI, JSONL, KV, PR, URL.
 
-**C9. The standard's word, unless it clashes with a primitive.** When it does, the primitive wins, and the standard's word stays inside the adapter that speaks it, as NATS's *subject* and *stream* stay in `adapters/bus/nats.py`.
+**C9. The standard's word, unless it clashes with a primitive.** When it does, the primitive wins, and the standard's word stays inside the adapter that speaks it, as NATS's *subject* and *stream* stay in `driven/bus/nats.py`.
 
 **C10. A kind is a field value, not a head noun.** Kinds of one record go in its `kind` field: a miss record's kind is `unsafe_selection`, `contract_gap` or `flaky_test`. The record's name ends in its primitive; its kinds needn't.
 

@@ -7,9 +7,9 @@ import tomllib
 from pathlib import Path
 from typing import cast
 
-from tau.adapters.release_build import load_pyproject_scripts
-from tau.adapters.templates import load_template
 from tau.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
+from tau.driven.release_build import load_pyproject_scripts
+from tau.driven.templates import load_template
 
 
 def render(

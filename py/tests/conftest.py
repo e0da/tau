@@ -15,8 +15,8 @@ import nats
 import pytest
 from nats.aio.client import Client as NatsClient
 
-from tau.adapters import env
-from tau.adapters.config import MANAGED_ENV_KEYS, reload_config
+from tau.driven import env
+from tau.driven.config import MANAGED_ENV_KEYS, reload_config
 
 GIT_TEST_ENV = {
     "GIT_CONFIG_GLOBAL": "/dev/null",

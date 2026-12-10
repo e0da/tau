@@ -177,7 +177,7 @@ def test_a_name_c4_did_not_derive_is_refused(
 
 @pytest.mark.skipif(shutil.which("cue") is None, reason="cue is a mise tool")
 def test_vi2_the_registry_derives_every_form_for_every_entry() -> None:
-    from tau.adapters.vocabulary import load_vocabulary
+    from tau.driven.vocabulary import load_vocabulary
 
     vocabulary = load_vocabulary(REPO_ROOT / "schemas" / "vocabulary.cue")
     assert {"repo", "git_hook", "bus"} <= set(vocabulary.resources)

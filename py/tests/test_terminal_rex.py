@@ -6,9 +6,9 @@ from uuid import UUID
 
 import pytest
 
-from tau.adapters.terminal.rex import RexTerminal
 from tau.app.bus import member
 from tau.contracts.process import Exit, ProcessError
+from tau.driven.terminal.rex import RexTerminal
 from tau.testing.fakes.process import Call, FakeProcess
 from tau.testing.fakes.terminal import FakeTerminal
 

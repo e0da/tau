@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from tau.adapters.templates import load_template
 from tau.domain.homebrew import (
     FormulaSpec,
     collect_lock_resources,
     render_python_formula,
 )
+from tau.driven.templates import load_template
 
 
 def test_collect_lock_resources_and_render_formula() -> None:

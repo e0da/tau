@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters.release_build import load_pyproject_scripts
 from tau.app import release
+from tau.driven.release_build import load_pyproject_scripts
 from tau.testing.fakes.git import Committed, FakeGit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

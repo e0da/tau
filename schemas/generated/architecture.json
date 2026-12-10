@@ -17,7 +17,7 @@
                 "contracts"
             ]
         },
-        "adapters": {
+        "driven": {
             "rank": 2,
             "may_import": [
                 "contracts"
@@ -27,12 +27,12 @@
             "rank": 3,
             "may_import": [
                 "app",
-                "adapters",
+                "driven",
                 "domain",
                 "contracts"
             ]
         },
-        "entrypoints": {
+        "driving": {
             "rank": 4,
             "may_import": [
                 "composition",
@@ -272,11 +272,11 @@
     },
     "programs": {
         "tau": {
-            "entrypoint": "tau.entrypoints.cli:main",
+            "entrypoint": "tau.driving.cli:main",
             "kind": "tool"
         },
         "chatgpt_export": {
-            "entrypoint": "tau.entrypoints.chatgpt_export:main",
+            "entrypoint": "tau.driving.chatgpt_export:main",
             "kind": "tool"
         }
     }

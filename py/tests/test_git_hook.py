@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.git_hook import GitSite, SubprocessCommand
 from tau.app.repo import git_hook
 from tau.contracts.git_hook import CommandResult, HookSite
 from tau.domain.git_hook import log_name, trailer
-from tau.entrypoints import cli
+from tau.driven.git_hook import GitSite, SubprocessCommand
+from tau.driving import cli
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AT = datetime(2026, 12, 10, 7, 45, 4, 123456, tzinfo=UTC)

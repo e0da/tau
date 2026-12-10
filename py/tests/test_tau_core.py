@@ -15,10 +15,10 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from tau.adapters import config as config_adapter
-from tau.adapters import control_socket, env, telemetry
 from tau.domain.channels import ChannelStore
 from tau.domain.config import ConfigStore
+from tau.driven import config as config_adapter
+from tau.driven import control_socket, env, telemetry
 
 
 def test_env_scope_overrides_and_restores() -> None:
@@ -112,7 +112,7 @@ def test_config_import_performs_no_disk_io_and_fails_loud_on_first_read(tmp_path
     sub_env.pop("CHATGPT_EXPORT_OUT", None)
 
     imported = subprocess.run(
-        [sys.executable, "-c", "import tau.adapters.config"],
+        [sys.executable, "-c", "import tau.driven.config"],
         env=sub_env,
         capture_output=True,
         text=True,
@@ -124,7 +124,7 @@ def test_config_import_performs_no_disk_io_and_fails_loud_on_first_read(tmp_path
         [
             sys.executable,
             "-c",
-            "from tau.adapters.config import config; config.get('chatgpt.out_dir')",
+            "from tau.driven.config import config; config.get('chatgpt.out_dir')",
         ],
         env=sub_env,
         capture_output=True,
@@ -141,7 +141,7 @@ def test_config_import_performs_no_disk_io_and_fails_loud_on_first_read(tmp_path
             "-c",
             (
                 "from pathlib import Path; "
-                "from tau.adapters.config import config; "
+                "from tau.driven.config import config; "
                 "first = config.get('chatgpt.out_dir'); "
                 f"Path({str(bad_cfg)!r}).write_text('[chatgpt]\\nout_dir = \"/lazy-v2\"\\n'); "
                 "second = config.get('chatgpt.out_dir'); "

@@ -2,8 +2,8 @@
 
 import inspect
 
-from tau.adapters.bus.nats import NatsBus
 from tau.contracts.bus import Bus
+from tau.driven.bus.nats import NatsBus
 
 
 def _as_bus(driver: NatsBus) -> Bus:

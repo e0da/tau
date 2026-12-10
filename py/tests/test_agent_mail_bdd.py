@@ -11,10 +11,10 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters.mail_fs import FsMailbox
 from tau.app import mail
 from tau.app.mail import hook as mail_hook
 from tau.contracts.mail import WatchResult
+from tau.driven.mail_fs import FsMailbox
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "agent-mail.feature"))

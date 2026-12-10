@@ -17,10 +17,10 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from typeid import TypeID
 
 from tau import composition
-from tau.adapters.bus.nats import NatsBus, connect
 from tau.app.bus import member as bus_member
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope, Subscription
+from tau.driven.bus.nats import NatsBus, connect
 from tau.testing.fakes.terminal import FakeTerminal
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

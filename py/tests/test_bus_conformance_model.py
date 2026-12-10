@@ -21,12 +21,12 @@ from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, pr
 from nats.js.api import DiscardPolicy
 from typeid import TypeID
 
-import tau.adapters.bus.nats as bus_nats
-from tau.adapters import env
-from tau.adapters.bus.nats import PREFIX, BusSettings, NatsBus, connect
+import tau.driven.bus.nats as bus_nats
 from tau.composition import actions
 from tau.contracts.bus import Envelope
 from tau.domain.bus import new_message_id, subject_matches, validate_retention
+from tau.driven import env
+from tau.driven.bus.nats import PREFIX, BusSettings, NatsBus, connect
 
 _TEST_LEASE_S = 0.3
 _TEST_ACK_WAIT_S = 0.5
@@ -253,8 +253,8 @@ class RealBusConformance(RuleBasedStateMachine):
             return
         child_code = (
             "import os\n"
-            "import tau.adapters.bus.nats as bus_nats\n"
-            "from tau.adapters import env\n"
+            "import tau.driven.bus.nats as bus_nats\n"
+            "from tau.driven import env\n"
             "from tau.composition import actions\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
@@ -442,8 +442,8 @@ def test_retention_invariant_positive_bounds(max_bytes: int, max_msgs: int) -> N
 
 def test_stream_retention_limits_enforced_on_leaf_and_hub() -> None:
     """DiscardPolicy.NEW raises BusError when full; no max_age; bus_seen has 7-day TTL."""
-    from tau.adapters.config import load_config
     from tau.contracts.bus import BusError
+    from tau.driven.config import load_config
 
     # Non-bus commands can still load config even if a bus retention key is invalid.
     bad_cfg = load_config({"bus": {"max_msgs": -1}})

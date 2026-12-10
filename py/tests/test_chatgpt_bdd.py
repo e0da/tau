@@ -10,8 +10,8 @@ from typing import cast
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters.chatgpt_bundle import write_bundle_atomic
 from tau.domain.chatgpt import parse_conversation_id
+from tau.driven.chatgpt_bundle import write_bundle_atomic
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "chatgpt-export.feature"))
