@@ -18,6 +18,7 @@ REGISTRY: dict[str, Any] = {
         "bootstrap": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
         "entrypoints": {"rank": 4, "may_import": ["bootstrap", "contracts"]},
     },
+    "testing": {"may_import": ["contracts"]},
     "ports": {
         "bus": {"default": "nats", "drivers": {"nats": {"owns": ["nats"], "uses": []}}},
         "env": {"default": "os", "drivers": {"os": {"owns": ["os"], "uses": []}}},
@@ -39,6 +40,7 @@ ALLOWED = [
     ("x.adapters.bus.nats", "x.contracts.bus"),
     ("x.adapters.bus.nats", "nats"),
     ("x.adapters.bus.nats.codec", "nats"),
+    ("x.testing.fakes.bus", "x.contracts.bus"),
 ]
 
 
@@ -65,6 +67,8 @@ def test_the_imports_the_model_allows_break_nothing() -> None:
         ("x.adapters.bus.nats", "x.domain.bus", "adapters may not import domain"),
         ("x.entrypoints.cli", "x.app.bus.message", "entrypoints may not import app"),
         ("x.contracts.bus", "x.domain.bus", "contracts may not import domain"),
+        ("x.app.bus.message", "x.testing.fakes.bus", "app may not import testing"),
+        ("x.testing.fakes.bus", "x.app.bus.message", "testing may not import app"),
     ],
 )
 def test_a_layer_imports_only_what_it_may_import(importer: str, imported: str, reason: str) -> None:

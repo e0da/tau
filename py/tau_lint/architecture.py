@@ -56,7 +56,11 @@ def load(registry: Mapping[str, Any], root: str) -> Model:
     programs = cast("dict[str, dict[str, str]]", registry["programs"])
     return Model(
         root=root,
-        may_import={layer: frozenset(entry["may_import"]) for layer, entry in layers.items()},
+        may_import={
+            **{layer: frozenset(entry["may_import"]) for layer, entry in layers.items()},
+            # `testing` sits outside the layers, and no layer's may_import names it
+            "testing": frozenset(cast("dict[str, list[str]]", registry["testing"])["may_import"]),
+        },
         owners={
             library: f"{root}.adapters.{port}.{driver}"
             for port, entry in ports.items()

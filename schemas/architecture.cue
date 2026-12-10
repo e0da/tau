@@ -14,11 +14,17 @@ package schemas
 		_lower: [...true]
 	}}) // AI5: closed, so no overlay adds a layer
 
+	// tau/testing/, the `testing` extra, sits outside the layers: it may import
+	// `contracts`, and nothing in the package imports it. Fixed, like the layers.
+	testing: may_import: ["contracts"]
+
 	ports: [#Identifier]: {
 		ambient: *false | true // reached through the Context, not a parameter
 		drivers: [#Identifier]: {
 			// top-level modules only this driver may import: the import graph sees no deeper
 			owns: [...=~"^[a-z_][a-z0-9_]*$"]
+			// package data directories under the root that only this driver reads
+			data: [...#Identifier]
 			uses: [...or([for p, _ in ports {p}])] // AI4: other ports bootstrap hands it
 		}
 		default: or([for d, _ in drivers {d}]) // AI2: one driver, and a registered one
@@ -65,7 +71,7 @@ architecture: #Architecture & {
 			default: *"claude" | _
 		}
 		build: {drivers: uv: {uses: ["process"]}, default: *"uv" | _}
-		templates: {drivers: package: {owns: ["importlib"]}, default: *"package" | _}
+		templates: {drivers: package: {owns: ["importlib"], data: ["templates"]}, default: *"package" | _}
 		registry: {drivers: cue: {uses: ["process"]}, default: *"cue" | _}
 	}
 
