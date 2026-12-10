@@ -86,13 +86,13 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 | `domain/` | Pure, synchronous logic over contract types | `contracts` |
 | `app/` | Actions, `<ns>.<resource>.<verb>`. Each takes the ports it needs as keyword-only parameters | `domain`, `contracts` |
 | `adapters/` | Drivers, `adapters/<port>/<driver>.py`. A driver translates between its technology and contract types, and decides nothing | `contracts`, and only the libraries it owns |
-| `bootstrap` | The composition root, `tau/bootstrap.py` | `app`, `adapters`, `domain`, `contracts` |
+| `bootstrap` | The composition root, `tau/bootstrap/`: one provider per port, and the generated bound actions | `app`, `adapters`, `domain`, `contracts` |
 | `entrypoints/` | Inbound surfaces: CLI, harness hooks, control socket, HTTP, MCP. Parse, call, render, map errors to exit codes | `bootstrap`, `contracts` |
 
 What changes from ADR-0003:
 
 - `app/` no longer imports `adapters/`, and adapters no longer import `domain/`. A shape both need is a contract type, generated from its CUE schema (TEP-0001 C1, C2).
-- `bootstrap` is new. It reads config and channel, picks one driver per port, loads config, flags and telemetry sinks into the **Context**, and binds each action's port parameters. An entrypoint gets its bound actions from it.
+- `bootstrap` is new. It reads config and channel, picks one driver per port, loads config, flags and telemetry sinks into the **Context**, and binds each action's port parameters. An entrypoint gets its bound actions from it: `bootstrap/actions.py` is generated from `app/`, one typed sync function per action with its port parameters dropped, and a test fails when it is stale. Python's types can't drop a keyword parameter from a signature, so a generic binder would leave every entrypoint call untyped.
 - Adapters never import each other. A driver that needs another port (the config driver needs the env port) receives it from bootstrap. That rule replaces today's two env fences and the Rex fence.
 - The control socket moves to `entrypoints/`.
 
@@ -237,7 +237,7 @@ On the stack above TEP-0003's rename layer:
 
 ## Decisions
 
-- **D1** The composition root is a module, `tau.bootstrap`, which is Cosmic Python's name for it. A DI container was rejected: it would be a framework where one function will do.
+- **D1** The composition root is a package, `tau.bootstrap`, which is Cosmic Python's name for it: one provider function per port, and generated bound actions. A DI container was rejected: it would be a framework where one function will do. A generic `bind(action)` was rejected: it returns `Callable[..., T]`, so no entrypoint call would be type-checked.
 - **D2** Capabilities come in as keyword-only parameters, and ambient services through the Context. All-through-Context was rejected because it hides what an action touches. All-as-parameters was rejected because config would then sit in every signature.
 - **D3** Adapters may import only `contracts`. Allowing `domain` was rejected: then a driver can decide things, and a contract suite can't see what it decided.
 - **D4** The model is CUE data read by a custom import-linter contract type. A generated `importlinter` file was rejected, because it is a second copy that could drift.

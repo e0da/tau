@@ -12,7 +12,7 @@ from typing import Any, cast
 Ports = dict[str, dict[str, dict[str, dict[str, list[str]]]]]
 
 
-def _camel(identifier: str) -> str:
+def camel(identifier: str) -> str:
     return "".join(part.capitalize() for part in identifier.split("_"))
 
 
@@ -33,7 +33,7 @@ def _is_protocol(node: ast.ClassDef) -> bool:
 
 def _port_paths(ports: Ports, package: Path) -> Iterator[str]:
     for port, entry in ports.items():
-        name = _camel(port)
+        name = camel(port)
         protocol = _classes(package / "contracts" / f"{port}.py").get(name)
         if protocol is None or not _is_protocol(protocol):
             yield f"contracts/{port}.py: port {port} has no Protocol {name}"
@@ -42,7 +42,7 @@ def _port_paths(ports: Ports, package: Path) -> Iterator[str]:
         if not (package / "testing" / "contracts" / f"{port}.py").is_file():
             yield f"testing/contracts/{port}.py: port {port} has no contract suite"
         for driver in entry["drivers"]:
-            cls = f"{_camel(driver)}{name}"
+            cls = f"{camel(driver)}{name}"
             if cls not in _classes(package / "adapters" / port / f"{driver}.py"):
                 yield f"adapters/{port}/{driver}.py: driver {port}/{driver} has no {cls}"
 
@@ -87,22 +87,22 @@ def _head(node: ast.expr) -> str | None:
             return None
 
 
-def _names(annotation: ast.expr) -> Iterator[str]:
+def type_names(annotation: ast.expr) -> Iterator[str]:
     """The type names an annotation refers to: never a Literal's values or Annotated's metadata."""
     match annotation:
         case ast.Name() | ast.Attribute():
             yield from filter(None, [_head(annotation)])
         case ast.Constant(value=str(text)):
-            yield from _names(ast.parse(text, mode="eval").body)
+            yield from type_names(ast.parse(text, mode="eval").body)
         case ast.BinOp(left=left, right=right):
-            yield from (*_names(left), *_names(right))
+            yield from (*type_names(left), *type_names(right))
         case ast.Subscript(value=value, slice=index) if _head(value) == "Annotated":
-            yield from _names(index.elts[0] if isinstance(index, ast.Tuple) else index)
+            yield from type_names(index.elts[0] if isinstance(index, ast.Tuple) else index)
         case ast.Subscript(value=value, slice=index) if _head(value) != "Literal":
-            yield from (*_names(value), *_names(index))
+            yield from (*type_names(value), *type_names(index))
         case ast.Tuple(elts=elements):
             for element in elements:
-                yield from _names(element)
+                yield from type_names(element)
         case _:
             pass
 
@@ -117,7 +117,7 @@ def _actions(package: Path, module: str) -> Iterator[ast.FunctionDef | ast.Async
 
 
 def _keyword_only(ports: Ports, package: Path) -> Iterator[str]:
-    classes = {_camel(port): port for port in ports}
+    classes = {camel(port): port for port in ports}
     for module in _modules(package, "app"):
         for action in _actions(package, module):
             arguments = action.args
@@ -127,7 +127,7 @@ def _keyword_only(ports: Ports, package: Path) -> Iterator[str]:
                 *filter(None, [arguments.vararg]),
             ]
             annotations = [arg.annotation for arg in positional if arg.annotation]
-            found = {classes[n] for a in annotations for n in _names(a) if n in classes}
+            found = {classes[n] for a in annotations for n in type_names(a) if n in classes}
             for port in sorted(found):
                 yield f"{module}:{action.lineno}: {action.name} takes port {port} positionally"
 

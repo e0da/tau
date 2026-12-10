@@ -24,7 +24,7 @@ from typeid import TypeID
 import tau.adapters.bus.nats as bus_nats
 from tau.adapters import env
 from tau.adapters.bus.nats import PREFIX, BusSettings, NatsBus, connect
-from tau.app import bus
+from tau.bootstrap import actions
 from tau.contracts.bus import Envelope
 from tau.domain.bus import new_message_id, subject_matches, validate_retention
 
@@ -255,16 +255,16 @@ class RealBusConformance(RuleBasedStateMachine):
             "import os\n"
             "import tau.adapters.bus.nats as bus_nats\n"
             "from tau.adapters import env\n"
-            "from tau.app import bus\n"
+            "from tau.bootstrap import actions\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
-            f"    bus.inbox.drain({self.member!r}, wait_s=0.15,"
+            f"    actions.bus_inbox_drain({self.member!r}, wait_s=0.15,"
             " on_messages=lambda _m: os._exit(9))\n"
         )
         subprocess.run([sys.executable, "-c", child_code], check=False)
         if self._unacked_expected():
             with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-                assert bus.inbox.watch(self.member, timeout_s=0.35, poll_s=0.05) is True, (
+                assert actions.bus_inbox_watch(self.member, timeout_s=0.35, poll_s=0.05) is True, (
                     "watch() returned False while crashed-claim message is unacked"
                 )
 
@@ -273,7 +273,7 @@ class RealBusConformance(RuleBasedStateMachine):
         if not self.patterns or self.has_poison:
             return
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            got = bus.inbox.watch(self.member, timeout_s=0.25, poll_s=0.05)
+            got = actions.bus_inbox_watch(self.member, timeout_s=0.25, poll_s=0.05)
         if self._unacked_expected():
             assert got is True, "watch() returned False with unacked expected messages"
         else:

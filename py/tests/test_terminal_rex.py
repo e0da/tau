@@ -6,7 +6,7 @@ import pytest
 
 from tau.adapters import env
 from tau.adapters.terminal_rex import RexTerminal
-from tau.app import bus
+from tau.app.bus import member
 from tau.contracts.terminal import Terminal
 
 UUID = "01a253ed-aa52-7e25-bc07-1cfcc564b4a1"
@@ -41,4 +41,4 @@ class OtherTerminal:
 def test_the_bus_takes_its_member_from_any_terminal() -> None:
     host: Terminal = OtherTerminal()
     with env.scope({"REX_BLOCK": ""}):
-        assert bus.member.get(host) == OTHER
+        assert member.get(terminal=host) == OTHER

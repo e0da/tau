@@ -105,7 +105,6 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `chatgpt.session` | `login`, `check` |
 | `chatgpt.conversation` | `list`, `search`, `export` (`format=json\|bundle`) |
 | `chatgpt.bundle` | `create` |
-| `bus.connection` | `get` |
 | `bus.member` | `join`, `leave`, `get`, `list` |
 | `bus.label` | `get` |
 | `bus.subscription` | `create`, `delete`, `list` |

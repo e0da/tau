@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from tau import __version__
-from tau.app.chatgpt import bundle, conversation, session
+from tau.bootstrap import actions
 from tau.contracts.chatgpt import (
     AmbiguousMatchError,
     AuthRequiredError,
@@ -120,18 +120,20 @@ def _render_conversations(items: tuple[ConversationSummary, ...], *, as_json: bo
 def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "bundle":
         out_dir = Path(args.out) if args.out else None
-        result = bundle.create(Path(args.capture_json), out_dir=out_dir, force=bool(args.force))
+        result = actions.chatgpt_bundle_create(
+            Path(args.capture_json), out_dir=out_dir, force=bool(args.force)
+        )
         _render_result(result, as_json=bool(args.json))
         return EXIT_OK
 
     session_config = _session_from_args(args)
     if args.command == "login":
-        session.login(session_config)
+        actions.chatgpt_session_login(session_config)
         out = json.dumps({"authenticated": True}) if args.json else "Authenticated to ChatGPT."
         print(out)
         return EXIT_OK
     if args.command == "list":
-        items = conversation.list(
+        items = actions.chatgpt_conversation_list(
             session_config, archived=bool(args.archived), query=args.search, limit=int(args.limit)
         )
         _render_conversations(items, as_json=bool(args.json))
@@ -144,7 +146,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         query=args.search,
         archived=bool(args.archived),
     )
-    results = conversation.export(
+    results = actions.chatgpt_conversation_export(
         request,
         session=session_config,
         selector=_prompt_select if session_config.interactive else None,
