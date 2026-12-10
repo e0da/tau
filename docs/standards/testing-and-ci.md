@@ -24,6 +24,7 @@ depends_on:
 ## Four Verification Tiers
 
 1. **Agent post-edit hooks & Local (`<15s`):** format, lint, strict types, import boundaries, `gitleaks`, affected unit + bounded property tests.
+   Every pre-commit command runs through `sh/hook-log <name>`, which streams its output and, when it fails, keeps a copy with the exit status, worktree, branch, head and load in `$(git rev-parse --git-common-dir)/hook-logs/`. A failure is diagnosable even when the caller discarded the hook's output; `test_hook_log.py` requires every pre-commit command to use it.
 2. **PR Gate (`1–3 min`, affected-only via CI DAG):** Tier 1 + affected contract/integration tests + doc/YAML/shell lints + diff-scoped `domain/` mutation check.
 3. **Merge to `main`:** cross-package integration + supply-chain audit (`osv-scanner`, `cargo-deny`, `pip-audit`).
 4. **Nightly / Pre-release:** full `domain/` mutation sweep, deep property/fuzzing, formal model checks (`Quint`/`Z3`), copy-paste (`jscpd`), dead-code & deprecation audits, free GitHub `CodeQL` on public `tau`.
