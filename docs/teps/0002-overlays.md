@@ -108,8 +108,8 @@ The model comes from CUE, where all three are checkable today:
 // Registry: an overlay adds keys; changing an existing key fails.
 #Kinds: [string]: {governed: bool}
 #Kinds: adr: {governed: true}
-// A policy: an overlay above may replace it, with a declared reason, up to its bound.
-#Policy: {stack_tool: *"gh-stack" | string, max_pr_lines: *300 | int & <=400}
+// A policy: an overlay above may replace it, with a declared reason.
+#Policy: {stack_tool: *"gh-stack" | string, max_pr_lines: *300 | int}
 ```
 
 Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum. tau's own `#DocFrontMatter: #TEP | #ADR | #OtherDoc` shows the shape: the disjunction stays closed, the shared `kind` enum becomes a registry, and an overlay gives its own kind a schema by narrowing `#OtherDoc` (`if kind == "<its-kind>" {…}`). Checked in CUE: an overlay's kind validates against its own fields, tau's kinds are unaffected, and an unregistered kind is refused.
