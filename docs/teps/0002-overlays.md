@@ -110,6 +110,17 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 | **Topics** | Claims a namespace for topics and CloudEvent types, with a payload schema per topic | Register | Registry; reserved topics (`member.*`, `label.*`, `state.*`) and `tau.*` types are constraints |
 | **Config and flags** | Adds config keys and flags, sets tau's defaults, and contributes config layers | Register, sync | Default (values), registry (keys, flags) |
 
+### Doc ids across a chain
+
+TEP-0000 has each repo number its own TEPs and ADRs, so `tep-0001` can exist in tau and in every overlay. Numbers are never coordinated across repos: tau can't know an overlay's numbers (ADR-0001 rule 1), and a shared range would have to name them.
+
+- **Bare ids are local.** Within a repo an id is bare (`tep-0001`) and always means that repo's own doc. A bare id never falls through to a repo beneath it, so an overlay that later files its own `tep-0001` can't silently rebind an earlier citation.
+- **Qualified ids cross the chain.** A citation of another repo's doc is qualified by that repo's distribution name: `tau:tep-0001`. A rule adds its anchor: `tau:workflow-git-and-github#stack-first`. Distribution names are already unique within one lockfile, so the qualifier needs no registry of its own. Harness items use the same qualifier (`overrides: tau:<name>`).
+- **Qualified ids point down.** The named repo must be in the citing repo's lock. `docs:check` resolves the id against that repo's synced docs index at the pinned commit (TEP-0001 OV3). An id that names a repo above or beside, or a doc missing at the pin, fails.
+- **tau writes no qualifiers.** Its own ids stay bare, and it never cites a repo above it.
+- **Grammar.** `[<repo>:]<doc-id>[#<anchor>]`, each part `[a-z0-9]+(-[a-z0-9]+)*`. As a CUE pattern it accepts `tau:tep-0001` and `adr-0003#rule-2`, and refuses `Tau:tep-0001`, `tau::tep-0001`, `tau:tep_0001` and `tau:`.
+- **In prose**, name the repo when it isn't obvious: "tau's TEP-0002".
+
 ### What agents read
 
 Sync renders `.tau/AGENTS.md` from tau's `AGENTS.md`, with each overridden rule **replaced** by a one-line pointer to the overlay's rule. The overlay's own `AGENTS.md` opens with its charter and imports the rendered file. A session never sees two answers to one question.
@@ -197,7 +208,8 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 - `docs/standards/api-and-entrypoints.md`: actions may come from overlays.
 - `docs/standards/testing-and-ci.md`: contract suites ship in the `testing` extra (with TEP-0001).
 - `docs/models/0001-software-channels.md:16`: `tau-core`.
-- `schemas/doc-frontmatter.cue`: `overrides`, a constraint-or-default marker, and `kind` as a registry.
+- `schemas/doc-frontmatter.cue`: `overrides`, a constraint-or-default marker, `kind` as a registry, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
+- `docs/teps/0000-tep-process.md` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
 - `py/tau/entrypoints/cli.py`: hand-written dispatch, closed to overlays.
@@ -223,6 +235,7 @@ Repository & Delivery section, unless noted.
 | **Pin** | An overlay's dependency on the repo beneath it: a commit, recorded in its lockfile. A tag only names one. A **pin bump** moves it. |
 | **Export surface** | What a repo offers overlays: its listed modules, the files under `export/`, and its `testing` extra. A breaking change to it must be marked `!`. |
 | **Deny-list** | Terms an overlay forbids in the base, supplied as a config layer that the base's leak check reads. Holds only where the overlay is installed. |
+| **Qualified id** | A doc id prefixed with the distribution name of the repo that owns it, `<repo>:<doc-id>[#<anchor>]`, such as `tau:tep-0001`. Used only to cite a repo beneath; a bare id always means the citing repo's own doc. |
 | **Namespace** (extend) | Add: "Claimed by exactly one repo in an overlay chain, for its actions, topics, CloudEvent types and config keys." |
 
 **Not used:** "plugin" (Decision D2): the code-level case is a registration, and "plugin" keeps its meaning of a Claude Code package. **Layer** and **Channel** keep their meanings and are never used for repos or the bus.
@@ -232,6 +245,7 @@ Repository & Delivery section, unless noted.
 - **D1** Rule polarity: every rule is a default, overridable with a stated reason, unless tau marks it a constraint. The alternative, locked unless marked, was rejected: tau would have to foresee every override, and override is first-class (ADR-0001 rule 2).
 - **D2** Names: tau is the base, the repos above it are overlays, the ordered set is the overlay chain; never "layer" for a repo (a hexagonal code layer) or "stack" (a PR stack). The code-level case is a registration, not a "plugin".
 - **D3** tau's planning records live outside tau, because they quote private sessions. tau holds only what it publishes: TEPs and ADRs.
+- **D4** Doc ids across a chain: each repo numbers its own (TEP-0000), bare ids are local, and a citation down the chain is qualified by the owning repo's distribution name. Rejected: a repo prefix inside the number (`<repo>-tep-0001`), which breaks TEP-0000's `tep-NNNN` id and must change if a repo is renamed; and number ranges per repo, which the base would have to allocate, naming its overlays.
 
 ## References
 
