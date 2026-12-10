@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 from collections.abc import Callable
 from typing import cast
 
-from tau.adapters.config import subprocess_env
-from tau.contracts.pr import PRPayload
+from tau.adapters.config import config, subprocess_env
+from tau.contracts.pr import PRPayload, Review
 
 NOT_IN_STACK_EXIT = 2
 
@@ -100,6 +101,56 @@ class SubprocessGh:
         if pr_number not in prs:
             raise RuntimeError(f"gh stack view {pr_number} returned unexpected schema")
         return prs
+
+    def _api_lines(self, path: str) -> list[dict[str, object]]:
+        result = self._run(
+            ["gh", "api", "--paginate", path, "--jq", ".[] | tojson"],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=True,
+        )
+        return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+
+    def reviews(self, pr_number: int) -> list[Review]:
+        dismissed: dict[int, str] = {}
+        for event in self._api_lines(f"repos/{{owner}}/{{repo}}/issues/{pr_number}/timeline"):
+            if event.get("event") == "review_dismissed":
+                review = cast(dict[str, object], event["dismissed_review"])
+                dismissed[int(cast(int, review["review_id"]))] = str(review["state"])
+        return [
+            Review(
+                id=int(cast(int, r["id"])),
+                url=str(r.get("html_url") or ""),
+                login=str(cast(dict[str, object], r.get("user") or {}).get("login") or ""),
+                state=dismissed.get(int(cast(int, r["id"])), str(r.get("state") or "")).upper(),
+                commit=str(r.get("commit_id") or ""),
+                submitted_at=str(r.get("submitted_at") or ""),
+                dismissed=r.get("state") == "DISMISSED",
+            )
+            for r in self._api_lines(f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews")
+        ]
+
+    def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
+        """Approve as the review App, with a token from `pr.review_token_command`."""
+        command = str(config.get("pr.review_token_command") or "")
+        if not command:
+            print("ERROR: pr.review_token_command is not set; cannot approve as the review App.")
+            return 1
+        token = self._run(
+            shlex.split(command), text=True, capture_output=True, check=True
+        ).stdout.strip()
+        res = self._run(
+            [
+                *("gh", "api", "-X", "POST", f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews"),
+                *("-f", f"commit_id={head_sha}", "-f", "event=APPROVE", "-f", f"body={body}"),
+            ],
+            text=True,
+            capture_output=True,
+            env=subprocess_env({"GH_TOKEN": token, "NO_COLOR": "1", "GH_FORCE_TTY": "false"}),
+            check=False,
+        )
+        return res.returncode
 
     def mark_ready(self, pr_number: int) -> int:
         res = subprocess.run(["gh", "pr", "ready", str(pr_number)], env=_gh_env(), check=False)

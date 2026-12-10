@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import cast
 
+from tau.contracts.pr import Review
+
 PROTECTED_BASE = "main"
+REVIEW_APP = "e0da-review[bot]"
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 
 
@@ -64,7 +67,8 @@ def _check_errors(payload: dict[str, object]) -> list[str]:
     return errors
 
 
-def _login(item: dict[str, object]) -> str:
+def author_login(item: dict[str, object]) -> str:
+    """The login of a PR or review payload's author, or "" when it has none."""
     author = item.get("author")
     return (
         str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
@@ -81,10 +85,10 @@ def _approved_at_head(payload: dict[str, object], head: str, same_change: frozen
     raw = payload.get("reviews")
     items = cast(list[object], raw) if isinstance(raw, list) else []
     reviews = [cast(dict[str, object], r) for r in items if isinstance(r, dict)]
-    author = _login(payload)
+    author = author_login(payload)
     latest: dict[str, dict[str, object]] = {}
     for item in sorted(reviews, key=lambda r: str(r.get("submittedAt") or "")):
-        login = _login(item)
+        login = author_login(item)
         if login and login != author and item.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
             latest[login] = item
     states = [
@@ -99,14 +103,53 @@ def approved_commits(payload: dict[str, object]) -> list[str]:
     """Commits that non-author reviewers approved, for the caller to compare with the head."""
     raw = payload.get("reviews")
     items = cast(list[object], raw) if isinstance(raw, list) else []
-    author = _login(payload)
+    author = author_login(payload)
     reviews = [cast(dict[str, object], i) for i in items if isinstance(i, dict)]
     oids = [
         str(cast(dict[str, object], r.get("commit") or {}).get("oid") or "")
         for r in reviews
-        if r.get("state") == "APPROVED" and _login(r) not in ("", author)
+        if r.get("state") == "APPROVED" and author_login(r) not in ("", author)
     ]
     return [oid for oid in oids if oid]
+
+
+def carry_candidate(reviews: list[Review], *, author: str, head: str) -> Review | None:
+    """The review App's approval to carry to `head`, if its verdict is the latest that stands.
+
+    Only an approval by the review App carries, never the author's or a human's. A change
+    request submitted after it, by anyone but the author, blocks the carry even once dismissed.
+    """
+    verdicts = sorted(
+        (
+            r
+            for r in reviews
+            if r.login not in ("", author) and r.state in ("APPROVED", "CHANGES_REQUESTED")
+        ),
+        key=lambda r: r.submitted_at,
+    )
+    if not verdicts:
+        return None
+    last = verdicts[-1]
+    if last.state != "APPROVED" or last.login != REVIEW_APP:
+        return None
+    if last.commit == head and not last.dismissed:
+        return None
+    return last
+
+
+def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id: str) -> str:
+    """An auditable body: the original review and both patch-ids it was carried by."""
+    return "\n".join(
+        (
+            "Reviewer: carried",
+            "",
+            f"Carried approval {review.url} from {review.commit} to {head}: the pull request's "
+            "own change has the same `git patch-id --verbatim` at both commits.",
+            "",
+            f"- reviewed patch-id: {reviewed_id}",
+            f"- head patch-id: {head_id}",
+        )
+    )
 
 
 def evaluate_pr(

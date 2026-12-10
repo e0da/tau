@@ -25,6 +25,7 @@ applies_to: repo
 ## Stacked PRs (`gh stack`)
 
 - Plan the stack **before writing code**: foundational/refactoring layers at the bottom, dependent behavior above. Never mix structural refactoring with new features in the same layer.
+- **Restacks keep approvals:** GitHub dismisses a stacked layer's approval when its base moves, even with the same patch. After every restack, run `mise run pr:sync <n>`. For each layer whose own change keeps the same `git patch-id --verbatim`, it re-approves the head as the review App, with a body that links the original review and states both patch-ids. It carries only the review App's approval, and never across a later change request. `pr:ready` and `pr:merge` run the same step first, so a forgotten sync costs nothing. It needs `pr.review_token_command` (env `TAU_PR_REVIEW_TOKEN_COMMAND`), a command that prints an installation token for the review App.
 - **Fix downstack, never paper over:** When a review, test, or requirement check finds a defect in an unmerged downstack layer, amend that layer directly (`git checkout <layer>` → fix → `git commit --amend`) and cascade with `gh stack rebase --no-trunk` (or restructure with `gh stack modify`). Never commit knowingly broken work in a lower layer and patch over it in a higher PR.
 - Target **≤200–300 lines of logic per layer** (excluding lockfiles, generated files, and docs).
 - Use non-interactive flags when driven by agents:

@@ -16,6 +16,18 @@ from tau.contracts.bus import BusError
 from tau.domain.bus import Envelope
 from tau.domain.ci_stats import render_summary_table
 
+_PR_ACTIONS = {
+    "merge": "Merge a stack whose every layer is approved, green and ready",
+    "ready": "Mark a PR ready once it is approved and green",
+    "sync": "Carry the review App's approval to every layer a restack left unchanged",
+}
+
+
+def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
+    pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
+    for action, help_text in _PR_ACTIONS.items():
+        pr_sub.add_parser(action, help=help_text).add_argument("pr_number", type=int)
+
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     repo_sub = repo_parser.add_subparsers(dest="repo_resource", required=True)
@@ -113,15 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
-    pr_parser = sub.add_parser("pr", help="Guarded pull request operations")
-    pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
-    merge_parser = pr_sub.add_parser(
-        "merge",
-        help="Merge a stack whose every layer is approved, green and ready",
-    )
-    merge_parser.add_argument("pr_number", type=int)
-    ready_parser = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
-    ready_parser.add_argument("pr_number", type=int)
+    _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
@@ -311,10 +315,9 @@ def main(argv: list[str] | None = None) -> None:
         out = ci.telemetry.create(root, start_ms=int(args.start_ms), output=str(args.output))
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
-    if args.command == "pr" and args.pr_action == "merge":
-        raise SystemExit(pr.merge(int(args.pr_number)))
-    if args.command == "pr" and args.pr_action == "ready":
-        raise SystemExit(pr.ready(int(args.pr_number)))
+    if args.command == "pr":
+        action = {"merge": pr.merge, "ready": pr.ready, "sync": pr.sync}[str(args.pr_action)]
+        raise SystemExit(action(int(args.pr_number)))
     if args.command in ("mail", "bus", "repo"):
         handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
         raise SystemExit(handlers[args.command](args))

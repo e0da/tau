@@ -34,8 +34,15 @@ class SubprocessPatchIds:
 
         An empty change is never the same change: it would match any other empty change.
         """
+        reviewed_id, head_id = self.change_ids(
+            base=base, head=head, reviewed=reviewed, commits=commits
+        )
+        return bool(head_id) and head_id == reviewed_id
+
+    def change_ids(self, *, base: str, head: str, reviewed: str, commits: int) -> tuple[str, str]:
+        """Patch-ids of the PR's own change at `reviewed` and at `head`; empty when it has none."""
         if commits < 1:
-            return False
+            return "", ""
         for sha in (base, head, reviewed):
             if subprocess.run(
                 ["git", "cat-file", "-e", f"{sha}^{{commit}}"],
@@ -46,5 +53,5 @@ class SubprocessPatchIds:
             ).returncode:
                 self._git("fetch", "-q", "origin", sha)
         start = self._git("merge-base", base, head).decode().strip()
-        head_id = self._patch_id(start, head)
-        return bool(head_id) and head_id == self._patch_id(f"{reviewed}~{commits}", reviewed)
+        head_id = self._patch_id(start, head).decode()
+        return self._patch_id(f"{reviewed}~{commits}", reviewed).decode(), head_id
