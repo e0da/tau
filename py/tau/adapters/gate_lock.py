@@ -229,10 +229,45 @@ def load_verdict(store_dir: Path, tree_sha: str) -> GateVerdict | None:
         return None
 
 
+def _git_run(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    git_clean = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
+    return subprocess.run(
+        [*git_clean, "-C", str(root), *args], capture_output=True, text=True, check=False
+    )
+
+
+def _git_lines(root: Path, *args: str) -> list[str] | None:
+    proc = _git_run(root, *args)
+    return proc.stdout.splitlines() if proc.returncode == 0 else None
+
+
+def _introduced_base(root: Path, target_sha: str) -> tuple[bool, str | None]:
+    """Find the commit beneath what a push introduces: the commits no remote ref has yet.
+
+    Returns (decided, base). Without remote refs nothing is decided. A target the remote
+    already has is its own base. A merge or a root commit among the new ones has no single
+    base, so the whole tree is judged.
+    """
+    if not _git_lines(root, "for-each-ref", "--count=1", "refs/remotes"):
+        return False, None
+    new = _git_lines(root, "rev-list", target_sha, "--not", "--remotes")
+    if new == []:
+        return True, target_sha
+    merges = _git_lines(root, "rev-list", "--min-parents=2", target_sha, "--not", "--remotes")
+    line = (_git_lines(root, "rev-list", "--parents", "-n1", new[-1]) if new else None) or [""]
+    parents = line[0].split()[1:]
+    single = new is not None and merges == [] and len(parents) == 1
+    return True, parents[0] if single else None
+
+
 def resolve_diff_base(
     root: Path, remote_sha: str | None = None, target_ref: str = "HEAD"
 ) -> str | None:
-    """Resolve merge-base commit for diff-scoped gating (remote_sha -> origin/main -> main)."""
+    """Resolve the base for diff-scoped gating: what the push introduces, else a merge-base.
+
+    After a rebase, merge-base with the old remote head sits beneath everything the branch
+    was rebased onto, so when remote refs exist the commits none of them has decide the base.
+    """
     git_clean = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
     head_proc = subprocess.run(
         [*git_clean, "-C", str(root), "rev-parse", target_ref],
@@ -241,6 +276,10 @@ def resolve_diff_base(
         check=False,
     )
     target_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
+    if target_sha:
+        decided, base = _introduced_base(root, target_sha)
+        if decided:
+            return base
     for ref, allow_same in ((remote_sha, True), ("origin/main", True), ("main", False)):
         if not ref:
             continue
@@ -256,22 +295,23 @@ def resolve_diff_base(
     return None
 
 
+_SWEEPS_ALL = frozenset({"py/pyproject.toml", "py/uv.lock", "mise.toml"})
+
+
 def has_mutable_changes(repo_root: Path, diff_base: str | None, target_ref: str = "HEAD") -> bool:
-    """Return True if any .py file under py/tau/domain changed in diff_base..target_ref."""
+    """Return True if diff_base..target_ref can change which domain mutants survive.
+
+    Domain code, anything under py/tests (tests, conftest, fixtures) and the files that
+    configure every run. A test that reads a repo file outside py/ is not tracked here;
+    only a full mutation run sees that.
+    """
     if not diff_base:
         return True
-    git_clean = ["env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git"]
-    proc = subprocess.run(
-        [*git_clean, "-C", str(repo_root), "diff", "--name-only", f"{diff_base}..{target_ref}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
+    changed = _git_lines(repo_root, "diff", "--name-only", f"{diff_base}..{target_ref}")
+    if changed is None:
         return True
     return any(
-        line.startswith("py/tau/domain/") and line.endswith(".py")
-        for line in proc.stdout.splitlines()
+        path in _SWEEPS_ALL or path.startswith(("py/tau/domain/", "py/tests/")) for path in changed
     )
 
 
