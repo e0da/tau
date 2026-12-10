@@ -190,7 +190,7 @@ def test_generate_mutant_specs_method_swaps() -> None:
 def test_seeded_survivors_detected_for_new_operator_classes(tmp_path: Path) -> None:
     import sys
 
-    from tau.app.mutation import run_mutation_suite
+    from tau.app import mutation
     from tau.contracts.mutation import MutationOptions
 
     (tmp_path / "subject_ops.py").write_text(
@@ -214,7 +214,7 @@ def test_seeded_survivors_detected_for_new_operator_classes(tmp_path: Path) -> N
     )
     sys.path.insert(0, str(tmp_path))
     try:
-        report = run_mutation_suite(
+        report = mutation.run(
             test_path=tmp_path / "test_subject_ops.py",
             target_dir=tmp_path,
             module_prefix="subject_ops",
