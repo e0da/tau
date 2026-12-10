@@ -44,6 +44,7 @@
 | `tep-0003` | `tep` | `accepted` | [Vocabulary](teps/0003-vocabulary.md) | `tep-0000`, `tep-0001`, `tep-0002`, `standard-api-and-entrypoints` |
 | `tep-0004` | `tep` | `accepted` | [Architecture Model](teps/0004-architecture.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0003`, `adr-0003`, `standard-api-and-entrypoints` |
 | `tep-0005` | `tep` | `draft` | [Miss Routing and Repair](teps/0005-miss-routing.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0003` |
+| `tep-0007` | `tep` | `draft` | [Burn-Downs and Derived Verification Structure](teps/0007-burn-downs-and-verification-structure.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
 | `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
 | `workflow-model-to-ship` | `workflow` | `active` | [Model-to-Ship Delivery Spine](workflows/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `workflow-pr-review` |
