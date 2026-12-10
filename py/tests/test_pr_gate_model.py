@@ -25,6 +25,7 @@ class FakePR:
         "## Summary\nValid\n\n## Verification & Red-Green Receipt\n- green\n\nAuthor: claude"
     )
     head_sha: str = FULL_SHA_A
+    base_sha: str = ""
     mergeable: str = "MERGEABLE"
     is_draft: bool = True
     checks_green: bool = True
@@ -60,6 +61,7 @@ class FakeGh:
             "title": pr.title,
             "body": pr.body,
             "headRefOid": pr.head_sha,
+            "baseRefOid": pr.base_sha,
             "mergeable": pr.mergeable,
             "isDraft": pr.is_draft,
             "comments": list(pr.comments),
@@ -116,7 +118,7 @@ class FakeGh:
         return 0
 
 
-def _receipt(sha: str, reviewer: str = "gemini", verdict: str = "PASS") -> str:
+def review_receipt(sha: str, reviewer: str = "gemini", verdict: str = "PASS") -> str:
     return (
         f"## Review Receipt\n- Reviewed SHA: `{sha}`\n- Reviewer: {reviewer}\n- Verdict: {verdict}"
     )
@@ -128,7 +130,7 @@ def test_ready_refuses_non_mergeable_pr_and_reverts_on_race_push() -> None:
         pr = FakePR(
             number=10,
             mergeable=state,
-            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
         )
         gh = FakeGh({10: pr})
         assert ready_pr_guarded(10, gh=gh) == 1
@@ -136,7 +138,7 @@ def test_ready_refuses_non_mergeable_pr_and_reverts_on_race_push() -> None:
 
     raced = FakePR(
         number=11,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
     gh_race = FakeGh({11: raced}, push_on_mark_ready=FULL_SHA_B)
     assert ready_pr_guarded(11, gh=gh_race) == 1
@@ -149,7 +151,7 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
     """Item #2: ready retries mark_draft on race push and reports state if revert fails."""
     flaky = FakePR(
         number=13,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
     gh_flaky = FakeGh({13: flaky}, push_on_mark_ready=FULL_SHA_B, fail_mark_draft_times=1)
     assert ready_pr_guarded(13, gh=gh_flaky) == 1
@@ -158,7 +160,7 @@ def test_ready_retries_draft_revert_and_reports_failed_revert(
 
     stuck = FakePR(
         number=14,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
     gh_stuck = FakeGh({14: stuck}, push_on_mark_ready=FULL_SHA_B, fail_mark_draft_times=5)
     assert ready_pr_guarded(14, gh=gh_stuck) == 1
@@ -191,7 +193,7 @@ def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
             is_draft=True,
             unresolved_threads=threads,
             open_alerts=alerts,
-            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
         )
         assert ready_pr_guarded(30, gh=FakeGh({30: pr})) == 1
         assert pr.is_draft is True
@@ -203,7 +205,7 @@ def test_ready_and_merge_refuse_unresolved_threads_and_open_alerts() -> None:
         pr = FakePR(
             number=31,
             is_draft=True,
-            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+            comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
         )
         gh = FakeGh({31: pr}, fail_threads_api=fail_threads, fail_alerts_api=fail_alerts)
         assert ready_pr_guarded(31, gh=gh) == 1
@@ -233,7 +235,7 @@ def test_real_tau_bold_colon_receipt_format_accepted() -> None:
 def test_b4_rejects_short_sha_prose_sha_two_shas_and_missing_reviewer() -> None:
     """Item #4 + B4: short SHA, prose-only SHA, two SHA fields, and missing Reviewer fail."""
     cases = [
-        _receipt(FULL_SHA_A[:7]),
+        review_receipt(FULL_SHA_A[:7]),
         f"## Review Receipt\nLooked at {FULL_SHA_A} in prose.\n- Reviewer: gemini\n- Verdict: PASS",
         f"## Review Receipt\n- Reviewed SHA: `{FULL_SHA_A}`\n- Verdict: PASS",
         (
@@ -253,7 +255,7 @@ def test_b4_merge_pinned_head_and_half_merged_stack_reporting(
     pr_raced = FakePR(
         number=20,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
 
     def push_mid_merge(num: int, _sha: str) -> None:
@@ -267,12 +269,12 @@ def test_b4_merge_pinned_head_and_half_merged_stack_reporting(
     pr1 = FakePR(
         number=21,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
     pr2 = FakePR(
         number=22,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
 
     def conflict_upper(num: int) -> None:
@@ -294,7 +296,7 @@ def test_b4_merge_fails_closed_on_stack_lookup_draft_and_red_layer() -> None:
     pr1 = FakePR(
         number=1,
         is_draft=False,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
     assert merge_stack_guarded(1, gh=FakeGh({1: pr1}, fail_stack_lookup=True)) == 1
     assert pr1.merged_sha is None
@@ -302,7 +304,7 @@ def test_b4_merge_fails_closed_on_stack_lookup_draft_and_red_layer() -> None:
     draft_pr = FakePR(
         number=2,
         is_draft=True,
-        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": _receipt(FULL_SHA_A)}],
+        comments=[{"createdAt": "2026-12-08T01:00:00Z", "body": review_receipt(FULL_SHA_A)}],
     )
     assert merge_stack_guarded(2, gh=FakeGh({2: draft_pr})) == 1
     assert draft_pr.merged_sha is None
@@ -349,12 +351,14 @@ class PRGateMachine(RuleBasedStateMachine):
         verdict=st.sampled_from(["PASS", "FAIL"]),
         full_sha=st.booleans(),
     )
-    def post_receipt(self, num: int, reviewer: str, verdict: str, full_sha: bool) -> None:
+    def postreview_receipt(self, num: int, reviewer: str, verdict: str, full_sha: bool) -> None:
         if self.prs[num].merged_sha is not None:
             return
         pr = self.prs[num]
         sha = pr.head_sha if full_sha else pr.head_sha[:7]
-        pr.comments.append({"createdAt": self._next_ts(), "body": _receipt(sha, reviewer, verdict)})
+        pr.comments.append(
+            {"createdAt": self._next_ts(), "body": review_receipt(sha, reviewer, verdict)}
+        )
         if full_sha:
             if verdict == "PASS":
                 self.approved[num].add(pr.head_sha)

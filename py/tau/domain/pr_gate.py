@@ -50,10 +50,9 @@ def verify_reviewer_independent(receipt: str, pr: dict[str, object]) -> bool:
     return True
 
 
-def _references_full_sha(body: str, head_sha: str) -> bool:
-    """True only when the receipt has exactly one Reviewed SHA / SHA field equal to head_sha."""
+def _single_reviewed_sha(body: str) -> str | None:
     matches = _REVIEWED_SHA_RE.findall(body)
-    return len(matches) == 1 and matches[0] == head_sha
+    return matches[0] if len(matches) == 1 else None
 
 
 def _check_header(payload: dict[str, object]) -> tuple[list[str], str]:
@@ -89,15 +88,34 @@ def _check_latest_receipt(latest: str, payload: dict[str, object]) -> str | None
     return None
 
 
-def _check_receipts(payload: dict[str, object], head_sha: str) -> str | None:
-    receipts = [
+def _receipts(payload: dict[str, object]) -> list[str]:
+    return [
         body
         for _, body in _collect_entries(payload)
         if any(marker in body for marker in RECEIPT_MARKERS)
     ]
+
+
+def carry_forward_candidate(payload: dict[str, object], head_sha: str) -> str | None:
+    """Full reviewed SHA of the newest receipt, when that receipt is not for head.
+
+    The caller must prove the PR's diff at head is byte-identical to the diff at this SHA
+    (S-106) before passing it to `evaluate_pr_merge_payload` as `carried_sha`.
+    """
+    shas = [sha for body in _receipts(payload) if (sha := _single_reviewed_sha(body)) is not None]
+    if not shas or shas[-1] == head_sha or len(shas[-1]) != len(head_sha):
+        return None
+    return shas[-1]
+
+
+def _check_receipts(
+    payload: dict[str, object], head_sha: str, carried_sha: str | None
+) -> str | None:
+    receipts = _receipts(payload)
     if not receipts:
         return "PR has no independent Review Receipt."
-    fresh = [body for body in receipts if _references_full_sha(body, head_sha)]
+    accepted = {head_sha} if carried_sha is None else {head_sha, carried_sha}
+    fresh = [body for body in receipts if _single_reviewed_sha(body) in accepted]
     if not fresh:
         return (
             f"Review Receipt is stale: none reference full HEAD {head_sha} "
@@ -149,10 +167,12 @@ def _check_status_rollup(payload: dict[str, object]) -> list[str]:
     return errors
 
 
-def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
+def evaluate_pr_merge_payload(
+    payload: dict[str, object], *, carried_sha: str | None = None
+) -> list[str]:
     """Verify PR title, mergeability, body, full headRefOid, CI checks, and a PASS receipt.
 
-    Reviewer independence is enforced by signed receipts (PR 91).
+    `carried_sha` is a reviewed SHA whose diff the caller proved byte-identical to head (S-106).
     """
     errors, _ = _check_header(payload)
     head_sha = str(payload.get("headRefOid") or "").strip()
@@ -160,7 +180,7 @@ def evaluate_pr_merge_payload(payload: dict[str, object]) -> list[str]:
         errors.append("PR payload is missing headRefOid; cannot verify review freshness.")
         return errors
     errors.extend(_check_status_rollup(payload))
-    receipt_err = _check_receipts(payload, head_sha)
+    receipt_err = _check_receipts(payload, head_sha, carried_sha)
     if receipt_err is not None:
         errors.append(receipt_err)
     return errors

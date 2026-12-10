@@ -57,7 +57,10 @@ class SubprocessGh:
         self._run = run
 
     def view_pr(self, pr_number: int) -> PRPayload:
-        fields = "title,body,headRefOid,mergeable,isDraft,author,comments,reviews,statusCheckRollup"
+        fields = (
+            "title,body,headRefOid,baseRefOid,mergeable,isDraft,author,"
+            "comments,reviews,statusCheckRollup"
+        )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), "--json", fields],
             text=True,
