@@ -15,8 +15,8 @@ REGISTRY: dict[str, Any] = {
         "domain": {"rank": 1, "may_import": ["contracts"]},
         "app": {"rank": 2, "may_import": ["domain", "contracts"]},
         "adapters": {"rank": 2, "may_import": ["contracts"]},
-        "bootstrap": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
-        "entrypoints": {"rank": 4, "may_import": ["bootstrap", "contracts"]},
+        "composition": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
+        "entrypoints": {"rank": 4, "may_import": ["composition", "contracts"]},
     },
     "testing": {"may_import": ["contracts"]},
     "ports": {

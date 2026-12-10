@@ -5,7 +5,7 @@ from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 import pytest
 
-from tau import bootstrap
+from tau import composition
 from tau.contracts.bus import Bus
 from tau.testing.contracts.bus import BusContract
 from tau.testing.fakes.bus import FakeBus
@@ -21,7 +21,7 @@ class TestNatsBus(BusContract):
         del leaf
 
     def open(self) -> AbstractAsyncContextManager[Bus]:
-        return bootstrap.bus()
+        return composition.bus()
 
 
 class TestFakeBus(BusContract):

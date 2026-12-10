@@ -43,7 +43,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **`adapters/`** | Outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers) isolated behind import-fencing rules. |
 | **`app/`** | Transport-agnostic, library-first action layer composing `adapters/` and `domain/` into `[<namespace>.]<resource>.<verb>` actions. Zero CLI/HTTP/UI formatting or `input()`/`print()`. |
 | **`entrypoints/`** | Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to `app/` actions, render output, and translate `contracts/` errors to exit codes or statuses. Forbidden from importing `adapters/`. |
-| **Composition root** | `tau.bootstrap`: the one module that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
+| **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
 | **Port** | A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema. |
 | **Driver** | One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |
 | **Architecture registry** | `schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it. |
@@ -302,6 +302,9 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 
 | Word or pattern | Use |
 | :--- | :--- |
+| tau.bootstrap | Composition root |
+| tau/bootstrap | Composition root |
+| bootstrap layer | Composition root |
 | archetype | Package kind |
 | config layer | Config level |
 | config tier | Config level |

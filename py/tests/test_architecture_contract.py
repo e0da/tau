@@ -15,8 +15,8 @@ REGISTRY: dict[str, Any] = {
         "domain": {"rank": 1, "may_import": ["contracts"]},
         "app": {"rank": 2, "may_import": ["domain", "contracts"]},
         "adapters": {"rank": 2, "may_import": ["contracts"]},
-        "bootstrap": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
-        "entrypoints": {"rank": 4, "may_import": ["bootstrap", "contracts"]},
+        "composition": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
+        "entrypoints": {"rank": 4, "may_import": ["composition", "contracts"]},
     },
     "testing": {"may_import": ["contracts"]},
     "ports": {
@@ -30,10 +30,10 @@ REGISTRY: dict[str, Any] = {
 }
 
 ALLOWED = [
-    ("x.entrypoints.cli", "x.bootstrap"),
+    ("x.entrypoints.cli", "x.composition"),
     ("x.entrypoints.cli", "x.entrypoints.render"),
-    ("x.bootstrap", "x.app.bus.message"),
-    ("x.bootstrap", "x.adapters.bus.nats"),
+    ("x.composition", "x.app.bus.message"),
+    ("x.composition", "x.adapters.bus.nats"),
     ("x.app.bus.message", "x.domain.bus"),
     ("x.app.bus.message", "json"),
     ("x.domain.bus", "x.contracts.bus"),
@@ -75,7 +75,7 @@ def test_a_layer_imports_only_what_it_may_import(importer: str, imported: str, r
     assert breaks(_model(), _graph((importer, imported))) == [Break(importer, imported, reason)]
 
 
-@pytest.mark.parametrize("importer", ["x.app.bus.message", "x.adapters.env.os", "x.bootstrap"])
+@pytest.mark.parametrize("importer", ["x.app.bus.message", "x.adapters.env.os", "x.composition"])
 def test_only_its_owner_imports_an_owned_library(importer: str) -> None:
     assert breaks(_model(), _graph((importer, "nats"))) == [
         Break(importer, "nats", "nats is owned by x.adapters.bus.nats")

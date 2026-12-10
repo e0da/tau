@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from tau import __version__
-from tau.bootstrap import actions
+from tau.composition import actions
 from tau.contracts.chatgpt import (
     AmbiguousMatchError,
     AuthRequiredError,

@@ -215,8 +215,9 @@ vocabulary: #Vocabulary & {
 			group: "Architecture (hexagonal)"
 		}
 		"Composition root": {
-			definition: "`tau.bootstrap`: the one module that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`."
+			definition: "`tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`."
 			source: ["tep-0004"]
+			replaces: ["tau.bootstrap", "tau/bootstrap", "bootstrap layer"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}

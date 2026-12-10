@@ -24,7 +24,7 @@ from typeid import TypeID
 import tau.adapters.bus.nats as bus_nats
 from tau.adapters import env
 from tau.adapters.bus.nats import PREFIX, BusSettings, NatsBus, connect
-from tau.bootstrap import actions
+from tau.composition import actions
 from tau.contracts.bus import Envelope
 from tau.domain.bus import new_message_id, subject_matches, validate_retention
 
@@ -255,7 +255,7 @@ class RealBusConformance(RuleBasedStateMachine):
             "import os\n"
             "import tau.adapters.bus.nats as bus_nats\n"
             "from tau.adapters import env\n"
-            "from tau.bootstrap import actions\n"
+            "from tau.composition import actions\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
             f"    actions.bus_inbox_drain({self.member!r}, wait_s=0.15,"

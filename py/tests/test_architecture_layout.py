@@ -10,7 +10,7 @@ from tau_lint.layout import problems
 REGISTRY: dict[str, Any] = {
     "layers": {
         layer: {"rank": 0, "may_import": []}
-        for layer in ("contracts", "domain", "app", "adapters", "bootstrap", "entrypoints")
+        for layer in ("contracts", "domain", "app", "adapters", "composition", "entrypoints")
     },
     "testing": {"may_import": ["contracts"]},
     "ports": {
@@ -21,7 +21,7 @@ REGISTRY: dict[str, Any] = {
 
 TREE = {
     "__init__.py": "",
-    "bootstrap.py": "",
+    "composition.py": "",
     "contracts/__init__.py": "",
     "contracts/bus.py": "from typing import Protocol\nclass Bus(Protocol): ...\n",
     "contracts/mail_store.py": "import typing\nclass MailStore(typing.Protocol): ...\n",
