@@ -9,6 +9,48 @@ depends_on:
   - adr-0001
   - standard-api-and-entrypoints
   - workflow-releases-and-deprecation
+glossary:
+  - term: Base
+    definition: "The repo every overlay chain starts from: e0da/tau. It names no overlay."
+  - term: Overlay
+    definition: "A repo that pins the repo beneath it and contributes to its extension points. It may narrow constraints, override defaults and add registry entries; it never changes what is beneath it. Never called a 'layer' (a hexagonal code layer)."
+  - term: Overlay chain
+    definition: "The base, then each overlay pinning the one beneath it. Its order is the dependency order. Never a 'stack' (a PR stack) or 'layers' (hexagonal code layers)."
+  - term: Top overlay
+    definition: "A machine's highest overlay. Its chain generates the machine's user-level files."
+  - term: Extension point
+    definition: "One place an overlay contributes: actions, drivers, schemas, lint configuration, gate stages, docs and rules, the agent harness, topics, and config and flags. A harness hook is a harness's own extension point."
+  - term: Contribution
+    definition: "What an overlay supplies at an extension point: a constraint narrowed, a default overridden, or a registry entry added."
+  - term: Constraint
+    definition: "A value, bound or rule an overlay may only narrow. Never contradicted, widened or overridden."
+  - term: Default
+    definition: "A value or rule marked overridable, inside a bound. An overlay may replace it by declaring an override. Every tau rule is a default unless tau marks it a constraint."
+  - term: Registry
+    definition: "An open map an overlay adds entries to, under a namespace it owns; it can't change an existing entry. #ChannelRegistry is one."
+  - term: Override
+    definition: "Replacing a default from above, declared with the default's id and a reason. An undeclared difference is refused."
+  - term: Registration
+    definition: "The typed record an overlay's tau.overlay entry point returns: its namespaces, actions, drivers, topics and config. Not called a 'plugin', which means a Claude Code package."
+  - term: Pin
+    definition: "An overlay's dependency on the repo beneath it: a commit, recorded in its lockfile. A tag only names one. A pin bump moves it."
+  - term: Export surface
+    definition: "What a repo offers overlays: its listed modules, the files under export/, and its testing extra. A breaking change to it must be marked '!'."
+  - term: Deny-list
+    definition: "Terms an overlay forbids in the base, supplied as a config layer that the base's leak check reads. Holds only where the overlay is installed."
+  - term: Qualified id
+    definition: "A doc id prefixed with the distribution name of the repo that owns it, <repo>:<doc-id>[#<anchor>], such as tau:tep-0001. Used only to cite a repo beneath; a bare id always means the citing repo's own doc."
+  - term: Namespace
+    definition: "A folder grouping two or more coupled resources, or resources whose nouns would collide (chatgpt.conversation, bus.inbox). One level only: app/<namespace>/<resource>.py. Never called a 'domain'. Claimed by exactly one repo in an overlay chain, for its actions, topics, CloudEvent types and config keys."
+makes_stale:
+  - adr-0001
+  - tep-0000
+  - workflow-git-and-github
+  - workflow-pr-review
+  - workflow-releases-and-deprecation
+  - standard-api-and-entrypoints
+  - standard-testing-and-ci
+  - model-0001-software-channels
 ---
 
 # TEP-0002: Overlays
@@ -188,7 +230,7 @@ The merge is a pure function over the chain and its contributions, so it lives i
 
 One `gh stack` in tau, on TEP-0000:
 
-1. This TEP, with the glossary rows below.
+1. This TEP, with the glossary entries in its front matter.
 2. The export surface: `py/tau/export/`, the `testing` extra, and a test that the built wheel holds every exported path.
 3. The merge in `domain/`, its model (OI1 to OI5), then `tau overlay sync` and `tau overlay check`.
 4. Registration: the `tau.overlay` group, and the derived CLI.
@@ -198,52 +240,32 @@ One `gh stack` in tau, on TEP-0000:
 
 Each step is red-green, and the first overlay that adopts each step is its acceptance test.
 
-## What this makes stale
+## Stale files outside the governed docs
 
-- `docs/adr/0001-repo-charter-and-ecosystem.md`: "How an overlay plugs in is not settled yet" (this TEP settles it) and rule 3's "No hook for that exists yet" (the deny-list config key). The naming, rule 2's polarity, the `tau-gov` pin and the `tau-*` packages row are fixed in PR #135 before it merges.
-- `GLOSSARY.md`: the **Namespace** row, and the new rows below. The **Overlay** row is reworded in PR #135.
-- `docs/workflows/git-and-github.md:25-32` and `docs/workflows/pr-review.md:28`: they call stacked PRs "layers", against the glossary's **Stacked PR**.
-- `docs/workflows/git-and-github.md:20-21`: `tau-core` scope examples.
-- `docs/workflows/releases-and-deprecation.md`: the Deprecation Lifecycle gains the export-surface diff.
-- `docs/standards/api-and-entrypoints.md`: actions may come from overlays.
-- `docs/standards/testing-and-ci.md`: contract suites ship in the `testing` extra (with TEP-0001).
-- `docs/models/0001-software-channels.md:16`: `tau-core`.
+The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
+
+- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. The **Overlay** row is reworded in PR #135.
 - `schemas/doc-frontmatter.cue`: `overrides`, a constraint-or-default marker, `kind` as a registry, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
-- `docs/teps/0000-tep-process.md` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
 - `py/tau/entrypoints/cli.py`: hand-written dispatch, closed to overlays.
 - Docstrings naming `tau-gov`: `py/tau/adapters/templates.py:1`, `py/tau/templates/__init__.py:1`, `py/tests/test_homebrew.py:1`.
 
-## Glossary (for `GLOSSARY.md`)
+What changes in each governed doc:
 
-Repository & Delivery section, unless noted.
-
-| Term | Meaning |
-| :--- | :--- |
-| **Base** | The repo every overlay chain starts from: `e0da/tau`. It names no overlay. |
-| **Overlay** | A repo that pins the repo beneath it and contributes to its extension points. It may narrow constraints, override defaults and add registry entries; it never changes what is beneath it. Replaces the current row. |
-| **Overlay chain** | The base, then each overlay pinning the one beneath it. Its order is the dependency order. Never "stack" (a PR stack) or "layers" (hexagonal code layers). |
-| **Top overlay** | A machine's highest overlay. Its chain generates the machine's user-level files. |
-| **Extension point** | One place an overlay contributes: actions, drivers, schemas, lint configuration, gate stages, docs and rules, the agent harness, topics, and config and flags. A harness hook is a harness's own extension point. |
-| **Contribution** | What an overlay supplies at an extension point: a constraint narrowed, a default overridden, or a registry entry added. |
-| **Constraint** | A value, bound or rule an overlay may only narrow. Never contradicted, widened or overridden. |
-| **Default** | A value or rule marked overridable, inside a bound. An overlay may replace it by declaring an override. |
-| **Registry** | An open map an overlay adds entries to, under a namespace it owns; it can't change an existing entry. `#ChannelRegistry` is one. |
-| **Override** | Replacing a default from above, declared with the default's id and a reason. An undeclared difference is refused. |
-| **Registration** | The typed record an overlay's `tau.overlay` entry point returns: its namespaces, actions, drivers, topics and config. |
-| **Pin** | An overlay's dependency on the repo beneath it: a commit, recorded in its lockfile. A tag only names one. A **pin bump** moves it. |
-| **Export surface** | What a repo offers overlays: its listed modules, the files under `export/`, and its `testing` extra. A breaking change to it must be marked `!`. |
-| **Deny-list** | Terms an overlay forbids in the base, supplied as a config layer that the base's leak check reads. Holds only where the overlay is installed. |
-| **Qualified id** | A doc id prefixed with the distribution name of the repo that owns it, `<repo>:<doc-id>[#<anchor>]`, such as `tau:tep-0001`. Used only to cite a repo beneath; a bare id always means the citing repo's own doc. |
-| **Namespace** (extend) | Add: "Claimed by exactly one repo in an overlay chain, for its actions, topics, CloudEvent types and config keys." |
-
-**Not used:** "plugin" (Decision D2): the code-level case is a registration, and "plugin" keeps its meaning of a Claude Code package. **Layer** and **Channel** keep their meanings and are never used for repos or the bus.
+- `adr-0001`: "How an overlay plugs in is not settled yet" (this TEP settles it) and rule 3's "No hook for that exists yet" (the deny-list config key). The naming, rule 2's polarity, the `tau-gov` pin and the `tau-*` packages row are fixed in PR #135 before it merges.
+- `tep-0000` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
+- `workflow-git-and-github`: lines 25-32 call stacked PRs "layers", against the glossary's **Stacked PR**; lines 20-21 use `tau-core` as a scope example.
+- `workflow-pr-review`: line 28 calls a stacked PR a "layer".
+- `workflow-releases-and-deprecation`: the Deprecation Lifecycle gains the export-surface diff.
+- `standard-api-and-entrypoints`: actions may come from overlays.
+- `standard-testing-and-ci`: contract suites ship in the `testing` extra (with TEP-0001).
+- `model-0001-software-channels`: line 16 names `tau-core`.
 
 ## Decisions
 
 - **D1** Rule polarity: every rule is a default, overridable with a stated reason, unless tau marks it a constraint. The alternative, locked unless marked, was rejected: tau would have to foresee every override, and override is first-class (ADR-0001 rule 2).
-- **D2** Names: tau is the base, the repos above it are overlays, the ordered set is the overlay chain; never "layer" for a repo (a hexagonal code layer) or "stack" (a PR stack). The code-level case is a registration, not a "plugin".
+- **D2** Names: tau is the base, the repos above it are overlays, the ordered set is the overlay chain; never "layer" for a repo (a hexagonal code layer) or "stack" (a PR stack). The code-level case is a registration, not a "plugin". **Layer** and **Channel** keep their meanings and are never used for repos or the bus.
 - **D3** tau's planning records live outside tau, because they quote private sessions. tau holds only what it publishes: TEPs and ADRs.
 - **D4** Doc ids across a chain: each repo numbers its own (TEP-0000), bare ids are local, and a citation down the chain is qualified by the owning repo's distribution name. Rejected: a repo prefix inside the number (`<repo>-tep-0001`), which breaks TEP-0000's `tep-NNNN` id and must change if a repo is renamed; and number ranges per repo, which the base would have to allocate, naming its overlays.
 
