@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.terminal import Terminal
-from tau.domain.bus import direct_topic, parse_member
+from tau.domain.bus import direct_topic, member_id
 
 
 def get(*, terminal: Terminal) -> str:
     """This pane's member, from the terminal that hosts it."""
-    return parse_member(terminal.identity())
+    return member_id(terminal.identity())
 
 
 async def join(member: str, label: str | None, *, bus: Bus, terminal: Terminal) -> None:

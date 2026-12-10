@@ -10,8 +10,10 @@ from contextlib import AbstractAsyncContextManager
 
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.config import config
-from tau.adapters.terminal_rex import RexTerminal
+from tau.adapters.process.subprocess import SubprocessProcess
+from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.bus import Bus, BusError
+from tau.contracts.process import Process
 from tau.contracts.terminal import Terminal
 from tau.domain.bus import validate_retention
 
@@ -38,5 +40,9 @@ def bus() -> AbstractAsyncContextManager[Bus]:
     return connect(bus_settings())
 
 
+def process() -> Process:
+    return SubprocessProcess()
+
+
 def terminal() -> Terminal:
-    return RexTerminal()
+    return RexTerminal(config.get("rex.block"), process())

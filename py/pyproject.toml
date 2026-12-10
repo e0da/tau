@@ -126,8 +126,8 @@ unmatched_ignore_imports_alerting = "error"
 name = "tau reaches the Rex terminal driver only from the composition root"
 type = "forbidden"
 source_modules = ["tau"]
-forbidden_modules = ["tau.adapters.terminal_rex"]
-ignore_imports = ["tau.bootstrap -> tau.adapters.terminal_rex"]
+forbidden_modules = ["tau.adapters.terminal.rex"]
+ignore_imports = ["tau.bootstrap -> tau.adapters.terminal.rex"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
