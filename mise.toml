@@ -50,7 +50,7 @@ run = "uv --directory py run tau docs index render"
 
 [tasks."bootstrap:render"]
 description = "Render py/tau/bootstrap/actions.py: every action, bound to bootstrap's providers"
-sources = ["py/tau/app/**/*.py", "py/tau/bootstrap/__init__.py", "schemas/generated/architecture.json"]
+sources = ["py/tau/app/**/*.py", "py/tau/bootstrap/__init__.py", "py/tau_lint/bound.py", "schemas/generated/architecture.json"]
 outputs = ["py/tau/bootstrap/actions.py"]
 run = "uv --directory py run python -m tau_lint.bound tau"
 

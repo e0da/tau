@@ -1,6 +1,12 @@
 """Bound actions are generated from app/ (TEP-0004): typed, port parameters dropped, never stale."""
 
-from pathlib import Path
+import datetime
+import importlib
+import inspect
+import sys
+import typing
+from collections.abc import Iterator
+from pathlib import Path, PurePath
 
 import pytest
 
@@ -119,7 +125,96 @@ def test_two_sources_for_one_type_name_are_refused(tmp_path: Path) -> None:
         "app/a.py": "from x.contracts.a import Result\ndef run() -> Result: ...\n",
         "app/b.py": "from x.contracts.b import Result\ndef run() -> Result: ...\n",
     }
-    with pytest.raises(ValueError, match="Result is imported from both"):
+    with pytest.raises(ValueError, match="Result is bound to both"):
+        render(_package(tmp_path, app), ports=("bus", "terminal"))
+
+
+PROBE = {
+    "contracts/__init__.py": "",
+    "contracts/bus.py": "class Bus:\n    def name(self) -> str:\n        return 'fake'\n",
+    "bootstrap/__init__.py": """
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from probe.contracts.bus import Bus
+
+
+@asynccontextmanager
+async def bus() -> AsyncIterator[Bus]:
+    yield Bus()
+""",
+    "app/__init__.py": "",
+    "app/tools.py": """
+import datetime
+from pathlib import Path
+from pathlib import PurePath as P
+
+from probe.contracts.bus import Bus as Hub
+
+
+class Bus: ...
+
+
+async def stamp(day: datetime.date, path: P, root: "Path", *, local: Bus, hub: Hub) -> str:
+    return f"{day} {path} {root} {type(local).__name__} {hub.name()}"
+""",
+}
+
+
+@pytest.fixture
+def probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    package = tmp_path / "probe"
+    for name, text in PROBE.items():
+        (package / name).parent.mkdir(parents=True, exist_ok=True)
+        (package / name).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(sys, "path", [str(tmp_path), *sys.path])
+    yield package
+    for name in [m for m in sys.modules if m == "probe" or m.startswith("probe.")]:
+        del sys.modules[name]
+
+
+def test_a_bound_action_imports_every_name_its_signature_uses_and_runs(probe: Path) -> None:
+    (probe / "bootstrap" / "actions.py").write_text(render(probe, ports=("bus",)), encoding="utf-8")
+    actions = importlib.import_module("probe.bootstrap.actions")
+    stamp = actions.tools_stamp
+
+    hints = typing.get_type_hints(stamp)
+    local = importlib.import_module("probe.app.tools").Bus
+
+    assert list(inspect.signature(stamp).parameters) == ["day", "path", "root", "local"]
+    assert hints["local"] is local
+    assert stamp(datetime.date(2026, 12, 10), PurePath("a"), Path("b"), local=local()) == (
+        "2026-12-10 a b Bus fake"
+    )
+
+
+def test_an_action_on_a_port_with_no_provider_is_refused(tmp_path: Path) -> None:
+    app = {
+        "app/git.py": "from x.contracts.git import Git\ndef log(*, git: Git) -> str: ...\n",
+    }
+    with pytest.raises(
+        ValueError, match=r"git\.log takes port git, which bootstrap has no provider"
+    ):
+        render(_package(tmp_path, app), ports=("bus", "terminal", "git"))
+
+
+@pytest.mark.parametrize("parameter", ["go", "bootstrap", "asyncio", "bus_message"])
+def test_a_parameter_that_would_shadow_a_name_the_binding_uses_is_refused(
+    tmp_path: Path, parameter: str
+) -> None:
+    app = {
+        "app/bus/message.py": (
+            "from x.contracts.bus import Bus\n"
+            f"async def publish({parameter}: str, *, bus: Bus) -> None: ...\n"
+        )
+    }
+    with pytest.raises(ValueError, match=f"parameter {parameter} would shadow"):
+        render(_package(tmp_path, app), ports=("bus", "terminal"))
+
+
+def test_a_name_the_module_does_not_bind_is_refused(tmp_path: Path) -> None:
+    app = {"app/a.py": "def run() -> Missing: ...\n"}
+    with pytest.raises(ValueError, match=r"a\.run refers to Missing"):
         render(_package(tmp_path, app), ports=("bus", "terminal"))
 
 

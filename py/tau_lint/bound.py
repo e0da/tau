@@ -1,9 +1,10 @@
 """Render `bootstrap/actions.py`: every action in app/, bound to the composition root (TEP-0004).
 
-An action takes its ports as keyword-only parameters typed by their Protocols. Its bound form
-drops them and asks bootstrap's provider for each port, the function named for it: a provider
-returning an async context manager is entered around the action, any other is called. Each
-bound action is a typed sync function, so an entrypoint imports only bootstrap.
+An action takes its ports as keyword-only parameters typed by their Protocols, imported from
+`<root>.contracts.<port>`. Its bound form drops them and asks bootstrap's provider for each port,
+the function named for it: an async context manager is entered around the action, any other
+provider is called. Each bound action is a typed sync function, so an entrypoint imports only
+bootstrap.
 
 `python -m tau_lint.bound` writes the file for tau; a test fails when it is stale.
 """
@@ -16,9 +17,16 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from tau_lint.layout import camel, type_names
+from tau_lint.layout import camel
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
+_ASYNC_CONTEXT_MANAGERS = {"AbstractAsyncContextManager", "AsyncContextManager"}
+
+
+@dataclass(frozen=True)
+class _Binding:
+    statement: str  # the line that binds the name in actions.py
+    target: str  # what the name refers to: `pathlib.Path`, or `datetime` for `import datetime`
 
 
 @dataclass(frozen=True)
@@ -26,15 +34,45 @@ class _Action:
     module: str  # dotted, under app: `bus.message`, or `pr` for app/pr/__init__.py
     node: Function
     ports: dict[str, str]  # keyword-only parameter -> port
+    bindings: dict[str, _Binding]  # every name the action's module binds at top level
+
+    @property
+    def name(self) -> str:
+        return f"{self.module}.{self.node.name}"
+
+
+def _head(node: ast.expr) -> str | None:
+    match node:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name
+        case ast.Subscript(value=value) | ast.Call(func=value):
+            return _head(value)
+        case _:
+            return None
+
+
+def _entered(node: Function) -> bool:
+    """Whether a provider is an async context manager, entered around the action, or called."""
+    decorators = {_head(d) for d in node.decorator_list}
+    match node:
+        case ast.AsyncFunctionDef() if "asynccontextmanager" in decorators:
+            return True
+        case ast.FunctionDef(returns=returns) if "contextmanager" not in decorators:
+            return returns is not None and _head(returns) in _ASYNC_CONTEXT_MANAGERS
+        case _:
+            raise ValueError(
+                f"bootstrap.{node.name} is neither a function nor an async context manager"
+            )
 
 
 def _providers(package: Path, ports: Iterable[str]) -> dict[str, bool]:
-    """Each port's provider in bootstrap, and whether it is an async context manager."""
+    """Each port's provider in bootstrap, and whether it is entered."""
     tree = ast.parse((package / "bootstrap" / "__init__.py").read_text(encoding="utf-8"))
+    wanted = set(ports)
     return {
-        node.name: "AsyncContextManager" in ast.unparse(node.returns or ast.Constant(None))
+        node.name: _entered(node)
         for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name in set(ports)
+        if isinstance(node, Function) and node.name in wanted
     }
 
 
@@ -46,19 +84,95 @@ def _modules(package: Path) -> Iterator[tuple[str, ast.Module]]:
             yield module, ast.parse(path.read_text(encoding="utf-8"))
 
 
-def _actions(package: Path, ports: Iterable[str]) -> list[tuple[_Action, ast.Module]]:
-    classes = {camel(port): port for port in ports}
-    found: list[tuple[_Action, ast.Module]] = []
+def _bindings(root: str, module: str, tree: ast.Module) -> dict[str, _Binding]:
+    """Every name the module binds at top level, and how actions.py binds the same thing."""
+    bindings: dict[str, _Binding] = {}
+    for node in tree.body:
+        match node:
+            case ast.ImportFrom(module=str(source), names=names, level=0):
+                for a in names:
+                    alias = f" as {a.asname}" if a.asname not in (None, a.name) else ""
+                    statement = f"from {source} import {a.name}{alias}"
+                    bindings[a.asname or a.name] = _Binding(statement, f"{source}.{a.name}")
+            case ast.Import(names=names):
+                for a in names:
+                    local = a.asname or a.name.split(".")[0]
+                    alias = f" as {a.asname}" if a.asname else ""
+                    bindings[local] = _Binding(
+                        f"import {a.name}{alias}", a.name if a.asname else local
+                    )
+            case _:
+                for name in _defined(node):
+                    statement = f"from {root}.app.{module} import {name}"
+                    bindings[name] = _Binding(statement, f"{root}.app.{module}.{name}")
+    return bindings
+
+
+def _defined(node: ast.stmt) -> list[str]:
+    match node:
+        case ast.ClassDef(name=name) | ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+            return [name]
+        case ast.TypeAlias(name=ast.Name(id=name)) | ast.AnnAssign(target=ast.Name(id=name)):
+            return [name]
+        case ast.Assign(targets=targets):
+            return [t.id for t in targets if isinstance(t, ast.Name)]
+        case _:
+            return []
+
+
+def _expressions(node: ast.expr, *, annotation: bool) -> Iterator[ast.expr]:
+    """Every expression in `node`. In an annotation, string forward references are read as code;
+    a Literal's values and Annotated's metadata never are."""
+    yield node
+    match node:
+        case ast.Constant(value=str(text)) if annotation:
+            yield from _expressions(ast.parse(text, mode="eval").body, annotation=True)
+        case ast.Subscript(value=value) if annotation and _head(value) == "Literal":
+            yield from _expressions(value, annotation=True)
+        case ast.Subscript(value=value, slice=ast.Tuple(elts=[first, *metadata])) if (
+            annotation and _head(value) == "Annotated"
+        ):
+            yield from (
+                *_expressions(value, annotation=True),
+                *_expressions(first, annotation=True),
+            )
+            for item in metadata:
+                yield from _expressions(item, annotation=False)
+        case _:
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.expr):
+                    yield from _expressions(child, annotation=annotation)
+
+
+def _target(node: ast.expr, bindings: dict[str, _Binding]) -> str | None:
+    """The dotted name an expression refers to, through the module's imports."""
+    match node:
+        case ast.Name(id=name) if name in bindings:
+            return bindings[name].target
+        case ast.Attribute(value=value, attr=attr):
+            base = _target(value, bindings)
+            return f"{base}.{attr}" if base else None
+        case _:
+            return None
+
+
+def _actions(package: Path, ports: Iterable[str]) -> list[_Action]:
+    root = package.name
+    protocols = {f"{root}.contracts.{port}.{camel(port)}": port for port in ports}
+    found: list[_Action] = []
     for module, tree in _modules(package):
+        bindings = _bindings(root, module, tree)
         for node in tree.body:
             if isinstance(node, Function) and not node.name.startswith("_"):
                 bound = {
-                    arg.arg: next(classes[n] for n in type_names(arg.annotation) if n in classes)
+                    arg.arg: port
                     for arg in node.args.kwonlyargs
-                    if arg.annotation and any(n in classes for n in type_names(arg.annotation))
+                    if arg.annotation
+                    for e in _expressions(arg.annotation, annotation=True)
+                    if (port := protocols.get(_target(e, bindings) or ""))
                 }
-                found.append((_Action(module, node, bound), tree))
-    return found
+                found.append(_Action(module, node, bound, bindings))
+    return sorted(found, key=lambda a: (a.module, a.node.name))
 
 
 def _alias(module: str) -> str:
@@ -102,11 +216,15 @@ def _signature(action: _Action) -> tuple[list[str], list[str]]:
 
 
 def _body(action: _Action, providers: dict[str, bool]) -> list[str]:
-    name = f"{action.module}.{action.node.name}"
     asynchronous = isinstance(action.node, ast.AsyncFunctionDef)
+    for port in action.ports.values():
+        if port not in providers:
+            raise ValueError(
+                f"{action.name} takes port {port}, which bootstrap has no provider for"
+            )
     entered = [(p, port) for p, port in action.ports.items() if providers[port]]
     if entered and not asynchronous:
-        raise ValueError(f"{name} is sync but port {entered[0][1]} is async")
+        raise ValueError(f"{action.name} is sync but port {entered[0][1]} is async")
     _, passed = _signature(action)
     passed += [
         f"{p}={p}" if providers[port] else f"{p}=bootstrap.{port}()"
@@ -124,51 +242,36 @@ def _body(action: _Action, providers: dict[str, bool]) -> list[str]:
     return [*lines, f"{indent}return await {call}", "", "    return asyncio.run(go())"]
 
 
-def _bound_names(action: _Action) -> set[str]:
-    """Every name the bound action's signature refers to, outside builtins."""
+def _arguments(action: _Action) -> list[ast.arg]:
     args = action.node.args
-    kept = [
-        a
-        for a in [*args.posonlyargs, *args.args, args.vararg, *args.kwonlyargs, args.kwarg]
-        if a and a.arg not in action.ports
-    ]
-    kw_defaults = dict(zip((a.arg for a in args.kwonlyargs), args.kw_defaults, strict=True))
+    every = [*args.posonlyargs, *args.args, args.vararg, *args.kwonlyargs, args.kwarg]
+    return [a for a in every if a]
+
+
+def _imported(action: _Action) -> Iterator[_Binding]:
+    """How actions.py binds each name the bound action's signature refers to."""
+    args = action.node.args
+    kept = [a for a in _arguments(action) if a.arg not in action.ports]
+    defaults = dict(zip((a.arg for a in args.kwonlyargs), args.kw_defaults, strict=True))
     nodes = [
-        *(a.annotation for a in kept if a.annotation),
-        *args.defaults,
-        *(d for a in kept if (d := kw_defaults.get(a.arg))),
-        *([action.node.returns] if action.node.returns else []),
+        *((a.annotation, True) for a in kept if a.annotation),
+        *((d, False) for d in args.defaults),
+        *((d, False) for a in kept if (d := defaults.get(a.arg))),
+        *([(action.node.returns, True)] if action.node.returns else []),
     ]
-    return {
-        n.id
-        for node in nodes
-        for n in ast.walk(node)
-        if isinstance(n, ast.Name) and not hasattr(builtins, n.id)
-    }
+    for node, annotation in nodes:
+        for e in _expressions(node, annotation=annotation):
+            if not isinstance(e, ast.Name):
+                continue
+            if e.id in action.bindings:
+                yield action.bindings[e.id]
+            elif not hasattr(builtins, e.id):
+                raise ValueError(f"{action.name} refers to {e.id}, which its module does not bind")
 
 
-def _sources(root: str, module: str, tree: ast.Module) -> dict[str, str]:
-    """Where each name the module binds at top level comes from: `from <source> import <name>`."""
-    sources: dict[str, str] = {}
-    for node in tree.body:
-        match node:
-            case ast.ImportFrom(module=str(source), names=names, level=0):
-                sources |= {(a.asname or a.name): f"{source}:{a.name}" for a in names}
-            case (
-                ast.ClassDef(name=name)
-                | ast.FunctionDef(name=name)
-                | ast.TypeAlias(name=ast.Name(id=name))
-            ):
-                sources[name] = f"{root}.app.{module}:{name}"
-            case ast.Assign(targets=targets):
-                for target in targets:
-                    if isinstance(target, ast.Name):
-                        sources[target.id] = f"{root}.app.{module}:{target.id}"
-            case ast.AnnAssign(target=ast.Name(id=name)):
-                sources[name] = f"{root}.app.{module}:{name}"
-            case _:
-                pass
-    return sources
+def _bind(names: dict[str, str], name: str, target: str) -> None:
+    if names.setdefault(name, target) != target:
+        raise ValueError(f"{name} is bound to both {names[name]} and {target} in actions.py")
 
 
 def render(package: Path, *, ports: Iterable[str]) -> str:
@@ -176,26 +279,30 @@ def render(package: Path, *, ports: Iterable[str]) -> str:
     root = package.name
     providers = _providers(package, ports)
     actions = _actions(package, ports)
-    imports: dict[str, str] = {}
-    for action, tree in actions:
-        sources = _sources(root, action.module, tree)
-        for name in sorted(_bound_names(action)):
-            source = sources[name]
-            if imports.setdefault(name, source) != source:
-                raise ValueError(f"{name} is imported from both {imports[name]} and {source}")
+    uses_async = any(isinstance(a.node, ast.AsyncFunctionDef) for a in actions)
+    names: dict[str, str] = {"asyncio": "asyncio"} if uses_async else {}
+    statements = {f"import {root}.app.{a.module} as {_alias(a.module)}" for a in actions}
+    if any(a.ports for a in actions):
+        _bind(names, "bootstrap", f"{root}.bootstrap")
+        statements.add(f"from {root} import bootstrap")
+    for action in actions:
+        _bind(names, _alias(action.module), f"{root}.app.{action.module}")
+        _bind(names, f"{_alias(action.module)}_{action.node.name}", f"{root}.app.{action.name}")
+        used = {_alias(action.module), "bootstrap", "asyncio", "go"}
+        for arg in _arguments(action):
+            local = arg.arg not in action.ports or providers.get(action.ports[arg.arg])
+            if local and arg.arg in used:
+                raise ValueError(f"{action.name}'s parameter {arg.arg} would shadow {arg.arg}")
+        for binding in _imported(action):
+            _bind(names, binding.statement.split()[-1], binding.target)
+            statements.add(binding.statement)
     blocks = [
         f"def {_alias(a.module)}_{a.node.name}({', '.join(_signature(a)[0])})"
         + (f" -> {ast.unparse(a.node.returns)}" if a.node.returns else "")
         + ":\n"
         + "\n".join(_body(a, providers))
-        for a, _ in sorted(actions, key=lambda pair: (pair[0].module, pair[0].node.name))
+        for a in actions
     ]
-    uses_async = any(isinstance(a.node, ast.AsyncFunctionDef) for a, _ in actions)
-    plain = sorted({f"import {root}.app.{a.module} as {_alias(a.module)}" for a, _ in actions})
-    froms = sorted(
-        {f"from {s.split(':')[0]} import {s.split(':')[1]}" for s in imports.values()}
-        | ({f"from {root} import bootstrap"} if any(a.ports for a, _ in actions) else set())
-    )
     head = [
         f"# Generated by `mise run bootstrap:render` from {root}/app (TEP-0004). Do not edit.",
         f'"""Every action in {root}/app, bound to the composition root\'s providers."""',
@@ -203,8 +310,8 @@ def render(package: Path, *, ports: Iterable[str]) -> str:
         "from __future__ import annotations",
         "",
         *(["import asyncio", ""] if uses_async else []),
-        *plain,
-        *froms,
+        *sorted(s for s in statements if s.startswith("import ")),
+        *sorted(s for s in statements if s.startswith("from ")),
     ]
     return "\n".join(head) + "\n\n\n" + "\n\n\n".join(blocks) + "\n"
 
