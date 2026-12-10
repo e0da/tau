@@ -40,6 +40,7 @@
 | `tep-0000` | `tep` | `draft` | [The TEP Process](teps/0000-tep-process.md) | `adr-0000`, `standard-formats` |
 | `tep-0001` | `tep` | `draft` | [Assurance by Composition](teps/0001-assurance-by-composition.md) | `tep-0000`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `workflow-model-to-ship` |
 | `tep-0002` | `tep` | `draft` | [Overlays](teps/0002-overlays.md) | `tep-0000`, `adr-0001`, `standard-api-and-entrypoints`, `workflow-releases-and-deprecation` |
+| `tep-0003` | `tep` | `draft` | [Vocabulary](teps/0003-vocabulary.md) | `tep-0000`, `tep-0001`, `tep-0002`, `standard-api-and-entrypoints` |
 | `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
 | `workflow-model-to-ship` | `workflow` | `active` | [Model-to-Ship Delivery Spine](workflows/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `workflow-pr-review` |
 | `workflow-pr-review` | `workflow` | `active` | [AI-Driven Pull Request Review Standard](workflows/pr-review.md) | `workflow-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
