@@ -75,7 +75,7 @@ def test_mutant_runs_only_covering_tests(tmp_path: Path) -> None:
     """A mutant must execute only tests that covered its line, never unrelated tests."""
     import sys
 
-    from tau.app.mutation import run_mutation_suite
+    from tau.app import mutation
     from tau.contracts.mutation import MutationOptions
 
     (tmp_path / "subject.py").write_text(
@@ -97,7 +97,7 @@ def test_mutant_runs_only_covering_tests(tmp_path: Path) -> None:
     )
     sys.path.insert(0, str(tmp_path))
     try:
-        report = run_mutation_suite(
+        report = mutation.run(
             test_path=tmp_path / "test_subject.py",
             target_dir=tmp_path,
             module_prefix="subject",
