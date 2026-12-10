@@ -10,17 +10,24 @@ import pytest
 from tau.adapters import env
 from tau.adapters.config import MANAGED_ENV_KEYS, reload_config
 
-GIT_KEEP_PREFIXES = ("GIT_CONFIG_", "GIT_AUTHOR_", "GIT_COMMITTER_")
+GIT_TEST_ENV = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_AUTHOR_NAME": "Test",
+    "GIT_AUTHOR_EMAIL": "test@example.com",
+    "GIT_COMMITTER_NAME": "Test",
+    "GIT_COMMITTER_EMAIL": "test@example.com",
+}
 
 
 def clean_git_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Return env with GIT_* repo/hook vars stripped (keeping CONFIG/AUTHOR/COMMITTER)."""
+    """Return env for git in a test repo: no inherited GIT_* and no user config, a fixed identity.
+
+    A git hook exports GIT_DIR and GIT_INDEX_FILE, and GIT_CONFIG_* can carry core.worktree;
+    either one points a test's git commands at the caller's repository.
+    """
     source = env.snapshot() if base is None else base
-    return {
-        k: v
-        for k, v in source.items()
-        if not k.startswith("GIT_") or k.startswith(GIT_KEEP_PREFIXES)
-    }
+    return {k: v for k, v in source.items() if not k.startswith("GIT_")} | GIT_TEST_ENV
 
 
 @pytest.fixture
