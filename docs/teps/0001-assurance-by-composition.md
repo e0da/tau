@@ -343,7 +343,8 @@ Ordered by dependency. Each step is red-green, and each is measured against the 
 
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
 
-- `schemas/ci-telemetry.cue`: its `tier` enum (`pr | main | nightly | release`) maps onto T1 to T5. Its `!=""` constraints export to a JSON Schema keyword that generated bindings drop (see C3), so they become `strings.MinRunes(1)`.
+- `schemas/ci-telemetry.cue`: its `tier` enum (`pr | main | nightly | release`) maps onto T1 to T5. Its `!=""` constraints export to a JSON Schema keyword that generated bindings drop (see C3), so they become `strings.MinRunes(1)`, as `schemas/doc-frontmatter.cue` already does.
+- `schemas/channels.cue`: its `owner: string & !=""` becomes `strings.MinRunes(1)` for the same reason.
 - `mise.toml`: exact pins; `model:check` runs only on a model change; `--cov-fail-under=90` goes from the `test` task (REQ-10).
 - `AGENTS.md`: "reserve full-suite or mutation checks for PR/final verification" gets replaced by the tiers.
 - `lefthook.yml`: pre-commit runs T1, not the whole `check`.
