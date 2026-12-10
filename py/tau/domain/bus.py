@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
 from typeid import TypeID
@@ -18,16 +20,17 @@ MAX_HOPS = 4
 MEMBER_PREFIX = "member"
 MESSAGE_PREFIX = "message"
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# typeid annotates from_string with a bare TypeID; the prefix it parses is a str.
+_parse_type_id = cast("Callable[[str], TypeID[str]]", TypeID.from_string)
 
 
 def parse_member(member: str) -> str:
     """A member id is a `member_` TypeID (a UUID with its type prefix, glossary: Id)."""
     try:
-        prefix, _, suffix = member.rpartition("_")
-        typeid = TypeID(prefix=prefix, suffix=suffix)
+        typeid = _parse_type_id(member)
     except TypeIDException as err:
         raise ValueError(f"not a member id (member_<base32>): {member!r}") from err
-    if typeid.prefix != MEMBER_PREFIX or str(typeid) != member:  # "member_" would mint a suffix
+    if typeid.prefix != MEMBER_PREFIX or str(typeid) != member:
         raise ValueError(f"not a member id (member_<base32>): {member!r}")
     return member
 

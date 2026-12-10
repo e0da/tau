@@ -310,7 +310,7 @@ _entry: {
 	resources: [#Identifier]: #Resource
 	events: [#Identifier]: {semantics: string}
 	initialisms: [string]: {expands: string}
-	id_prefixes: [#Identifier]: {names: or([for r, _ in resources {r}])}
+	id_prefixes: [#Identifier]~(P, _): {names: P & or([for r, _ in resources {r}])} // C4: the noun
 
 	for n, r in resources {
 		if n =~ "(s|x|z|ch|sh|y)$" {resources: (n): plural!: string}
@@ -333,7 +333,7 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 - two resources that derive one collection (a registered plural equal to another noun's collection).
 
 - `plural` is the inflection table: the derivation reads it, so an irregular plural is registered once.
-- `replaces` is provenance. The rename is recorded on the term that won, and the glossary lint forbids the old word everywhere outside a quotation, the registry and GLOSSARY.md, which list it.
+- `replaces` is provenance. The rename is recorded on the term that won, and the glossary lint forbids the old word everywhere outside a quotation, the registry, GLOSSARY.md and this TEP, which list it.
 - GLOSSARY.md is rendered from the registry by `tau docs glossary render`. `tau docs check` fails when the committed file differs. A TEP's `glossary` front matter holds terms it *proposes*; accepting the TEP moves them into the registry.
 
 ## Checks
@@ -341,11 +341,11 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 | Check | What fails it | Reads |
 | :--- | :--- | :--- |
 | **Verb check** (PR #143) | A public `app/` function named by a word that isn't a registered verb | `verbs` |
-| **Derivation check** | An action whose module, CLI path, TypeID prefix, CUE definition or CloudEvent type differs from C4's derivation of its resource noun; an action whose resource isn't registered | `resources`, `verbs`, `events` |
+| **Derivation check** | An `app/` module, CLI command, TypeID prefix or CloudEvent type literal that differs from C4's derivation of its resource noun; a command with no action; an action whose resource isn't registered. A resource's CUE definition joins the check when TEP-0004's port schemas (`schemas/<port>.cue`) give a resource one: none has one yet | `resources`, `verbs`, `events`, `id_prefixes` |
 | **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix | `id_prefixes` |
-| **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote, `schemas/vocabulary.cue` and GLOSSARY.md; a bare primitive from C7's list in a heading or field name; GLOSSARY.md out of date | the whole registry |
+| **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote and the three files that list every forbidden word: `schemas/vocabulary.cue`, GLOSSARY.md and this TEP; GLOSSARY.md out of date | the whole registry |
 
-The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. When a quoted word is confusing, annotate it next to the quote rather than edit it.
+The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. C7 stays a review rule, not a lint: no check can tell *run* the noun from *runs* the verb in a heading, and a field may drop its unit when its record supplies it. When a quoted word is confusing, annotate it next to the quote rather than edit it.
 
 ## Provenance of renamed docs
 

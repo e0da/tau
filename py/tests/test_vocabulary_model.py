@@ -19,6 +19,7 @@ from tau.domain.vocabulary import (
     parse_action,
     parse_cli,
     parse_event_type,
+    parse_module,
     parse_type_id,
 )
 
@@ -42,7 +43,9 @@ def vocabularies(draw: st.DrawFn) -> Vocabulary:
     verbs = frozenset(draw(st.lists(_word, min_size=1, max_size=3)))
     events = frozenset(draw(st.lists(_word, min_size=1, max_size=3))) - set(resources)
     assume(events)
-    vocabulary = Vocabulary(resources=resources, verbs=verbs, events=events)
+    vocabulary = Vocabulary(
+        resources=resources, verbs=verbs, events=events, type_id_prefixes=frozenset()
+    )
     assume(_distinct([r.plural or f"{r.name}s" for r in resources.values()]))
     return vocabulary
 
@@ -61,6 +64,7 @@ COLLIDING = Vocabulary(
     },
     verbs=frozenset({"get"}),
     events=frozenset({"created"}),
+    type_id_prefixes=frozenset(),
 )
 
 
@@ -94,6 +98,7 @@ def test_vi3_every_derived_name_parses_back(vocabulary: Vocabulary) -> None:
     for r, v in itertools.product(vocabulary.resources, vocabulary.verbs):
         derived = derive(vocabulary, r, v)
         assert parse_action(vocabulary, derived.action) == (r, v)
+        assert parse_module(vocabulary, derived.module) == r
         assert parse_cli(vocabulary, derived.cli) == (r, v)
         assert parse_type_id(vocabulary, f"{derived.type_id_prefix}_{SUFFIX}") == r
     for r, e in itertools.product(vocabulary.resources, vocabulary.events):
@@ -109,6 +114,7 @@ def test_derive_follows_c4_for_a_child_and_a_top_level_resource() -> None:
         },
         verbs=frozenset({"run", "get"}),
         events=frozenset({"created"}),
+        type_id_prefixes=frozenset(),
     )
 
     child = derive(vocabulary, "git_hook", "run")
@@ -146,6 +152,11 @@ def test_derive_follows_c4_for_a_child_and_a_top_level_resource() -> None:
         (parse_event_type, "created"),
         (parse_event_type, "tau.repo.git_hook.flew"),
         (parse_type_id, f"hook_{SUFFIX}"),
+        (parse_module, "app/repo.py"),
+        (parse_module, "app/git_hook.py"),
+        (parse_module, "app/repo/git_hook/__init__.py"),
+        (parse_module, "app/repo/hook.py"),
+        (parse_module, "lib/repo/__init__.py"),
     ],
 )
 def test_a_name_c4_did_not_derive_is_refused(
@@ -158,6 +169,7 @@ def test_a_name_c4_did_not_derive_is_refused(
         },
         verbs=frozenset({"run"}),
         events=frozenset({"created"}),
+        type_id_prefixes=frozenset(),
     )
     with pytest.raises(ValueError, match="no such"):
         parse(vocabulary, text)

@@ -18,6 +18,7 @@ class Vocabulary:
     resources: Mapping[str, Resource]
     verbs: frozenset[str]
     events: frozenset[str]
+    type_id_prefixes: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +43,14 @@ def _path(resource: Resource) -> list[str]:
     return [resource.parent, resource.name] if resource.parent else [resource.name]
 
 
+def _module(resource: Resource) -> str:
+    return (
+        f"app/{'/'.join(_path(resource))}.py"
+        if resource.parent
+        else f"app/{resource.name}/__init__.py"
+    )
+
+
 def collection(resource: Resource) -> str:
     """C4's collection: the registered plural, or `<noun>s`."""
     return resource.plural or f"{resource.name}s"
@@ -53,9 +62,8 @@ def derive(vocabulary: Vocabulary, resource: str, verb: str) -> Derived:
     if verb not in vocabulary.verbs:
         raise ValueError(f"no such verb: {verb}")
     path = _path(entry)
-    module = f"app/{'/'.join(path)}.py" if entry.parent else f"app/{entry.name}/__init__.py"
     return Derived(
-        module=module,
+        module=_module(entry),
         action=".".join([*path, verb]),
         cli=" ".join(["tau", *(p.replace("_", "-") for p in path), verb]),
         type_id_prefix=entry.name,
@@ -114,6 +122,17 @@ def parse_event_type(vocabulary: Vocabulary, type_: str) -> tuple[str, str]:
     return _parse_path(vocabulary, path), event
 
 
+def parse_module(vocabulary: Vocabulary, module: str) -> str:
+    """The resource whose actions `module` holds: `app/<ns>/<x>.py` or `app/<x>/__init__.py`."""
+    if not (module.startswith("app/") and module.endswith(".py")):
+        raise ValueError(f"no such module: {module}")
+    *path, last = module.removeprefix("app/").removesuffix(".py").split("/")
+    resource = _parse_path(vocabulary, path if last == "__init__" else [*path, last])
+    if _module(vocabulary.resources[resource]) != module:
+        raise ValueError(f"no such module: {module}")
+    return resource
+
+
 def parse_type_id(vocabulary: Vocabulary, type_id: str) -> str:
     """The resource a TypeID names: its prefix is everything before the last `_`."""
     prefix = type_id.rpartition("_")[0]
@@ -129,4 +148,5 @@ def vocabulary_from(data: Mapping[str, Mapping[str, Mapping[str, str]]]) -> Voca
         },
         verbs=frozenset(data["verbs"]),
         events=frozenset(data["events"]),
+        type_id_prefixes=frozenset(data["id_prefixes"]),
     )

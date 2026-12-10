@@ -16,15 +16,15 @@ class DocsResult:
     index_path: Path
     errors: tuple[str, ...] = ()
     stale: bool = False
-    glossary_stale: bool = False
+    glossary_errors: tuple[str, ...] = ()
 
     @property
     def ok(self) -> bool:
-        return not self.errors and not self.stale and not self.glossary_stale
+        return not self.errors and not self.stale and not self.glossary_errors
 
 
 def check(root: Path) -> DocsResult:
-    """Validate governed docs and verify docs/INDEX.md and GLOSSARY.md are up to date."""
+    """Validate governed docs, check INDEX.md and GLOSSARY.md are current, lint retired words."""
     schema_file = root / "schemas" / "doc-frontmatter.cue"
     index_file = root / "docs" / "INDEX.md"
     docs, errors = load_governed_docs(root, schema_file)
@@ -37,5 +37,5 @@ def check(root: Path) -> DocsResult:
         doc_count=len(docs),
         index_path=index_file,
         stale=stale,
-        glossary_stale=not glossary.check(root),
+        glossary_errors=glossary.check(root),
     )

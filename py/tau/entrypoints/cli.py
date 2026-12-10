@@ -177,8 +177,7 @@ def _cmd_docs(action: str, root: Path) -> int:
     problems = list(result.errors)
     if result.stale:
         problems.append("docs/INDEX.md is missing or stale. Run `mise run docs:index`.")
-    if result.glossary_stale:
-        problems.append("GLOSSARY.md is missing or stale. Run `mise run docs:glossary`.")
+    problems.extend(result.glossary_errors)
     for problem in problems:
         print(f"ERROR: {problem}", file=sys.stderr)
     if problems:
