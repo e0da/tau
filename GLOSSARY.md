@@ -71,7 +71,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `1` | `Failure` | Unexpected or backing-service error (NATS down, `gh` failed). |
 | `2` | `InvalidInput` | Bad arguments, topic, label, config value, patch. |
 | `3` | `NotYet` | `watch` timed out with nothing waiting. |
-| `4` | `Conflict` | Label taken, gate refused (no review receipt), stale write after retries, hop limit reached. |
+| `4` | `Conflict` | Label taken, gate refused (no current approval), stale write after retries, hop limit reached. |
 | `5` | `NotFound` | No such key, doc, conversation, or address holder. |
 | `6` | `AuthRequired` | Missing or expired credentials (ChatGPT, NATS, GitHub). |
 
@@ -195,7 +195,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Governed doc** | Markdown file under `docs/` (`adr`, `spec`, `model`, `standard`, `workflow`, `principle`, `retro`) with CUE-validated YAML front matter indexed in `docs/INDEX.md`. |
 | **Gate** | Automated executable check blocking non-conforming changes. |
 | **Git hook** | A gate run by git through lefthook (pre-commit, commit-msg, pre-push). Never a harness hook. |
-| **Receipt** | Observable evidence attached to a PR or agent report proving a gate or principle was met. A **review receipt** names the head commit and a verdict. |
+| **GitHub review** | A review submitted on a PR as `APPROVE`, `REQUEST_CHANGES` or `COMMENT` at a head commit, from a reviewer identity other than the author. The `main` ruleset counts a current approval. Formerly *review receipt*. |
 | **Miss** | A mistake a human caught that a gate should have. Each one gets a corrective action. |
 | **Corrective action** | Converting a bug or miss into a durable regression test, lint rule, gate, or doc fix. Formerly *hill-climb*. |
 | **Red-green / Green-red-green** | Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`). |

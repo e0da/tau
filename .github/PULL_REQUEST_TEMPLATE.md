@@ -5,12 +5,12 @@
 <!-- Optional (stacked PRs layer 2+): one sentence on what the layer below established and where to focus review. -->
 <!-- Optional (new package, library, or substrate deviation): rationale and alternatives considered. -->
 
-## Verification & Red-Green Receipt
+## Verification
 
 - **Observed failure (Red) / Legacy pin:**
 - **Passing checks (Green):**
 
-## Defense Receipt
+## Defenses
 
 <!-- List each added try/catch, validation, guard, default, optional, fallback, or retry as `path:line` + the requirement it serves; or write `none added`. -->
 - Defense: none added

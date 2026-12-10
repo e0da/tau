@@ -21,7 +21,7 @@ Every `try/catch`, validation, guard branch, default value, optional parameter o
 3. **An integrity invariant** enforced at the layer that owns it.
 4. **An observed failure** (a test or production error proving the case occurs).
 
-If none of the four applies, delete the branch. Record all added defenses in the PR's `Defense:` receipt.
+If none of the four applies, delete the branch. Record all added defenses in the PR's Defenses section.
 
 ## Anti-Patterns to Reject
 

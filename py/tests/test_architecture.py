@@ -86,7 +86,6 @@ PREDATING_NON_VERBS = frozenset(
         "tau.app.mail.hook",
         "tau.app.pr.merge_stack_guarded",
         "tau.app.pr.ready_pr_guarded",
-        "tau.app.pr.verify_pr_merge_gates",
         "tau.app.release.formula",
         "tau.app.repo.find_root",
     }

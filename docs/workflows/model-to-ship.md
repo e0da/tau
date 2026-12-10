@@ -28,5 +28,5 @@ Grill -> Model -> ADR / Spec -> Red-Green Build -> Independent Review -> Guarded
    - **Level 3 (critical Rust kernels):** `kani` / `miri` + fuzzing.
 3. **ADR & Spec:** Record consequential decisions in `docs/adr/` and behavioral contracts in `docs/specs/` with `depends_on` links to the driving model.
 4. **Red-Green Build (`gh stack`):** Slice work into small linear layers (≤200–300 lines of logic). Observe failing tests first (`red-green`), test at deep module seams, and satisfy `mise run check` (≥90% `domain/` branch coverage).
-5. **Independent Two-Axis Review & Guarded Merge:** Run a cold independent review (`docs/workflows/pr-review.md`), post the Review Receipt on the PR, and merge via `mise run pr:merge <pr>`.
+5. **Independent Two-Axis Review & Guarded Merge:** Run a cold independent review (`docs/workflows/pr-review.md`), get its approving GitHub review on the PR, and merge via `mise run pr:merge <pr>`.
 6. **Corrective-Action Retro (Closed-Loop):** Convert any bug or agent miss into the strongest practical durable gate (`type/schema → executable gate/lint → test → doc rule`). A retro is never complete in chat alone: persist misses, landed gates, and queued follow-ups to `docs/retros/NNNN-<slug>.md` (and run `mise run docs:index`) before closing or handing off a session.

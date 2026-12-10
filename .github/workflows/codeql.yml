@@ -3,8 +3,8 @@ name: CodeQL
 on:
   push:
     branches: [main]
+  # Every stack layer is scanned, so a layer retargeted to main has its required checks.
   pull_request:
-    branches: [main]
   schedule:
     - cron: "27 5 * * 1"
 
