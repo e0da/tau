@@ -10,7 +10,7 @@ depends_on:
   - model-0005-causal-graph
   - standard-testing-and-ci
   - workflow-model-to-ship
-sightings:
+occurrences:
   - date: 2026-12-06
     ref: docs/retros/0001-bootstrap-retro.md
     note: High domain coverage while the gh, git-release and CLI adapters had no tests; no owner for adapter guarantees.
@@ -38,26 +38,26 @@ glossary:
     definition: "When evidence runs: T1 commit, T2 change, T3 merge, T4 nightly, T5 release, each with a time budget."
   - term: Budget parameter
     definition: A named, tunable time limit with a starting value, in schemas/assurance.cue. A TEP-0002 default bounded by its starting value, so overlays may only tighten it.
-  - term: Escalation
+  - term: Deferral
     definition: Work a change selects that won't fit its tier's budget, recorded as deferred to a named later tier.
   - term: Telemetry store
-    definition: Immutable JSONL files of run records and claims, partitioned by kind, date and host, synced by copy to a store the owner controls, and queried with one DuckDB glob.
+    definition: Immutable JSONL files of run records and verdict records, partitioned by kind, date and host, synced by copy to a store the owner controls, and queried with one DuckDB glob.
   - term: Run record
     definition: "One line per tier run: tree, stages, wall time per stage, load, budget values in force, result and deferred work."
   - term: Closure
     definition: The files a test read or executed, plus the external inputs it declared, each hashed.
-  - term: Closure key
-    definition: The hash of a closure. A cached verdict is reused while its closure key is unchanged.
+  - term: Cache key
+    definition: The hash of a closure. A cached verdict is reused while its cache key is unchanged.
   - term: Contract suite
     definition: One suite run against a port's fake and its real adapter.
   - term: Contract gap
     definition: A behavior the app tests rely on that the contract suite doesn't pin down, found by mutating the fake.
   - term: Refinement link
     definition: The property test a model invariant names, which checks the code against the model.
-  - term: Claim
-    definition: A judged or audited result, recorded as a causal-graph node resting on the hashes it judged. Distinct from the bus's verb "claims a label".
+  - term: Verdict record
+    definition: A judged or audited result, recorded as a causal-graph node resting on the hashes it judged.
   - term: Audit
-    definition: T4's comparison of full results with what earlier tiers claimed, reused or skipped.
+    definition: T4's comparison of full results with what earlier tiers recorded, reused or skipped.
   - term: Selection miss
     definition: A result T4 finds that contradicts a verdict an earlier tier reused or skipped.
   - term: Conformance
@@ -78,7 +78,7 @@ Every guarantee tau makes has one **owner**: the cheapest rung of evidence, at t
 
 The per-commit tier starts with a budget of under 1 minute, and never more than 5, measured on the machine as it is really used: busy with parallel agents. Every budget is a named parameter that can be tuned.
 
-This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make claims checkable. The rules of structural conformance belong to TEP-0003, planned and not yet filed. The overlay mechanism is TEP-0002.
+This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make verdicts checkable. The rules of structural conformance belong to TEP-0003, planned and not yet filed. The overlay mechanism is TEP-0002.
 
 ## Motivation
 
@@ -144,7 +144,7 @@ This extends tau's hill-climb ladder (type/schema → gate/lint → test → doc
 
 | Tier | Where | Budget | Runs |
 | --- | --- | --- | --- |
-| **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo; rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on judged claims |
+| **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo; rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
 | **T2 change** | CI on each PR head | `t2.p90_s` (median today 140 s) | Everything T1 runs, again, because CI is the trust boundary; the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the receipt gate |
 | **T3 merge** | One local pass checks every receipt against its diff, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
 | **T4 nightly** | One machine | `t4.hard_s` | Full mutation; every real half; smoke end to end; flake reruns; the selection audit; agent evals |
@@ -152,8 +152,8 @@ This extends tau's hill-climb ladder (type/schema → gate/lint → test → doc
 
 Tier rules:
 
-- **K1. Claim only what ran.** A tier's run record lists what it established, and nothing more.
-- **K2. Escalate, never skip silently.** Work a change selects that won't fit a tier's budget is recorded as *deferred to tier N*. Tier N refuses a tree whose deferred work has no record. Example: a pytest or Python pin bump invalidates every mutation result, so T1 defers full mutation to T4.
+- **K1. Record only what ran.** A tier's run record lists what it established, and nothing more.
+- **K2. Defer, never skip silently.** Work a change selects that won't fit a tier's budget is recorded as *deferred to tier N*. Tier N refuses a tree whose deferred work has no record. Example: a pytest or Python pin bump invalidates every mutation result, so T1 defers full mutation to T4.
 - **K3. Trust needs a rerun or a record.** A tier that accepts the tier below *without rerunning it* checks that tier's run record for the exact tree, and runs the work itself if the record is missing. A tier that reruns the cheap checks, as tau's CI does, needs no record. Hooks that are off look the same as hooks that pass, which is why the rule exists.
 - **K4. Budget is a check.** Every run records wall time per stage, the 1-minute load average, the core count, and the budget values in force. A T1 run over `t1.hard_s`, or a median over `t1.median_s` across `window_days`, is a miss naming its slowest stage; likewise for the other tiers' parameters.
 
@@ -182,12 +182,12 @@ Selection is conditional. Build it only when a tier's measured stage doesn't fit
 
 Mutation is selected from the start, because its cost is mutants × tests: T1 mutates only the **changed functions**. Google reports changed-line mutation cutting the median mutants per change from 820 to 7, with 82% of the surfaced mutants that developers rated judged productive (Petrović et al., 2021).
 
-**The closure key** (for mutation reuse now, and for test selection once triggered):
+**The cache key** (for mutation reuse now, and for test selection once triggered):
 
 - A test's closure is the **set of files** it read or executed, plus the external inputs it declares, each one hashed. It works at file granularity, as Ekstazi does, which is safe for any code change under deterministic tests whose inputs are all tracked (Gligoric, 2015, §3.2.4).
 - Record files without line tracing. Use `sys.monitoring` `PY_START` events, returning `DISABLE` after the first hit per code object, for Python files. Use an audit hook on `open` for data, config and golden files. Declared markers cover environment and external tools. The cost is one event per function the first time it runs.
 - **External inputs are declared or always run.** A test that opens a socket or starts a subprocess declares the input (`@pytest.mark.uses("nats-server")`), mapped to its pin. A guard fails an undeclared one during the selected run. A test with an undeclared input is never skipped. Ekstazi is unsafe when tests access the network; declaring the input is how this design stays safe.
-- **One key, three jobs.** A cached verdict is reused while every hash in its closure is unchanged. That one rule covers test selection, mutation reuse (a kill holds while the killing test's closure is unchanged) and pinned judged verdicts. A change whose selection is "everything" (a `conftest.py`, the pytest pin) escalates by K2.
+- **One key, three jobs.** A cached verdict is reused while every hash in its closure is unchanged. That one rule covers test selection, mutation reuse (a kill holds while the killing test's closure is unchanged) and pinned judged verdicts. A change whose selection is "everything" (a `conftest.py`, the pytest pin) is deferred by K2.
 - **Soundness check.** A differential test: for generated edits to a toy program of functions, tests, fixtures and data files, a reused or selected verdict equals a from-scratch run's verdict, survivors included.
 - **A flaky test is a safety bug.** Selection assumes deterministic tests. T4 reruns tests to find flakes, and a flaky test is a miss.
 
@@ -216,7 +216,7 @@ The owners. The rungs and tiers above an owner assume its guarantee and don't re
 | G17 | Docs: front matter, links, index, lint | 2, T1 | Readers |
 | G18 | Every "enforced by" names a check that exists | 2, T1 | Readers of standards |
 | G19 | The tools that ran are the pinned ones | 2, T1 | Everything |
-| G20 | A pin bump's effect is checked | Whatever the bumped tool reaches, escalated by K2 | Everything |
+| G20 | A pin bump's effect is checked | Whatever the bumped tool reaches, deferred by K2 | Everything |
 | G21 | Skill and agent files are well formed | 2, T1 | G23 |
 | G22 | A behavior a hook or tool can enforce is enforced there | 1 and 2 | Evals don't test it |
 | G23 | Judgment behavior of agents | 7, T4 and on demand; never on push | Nothing above |
@@ -244,7 +244,7 @@ Conformance is the class of guarantees that the code and docs keep the architect
 
 | Id | Guarantee | Owner |
 | --- | --- | --- |
-| C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (receipts, run records, claim records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
+| C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (receipts, run records, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
 | C2 | Language types at a boundary are generated from the exported JSON Schema, not written by hand, so the fake, the real adapter and every runtime share one definition | Rung 1, plus a freshness check (rung 2): regenerating them produces no diff |
 | C3 | Generated types keep the schema's strictness | Rung 4: each schema has conformance fixtures (`schemas/conformance/`) with valid documents and one refusal per constraint, run against every generated binding |
 | C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0003 (planned) |
@@ -264,7 +264,7 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 
 ## The audit loop
 
-- At T4, every result that contradicts a claim an earlier tier made, reused or skipped is a **miss**, attributed to that claim's owner. The kinds are a selection miss, a contract gap, a type gap, a flaky test, and a budget overrun.
+- At T4, every result that contradicts a result an earlier tier recorded, reused or skipped is a **miss**, attributed to that result's owner. The kinds are a selection miss, a contract gap, a type gap, a flaky test, and a budget overrun.
 - Misses and non-blocking review notes are filed in #61's harvestable format and triaged in batches. A miss's fix lands at the owner it names, red-green: a failing test of the selector, the type, the contract or the fixture, then the fix.
 - A reviewer's finding that a lower rung could have caught is a miss for that rung (G25). The fix pushes the rule down: a type, a lint, a test.
 
@@ -273,16 +273,16 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 Three records, kept minimal:
 
 1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, result and deferred work. It enforces K2, K3 and K4. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
-2. **Reuse cache.** Per test or mutant: the closure hashes and the verdict. It's a local cache, not a record of truth, and the differential test (G26) keeps it honest.
-3. **Claim.** Kept only for judged and audited results: reviews, entailment verdicts, and misses a later tier found. A claim is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review receipt is a claim at rung 7, rendered on the PR.
+2. **Result cache.** Per test or mutant: the closure hashes and the verdict. It's a local cache, not a record of truth, and the differential test (G26) keeps it honest.
+3. **Verdict record.** Kept only for judged and audited results: reviews, entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves. A review receipt is a verdict record at rung 7, rendered on the PR.
 
 Every one of them has a CUE schema (C1).
 
 ## The telemetry store
 
-Run records and claims accumulate in a store of plain files, queried with DuckDB. There are no services.
+Run records and verdict records accumulate in a store of plain files, queried with DuckDB. There are no services.
 
-- **Every producer appends locally.** Dev machines, CI runners and agents each write one immutable JSONL file per run, laid out in DuckDB's hive partitions: `<root>/<kind>/date=YYYY-MM-DD/host=<host>/<run-id>.jsonl`. The kinds are `run`, `claim` and `ci`. Every line carries its `schema_version` and validates against its CUE schema: `schemas/ci-telemetry.cue`, and `schemas/assurance.cue` for `#RunRecord`, `#Claim` and `#Budgets`.
+- **Every producer appends locally.** Dev machines, CI runners and agents each write one immutable JSONL file per run, laid out in DuckDB's hive partitions: `<root>/<kind>/date=YYYY-MM-DD/host=<host>/<run-id>.jsonl`. The kinds are `run`, `verdict` and `ci`. Every line carries its `schema_version` and validates against its CUE schema: `schemas/ci-telemetry.cue`, and `schemas/assurance.cue` for `#RunRecord`, `#VerdictRecord` and `#Budgets`.
 - **Sync is a copy.** Files are never edited, and their names are unique. Syncing to a store the owner controls is therefore a one-way, idempotent copy of new files, with no merging and no locks. Any machine can sync whenever it likes, and a machine that is offline catches up later.
 - **One glob queries everything.** For example, `read_json('<root>/run/**/*.jsonl', hive_partitioning = true)` works from the DuckDB CLI, or from any runtime with DuckDB bindings, so the store is readable from every runtime tau has. The reads sit in an adapter; `tau ci stats` becomes one query among others.
 - **CI is pulled from, never pushed from.** CI holds no credential to the store.
@@ -299,17 +299,17 @@ Run records and claims accumulate in a store of plain files, queried with DuckDB
 
   A retune commit cites the output of the budget query.
 - **The schema decides what is shared.** Schemas are closed (C1), so a record can't carry a field the schema doesn't name. A public base defines only fields that are safe to publish. An overlay may extend a schema with private fields, kept in its own store.
-- **The store holds telemetry and claims only.** The reuse cache stays per machine: it is a cache, not a record of truth, and its results can differ by platform. Sharing it across machines would need closure keys that include the platform, which is a later option if the run records show it pays.
+- **The store holds telemetry and verdict records only.** The result cache stays per machine: it is a cache, not a record of truth, and its results can differ by platform. Sharing it across machines would need cache keys that include the platform, which is a later option if the run records show it pays.
 - **Pruning is deleting a date directory.** No retention policy is needed until the store's size says so.
 
 ## Model obligations (before building)
 
-This is a CI pipeline, so model-to-ship's Level 2 applies. A model of selection, escalation and the audit, with a seeded bug for each invariant:
+This is a CI pipeline, so model-to-ship's Level 2 applies. A model of selection, deferral and the audit, with a seeded bug for each invariant:
 
-- **MI1 No unchecked merge.** Every claim a change invalidates is re-established at T3 or earlier, or is in the declared T4-only set. Seeded bug: T1 drops over-budget work without deferring it.
+- **MI1 No unchecked merge.** Every result a change invalidates is re-established at T3 or earlier, or is in the declared T4-only set. Seeded bug: T1 drops over-budget work without deferring it.
 - **MI2 Reuse is sound.** A reused verdict equals a from-scratch verdict on the same tree. Seeded bug: a closure that misses a fixture file.
-- **MI3 Audit attribution.** Every T4 contradiction maps to exactly one earlier claim. Seeded bug: a run record without its tree.
-- **MI4 Escalation terminates.** Deferral only moves to a later tier, so every deferred item has a tier that must run it.
+- **MI3 Audit attribution.** Every T4 contradiction maps to exactly one earlier result. Seeded bug: a run record without its tree.
+- **MI4 Deferral terminates.** Deferral only moves to a later tier, so every deferred item has a tier that must run it.
 
 ## Rollout
 
@@ -355,16 +355,16 @@ What changes in each governed doc:
 - `standard-testing-and-ci`: its "Four Verification Tiers" become this TEP's tiers; mutation "scoped to `domain/` only" becomes changed functions everywhere; "where practical" goes; the ≥90% `domain/` coverage floor goes (REQ-10).
 - `adr-0003` §4: the 4-tier cadence, `domain/`-only mutation, and the CI telemetry line. Its "swappable sink adapter" becomes the telemetry store.
 - `workflow-model-to-ship`: stage 2 gains the refinement link; stage 4 loses the ≥90% coverage line.
-- `workflow-pr-review`: receipts are judged claims, and findings a lower rung could catch are misses.
+- `workflow-pr-review`: receipts are verdict records, and findings a lower rung could catch are misses.
 - `standard-formats`: CUE owns every boundary shape, and language types are generated.
 
 ## Decisions
 
 - Coverage-percentage gates are dropped; coverage stays only as the closure tracker (REQ-10).
-- The record of a judged or audited result is a **claim**, the assurance-case word; the bus's "claims a label" is a verb in another sense.
+- The record of a judged or audited result is a **verdict record**.
 - T2 at 5 minutes p90 and T4 at 60 minutes (REQ-11), as starting values of tunable parameters (REQ-12).
 - CI telemetry reaches the store by pull; CI holds no store credential.
-- The store holds telemetry and claims only; the reuse cache stays per machine.
+- The store holds telemetry and verdict records only; the result cache stays per machine.
 
 ## References
 
