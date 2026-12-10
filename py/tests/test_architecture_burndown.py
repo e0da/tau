@@ -109,13 +109,14 @@ def test_a_rising_count_is_warned(head: Counts, warning: str) -> None:
     assert warnings == [f"::warning title=TEP-0004 burn-down::{warning}"]
 
 
-def test_main_writes_the_summary_and_warns_without_failing(
+def test_a_report_writes_the_summary_and_warns_without_failing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     base = _checkout(tmp_path / "base", {})
     head = _checkout(tmp_path / "head", {"domain/send.py": "import tau.app.send\n"})
     summary = tmp_path / "summary.md"
-    assert main(["--head", str(head), "--base", str(base), "--summary", str(summary)]) == 0
+    argv = ["--head", str(head), "--base", str(base), "--summary", str(summary), "--report"]
+    assert main(argv) == 0
     assert "| Contract breaks | 1 | 0 | +1 |" in summary.read_text(encoding="utf-8")
     assert "contract breaks rose from 0 to 1" in capsys.readouterr().out
 
@@ -139,3 +140,10 @@ def test_the_checkouts_own_checker_runs_with_safe_path_set(
     (tools / "burndown.py").write_text('print(\'{"contract": 7, "layout": 9}\')\n')
     monkeypatch.setenv("PYTHONSAFEPATH", "1")
     assert measure(root) == Counts(contract=7, layout=9)
+
+
+def test_without_report_any_count_fails(tmp_path: Path) -> None:
+    """`architecture check` gates: a single break fails it unless only a report was asked for."""
+    head = _checkout(tmp_path, {"domain/send.py": "import tau.app.send\n"})
+    assert main(["--head", str(head)]) == 1
+    assert main(["--head", str(head), "--report"]) == 0
