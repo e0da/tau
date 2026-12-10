@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from tau.app import bus, ci, docs, mail, pr, release, repo
+from tau.app import bus, ci, docs, mail, overlay, pr, release, repo
 from tau.app.docs import index as docs_index
 from tau.app.mail import hook as mail_hook
 from tau.app.release import formula as release_formula
@@ -39,6 +39,17 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     )
     git_hook_run.add_argument("name")
     git_hook_run.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the command")
+
+
+def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
+    sync_parser = overlay_parser.add_subparsers(dest="overlay_action", required=True).add_parser(
+        "sync", help="Write tau's user-level config from the chain"
+    )
+    sync_parser.add_argument("--check", action="store_true", help="Exit 1 on drift; write nothing")
+
+
+def _cmd_overlay(args: argparse.Namespace) -> int:
+    return overlay.sync(check=bool(args.check))
 
 
 _BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
@@ -127,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
+    _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -318,8 +330,13 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "pr":
         action = {"merge": pr.merge, "ready": pr.ready, "sync": pr.sync}[str(args.pr_action)]
         raise SystemExit(action(int(args.pr_number)))
-    if args.command in ("mail", "bus", "repo"):
-        handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
+    if args.command in ("mail", "bus", "repo", "overlay"):
+        handlers = {
+            "mail": _cmd_mail,
+            "bus": _cmd_bus,
+            "repo": _cmd_git_hook_run,
+            "overlay": _cmd_overlay,
+        }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
         raise SystemExit(_cmd_release(repo.get(), args))
