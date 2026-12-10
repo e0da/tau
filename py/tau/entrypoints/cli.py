@@ -8,7 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tau.app.mail import CODECS
-from tau.bootstrap import actions
+from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
 from tau.domain.ci_stats import render_summary_table
 

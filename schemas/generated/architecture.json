@@ -23,7 +23,7 @@
                 "contracts"
             ]
         },
-        "bootstrap": {
+        "composition": {
             "rank": 3,
             "may_import": [
                 "app",
@@ -35,7 +35,7 @@
         "entrypoints": {
             "rank": 4,
             "may_import": [
-                "bootstrap",
+                "composition",
                 "contracts"
             ]
         }

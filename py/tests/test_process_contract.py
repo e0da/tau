@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from tau import bootstrap
+from tau import composition
 from tau.adapters import env
 from tau.adapters.config import subprocess_env
 from tau.adapters.process.subprocess import SubprocessProcess
@@ -96,7 +96,7 @@ def test_a_process_error_reads_any_stderr() -> None:
     assert str(error) == "tool exited 1: bad \ufffd byte"
 
 
-def test_a_scoped_environment_reaches_programs_bootstrap_runs() -> None:
+def test_a_scoped_environment_reaches_programs_the_composition_root_runs() -> None:
     argv = [sys.executable, "-c", SCRIPTS["env"], "TAU_PROBE"]
     with env.scope({"TAU_PROBE": "scoped"}):
-        assert bootstrap.process().run(argv).out == "scoped"
+        assert composition.process().run(argv).out == "scoped"

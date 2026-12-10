@@ -16,10 +16,10 @@ from conftest import free_port, nats_starts, start_cluster
 from pytest_bdd import given, parsers, scenarios, then, when
 from typeid import TypeID
 
-from tau import bootstrap
+from tau import composition
 from tau.adapters.bus.nats import NatsBus, connect
 from tau.app.bus import member as bus_member
-from tau.bootstrap import actions
+from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope, Subscription
 from tau.testing.fakes.terminal import FakeTerminal
 
@@ -53,7 +53,7 @@ def _join(world: World, name: str, label: str) -> None:
     member = world.members.setdefault(name, str(TypeID(prefix="member")))
 
     async def go() -> None:
-        async with bootstrap.bus() as port:
+        async with composition.bus() as port:
             await bus_member.join(member, label, bus=port, terminal=FakeTerminal(uuid4()))
 
     asyncio.run(go())
@@ -108,7 +108,7 @@ def _redeliver(world: World) -> None:
     assert env_ is not None
 
     async def again() -> None:
-        async with connect(bootstrap.bus_settings()) as nb:
+        async with connect(composition.bus_settings()) as nb:
             await nb.publish(env_, transport_id=f"{env_.id}-after-window")
 
     asyncio.run(again())

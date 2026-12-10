@@ -3,7 +3,7 @@ package schemas
 // The architecture registry (TEP-0004). `layers` is a TEP-0002 constraint: no
 // overlay changes it. `ports` and `programs` are registries: an overlay adds
 // entries, and replaces a port's default driver by registering its own.
-#Layer: "contracts" | "domain" | "app" | "adapters" | "bootstrap" | "entrypoints"
+#Layer: "contracts" | "domain" | "app" | "adapters" | "composition" | "entrypoints"
 
 #Architecture: {
 	layers: close({[#Layer]: {
@@ -25,7 +25,7 @@ package schemas
 			owns: [...=~"^[a-z_][a-z0-9_]*$"]
 			// package data directories under the root that only this driver reads
 			data: [...#Identifier]
-			uses: [...or([for p, _ in ports {p}])] // AI4: other ports bootstrap hands it
+			uses: [...or([for p, _ in ports {p}])] // AI4: other ports the composition root hands it
 		}
 		default: or([for d, _ in drivers {d}]) // AI2: one driver, and a registered one
 	}
@@ -48,8 +48,8 @@ architecture: #Architecture & {
 		domain: {rank: 1, may_import: ["contracts"]}
 		app: {rank: 2, may_import: ["domain", "contracts"]}
 		adapters: {rank: 2, may_import: ["contracts"]}
-		bootstrap: {rank: 3, may_import: ["app", "adapters", "domain", "contracts"]}
-		entrypoints: {rank: 4, may_import: ["bootstrap", "contracts"]}
+		composition: {rank: 3, may_import: ["app", "adapters", "domain", "contracts"]}
+		entrypoints: {rank: 4, may_import: ["composition", "contracts"]}
 	}
 
 	ports: {
