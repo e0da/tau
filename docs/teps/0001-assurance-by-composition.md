@@ -182,7 +182,7 @@ Every limit in this TEP is a named parameter with a starting value. Retuning one
 
 ## When to select, and how
 
-Selection is conditional. Build it only when a tier's measured stage doesn't fit its budget. Today tau's whole suite takes 6.8 s (with a private `--basetemp`), so **T1 runs the whole suite and selects nothing.** Skipping is not selection: a check whose key has a passing entry is skipped at every tier from the start, whether it is lint or one test module, because its key covers every input. Selection chooses individual tests by their dynamic closures, inside a check that runs. The trigger to build test selection: the T1 test stage's median over `window_days` exceeds `select.trigger_s` (starting at 30 s, half of `t1.median_s`).
+Selection is conditional. Build it only when a tier's measured stage doesn't fit its budget. Today tau's whole suite takes 6.8 s (with a private `--basetemp`), so **T1 runs the whole suite and selects nothing.** Skipping is not selection: a check whose key has a passing entry in the machine's result cache is skipped from the start, whether it is lint or one test module, because its key covers every input. That applies at T1 and at a pre-push T2; CI has no local cache, and T4 runs everything for the audit. Selection chooses individual tests by their dynamic closures, inside a check that runs. The trigger to build test selection: the T1 test stage's median over `window_days` exceeds `select.trigger_s` (starting at 30 s, half of `t1.median_s`).
 
 Mutation is selected from the start, because its cost is mutants × tests: T1 mutates only the **changed functions**. Google reports changed-line mutation cutting the median mutants per change from 820 to 7, with 82% of the surfaced mutants that developers rated judged productive (Petrović et al., 2021).
 
@@ -306,7 +306,7 @@ Run records and verdict records accumulate in a store of plain files, queried wi
 
   A retune commit cites the output of the budget query.
 - **The schema decides what is shared.** Schemas are closed (C1), so a record can't carry a field the schema doesn't name. A public base defines only fields that are safe to publish. An overlay may extend a schema with private fields, kept in its own store.
-- **The store holds telemetry and verdict records only.** The result cache stays per machine: it is the record K3 reads only for that machine's own tiers, and its results can differ by platform. Sharing it across machines would need cache keys that include the platform, which is a later option if the run records show it pays.
+- **The store holds telemetry and verdict records only.** The result cache stays per machine: it is the record K3 reads only for that machine's own tiers, and its results can differ by platform. Its keys already include the platform, so sharing it across machines is a later option if the run records show it pays.
 - **Pruning is deleting a date directory.** No retention policy is needed until the store's size says so.
 
 ## Model obligations (before building)
