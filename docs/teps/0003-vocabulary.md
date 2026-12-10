@@ -250,6 +250,7 @@ Every other rename this TEP makes:
 | private overlay | overlay | TEP-0002 |
 | TypeID `msg`, `rev`, `hook`, `run` | `message`, `revision`, `hook_decision`, `trigger_run` | C4, C8: the prefix is the full noun of what it names |
 | `docs/adr/` | `docs/adrs/` | C4: every other collection directory is plural |
+| `chatgpt.auth` | `chatgpt.session` | C8: `auth` abbreviates two words; the resource is the authenticated browser session |
 
 And the 17 functions the verb check catches on `main`, renamed by derivation. The PR gate redesign beneath this TEP deletes one of them:
 
@@ -366,7 +367,7 @@ On the TEP stack, above the PR gate redesign:
 
 1. This TEP.
 2. `schemas/vocabulary.cue` with tau's primitives, terms, verbs, initialisms and id prefixes; `domain/vocabulary.py` with `derive` and its property tests; the verb check reads the registry instead of GLOSSARY.md's table; GLOSSARY.md is rendered.
-3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes with a one-time rewrite of stored ids (a prefix change is lossless, because the suffix is the UUID), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
+3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes (a stored id keeps its prefix: a log is never edited, nothing reads an id's prefix, and the suffix alone makes it unique), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
 4. The derivation check, the TypeID prefix check and the glossary lint, each red on the layer beneath step 3 and green on step 3.
 
 ## Minimalism test

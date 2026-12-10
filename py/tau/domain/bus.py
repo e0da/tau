@@ -16,7 +16,7 @@ ENVELOPE_VERSION = 1
 MAX_HOPS = 4
 
 MEMBER_PREFIX = "member"
-MESSAGE_PREFIX = "msg"
+MESSAGE_PREFIX = "message"
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -38,7 +38,7 @@ def member_id(uuid: UUID) -> str:
 
 
 def new_message_id() -> str:
-    """A fresh `msg_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
+    """A fresh `message_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
     return str(TypeID(prefix=MESSAGE_PREFIX))
 
 
