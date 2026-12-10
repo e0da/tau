@@ -1,11 +1,11 @@
-"""Pure bus rules: members, direct topics, the envelope, take-once and hop limits (model-0007)."""
+"""Pure bus rules: members, direct topics, the envelope, at-most-once processing, hop limits."""
 
 from __future__ import annotations
 
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from typeid import TypeID
@@ -16,7 +16,7 @@ ENVELOPE_VERSION = 1
 MAX_HOPS = 4
 
 MEMBER_PREFIX = "member"
-MESSAGE_PREFIX = "msg"
+MESSAGE_PREFIX = "message"
 _LABEL_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 
@@ -38,8 +38,13 @@ def member_id(uuid: UUID) -> str:
 
 
 def new_message_id() -> str:
-    """A fresh `msg_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
+    """A fresh `message_` TypeID over a UUIDv7: unique without coordination, ordered by time."""
     return str(TypeID(prefix=MESSAGE_PREFIX))
+
+
+def new_envelope(topic: str, publisher: str, body: str, *, hops: int = 0) -> Envelope:
+    """A message to publish now: a fresh id and the current time."""
+    return Envelope(new_message_id(), topic, publisher, datetime.now(tz=UTC), hops, body)
 
 
 def direct_topic(target: str) -> str:
@@ -118,7 +123,7 @@ def state_changed(current: bytes | None, new: bytes) -> bool:
 
 
 def subject_matches(pattern: str, subject: str) -> bool:
-    """NATS subject matching: `*` matches one token, a trailing `>` one or more."""
+    """Topic pattern matching: `*` matches one token, a trailing `>` one or more."""
     pat, sub = pattern.split("."), subject.split(".")
     for i, part in enumerate(pat):
         if part == ">":

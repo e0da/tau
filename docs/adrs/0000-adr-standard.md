@@ -10,6 +10,8 @@ depends_on:
 
 # ADR-0000: The ADR Standard
 
+> Terms updated by TEP-0003 (#209): `docs/adr/` → `docs/adrs/`.
+
 ## Decision
 
 An **ADR** (Architecture Decision Record) records a decision that is expensive to undo or to violate, with just enough context to keep it. Every other ADR follows this standard and may cite it. A cheaper idea, or one that still needs evidence, is a TEP (TEP-0000) instead.
@@ -20,7 +22,7 @@ Write an ADR when a decision binds future work and reversing it would cost a mig
 
 ### Format
 
-`docs/adr/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`:
+`docs/adrs/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`:
 
 | Field | Required | Meaning |
 | :--- | :--- | :--- |

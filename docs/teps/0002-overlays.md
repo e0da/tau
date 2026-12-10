@@ -37,7 +37,7 @@ glossary:
   - term: Export surface
     definition: "What a repo offers overlays: its listed modules, the files under export/, and its testing extra. A breaking change to it must be marked '!'."
   - term: Deny-list
-    definition: "Terms an overlay forbids in the base, supplied as a config layer that the base's leak check reads. Holds only where the overlay is installed."
+    definition: "Terms an overlay forbids in the base, supplied as a config level that the base's leak check reads. Holds only where the overlay is installed."
   - term: Qualified id
     definition: "A doc id prefixed with the distribution name of the repo that owns it, <repo>:<doc-id>[#<anchor>], such as tau:tep-0001. Used only to cite a repo beneath; a bare id always means the citing repo's own doc."
   - term: Namespace
@@ -54,6 +54,8 @@ makes_stale:
 ---
 
 # TEP-0002: Overlays
+
+> Terms updated by TEP-0003 (#209): config layer → config level, `max_layer_lines` → `max_pr_lines`, private overlay → overlay.
 
 ## Summary
 
@@ -104,7 +106,7 @@ The model comes from CUE, where all three are checkable today:
 #Kinds: [string]: {governed: bool}
 #Kinds: adr: {governed: true}
 // Default inside a bound: an overlay may replace it, up to the bound.
-#Policy: {stack_tool: *"gh-stack" | string, max_layer_lines: *300 | int & <=400}
+#Policy: {stack_tool: *"gh-stack" | string, max_pr_lines: *300 | int & <=400}
 ```
 
 Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum. tau's own `#DocFrontMatter: #TEP | #ADR | #OtherDoc` shows the shape: the disjunction stays closed, the shared `kind` enum becomes a registry, and an overlay gives its own kind a schema by narrowing `#OtherDoc` (`if kind == "<its-kind>" {…}`). Checked in CUE: an overlay's kind validates against its own fields, tau's kinds are unaffected, and an unregistered kind is refused.
@@ -134,7 +136,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 ### Sync
 
 - `tau overlay sync` writes every file under the pinned package's `export/` into `.tau/` in the overlay. `.tau/` is generated and gitignored; it is rebuilt by the overlay's setup task, and `tau overlay sync --check` runs in its gate. A committed copy would get hand-edited.
-- On the **top overlay** of a machine, sync also generates the chain's user-level files: the agent harness and tau's config layers. These are never edited by hand.
+- On the **top overlay** of a machine, sync also generates the chain's user-level files: the agent harness and tau's config levels. These are never edited by hand.
 - `tau overlay check` validates the whole chain: registrations, overrides and the rendered rules.
 - Both are idempotent: a second sync writes nothing, and `--check` exits 0 after sync and 1 after any hand edit.
 
@@ -150,7 +152,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 | **Docs and rules** | Adds its own governed docs; overrides a tau rule by its id with `overrides:` and a reason; resolves `depends_on` across the chain against the synced docs index | Sync, check | Default or constraint per rule; registry (its own docs) |
 | **Agent harness** | Contributes skills, agents, rules, hooks and settings from its `harness/` directory | Sync (top overlay) | Registry by name; a same name needs a declared override |
 | **Topics** | Claims a namespace for topics and CloudEvent types, with a payload schema per topic | Register | Registry; reserved topics (`member.*`, `label.*`, `state.*`) and `tau.*` types are constraints |
-| **Config and flags** | Adds config keys and flags, sets tau's defaults, and contributes config layers | Register, sync | Default (values), registry (keys, flags) |
+| **Config and flags** | Adds config keys and flags, sets tau's defaults, and contributes config levels | Register, sync | Default (values), registry (keys, flags) |
 
 ### Doc ids across a chain
 
@@ -177,7 +179,7 @@ Sync renders `.tau/AGENTS.md` from tau's `AGENTS.md`, with each overridden rule 
 
 ### Deny-lists
 
-tau's leak check must refuse terms tau can't know (ADR-0001 rule 3). Each overlay contributes its terms to a `leaks.deny` config key through sync, and tau's pre-commit check reads it from its config layers. tau's public CI can't see a private list, so **this guarantee is local**: it holds on every machine where the overlay is installed, and nowhere else.
+tau's leak check must refuse terms tau can't know (ADR-0001 rule 3). Each overlay contributes its terms to a `leaks.deny` config key through sync, and tau's pre-commit check reads it from its config levels. tau's public CI can't see a private list, so **this guarantee is local**: it holds on every machine where the overlay is installed, and nowhere else.
 
 ## Breaking changes
 
@@ -254,7 +256,7 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
 
-- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. If PR #135 has merged, **Overlay** replaces its **Overlay** row; if not, it replaces the **Private overlay** row on `main`.
+- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery.
 - `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a constraint-or-default marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.

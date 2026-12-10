@@ -255,12 +255,13 @@ class RealBusConformance(RuleBasedStateMachine):
             "from tau.app import bus\n"
             f"bus_nats._LEASE_S = {_TEST_LEASE_S}\n"
             f"with env.scope({{'TAU_BUS_URL': {self.cluster.url!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
-            f"    bus.drain({self.member!r}, wait_s=0.15, on_messages=lambda _m: os._exit(9))\n"
+            f"    bus.inbox.drain({self.member!r}, wait_s=0.15,"
+            " on_messages=lambda _m: os._exit(9))\n"
         )
         subprocess.run([sys.executable, "-c", child_code], check=False)
         if self._unacked_expected():
             with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-                assert bus.watch(self.member, timeout_s=0.35, poll_s=0.05) is True, (
+                assert bus.inbox.watch(self.member, timeout_s=0.35, poll_s=0.05) is True, (
                     "watch() returned False while crashed-claim message is unacked"
                 )
 
@@ -269,7 +270,7 @@ class RealBusConformance(RuleBasedStateMachine):
         if not self.patterns or self.has_poison:
             return
         with env.scope({"TAU_BUS_URL": self.cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            got = bus.watch(self.member, timeout_s=0.25, poll_s=0.05)
+            got = bus.inbox.watch(self.member, timeout_s=0.25, poll_s=0.05)
         if self._unacked_expected():
             assert got is True, "watch() returned False with unacked expected messages"
         else:

@@ -12,7 +12,7 @@ depends_on:
 
 # Retro 0001: Tau Monorepo Bootstrap (Phases 0–7)
 
-> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+> Terms updated by TEP-0003 (#209): hill-climb → corrective action, review receipt → review, private overlay → overlay, kept private.
 
 **Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
 
@@ -30,16 +30,16 @@ depends_on:
 
 ## Friction-Window Recurrences (≥2 Occurrences)
 
-1. **Architecture-drift shortcuts under speed pressure (3×):** Started with `scripts/docs_gov.py`, inline bash/Python in `ci.yml`, and prose-only retro remediation before walking the Hill-Climb Ladder top-down.
+1. **Architecture-drift shortcuts under speed pressure (3×):** Started with `scripts/docs_gov.py`, inline bash/Python in `ci.yml`, and prose-only retro remediation before walking the corrective-action ladder top-down.
 2. **Pre-merge momentum skipping checks (3×):** Offered merge before independent review and CodeQL completion on Stack #7; left `README.md` stale on PR #23. *(Mitigated by executable `mise run pr:merge`.)*
 3. **Untested `adapters/` & `entrypoints/` seams (3×):** High coverage on `domain/` (98.76%) while `gh_pr.py`, `git_release.py`, and `cli.py` lacked unit tests.
 4. **Deferred tooling optimizations (2×):** Diff-scoped `mutmut` on `domain/` and local artifact caching for `mise run ci:stats` (currently ~35s for 26 sequential artifact downloads).
 
-## Misses Converted into Durable Gates (Hill-Climbed)
+## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate Landed |
 | :--- | :--- | :--- |
-| Offered merge without independent review | `repo` | Executable `mise run pr:merge <pr>` verifying Review Receipt in PR comments/reviews |
+| Offered merge without independent review | `repo` | Executable `mise run pr:merge <pr>` verifying an independent review in PR comments/reviews |
 | Reached for `scripts/` outside `py/` workspace | `repo` | Replaced with `py/packages/tau-gov/` + hexagonal `import-linter` contracts |
 | Inline bash/Python telemetry in `ci.yml` | `repo` | Moved to `tau-gov ci emit` + added *Semantic DRY* principle |
 | Inconsistent `override_env` vs `scope` verb | `cross-runtime` | Standardized `scope(...)` across `env`/`config`/`channels`/`telemetry` + `GLOSSARY.md` |
@@ -51,4 +51,4 @@ depends_on:
 1. Add unit/contract tests for `tau-gov` adapters (`gh_pr.py` checking `stderr` on exit 2, `git_release.py`) + shared `gh_cli.py` helper + minor/major rollup tag lookups in `release:plan`.
 2. Cache downloaded CI telemetry artifacts in `.tau-cache/` by artifact ID so `mise run ci:stats` runs in <1s.
 3. Add declarative `schemas/registry.cue` for `schemas:export` and wire diff-scoped `mutmut` on `domain/`.
-4. Tag `tau-gov/v0.1.0` & `tau-core/v0.1.0` and bootstrap `e0da/theta` as a thin private overlay consuming them by tag.
+4. Tag `tau-gov/v0.1.0` & `tau-core/v0.1.0` and bootstrap `e0da/theta` as a thin overlay, kept private, consuming them by tag.

@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from tau.adapters.cdp import BrowserSession, CdpClient, default_output_dir, resolve_page_ws_url
-from tau.adapters.chatgpt_bundle import bundle_from_capture_file, write_bundle_atomic
+from tau.adapters.chatgpt_bundle import write_bundle_atomic
 from tau.adapters.chatgpt_cdp import (
     download_resources,
     ensure_authenticated,
@@ -84,7 +84,7 @@ def search(
     return list(session, archived=archived, query=query, limit=limit)
 
 
-def export_with_evaluator(
+def _export_with_evaluator(
     cdp: PageEvaluator,
     token: str,
     conversation_id: str,
@@ -132,20 +132,6 @@ def export(
             else:
                 raise AmbiguousMatchError(matches)
         return tuple(
-            export_with_evaluator(cdp, token, cid, resolved_out, force=request.force)
+            _export_with_evaluator(cdp, token, cid, resolved_out, force=request.force)
             for cid in export_ids
         )
-
-
-def bundle(
-    capture_json: Path,
-    *,
-    out_dir: Path | None = None,
-    force: bool = False,
-) -> ExportResult:
-    """Offline re-bundle a saved capture.json into an immutable bundle directory."""
-    resolved_out = out_dir.expanduser() if out_dir is not None else default_output_dir()
-    bundle_path, manifest = bundle_from_capture_file(
-        capture_json.expanduser(), resolved_out, force=force
-    )
-    return ExportResult(bundle_path=bundle_path, manifest=manifest)

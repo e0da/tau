@@ -913,7 +913,7 @@ vocabulary: #Vocabulary & {
 		chatgpt: {}
 		conversation: {parent: "chatgpt"}
 		bundle: {parent: "chatgpt"}
-		auth: {parent: "chatgpt"}
+		session: {parent: "chatgpt"}
 		pr: {}
 		trace: {}
 	}

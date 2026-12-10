@@ -1,4 +1,4 @@
-"""GLOSSARY.md is rendered from the vocabulary registry, and docs check fails when it drifts."""
+"""docs check: GLOSSARY.md is the registry's rendering, and every governed directory exists."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ SMALL = Glossary(
                     "Package kind",
                     "A package's shape.",
                     (),
-                    replaces=("archetype",),
+                    replaces=("blueprint",),
                     never=(Forbidden(r"\b(complexity|package) tiers?\b", "package kind"),),
                 ),
             ),
@@ -62,7 +62,7 @@ def test_render_lays_out_the_registry_in_reader_order() -> None:
     assert "| `bus` | — | `buses` |" in text
     assert "| `message` | `bus` | `messages` |" in text
     assert "| `get` | Standard | Fetch one. |" in text
-    assert "| archetype | Package kind |" in text
+    assert "| blueprint | Package kind |" in text
     assert r"| `\b(complexity\|package) tiers?\b` | package kind |" in text
     assert text.startswith("<!-- Rendered from schemas/vocabulary.cue")
     assert text.endswith("|\n") and not text.endswith("\n\n")
@@ -105,3 +105,14 @@ def test_glossary_render_writes_what_docs_check_expects(
     with pytest.raises(SystemExit) as checked:
         main(["docs", "check"])
     assert checked.value.code == 0
+
+
+def test_docs_check_fails_when_a_governed_directory_is_missing(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    (root / "docs").unlink()
+    (root / "docs").mkdir()
+    for entry in (REPO_ROOT / "docs").iterdir():
+        if entry.name != "adrs":
+            (root / "docs" / entry.name).symlink_to(entry)
+
+    assert "docs/adrs/ is missing" in docs.check(root).errors

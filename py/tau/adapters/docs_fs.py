@@ -9,7 +9,16 @@ from typing import cast
 
 from tau.domain.docs import GovernedDoc, extract_frontmatter
 
-GOVERNED_DIRS = ("adr", "models", "principles", "retros", "specs", "standards", "teps", "workflows")
+GOVERNED_DIRS = (
+    "adrs",
+    "models",
+    "principles",
+    "retros",
+    "specs",
+    "standards",
+    "teps",
+    "workflows",
+)
 
 
 def validate_and_parse_yaml(yaml_text: str, schema_file: Path, rel_path: str) -> dict[str, object]:
@@ -48,6 +57,7 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
     for subdir in GOVERNED_DIRS:
         folder = docs_dir / subdir
         if not folder.is_dir():
+            errors.append(f"docs/{subdir}/ is missing")
             continue
         for md in sorted(folder.rglob("*.md")):
             rel_path = md.relative_to(root).as_posix()

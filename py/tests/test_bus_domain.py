@@ -32,7 +32,7 @@ def test_a_member_is_a_member_typeid() -> None:
         UUID,
         f"block:{UUID}",
         MEMBER.upper(),
-        "msg_01m99yvajjfrjvr1rwzk2p9d51",
+        "message_01m99yvajjfrjvr1rwzk2p9d51",
         "reviewer",
     ):
         with pytest.raises(ValueError, match="member"):
@@ -47,9 +47,9 @@ def test_a_direct_message_goes_to_a_member_or_a_label_topic() -> None:
             direct_topic(bad)
 
 
-def test_message_ids_are_msg_typeids_ordered_by_creation() -> None:
+def test_message_ids_are_message_typeids_ordered_by_creation() -> None:
     ids = [new_message_id() for _ in range(50)]
-    assert all(re.fullmatch(r"msg_[0-9a-hjkmnp-tv-z]{26}", i) for i in ids)
+    assert all(re.fullmatch(r"message_[0-9a-hjkmnp-tv-z]{26}", i) for i in ids)
     assert ids == sorted(ids)
     assert len(set(ids)) == len(ids)
 

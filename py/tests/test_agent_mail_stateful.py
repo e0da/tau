@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
 from tau.app import mail
+from tau.app.mail import hook as mail_hook
 
 
 class AgentMail(RuleBasedStateMachine):
@@ -28,7 +29,7 @@ class AgentMail(RuleBasedStateMachine):
 
     def _hook(self, event: str, *, continuing: bool = False) -> dict[str, object]:
         raw = json.dumps({"hook_event_name": event, "stop_hook_active": continuing})
-        return json.loads(mail.hook("claude", "claude", raw, root=self.root))
+        return json.loads(mail_hook.run("claude", "claude", raw, root=self.root))
 
     def _unread(self) -> list[Path]:
         return list((self.root / "to-claude").glob("*.md"))
@@ -94,7 +95,7 @@ class AntigravityAgentMail(AgentMail):
                 "terminationReason": "NO_TOOL_CALL",
             }
         )
-        return json.loads(mail.hook("claude", "antigravity", raw, root=self.root))
+        return json.loads(mail_hook.run("claude", "antigravity", raw, root=self.root))
 
 
 AntigravityAgentMail.TestCase.settings = settings(

@@ -8,6 +8,8 @@ applies_to: repo
 
 # ADR-0003: Architecture, Verification, Telemetry, Channels, and Release Invariants
 
+> Terms updated by TEP-0003 (#209): archetype → package kind, capability matrix → support matrix.
+
 ## Decision
 
 ### 1. Workspace Layout & Hexagonal Boundaries
@@ -20,7 +22,7 @@ applies_to: repo
 - **Programs are emitted artifacts, not separate project folders:** CLIs and tools live as thin files under `entrypoints/` (e.g., `py/tau/entrypoints/chatgpt_export.py`), exposed via `[project.scripts]` and emitted as Homebrew formulas.
 - Standard internal layers: `domain/` (pure deep modules, zero IO/framework imports), `contracts/` (schemas, public types, ports/Protocols, errors), `adapters/` (import-fenced outbound IO including trust-boundary parsing and `env`), `app/` (transport-agnostic, resource-oriented `<resource>.<verb>` library-first API composing `adapters/` + `domain/`), `entrypoints/` (thin, declarative inbound CLI/HTTP/TUI/MCP/control-plane dispatch, rendering, and error boundaries; forbidden from importing `adapters/` directly). See `docs/standards/api-and-entrypoints.md`.
 
-### 2. Application Archetypes, Context & Channels
+### 2. Package Kinds, Context & Channels
 
 - **`script`:** Flat POSIX `/bin/sh` or single-file Python; lint + test.
 - **`tool`:** Hexagonal layers, library-first in-process API, typed Config + Env adapter, structured JSON/JSONL output, scoped cascading **Context**.
@@ -39,6 +41,6 @@ applies_to: repo
 - **Testing:** Deep-module boundary tests (behavioral, property-based, differential, snapshot) with mandatory **Red→Green** (or **Green→Red→Green** for legacy). Mutation testing scopes to `domain/` (diff-scoped on PRs, full sweeps nightly) with a ≥90% `domain/` branch-coverage floor.
 - **4-tier cadence:** Agent post-edit hooks + local/pre-push → PR affected-only gate → Merge to `main` → Nightly/pre-release (including free GitHub `CodeQL` on public `tau`, `jscpd` duplication check, SemVer API diffing, and anti-defensive `ast-grep` rules).
 - **Linter litmus test:** Enforce statically only when mechanically decidable, <5% false positives, real violation cost, and tier-fast.
-- **Cross-runtime parity:** Tracked via a Capability Matrix, shared conformance fixtures in `schemas/conformance/`, scope-tagged corrective actions for misses, and a JIT runtime activation checklist.
+- **Cross-runtime parity:** Tracked via a Support Matrix, shared conformance fixtures in `schemas/conformance/`, scope-tagged corrective actions for misses, and a JIT runtime activation checklist.
 - **CI telemetry:** Emit public-safe `ci-telemetry.jsonl` workflow artifacts queried locally via DuckDB (`mise run ci:stats`), with a swappable sink adapter to graduate to Cloudflare R2 or `illmatic` OTel later.
 - **Docs-as-Data:** Root `AGENTS.md` (`CLAUDE.md` symlink) + nested `<ws>/AGENTS.md` for automatic progressive disclosure; lean CUE-validated YAML front matter; commit only tiny sorted registries (`docs/INDEX.md`, flag/deprecation registries); generate deep AST/API views on demand.

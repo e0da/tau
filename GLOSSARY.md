@@ -240,7 +240,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `chatgpt` | — | `chatgpts` |
 | `conversation` | `chatgpt` | `conversations` |
 | `bundle` | `chatgpt` | `bundles` |
-| `auth` | `chatgpt` | `auths` |
+| `session` | `chatgpt` | `sessions` |
 | `pr` | — | `prs` |
 | `trace` | — | `traces` |
 

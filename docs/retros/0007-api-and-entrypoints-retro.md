@@ -10,9 +10,9 @@ depends_on:
   - workflow-model-to-ship
 ---
 
-# Retro 0007: Resource-Oriented API (`app/`), Declarative Entrypoints & Hill-Climb Misses
+# Retro 0007: Resource-Oriented API (`app/`), Declarative Entrypoints & Corrective Actions
 
-> Written before the glossary renames: *hill-climb* here is now *corrective action* (see GLOSSARY.md).
+> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
 
 ## What Worked
 
@@ -20,7 +20,7 @@ depends_on:
 - Landed a 3-layer stack (#56, #57, #58 via Stack #59) closing #55: added `docs/standards/api-and-entrypoints.md`, the Standard API Verb Vocabulary in `GLOSSARY.md`, `tau.app.chatgpt.{auth,conversation}`, `tau.app.{repo,docs,ci,pr,release}`, and the `import-linter` gate forbidding `tau.entrypoints -> tau.adapters`.
 - Independent cold Two-Axis Reviews verified all three layers (including delta re-reviews after namespace nesting and comment cleanup) with zero blockers.
 
-## Misses Converted into Durable Gates (Hill-Climbed)
+## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate / Follow-Up |
 | :--- | :--- | :--- |

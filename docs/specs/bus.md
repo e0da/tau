@@ -14,26 +14,28 @@ evidence:
 
 # Spec: The Bus
 
+> Terms updated by TEP-0003 (#209): `tau bus join|leave` → `tau bus member join|leave`, `subscribe|unsubscribe|subscriptions` → `subscription create|delete|list`, `send|publish` → `message send|publish`, `drain|watch` → `inbox drain|watch`, `set|get` → `state update|get`, NATS subject → topic.
+
 `tau bus` is publish/subscribe for agents and tools across machines, on NATS JetStream (ADR-0006). Every client talks only to its own machine's NATS leaf. Agent mail is one use: a direct message is a publish to the recipient's own topic.
 
 ## Members and topics
 
-- **Member:** one subscriber, named by a member id: a `member_` TypeID over the UUID its terminal supplies, unique across machines. The terminal is a port (`tau.contracts.terminal.Terminal`: `identity()` and `rename(label)`); the Rex driver (`tau.adapters.terminal_rex`) gives the member id over the Rex block UUID from `$REX_BLOCK` and labels the block. Another terminal needs only another driver. A pane becomes a member with `tau bus join [--label L]`, which subscribes it to `member.<member-id>` and, with a label, to `label.<L>` and shows the label on the pane through its host. `tau bus leave` removes every subscription of the member. A label already held by another member is refused at join, naming the holder; `leave` releases it.
-- **Topic:** a dot-separated NATS subject. `tau bus subscribe <topic>` / `unsubscribe <topic>`; `tau bus subscriptions` lists the member's own. Each subscription is its own durable consumer, created or deleted atomically, so concurrent subscribes never lose one (model-0007 invariant 3).
-- **Direct message:** `tau bus send <label-or-member>` publishes to `label.<L>` or `member.<member-id>`. A label is lowercase letters, digits and hyphens, and never a bare UUID, so it can't be mistaken for a member. Sending to a label or member with no subscriber on any host fails, naming it. Publishing to any other topic with no subscriber succeeds.
+- **Member:** one subscriber, named by a member id: a `member_` TypeID over the UUID its terminal supplies, unique across machines. The terminal is a port (`tau.contracts.terminal.Terminal`: `identity()` and `rename(label)`); the Rex driver (`tau.adapters.terminal_rex`) gives the member id over the Rex block UUID from `$REX_BLOCK` and labels the block. Another terminal needs only another driver. A pane becomes a member with `tau bus member join [--label L]`, which subscribes it to `member.<member-id>` and, with a label, to `label.<L>` and shows the label on the pane through its host. `tau bus member leave` removes every subscription of the member. A label already held by another member is refused at join, naming the holder; `leave` releases it.
+- **Topic:** a dot-separated name messages are published on. `tau bus subscription create <topic>` / `delete <topic>`; `tau bus subscription list` lists the member's own. Each subscription is its own durable consumer, created or deleted atomically, so concurrent subscribes never lose one (model-0007 invariant 3).
+- **Direct message:** `tau bus message send <label-or-member>` publishes to `label.<L>` or `member.<member-id>`. A label is lowercase letters, digits and hyphens, and never a bare UUID, so it can't be mistaken for a member. Sending to a label or member with no subscriber on any host fails, naming it. Publishing to any other topic with no subscriber succeeds.
 
 ## Messages
 
-- **Envelope:** id (ULID), topic, publisher member, time, hop count, body. `tau bus publish <topic>` reads the body from stdin.
+- **Envelope:** id (ULID), topic, publisher member, time, hop count, body. `tau bus message publish <topic>` reads the body from stdin.
 - **Where messages live:** a publish lands in this machine's leaf stream, so it succeeds while the hub is down; the hub's stream sources every leaf's stream; each subscription of a member is one durable hub consumer filtered to its topic, read through the local leaf's connection.
-- **Delivery:** `tau bus drain` prints every message delivered to the member, oldest first, and acknowledges it; `tau bus watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
+- **Delivery:** `tau bus inbox drain` prints every message delivered to the member, oldest first, and acknowledges it; `tau bus inbox watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
 - **At most once per member:** the member records ids it has taken; a redelivered id is acknowledged and skipped (model-0007 invariant 1).
 - **Steering and lost-wakeup freedom:** model-0006 applies per member; hooks (a later layer) inject undrained messages mid-turn and gate going idle.
 
 ## Tracked state
 
-- `tau bus set <key> <patch>` applies a JSON Merge Patch (RFC 7396) to the key's current value: an object patch sets the fields it names and removes those set to `null`; any other patch replaces the value. It compare-and-sets on the revision it read, and a stale revision re-reads and re-applies the patch, so updates to different fields never overwrite each other (model-0007 invariant 2). Values are stored as canonical JSON (sorted keys, no spaces). It publishes the whole new value on `state.<key>` only if the value changed.
-- `tau bus get <key>` prints the current value; `tau bus subscribe state.<key>` delivers the current value at once, then each change.
+- `tau bus state update <key> <patch>` applies a JSON Merge Patch (RFC 7396) to the key's current value: an object patch sets the fields it names and removes those set to `null`; any other patch replaces the value. It compare-and-sets on the revision it read, and a stale revision re-reads and re-applies the patch, so updates to different fields never overwrite each other (model-0007 invariant 2). Values are stored as canonical JSON (sorted keys, no spaces). It publishes the whole new value on `state.<key>` only if the value changed.
+- `tau bus state get <key>` prints the current value; `tau bus subscription create state.<key>` delivers the current value at once, then each change.
 
 Triggers (a command run per message, with a hop limit) are specified in a later layer.
 

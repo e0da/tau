@@ -8,6 +8,8 @@ applies_to: repo
 
 # ADR-0001: Repository Charter, Ecosystem Boundaries, and Distribution
 
+> Terms updated by TEP-0003 (#209): private overlay → overlay, kept private.
+
 ## Decision
 
 `e0da/tau` is the public personal monorepo for software, utilities, services, games, 2D/3D, and ML projects. It operates within a five-repository ecosystem with a strict one-way visibility boundary:
@@ -15,7 +17,7 @@ applies_to: repo
 | Repository | Visibility | Owns | Distribution |
 | :--- | :--- | :--- | :--- |
 | `e0da/tau` | Public | Open-source software, shared `tau-*` platform packages, governance tooling | `e0da/homebrew-tap` (public) |
-| `e0da/theta` | Private | Thin private overlay on `tau` for private software (consumes `e0da/actions` and tag-pinned `tau-gov`/`tau-core`; never duplicates `tau` guidance) | `e0da/homebrew-theta` (private) |
+| `e0da/theta` | Private | Thin overlay on `tau`, kept private, for private software (consumes `e0da/actions` and tag-pinned `tau-gov`/`tau-core`; never duplicates `tau` guidance) | `e0da/homebrew-theta` (private) |
 | `e0da/psi` | Private | Personal configuration, data, and datasets (non-software) | Private sync |
 | `e0da/ops` | Private | Terraform, Tailscale, Cloudflare (`*.e0da.io`), Synology NAS (`illmatic`), SOPS + age secrets | Deployed infra |
 | `e0da/actions` | Public | Reusable GitHub Actions workflows pinned by tag/SHA | Consumed by `tau`, `theta`, `ops` |

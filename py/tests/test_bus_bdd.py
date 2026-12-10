@@ -22,6 +22,7 @@ from tau.adapters import env
 from tau.adapters.bus_nats import NatsBus, connect
 from tau.app import bus
 from tau.contracts.bus import BusError
+from tau.domain.bus import Envelope
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "bus.feature"))
@@ -149,7 +150,7 @@ class World:
         self.labels: dict[str, str] = {}  # label -> uuid
         self.error: BusError | None = None
         self.watched: bool | None = None
-        self.last_env: bus.Envelope | None = None
+        self.last_env: Envelope | None = None
 
     def ep(self, name: str) -> str:
         return self.labels.get(name) or self.members[name]
@@ -175,7 +176,7 @@ class _Quiet:
 
 def _join(world: World, name: str, label: str) -> None:
     member = world.members.setdefault(name, str(TypeID(prefix="member")))
-    bus.join(member, label, host=_Quiet(member))
+    bus.member.join(member, label, host=_Quiet(member))
     world.labels[label] = member
 
 
@@ -200,25 +201,25 @@ def _joins(world: World, name: str, label: str) -> None:
 @given(parsers.parse('"{a}" and "{b}" subscribe to "{topic}"'))
 def _both_subscribe(world: World, a: str, b: str, topic: str) -> None:
     for who in (a, b):
-        bus.subscribe(world.ep(who), topic)
+        bus.subscription.create(world.ep(who), topic)
 
 
 @given(parsers.parse('"{who}" subscribes to "{topic}"'))
 def _subscribes(world: World, who: str, topic: str) -> None:
-    bus.subscribe(world.ep(who), topic)
+    bus.subscription.create(world.ep(who), topic)
 
 
 @when(parsers.parse('"{who}" sends "{body}" to "{target}"'))
 def _sends(world: World, who: str, body: str, target: str) -> None:
     try:
-        world.last_env = bus.send(world.ep(who), target, body)
+        world.last_env = bus.message.send(world.ep(who), target, body)
     except BusError as err:
         world.error = err
 
 
 @when(parsers.parse('"{who}" publishes "{body}" to "{topic}"'))
 def _publishes(world: World, who: str, body: str, topic: str) -> None:
-    world.last_env = bus.publish(world.ep(who), topic, body)
+    world.last_env = bus.message.publish(world.ep(who), topic, body)
 
 
 @when("the transport redelivers it after its dedupe window")
@@ -227,7 +228,7 @@ def _redeliver(world: World) -> None:
     assert env_ is not None
 
     async def again() -> None:
-        async with connect(bus.settings()) as nb:
+        async with connect(bus.connection.get()) as nb:
             await nb.publish(env_, transport_id=f"{env_.id}-after-window")
 
     asyncio.run(again())
@@ -235,17 +236,17 @@ def _redeliver(world: World) -> None:
 
 @when(parsers.parse('"{who}" watches with a {seconds:d} second timeout'))
 def _watches(world: World, who: str, seconds: int) -> None:
-    world.watched = bus.watch(world.ep(who), timeout_s=max(seconds, 1.0), poll_s=0.02)
+    world.watched = bus.inbox.watch(world.ep(who), timeout_s=max(seconds, 1.0), poll_s=0.02)
 
 
 @when(parsers.parse('"{who}" leaves'))
 def _leaves(world: World, who: str) -> None:
-    bus.leave(world.ep(who))
+    bus.member.leave(world.ep(who))
 
 
 @when(parsers.re(r"^\"(?P<who>[^\"]+)\" updates \"(?P<key>[^\"]+)\" with '(?P<patch>[^']+)'$"))
 def _updates(world: World, who: str, key: str, patch: str) -> None:
-    bus.set_state(world.ep(who), key, patch)
+    bus.state.update(world.ep(who), key, patch)
 
 
 @when(
@@ -269,7 +270,7 @@ def _updates_racing(
         return await original(self, key_, value, revision)
 
     monkeypatch.setattr(NatsBus, "state_put", interleaved)
-    bus.set_state(world.ep(who), key, patch)
+    bus.state.update(world.ep(who), key, patch)
     assert fired, "the other writer never ran"
 
 
@@ -286,21 +287,21 @@ def _subscribes_racing(
         seen = await original(self, member)
         if not fired:
             fired.append(True)
-            other = threading.Thread(target=bus.subscribe, args=(member, second))
+            other = threading.Thread(target=bus.subscription.create, args=(member, second))
             other.start()
             other.join()
         return seen
 
     monkeypatch.setattr(NatsBus, "subscriptions", interleaved)
-    bus.subscribe(member, first)
+    bus.subscription.create(member, first)
     monkeypatch.setattr(NatsBus, "subscriptions", original)
     if not fired:  # subscribing never reads the list, so there is no window to race in
-        bus.subscribe(member, second)
+        bus.subscription.create(member, second)
 
 
 @then(parsers.parse('the subscriptions of "{who}" include "{first}" and "{second}"'))
 def _subscriptions_hold(world: World, who: str, first: str, second: str) -> None:
-    assert {first, second} <= set(bus.subscriptions(world.ep(who)))
+    assert {first, second} <= set(bus.subscription.list(world.ep(who)))
 
 
 async def _consumer_pending_counts(url: str) -> tuple[int, int]:
@@ -327,13 +328,13 @@ def _drained(world: World, who: str, expected_count: int = 1) -> list[str]:
     deadline = time.monotonic() + 3.0
     got: list[str] = []
     while time.monotonic() < deadline and len(got) < expected_count:
-        batch = [e.body for e in bus.drain(world.ep(who), wait_s=0.05)]
+        batch = [e.body for e in bus.inbox.drain(world.ep(who), wait_s=0.05)]
         if batch:
             got.extend(batch)
         else:
             time.sleep(0.02)
     # Always drain once more to catch unexpected duplicate deliveries
-    got.extend(e.body for e in bus.drain(world.ep(who), wait_s=0.05))
+    got.extend(e.body for e in bus.inbox.drain(world.ep(who), wait_s=0.05))
     return got
 
 
@@ -350,7 +351,7 @@ def _drains_two(world: World, who: str, first: str, second: str) -> None:
 @then(parsers.parse('draining "{who}" again yields nothing'))
 def _empty(world: World, who: str, leaf: str) -> None:
     assert asyncio.run(_consumer_pending_counts(leaf)) == (0, 0)
-    assert bus.drain(world.ep(who), wait_s=0.05) == ()
+    assert bus.inbox.drain(world.ep(who), wait_s=0.05) == ()
 
 
 @then(parsers.parse('the send fails naming "{name}"'))
@@ -375,7 +376,7 @@ def _waiting(world: World) -> None:
 
 @then(parsers.re(r"^getting \"(?P<key>[^\"]+)\" yields '(?P<value>[^']+)'$"))
 def _get(world: World, key: str, value: str) -> None:
-    assert bus.get(key) == value
+    assert bus.state.get(key) == value
 
 
 def test_cluster_startup_retries_on_port_collision(tmp_path: Path) -> None:

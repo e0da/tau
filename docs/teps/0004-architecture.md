@@ -14,7 +14,7 @@ depends_on:
 occurrences:
   - date: 2026-12-10
     ref: py/pyproject.toml (import-linter contracts)
-    note: "app/ imports adapters directly (18 imports from 15 adapter modules), so every action builds its own drivers and a test can only swap one by passing private parameters (pr.ready_pr_guarded)."
+    note: "app/ imports adapters directly (18 imports from 15 adapter modules), so every action builds its own drivers and a test can only swap one through keyword parameters every caller sees (pr.ready's gh and patches)."
   - date: 2026-12-10
     ref: py/tau/adapters/
     note: "Adapters run domain logic (11 imports of tau.domain), for example config precedence and Homebrew formula rendering, so a driver swap would have to re-implement decisions."
@@ -45,6 +45,8 @@ makes_stale:
 
 # TEP-0004: Architecture Model
 
+> Terms updated by TEP-0003 (#209): `pr.ready_pr_guarded` → `pr.ready`, `merge_stack_guarded` → `pr.merge`.
+
 ## Summary
 
 This TEP models the code tau needs before it is built, so each new module has a place already. It is meant to be revisited as the code grows. It fixes six layers and who may import whom, puts all driver selection in one **composition root**, gives each port and driver a derived path, and records all of it in a CUE **architecture registry**. One import-linter contract type reads the registry and replaces today's nine hand-written contracts. Overlays extend the registry the way TEP-0002 extends any registry: they add ports, drivers and programs. The layers are a constraint, and no overlay can change them.
@@ -55,7 +57,7 @@ It carries out TEP-0001's conformance guarantee C4 ("layering, fences, naming an
 
 Each failure below is in `occurrences`. To measure the target, write the contracts **The check** derives into a TOML file, one `forbidden` contract per layer with `allow_indirect_imports = true` (leave out `bootstrap`, which doesn't exist yet), and run `uv --directory py run lint-imports --no-cache <file>`. On this TEP's base, the PR gate redesign at `5953ba8`, that reports 38 broken imports: 18 from `app/` into 15 adapter modules, 11 from `adapters/` into `domain/`, and 9 from `entrypoints/` into `app/`.
 
-1. **`app/` is the composition root by accident.** It imports 15 adapter modules (18 imports). Every action builds its own drivers, so a test replaces one only by calling a second, private-looking function that takes them (`ready_pr_guarded`, `merge_stack_guarded`), and those are among the 17 names TEP-0003's verb check fails.
+1. **`app/` is the composition root by accident.** It imports 15 adapter modules (18 imports). Every action builds its own drivers, so a test replaces one only through keyword parameters every caller sees (`pr.ready`'s `gh` and `patches`).
 2. **Adapters decide things.** 11 imports from `adapters/` into `domain/`: config precedence is merged in the config adapter, and the Homebrew formula is rendered in the release adapter. A driver swapped in under TEP-0002 would have to repeat that logic, and a contract suite can't tell whether it did.
 3. **Fences are cases, not a rule.** `os` only in `adapters.env`, `adapters.env` only from `adapters.config`, and `adapters.terminal_rex` only from `app.bus` are three special cases of one missing rule: only the composition root picks drivers, and each library has one owner.
 4. **An inbound surface in the outbound layer.** `adapters/control_socket.py` serves requests. The glossary calls a control socket an entrypoint.
@@ -108,7 +110,7 @@ What changes from ADR-0003:
 | Action | TEP-0003 C4 | `<ns>.<resource>.<verb>` |
 | Domain module | `domain/<ns>.py`, or `domain/<ns>/<resource>.py` once it grows | the namespace it serves |
 | Program | `entrypoints/<program>.py`, `[project.scripts]` | the binary's name |
-| Tests | `tests/models/`, `tests/specs/`, `tests/unit/<layer>/` | `test_<module>.py`; TEP-0001 decides which tier runs each |
+| Tests | `tests/models/`, `tests/specs/`, `tests/unit/<layer>/` | `test_<module>.py`; TEP-0001 decides each one's tier |
 
 `tau/testing/` is the `testing` extra on TEP-0002's export surface. It sits outside the six layers, may import `contracts` and the test tools, and is never imported by `tau` itself.
 
@@ -206,7 +208,6 @@ The registry is small and closed, so CUE checks AI1 to AI3 and AI5 at T1, with a
 | **AI3** | Each library has exactly one owner | `os` listed under `env/os` and `config/file` |
 | **AI4** | A driver's `uses` names registered ports (CUE) and makes no cycle (test) | `bus/nats` uses `nope`; `config/file` uses `config` |
 | **AI5** | No overlay changes `layers`: a new layer, or a different `may_import`, narrower or wider, is refused | An overlay adds a seventh layer; one adds `app` to `adapters.may_import`; one drops `domain` from `app.may_import` |
-
 
 ## Revisiting the model
 

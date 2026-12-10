@@ -114,11 +114,11 @@ ignore_imports = ["tau.adapters.bus_nats -> nats"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau reaches the Rex terminal driver only from tau.app.bus"
+name = "tau reaches the Rex terminal driver only from tau.app.bus.member"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["tau.adapters.terminal_rex"]
-ignore_imports = ["tau.app.bus -> tau.adapters.terminal_rex"]
+ignore_imports = ["tau.app.bus.member -> tau.adapters.terminal_rex"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]

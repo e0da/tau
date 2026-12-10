@@ -8,8 +8,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tau.app import bus, ci, docs, mail, pr, release, repo
+from tau.app.docs import index as docs_index
+from tau.app.mail import hook as mail_hook
+from tau.app.release import formula as release_formula
 from tau.app.repo import git_hook
 from tau.contracts.bus import BusError
+from tau.domain.bus import Envelope
+from tau.domain.ci_stats import render_summary_table
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -24,33 +29,69 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     git_hook_run.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the command")
 
 
+_BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
+    "member": (
+        "This pane as a bus member",
+        {
+            "get": ("Print this pane's member id", ()),
+            "join": ("Make this pane a member", ()),
+            "leave": ("Remove every subscription of this pane", ()),
+        },
+    ),
+    "subscription": (
+        "This pane's topic patterns",
+        {
+            "create": ("Subscribe to a topic", ("topic",)),
+            "delete": ("Unsubscribe from a topic", ("topic",)),
+            "list": ("List this pane's topics", ()),
+        },
+    ),
+    "message": (
+        "Messages on topics",
+        {
+            "publish": ("Publish stdin to a topic", ("topic",)),
+            "send": ("Send stdin to a label or member", ("target",)),
+        },
+    ),
+    "inbox": (
+        "Messages waiting for this pane",
+        {
+            "drain": ("Print and take every message waiting", ()),
+            "watch": ("Exit 0 when messages wait, 3 on timeout", ()),
+        },
+    ),
+    "state": (
+        "Tracked values",
+        {
+            "get": ("Print a tracked value", ("key",)),
+            "update": ("Apply a JSON Merge Patch; publishes only on change", ("key", "patch")),
+        },
+    ),
+}
+
+
 def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
-    bus_sub = bus_parser.add_subparsers(dest="bus_action", required=True)
-    join_parser = bus_sub.add_parser("join", help="Make this pane a member")
-    join_parser.add_argument("--label", default=None)
-    bus_sub.add_parser("leave", help="Remove every subscription of this pane")
-    for verb in ("subscribe", "unsubscribe"):
-        bus_sub.add_parser(verb, help=f"{verb.title()} this pane to a topic").add_argument("topic")
-    bus_sub.add_parser("subscriptions", help="List this pane's topics")
-    bus_sub.add_parser("publish", help="Publish stdin to a topic").add_argument("topic")
-    bus_sub.add_parser("send", help="Send stdin to a label or block").add_argument("target")
-    bus_sub.add_parser("drain", help="Print and take every message delivered here")
-    bus_watch = bus_sub.add_parser(
-        "watch", help="Wait for messages: exit 0 on messages, 3 on timeout"
-    )
-    bus_watch.add_argument("--timeout", type=float, default=600.0)
-    bus_sub.add_parser("get", help="Print a tracked value").add_argument("key")
-    set_parser = bus_sub.add_parser(
-        "set", help="Apply a JSON Merge Patch to a tracked value; publishes only on change"
-    )
-    set_parser.add_argument("key")
-    set_parser.add_argument("value", metavar="patch")
+    """`tau bus <resource> <verb>` (C4)."""
+    resources = bus_parser.add_subparsers(dest="bus_resource", required=True)
+    made: dict[tuple[str, str], argparse.ArgumentParser] = {}
+    for resource, (resource_help, verbs) in _BUS_CLI.items():
+        verb_parsers = resources.add_parser(resource, help=resource_help).add_subparsers(
+            dest="bus_action", required=True
+        )
+        for verb, (verb_help, positionals) in verbs.items():
+            made[resource, verb] = verb_parser = verb_parsers.add_parser(verb, help=verb_help)
+            for positional in positionals:
+                verb_parser.add_argument(positional)
+    made["member", "join"].add_argument("--label", default=None)
+    made["inbox", "watch"].add_argument("--timeout", type=float, default=600.0)
 
 
 def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     docs_sub = docs_parser.add_subparsers(dest="action", required=True)
     docs_sub.add_parser("check", help="Validate governed docs; fail on a stale generated doc")
-    docs_sub.add_parser("index", help="Generate docs/INDEX.md")
+    index_parser = docs_sub.add_parser("index", help="docs/INDEX.md, from doc front matter")
+    index_sub = index_parser.add_subparsers(dest="index_action", required=True)
+    index_sub.add_parser("render", help="Render docs/INDEX.md")
     glossary_parser = docs_sub.add_parser("glossary", help="GLOSSARY.md, from the registry")
     glossary_sub = glossary_parser.add_subparsers(dest="glossary_action", required=True)
     glossary_sub.add_parser("render", help="Render GLOSSARY.md from schemas/vocabulary.cue")
@@ -61,13 +102,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
-    ci_sub = ci_parser.add_subparsers(dest="ci_action", required=True)
-    stats_parser = ci_sub.add_parser("stats", help="Summarize recent CI telemetry artifacts")
-    stats_parser.add_argument("--repo", default="e0da/tau")
-    stats_parser.add_argument("--limit", type=int, default=30)
-    emit_parser = ci_sub.add_parser("emit", help="Emit and validate CI telemetry JSONL event")
-    emit_parser.add_argument("--start-ms", type=int, required=True)
-    emit_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
+    telemetry = (
+        ci_parser.add_subparsers(dest="ci_resource", required=True)
+        .add_parser("telemetry", help="The JSONL events CI runs emit")
+        .add_subparsers(dest="ci_action", required=True)
+    )
+    list_parser = telemetry.add_parser("list", help="Summarize recent CI telemetry artifacts")
+    list_parser.add_argument("--repo", default="e0da/tau")
+    list_parser.add_argument("--limit", type=int, default=30)
+    create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
+    create_parser.add_argument("--start-ms", type=int, required=True)
+    create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     pr_parser = sub.add_parser("pr", help="Guarded pull request operations")
     pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
     merge_parser = pr_sub.add_parser(
@@ -89,11 +134,13 @@ def build_parser() -> argparse.ArgumentParser:
     watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
     watch_parser.add_argument("--agent", required=True)
     watch_parser.add_argument("--timeout", type=float, default=600.0, help="Seconds")
-    hook_parser = mail_sub.add_parser(
-        "hook", help="Answer a harness hook (stdin JSON to stdout JSON)"
+    hook_run = (
+        mail_sub.add_parser("hook", help="Harness hook calls")
+        .add_subparsers(dest="hook_action", required=True)
+        .add_parser("run", help="Answer a harness hook (stdin JSON to stdout JSON)")
     )
-    hook_parser.add_argument("--agent", required=True)
-    hook_parser.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
+    hook_run.add_argument("--agent", required=True)
+    hook_run.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
     _add_bus_parser(
         sub.add_parser("bus", help="Publish, subscribe and track state across machines")
     )
@@ -103,8 +150,10 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("package")
     plan_parser.add_argument("--path", default=".")
     plan_parser.add_argument("--for-tag", default=None)
-    formula_parser = rel_sub.add_parser(
-        "formula", help="Render a Homebrew Python formula from uv.lock and sdist"
+    formula_parser = (
+        rel_sub.add_parser("formula", help="The release's Homebrew formula")
+        .add_subparsers(dest="formula_action", required=True)
+        .add_parser("render", help="Render a Homebrew Python formula from uv.lock and sdist")
     )
     formula_parser.add_argument("package")
     formula_parser.add_argument("--tag", required=True)
@@ -124,7 +173,7 @@ def _cmd_docs(action: str, root: Path) -> int:
     if action == "glossary":
         print(f"wrote {docs.glossary.render(root).relative_to(root)}")
         return 0
-    result = docs.index(root) if action == "index" else docs.check(root)
+    result = docs_index.render(root) if action == "index" else docs.check(root)
     problems = list(result.errors)
     if result.stale:
         problems.append("docs/INDEX.md is missing or stale. Run `mise run docs:index`.")
@@ -147,7 +196,7 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
         print(notes, end="")
         return 0
     if args.rel_action == "formula":
-        rendered = release.formula(
+        rendered = release_formula.render(
             root,
             str(args.package),
             tag=str(args.tag),
@@ -177,7 +226,7 @@ def _cmd_mail(args: argparse.Namespace) -> int:
             print(f"=== {message.name} from {message.sender}\n{message.body}")
         return 0
     if args.mail_action == "hook":
-        print(mail.hook(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
+        print(mail_hook.run(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
         return 0
     result = mail.watch(str(args.agent), timeout_s=float(args.timeout), root=root)
     for peer in result.silent_peers:
@@ -191,7 +240,7 @@ def _bus_print(text: str) -> int:
 
 
 def _bus_drain(me: str) -> int:
-    def _emit(envelopes: tuple[bus.Envelope, ...]) -> None:
+    def _emit(envelopes: tuple[Envelope, ...]) -> None:
         print(
             "\n".join(
                 f"=== {e.topic} from {e.publisher} at {e.sent_at.isoformat()}\n{e.body}"
@@ -199,31 +248,37 @@ def _bus_drain(me: str) -> int:
             )
         )
 
-    bus.drain(me, on_messages=_emit)
+    bus.inbox.drain(me, on_messages=_emit)
     return 0
 
 
-_BUS_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
-    "join": lambda me, a: bus.join(me, a.label) or 0,
-    "leave": lambda me, _a: bus.leave(me) or 0,
-    "subscribe": lambda me, a: bus.subscribe(me, str(a.topic)) or 0,
-    "unsubscribe": lambda me, a: bus.unsubscribe(me, str(a.topic)) or 0,
-    "subscriptions": lambda me, _a: _bus_print("\n".join(bus.subscriptions(me))),
-    "publish": lambda me, a: _bus_print(bus.publish(me, str(a.topic), sys.stdin.read()).id),
-    "send": lambda me, a: _bus_print(bus.send(me, str(a.target), sys.stdin.read()).id),
-    "drain": lambda me, _a: _bus_drain(me),
-    "watch": lambda me, a: 0 if bus.watch(me, timeout_s=float(a.timeout)) else 3,
-    "set": lambda me, a: bus.set_state(me, str(a.key), str(a.value)) and 0,
+_BUS_COMMANDS: dict[tuple[str, str], Callable[[str, argparse.Namespace], int]] = {
+    ("member", "get"): lambda me, _a: _bus_print(me),
+    ("member", "join"): lambda me, a: bus.member.join(me, a.label) or 0,
+    ("member", "leave"): lambda me, _a: bus.member.leave(me) or 0,
+    ("subscription", "create"): lambda me, a: bus.subscription.create(me, str(a.topic)) or 0,
+    ("subscription", "delete"): lambda me, a: bus.subscription.delete(me, str(a.topic)) or 0,
+    ("subscription", "list"): lambda me, _a: _bus_print("\n".join(bus.subscription.list(me))),
+    ("message", "publish"): lambda me, a: _bus_print(
+        bus.message.publish(me, str(a.topic), sys.stdin.read()).id
+    ),
+    ("message", "send"): lambda me, a: _bus_print(
+        bus.message.send(me, str(a.target), sys.stdin.read()).id
+    ),
+    ("inbox", "drain"): lambda me, _a: _bus_drain(me),
+    ("inbox", "watch"): lambda me, a: 0 if bus.inbox.watch(me, timeout_s=float(a.timeout)) else 3,
+    ("state", "update"): lambda me, a: bus.state.update(me, str(a.key), str(a.patch)) and 0,
 }
 
 
 def _cmd_bus(args: argparse.Namespace) -> int:
-    """Run one bus verb; a BusError prints and exits 1."""
+    """Run one bus command; a BusError prints and exits 1."""
+    command = (str(args.bus_resource), str(args.bus_action))
     try:
-        if args.bus_action == "get":
-            value = bus.get(str(args.key))
+        if command == ("state", "get"):
+            value = bus.state.get(str(args.key))
             return 1 if value is None else _bus_print(value)
-        return _BUS_VERBS[str(args.bus_action)](bus.me(), args)
+        return _BUS_COMMANDS[command](bus.member.get(), args)
     except BusError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
@@ -243,13 +298,17 @@ def _cmd_git_hook_run(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
-        raise SystemExit(_cmd_docs(str(args.action), repo.find_root()))
-    if args.command == "ci" and args.ci_action == "stats":
-        print(ci.stats(repo=str(args.repo), limit=int(args.limit)))
+        raise SystemExit(_cmd_docs(str(args.action), repo.get()))
+    if args.command == "ci" and args.ci_action == "list":
+        print(
+            render_summary_table(
+                list(ci.telemetry.list(repo=str(args.repo), limit=int(args.limit)))
+            )
+        )
         raise SystemExit(0)
-    if args.command == "ci" and args.ci_action == "emit":
-        root = repo.find_root()
-        out = ci.emit(root, start_ms=int(args.start_ms), output=str(args.output))
+    if args.command == "ci" and args.ci_action == "create":
+        root = repo.get()
+        out = ci.telemetry.create(root, start_ms=int(args.start_ms), output=str(args.output))
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
@@ -260,7 +319,7 @@ def main(argv: list[str] | None = None) -> None:
         handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
-        raise SystemExit(_cmd_release(repo.find_root(), args))
+        raise SystemExit(_cmd_release(repo.get(), args))
 
 
 if __name__ == "__main__":

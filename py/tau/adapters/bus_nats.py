@@ -17,7 +17,7 @@ import hashlib
 import json
 import secrets
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import cast
@@ -763,3 +763,13 @@ async def connect(settings: BusSettings) -> AsyncGenerator[NatsBus]:
         yield bus
     finally:
         await nc.close()
+
+
+def run_with[T](settings: BusSettings, action: Callable[[NatsBus], Awaitable[T]]) -> T:
+    """Connect, run one action against the bus, and close."""
+
+    async def go() -> T:
+        async with connect(settings) as bus:
+            return await action(bus)
+
+    return asyncio.run(go())

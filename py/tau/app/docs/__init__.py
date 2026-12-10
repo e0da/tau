@@ -1,6 +1,4 @@
-"""Resource-oriented governed documentation actions (`docs.check`, `docs.index`).
-
-The glossary is the child resource `docs.glossary`."""
+"""Governed docs (`docs.check`) and the docs rendered from them (`docs.index`, `docs.glossary`)."""
 
 from __future__ import annotations
 
@@ -41,15 +39,3 @@ def check(root: Path) -> DocsResult:
         stale=stale,
         glossary_stale=not glossary.check(root),
     )
-
-
-def index(root: Path) -> DocsResult:
-    """Validate governed docs and regenerate docs/INDEX.md."""
-    schema_file = root / "schemas" / "doc-frontmatter.cue"
-    index_file = root / "docs" / "INDEX.md"
-    docs, errors = load_governed_docs(root, schema_file)
-    errors.extend(validate_graph(docs))
-    if errors:
-        return DocsResult(doc_count=len(docs), index_path=index_file, errors=tuple(errors))
-    index_file.write_text(render_index(docs), encoding="utf-8")
-    return DocsResult(doc_count=len(docs), index_path=index_file)
