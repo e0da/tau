@@ -12,7 +12,7 @@ depends_on:
 
 # Retro 0001: Tau Monorepo Bootstrap (Phases 0–7)
 
-> Amended 2026-12-09: overlay and private names redacted to keep tau's one-way layering (ADR-0001 rule 1). The original text is in git history before commit ed31f75; nothing redacted was sensitive.
+> Amended 2026-12-09: overlay and private names redacted to keep tau's one-way visibility (ADR-0001 rule 1). The original text is in git history before commit ed31f75; nothing redacted was sensitive.
 
 **Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
 

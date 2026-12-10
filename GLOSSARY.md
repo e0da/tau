@@ -180,7 +180,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Module** | Cohesive unit inside a package following Ousterhout's deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Formula bundle** | Composable Homebrew meta-formula installing a curated set of artifacts for a seat or role. |
-| **Overlay** | A layer, public or private, that plugs into `e0da/tau` and may extend or override its behavior. It knows tau; tau never names it ([ADR-0001](docs/adr/0001-repo-charter-and-ecosystem.md)). |
+| **Overlay** | A repo, public or private, that builds on `e0da/tau` (the **base**) and may extend or override its behavior. It knows what is beneath it; tau never names it ([ADR-0001](docs/adr/0001-repo-charter-and-ecosystem.md)). The base and the overlays above it, in order, are an **overlay chain**. Never called a "layer" (a hexagonal code layer) or a "stack" (a PR stack). |
 | **Schema / Interchange IR** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and deterministically exported to JSON Schema (2020-12) Intermediate Representation (IR) for cross-runtime validation and codegen. |
 | **Provenance / Attestation** | Cryptographic binding (`git tag -s`, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact. |
 | **Deprecation** | Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero. |

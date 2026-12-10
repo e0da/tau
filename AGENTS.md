@@ -1,6 +1,6 @@
 # AGENTS.md — tau
 
-`e0da/tau` is a **public** polyglot personal monorepo and the base layer: overlays may extend or override it, and tau never names them ([ADR-0001](docs/adr/0001-repo-charter-and-ecosystem.md)).
+`e0da/tau` is a **public** polyglot personal monorepo and the base: overlays may extend or override it, and tau never names them ([ADR-0001](docs/adr/0001-repo-charter-and-ecosystem.md)).
 
 ## Hard Guardrails
 
@@ -26,7 +26,7 @@
 8. **Every rule carries its reason.** A bare rule gets applied too literally.
 9. **Turn each miss into a check.** A lesson written in prose fades; a test keeps it.
 10. **Keep the scope narrow.** Bound each task to what it needs.
-11. **Layers know only what's beneath them.** An overlay may extend or override; the base never names it, so any overlay can plug in or be removed.
+11. **An overlay knows only what is beneath it.** An overlay may extend or override; the base never names it, so any overlay can plug in or be removed.
 
 ## Commands (`mise` frontend)
 

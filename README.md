@@ -3,7 +3,7 @@
 Personal public monorepo for CLIs, TUIs, utilities, services, games, 2D/3D, and ML software.
 
 - **Public software:** `e0da/tau` → distributed via `e0da/homebrew-tap`
-- **Overlays:** public or private layers may extend or override tau; tau never names them
+- **Overlays:** public or private repos may extend or override tau, the base; tau never names them
 - **Reusable GitHub Actions:** `e0da/actions`
 
 ## Quick Start
