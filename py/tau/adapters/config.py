@@ -27,6 +27,8 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("password", "TAU_BUS_PASSWORD"),
     ("domain", "TAU_BUS_DOMAIN"),
     ("hub_domain", "TAU_BUS_HUB_DOMAIN"),
+    ("max_bytes", "TAU_BUS_MAX_BYTES"),
+    ("max_msgs", "TAU_BUS_MAX_MSGS"),
 )
 
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
@@ -134,6 +136,8 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "password": "",
             "domain": "",
             "hub_domain": "hub",
+            "max_bytes": 64 * 1024 * 1024,
+            "max_msgs": 100_000,
         },
         "rex": {"block": ""},
     }

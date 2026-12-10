@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+from typing import cast
 
 import nats
 from nats.aio.client import Client
@@ -28,14 +30,17 @@ from nats.js.api import (
     ConsumerConfig,
     ConsumerInfo,
     DeliverPolicy,
+    DiscardPolicy,
     ExternalStream,
     KeyValueConfig,
+    RetentionPolicy,
     StorageType,
     StreamConfig,
     StreamSource,
 )
 from nats.js.client import JetStreamContext
 from nats.js.errors import (
+    APIError,
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
@@ -44,18 +49,35 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from tau.domain.bus import Envelope, subject_matches
+from tau.contracts.bus import BusError
+from tau.domain.bus import Envelope, subject_matches, validate_retention
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
 MAX_CRASH_DELIVERIES = 5
 PREFIX = "bus."
 DLQ_PREFIX = "dlq."
-SEEN_TTL_S = 30 * 24 * 3600
+# Bound `bus_seen` to rate * 7d keys while outliving overlapping-topic redeliveries.
+SEEN_TTL_S = 7 * 24 * 3600
 _LEASE_S = 2.0
 _FETCH_BATCH = 256
 _SEEN_ACKED = b"acked"
+DEFAULT_MAX_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_MSGS = 100_000
 _HUB_UNREACHABLE = (ServiceUnavailableError, NoRespondersError, TimeoutError)
+
+
+def _parse_source_seq(header: str, local: str) -> int | None:
+    """Parse leaf sequence from NATS `Nats-Stream-Source` header (`<stream>[:id] <seq> ...`)."""
+    parts = header.split()
+    if len(parts) < 2:  # noqa: PLR2004
+        return None
+    if parts[0].split(":", 1)[0] != local:
+        return None
+    try:
+        return int(parts[1])
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +88,11 @@ class BusSettings:
     domain: str  # this machine's leaf JetStream domain
     hub_domain: str
     hub_timeout: float = 5.0
+    max_bytes: int = DEFAULT_MAX_BYTES
+    max_msgs: int = DEFAULT_MAX_MSGS
+
+    def __post_init__(self) -> None:
+        validate_retention(max_bytes=self.max_bytes, max_msgs=self.max_msgs)
 
 
 class NatsBus:
@@ -88,6 +115,20 @@ class NatsBus:
             config = KeyValueConfig(bucket=name, history=history, ttl=ttl, storage=StorageType.FILE)
             return await self._hub.create_key_value(config)
 
+    def _apply_retention(self, cfg: StreamConfig) -> bool:
+        """Apply stream bounds (DiscardPolicy.NEW, no max_age); True if changed."""
+        changed = (
+            cfg.max_age != 0.0
+            or cfg.max_bytes != self._s.max_bytes
+            or cfg.max_msgs != self._s.max_msgs
+            or cfg.discard != DiscardPolicy.NEW
+        )
+        cfg.max_age = 0.0
+        cfg.max_bytes = self._s.max_bytes
+        cfg.max_msgs = self._s.max_msgs
+        cfg.discard = DiscardPolicy.NEW
+        return changed
+
     async def _ensure_hub(self) -> None:
         if self._hub_ensured:
             return
@@ -96,12 +137,24 @@ class NatsBus:
         try:
             info = await self._hub.stream_info(HUB_STREAM)
         except NotFoundError:
-            await self._hub.add_stream(StreamConfig(name=HUB_STREAM, sources=[source]))
+            await self._hub.add_stream(
+                StreamConfig(
+                    name=HUB_STREAM,
+                    sources=[source],
+                    retention=RetentionPolicy.INTEREST,
+                    max_age=0.0,
+                    max_bytes=self._s.max_bytes,
+                    max_msgs=self._s.max_msgs,
+                    discard=DiscardPolicy.NEW,
+                )
+            )
             self._hub_ensured = True
             return
         hub = info.config
-        if all(s.name != local for s in hub.sources or []):
+        needs_source = all(s.name != local for s in hub.sources or [])
+        if needs_source:
             hub.sources = [*(hub.sources or []), source]
+        if self._apply_retention(hub) or needs_source:
             await self._hub.update_stream(hub)
         self._hub_ensured = True
 
@@ -109,15 +162,125 @@ class NatsBus:
         """Ensure this leaf's stream locally; defer hub sourcing if the hub is unreachable."""
         local = f"{HUB_STREAM}_{self._s.domain}"
         try:
-            await self._leaf.stream_info(local)
+            info = await self._leaf.stream_info(local)
         except NotFoundError:
-            await self._leaf.add_stream(StreamConfig(name=local, subjects=[f"{PREFIX}>"]))
+            await self._leaf.add_stream(
+                StreamConfig(
+                    name=local,
+                    subjects=[f"{PREFIX}>"],
+                    max_age=0.0,
+                    max_bytes=self._s.max_bytes,
+                    max_msgs=self._s.max_msgs,
+                    discard=DiscardPolicy.NEW,
+                )
+            )
+        else:
+            if self._apply_retention(info.config):
+                await self._leaf.update_stream(info.config)
         with suppress(*_HUB_UNREACHABLE):
             await self._ensure_hub()
 
+    @staticmethod
+    def _decode_leaf_acked(raw: bytes | None) -> tuple[str, int]:
+        if not raw:
+            return "", 0
+        try:
+            data: object = json.loads(raw.decode())
+            if isinstance(data, dict):
+                mapping = cast("dict[str, object]", data)
+                created = mapping.get("created")
+                seq = mapping.get("seq")
+                if isinstance(created, str) and isinstance(seq, int):
+                    return created, seq
+        except (ValueError, TypeError):
+            pass
+        return "", 0
+
+    async def _record_confirmed_leaf_seq(self, local: str, seq: int, created: str) -> None:
+        """Persist positively-observed `Nats-Stream-Source` leaf seq scoped to leaf `created`."""
+        payload = json.dumps({"created": created, "seq": seq}).encode()
+        try:
+            kv = await self._bucket("bus_leaf_acked")
+            try:
+                entry = await kv.get(local)
+                prev_created, prev_seq = self._decode_leaf_acked(entry.value)
+                if prev_created == created and seq <= prev_seq:
+                    return
+                await kv.update(local, payload, last=entry.revision or 0)
+            except KeyNotFoundError:
+                await kv.create(local, payload)
+        except (*_HUB_UNREACHABLE, KeyWrongLastSequenceError):
+            return
+
+    async def _confirmed_leaf_seq(self, local: str, created_iso: str, *, observed: int = 0) -> int:
+        """Return highest leaf seq positively proven on HUB_STREAM for this leaf incarnation."""
+        best = observed
+        try:
+            kv = await self._bucket("bus_leaf_acked")
+            entry = await kv.get(local)
+            prev_created, prev_seq = self._decode_leaf_acked(entry.value)
+            if prev_created == created_iso:
+                best = max(best, prev_seq)
+        except (*_HUB_UNREACHABLE, KeyNotFoundError):
+            pass
+        try:
+            hub_info = await self._hub.stream_info(HUB_STREAM)
+            if hub_info.state.messages > 0:
+                last_msg = await self._hub.get_msg(HUB_STREAM, seq=hub_info.state.last_seq)
+                headers = cast("dict[str, str]", last_msg.headers or {})
+                src_hdr = headers.get("Nats-Stream-Source", "")
+                parsed = _parse_source_seq(src_hdr, local)
+                if parsed is not None and headers.get("Tau-Leaf-Created") == created_iso:
+                    best = max(best, parsed)
+        except (*_HUB_UNREACHABLE, NotFoundError):
+            pass
+        return best
+
+    async def _reclaim_sourced_leaf(
+        self, local: str, *, observed: int = 0, force: bool = False
+    ) -> bool:
+        """Purge `local` up to positively-confirmed hub seq when leaf is near full (or forced)."""
+        try:
+            leaf_info = await self._leaf.stream_info(local)
+        except (*_HUB_UNREACHABLE, NotFoundError):
+            return False
+        if (
+            leaf_info.created is None
+            or leaf_info.state.messages == 0
+            or (not force and leaf_info.state.messages < max(1, self._s.max_msgs // 2))
+        ):
+            return False
+        confirmed = await self._confirmed_leaf_seq(
+            local, leaf_info.created.isoformat(), observed=observed
+        )
+        if confirmed >= leaf_info.state.first_seq:
+            await self._leaf.purge_stream(local, seq=confirmed + 1)
+            return True
+        return False
+
     async def publish(self, env: Envelope, *, transport_id: str | None = None) -> None:
         headers = {"Nats-Msg-Id": transport_id or env.id}
-        await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
+        local = f"{HUB_STREAM}_{self._s.domain}"
+        with suppress(*_HUB_UNREACHABLE, NotFoundError):
+            leaf_info = await self._leaf.stream_info(local)
+            if leaf_info.created is not None:
+                headers["Tau-Leaf-Created"] = leaf_info.created.isoformat()
+        try:
+            await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
+        except APIError as err:
+            if await self._reclaim_sourced_leaf(local, force=True):
+                try:
+                    await self._leaf.publish(f"{PREFIX}{env.topic}", env.encode(), headers=headers)
+                except APIError as retry_err:
+                    raise BusError(
+                        f"stream {local} rejected publish (limit reached: "
+                        f"max_msgs={self._s.max_msgs}, max_bytes={self._s.max_bytes}): {retry_err}"
+                    ) from retry_err
+                return
+            raise BusError(
+                f"stream {local} rejected publish (limit reached: "
+                f"max_msgs={self._s.max_msgs}, max_bytes={self._s.max_bytes}): {err}"
+            ) from err
 
     @staticmethod
     def _consumer(member: str, topic: str) -> str:
@@ -215,7 +378,37 @@ class NatsBus:
         claimed, duplicates = await self._claim_once(seen, member, decoded)
         envelopes = tuple(env for _, env in claimed)
         await self._deliver_and_commit(seen, member, claimed, duplicates, envelopes, on_messages)
+        local = f"{HUB_STREAM}_{self._s.domain}"
+        with suppress(*_HUB_UNREACHABLE, NotFoundError):
+            await self._record_and_reclaim_leaf(local, claimed)
         return envelopes
+
+    async def _record_and_reclaim_leaf(
+        self, local: str, claimed: list[tuple[Msg, Envelope]]
+    ) -> None:
+        if not claimed:
+            return
+        leaf_info = await self._leaf.stream_info(local)
+        if leaf_info.created is None:
+            return
+        created_iso = leaf_info.created.isoformat()
+        observed = max(
+            (
+                seq
+                for msg, _ in claimed
+                if (msg.headers or {}).get("Tau-Leaf-Created") == created_iso
+                and (
+                    seq := _parse_source_seq(
+                        (msg.headers or {}).get("Nats-Stream-Source", ""), local
+                    )
+                )
+                is not None
+            ),
+            default=0,
+        )
+        if observed > 0:
+            await self._record_confirmed_leaf_seq(local, observed, created_iso)
+            await self._reclaim_sourced_leaf(local, observed=observed)
 
     async def _pull_and_decode(
         self, member: str, consumers: list[str], timeout: float

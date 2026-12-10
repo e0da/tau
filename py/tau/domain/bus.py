@@ -147,3 +147,9 @@ def merge_patch(target: Json, patch: Json) -> Json:
 def canonical_json(value: Json) -> str:
     """The one stored form of a value: sorted keys, no spaces, so equal values compare equal."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def validate_retention(*, max_bytes: int, max_msgs: int) -> None:
+    """Enforce positive byte/msg stream bounds (streams never age out; no silent loss)."""
+    if max_bytes <= 0 or max_msgs <= 0:
+        raise ValueError("bus.max_bytes and bus.max_msgs must be > 0")

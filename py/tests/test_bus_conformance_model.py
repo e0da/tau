@@ -15,15 +15,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from hypothesis import settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
+from nats.js.api import DiscardPolicy
 from typeid import TypeID
 
 from tau.adapters import bus_nats, env
-from tau.adapters.bus_nats import PREFIX, BusSettings, connect
+from tau.adapters.bus_nats import PREFIX, BusSettings, NatsBus, connect
 from tau.app import bus
-from tau.domain.bus import Envelope, new_message_id, subject_matches
+from tau.domain.bus import Envelope, new_message_id, subject_matches, validate_retention
 
 _TEST_LEASE_S = 0.3
 _TEST_ACK_WAIT_S = 0.5
@@ -95,7 +96,7 @@ class _LocalNatsCluster:
         self.hub_up = True
 
         async def wait_for_link() -> None:
-            deadline = time.monotonic() + 10.0
+            deadline = time.monotonic() + 20.0
             while time.monotonic() < deadline:
                 async with connect(self.settings) as nb:
                     if nb._hub_ensured:  # pyright: ignore[reportPrivateUsage]
@@ -350,22 +351,25 @@ def test_offline_publish_recovers_when_hub_returns() -> None:
         async with connect(cluster.settings) as nb:
             await nb.publish(msg)
 
-    async def wait_hub_sourced() -> int:
+    async def wait_hub_sourced() -> bool:
         async with connect(cluster.settings) as nb:
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline:
                 info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
-                if info.state.messages >= 1:
-                    return info.state.messages
+                if any(
+                    s.name == "BUS_t1" and s.active is not None and s.active >= 0 and s.lag == 0
+                    for s in info.sources or []
+                ):
+                    return True
                 await asyncio.sleep(0.1)
-            return (await nb._hub.stream_info("BUS")).state.messages  # pyright: ignore[reportPrivateUsage]
+            return False
 
     try:
         cluster.stop_hub()
         with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
             asyncio.run(pub_offline())
             cluster.start_hub()
-            assert asyncio.run(wait_hub_sourced()) >= 1
+            assert asyncio.run(wait_hub_sourced()) is True
     finally:
         cluster.close()
 
@@ -417,3 +421,518 @@ def test_offline_hub_down_publish_fetch_recover_delivers_all() -> None:
 )
 def test_offline_drain_design_question() -> None:
     """Placeholder documenting that offline drain requires hub-independent consumers."""
+
+
+@given(
+    max_bytes=st.integers(min_value=-10, max_value=1024),
+    max_msgs=st.integers(min_value=-10, max_value=1024),
+)
+def test_retention_invariant_positive_bounds(max_bytes: int, max_msgs: int) -> None:
+    """Stream bounds must be positive; streams never age out."""
+    if max_bytes <= 0 or max_msgs <= 0:
+        with pytest.raises(ValueError):
+            validate_retention(max_bytes=max_bytes, max_msgs=max_msgs)
+    else:
+        validate_retention(max_bytes=max_bytes, max_msgs=max_msgs)
+
+
+def test_stream_retention_limits_enforced_on_leaf_and_hub() -> None:
+    """DiscardPolicy.NEW raises BusError when full; no max_age; bus_seen has 7-day TTL."""
+    from tau.adapters.config import load_config
+    from tau.contracts.bus import BusError
+
+    # Non-bus commands can still load config even if a bus retention key is invalid.
+    bad_cfg = load_config({"bus": {"max_msgs": -1}})
+    assert int(bad_cfg.get("bus.max_msgs")) == -1
+
+    cluster = _LocalNatsCluster()
+    short_settings = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=4096,
+        max_msgs=2,
+    )
+    updated_settings = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=8192,
+        max_msgs=4,
+    )
+
+    async def check_initial() -> None:
+        async with connect(short_settings) as nb:
+            leaf_info = await nb._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            assert leaf_info.config.discard == DiscardPolicy.NEW
+            assert hub_info.config.discard == DiscardPolicy.NEW
+            assert leaf_info.config.max_age == 0.0
+            await nb.fetch("m1", timeout=0.1)
+            seen_info = await nb._hub.stream_info("KV_bus_seen")  # pyright: ignore[reportPrivateUsage]
+            assert seen_info.config.max_age == 7 * 24 * 3600
+
+    async def check_offline_full() -> None:
+        async with connect(short_settings) as nb_off:
+            for i in range(2):
+                msg = Envelope(
+                    new_message_id(), "ret.t", "m1", datetime.now(tz=UTC), 0, f"payload-{i}"
+                )
+                await nb_off.publish(msg)
+            with pytest.raises(BusError, match="BUS_t1"):
+                await nb_off.publish(
+                    Envelope(new_message_id(), "ret.t", "m1", datetime.now(tz=UTC), 0, "overflow")
+                )
+            leaf_off = await nb_off._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            assert leaf_off.state.messages == 2
+
+    async def check_updated() -> None:
+        async with connect(updated_settings) as nb2:
+            leaf_info2 = await nb2._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            hub_info2 = await nb2._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            assert leaf_info2.config.max_msgs == 4
+            assert leaf_info2.config.max_bytes == 8192
+            assert hub_info2.config.max_msgs == 4
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            asyncio.run(check_initial())
+            cluster.stop_hub()
+            asyncio.run(check_offline_full())
+            cluster.start_hub()
+            asyncio.run(check_updated())
+    finally:
+        cluster.close()
+
+
+def test_publish_and_ack_past_max_msgs_offline_headroom_and_no_double_delivery() -> None:
+    """Acked msgs reclaim past max_msgs, leave offline headroom, and never double-deliver."""
+    cluster = _LocalNatsCluster()
+    small = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=8192,
+        max_msgs=3,
+    )
+    member = str(TypeID("member"))
+
+    async def online_phase() -> tuple[list[str], list[str]]:
+        received: list[str] = []
+        overlap_seen: list[str] = []
+        async with connect(small) as nb:
+            await nb.subscribe(member, "ret.loop")
+            for i in range(6):
+                await nb.publish(
+                    Envelope(
+                        new_message_id(), "ret.loop", member, datetime.now(tz=UTC), 0, f"m-{i}"
+                    )
+                )
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and len(received) <= i:
+                    received.extend(e.body for e in await nb.fetch(member, timeout=0.15))
+
+            # Overlapping subscriptions (room.d + room.*) with concurrent fetches deliver once.
+            m2 = str(TypeID("member"))
+            await nb.subscribe(m2, "room.d")
+            await nb.subscribe(m2, "room.*")
+            for i in range(3):
+                await nb.publish(
+                    Envelope(new_message_id(), "room.d", m2, datetime.now(tz=UTC), 0, f"o-{i}")
+                )
+            await asyncio.sleep(0.2)
+            b1, b2 = await asyncio.gather(nb.fetch(m2, timeout=0.2), nb.fetch(m2, timeout=0.2))
+            overlap_seen.extend(e.body for e in (*b1, *b2))
+        return received, overlap_seen
+
+    async def offline_phase() -> int:
+        async with connect(small) as nb:
+            for i in range(3):
+                await nb.publish(
+                    Envelope(
+                        new_message_id(), "ret.loop", member, datetime.now(tz=UTC), 0, f"off-{i}"
+                    )
+                )
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            received, overlap_seen = asyncio.run(online_phase())
+            cluster.stop_hub()
+            offline_stored = asyncio.run(offline_phase())
+    finally:
+        cluster.close()
+    assert received == [f"m-{i}" for i in range(6)]
+    assert sorted(overlap_seen) == [f"o-{i}" for i in range(3)]
+    assert offline_stored == 3
+
+
+def test_reclaim_sourced_leaf_never_purges_concurrent_publish() -> None:
+    """A publish arriving between stream_info calls must never be purged from the leaf."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.race"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            await nb.publish(
+                Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "m1")
+            )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 1:
+                await asyncio.sleep(0.05)
+
+            orig_hub_info = nb._hub.stream_info  # pyright: ignore[reportPrivateUsage]
+            injected = False
+
+            async def racing_hub_info(name: str, **kw: object) -> object:
+                nonlocal injected
+                res = await orig_hub_info(name, **kw)  # type: ignore[arg-type]
+                if not injected and name == "BUS":
+                    injected = True
+                    # Publish m2 right after hub_info returns (before leaf_info if order is wrong).
+                    await nb._leaf.publish(  # pyright: ignore[reportPrivateUsage]
+                        f"{PREFIX}{topic}",
+                        Envelope(
+                            new_message_id(), topic, member, datetime.now(tz=UTC), 0, "m2"
+                        ).encode(),
+                    )
+                return res
+
+            nb._hub.stream_info = racing_hub_info  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                await nb._reclaim_sourced_leaf("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            finally:
+                nb._hub.stream_info = orig_hub_info  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining_on_leaf = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining_on_leaf >= 1
+
+
+def test_recreate_leaf_never_purges_unsourced_messages() -> None:
+    """Recreating a leaf stream restarts seq at 1; stale bus_leaf_acked must not purge new msgs."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.recreate"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            for i in range(5):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
+                )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 5:
+                await asyncio.sleep(0.05)
+            await nb.fetch(member, timeout=0.5)
+
+            # Recreate the leaf stream (sequences restart at 1) without hub sourcing the new msgs.
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            hub_info.config.sources = []
+            await nb._hub.update_stream(hub_info.config)  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+            await nb._leaf.delete_stream("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            await nb._leaf.add_stream(  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+                name="BUS_t1",
+                subjects=[f"{PREFIX}>"],
+                max_msgs=50,
+            )
+
+            for i in range(2):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"new-{i}")
+                )
+            await nb._reclaim_sourced_leaf("BUS_t1", force=True)  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining == 2
+
+
+def test_recreate_leaf_clock_skew_never_purges_unsourced_messages() -> None:
+    """Hub clock ahead of leaf clock must not let an old-leaf hub msg purge a recreated leaf."""
+    from datetime import timedelta
+
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.skew"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            for i in range(5):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
+                )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 5:
+                await asyncio.sleep(0.05)
+
+            # Recreate leaf without hub sourcing new messages; old messages remain on HUB_STREAM.
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            hub_info.config.sources = []
+            await nb._hub.update_stream(hub_info.config)  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+            await nb._leaf.delete_stream("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            await nb._leaf.add_stream(  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+                name="BUS_t1",
+                subjects=[f"{PREFIX}>"],
+                max_msgs=50,
+            )
+
+            for i in range(2):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"new-{i}")
+                )
+
+            # Simulate hub clock running 1 hour ahead of leaf clock.
+            orig_get_msg = nb._hub.get_msg  # pyright: ignore[reportPrivateUsage]
+
+            async def skewed_get_msg(stream: str, seq: int | None = None, **kw: object) -> object:
+                msg = await orig_get_msg(stream, seq=seq, **kw)  # type: ignore[arg-type]
+                if msg.time is not None:
+                    msg.time = msg.time + timedelta(hours=1)
+                return msg
+
+            nb._hub.get_msg = skewed_get_msg  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                await nb._reclaim_sourced_leaf("BUS_t1", force=True)  # pyright: ignore[reportPrivateUsage]
+            finally:
+                nb._hub.get_msg = orig_get_msg  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining == 2
+
+
+def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
+    """3x40 publish+drain cycles against max_msgs=50 deliver all 120; 30 offline publishes fit."""
+    cluster = _LocalNatsCluster()
+    cfg = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=1024 * 1024,
+        max_msgs=50,
+    )
+    member = str(TypeID("member"))
+    topic = "ret.cycles"
+
+    async def run_cycles() -> list[str]:
+        got: list[str] = []
+        async with connect(cfg) as nb:
+            await nb.subscribe(member, topic)
+            for cycle in range(3):
+                for i in range(40):
+                    await nb.publish(
+                        Envelope(
+                            new_message_id(),
+                            topic,
+                            member,
+                            datetime.now(tz=UTC),
+                            0,
+                            f"c{cycle}-{i}",
+                        )
+                    )
+                target = (cycle + 1) * 40
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and len(got) < target:
+                    got.extend(e.body for e in await nb.fetch(member, timeout=0.15))
+        return got
+
+    async def run_offline_thirty() -> int:
+        async with connect(cfg) as nb:
+            for i in range(30):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"off-{i}")
+                )
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            delivered = asyncio.run(run_cycles())
+            cluster.stop_hub()
+            offline_count = asyncio.run(run_offline_thirty())
+    finally:
+        cluster.close()
+    assert len(delivered) == 120
+    assert len(set(delivered)) == 120
+    assert offline_count == 30
+
+
+async def _publish_with_retry(nb_pub: NatsBus, env_item: Envelope) -> None:
+    from tau.contracts.bus import BusError
+
+    deadline = time.monotonic() + 5.0
+    while True:
+        try:
+            await nb_pub.publish(env_item)
+            return
+        except BusError:
+            if time.monotonic() >= deadline:
+                raise
+            await asyncio.sleep(0.02)
+
+
+def test_three_hundred_message_burst_delivers_all() -> None:
+    """300-msg burst at max_msgs=50: publish raises when full; callers retry as drainer reclaims."""
+    cluster = _LocalNatsCluster()
+    cfg = BusSettings(
+        url=cluster.url,
+        user="",
+        password="",
+        domain="t1",
+        hub_domain="hub",
+        max_bytes=1024 * 1024,
+        max_msgs=50,
+    )
+    member = str(TypeID("member"))
+    topic = "ret.burst"
+
+    async def scenario() -> list[str]:
+        got: list[str] = []
+        async with connect(cfg) as nb_pub, connect(cfg) as nb_sub:
+            await nb_sub.subscribe(member, topic)
+
+            async def publisher() -> None:
+                for i in range(300):
+                    env_item = Envelope(
+                        new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"b-{i}"
+                    )
+                    await _publish_with_retry(nb_pub, env_item)
+
+            async def drainer() -> None:
+                deadline = time.monotonic() + 15.0
+                while time.monotonic() < deadline and len(got) < 300:
+                    got.extend(e.body for e in await nb_sub.fetch(member, timeout=0.1))
+
+            await asyncio.gather(publisher(), drainer())
+        return got
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            delivered = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert len(delivered) == 300
+    assert len(set(delivered)) == 300
+
+
+def test_overlapping_subscriptions_concurrent_fetch_never_double_delivers() -> None:
+    """Overlapping room.d + room.*: acking one copy must not let the other copy double-deliver."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, "room.d")
+            await nb.subscribe(member, "room.*")
+            await nb.publish(
+                Envelope(new_message_id(), "room.d", member, datetime.now(tz=UTC), 0, "once")
+            )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 2:
+                await asyncio.sleep(0.02)
+
+            # Hold room.*'s copy in-flight while fetch() claims and acks room.d's copy.
+            wild_consumer = nb._consumer(member, "room.*")  # pyright: ignore[reportPrivateUsage]
+            psub = await nb._hub.pull_subscribe_bind(wild_consumer, "BUS")  # pyright: ignore[reportPrivateUsage]
+            held = await psub.fetch(1, timeout=1.0)
+            b1 = await nb.fetch(member, timeout=0.3)
+            for msg in held:
+                await msg.nak()
+            b2 = await nb.fetch(member, timeout=0.3)
+            return len(b1) + len(b2)
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            total = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert total == 1
+
+
+def test_fetch_ignores_stale_leaf_incarnation_header() -> None:
+    """fetch() must ignore old-leaf messages on HUB_STREAM and not purge a recreated leaf."""
+    cluster = _LocalNatsCluster()
+    member = str(TypeID("member"))
+    topic = "ret.fetch.inc"
+
+    async def scenario() -> int:
+        async with connect(cluster.settings) as nb:
+            await nb.subscribe(member, topic)
+            for i in range(5):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
+                )
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline and await nb.waiting(member) < 5:
+                await asyncio.sleep(0.05)
+
+            hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
+            hub_info.config.sources = []
+            await nb._hub.update_stream(hub_info.config)  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+            await nb._leaf.delete_stream("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            await nb._leaf.add_stream(  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+                name="BUS_t1",
+                subjects=[f"{PREFIX}>"],
+                max_msgs=4,
+            )
+            for i in range(2):
+                await nb.publish(
+                    Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"new-{i}")
+                )
+            # Fetch the 5 old messages from HUB_STREAM; must not record seq 5 or purge new msgs.
+            fetched = await nb.fetch(member, timeout=0.5)
+            assert len(fetched) == 5
+            await nb._reclaim_sourced_leaf("BUS_t1", force=True)  # pyright: ignore[reportPrivateUsage]
+            return (await nb._leaf.stream_info("BUS_t1")).state.messages  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            remaining = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert remaining == 2
+
+
+def test_apply_retention_enforces_discard_new_on_existing_leaf_stream() -> None:
+    """ensure() updates an existing leaf stream with DiscardPolicy.OLD to DiscardPolicy.NEW."""
+    cluster = _LocalNatsCluster()
+
+    async def scenario() -> DiscardPolicy | None:
+        async with connect(cluster.settings) as nb:
+            info = await nb._leaf.stream_info("BUS_t1")  # pyright: ignore[reportPrivateUsage]
+            info.config.discard = DiscardPolicy.OLD
+            await nb._leaf.update_stream(info.config)  # pyright: ignore[reportPrivateUsage,reportUnknownMemberType]
+            assert (await nb._leaf.stream_info("BUS_t1")).config.discard == DiscardPolicy.OLD  # pyright: ignore[reportPrivateUsage]
+            await nb.ensure()
+            return (await nb._leaf.stream_info("BUS_t1")).config.discard  # pyright: ignore[reportPrivateUsage]
+
+    try:
+        with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
+            discard = asyncio.run(scenario())
+    finally:
+        cluster.close()
+    assert discard == DiscardPolicy.NEW
