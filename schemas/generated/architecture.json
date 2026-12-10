@@ -57,6 +57,7 @@
     "ports": {
         "process": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "subprocess": {
                     "owns": [
@@ -70,6 +71,7 @@
         },
         "env": {
             "ambient": true,
+            "formerly": [],
             "drivers": {
                 "os": {
                     "owns": [
@@ -83,6 +85,7 @@
         },
         "config": {
             "ambient": true,
+            "formerly": [],
             "drivers": {
                 "file": {
                     "owns": [],
@@ -94,8 +97,11 @@
             },
             "default": "file"
         },
-        "telemetry": {
+        "recorder": {
             "ambient": true,
+            "formerly": [
+                "telemetry"
+            ],
             "drivers": {
                 "jsonl": {
                     "owns": [],
@@ -107,6 +113,7 @@
         },
         "bus": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "nats": {
                     "owns": [
@@ -120,6 +127,7 @@
         },
         "terminal": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "rex": {
                     "owns": [],
@@ -133,6 +141,7 @@
         },
         "browser": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "cdp": {
                     "owns": [
@@ -149,6 +158,7 @@
         },
         "chatgpt": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "web": {
                     "owns": [],
@@ -160,8 +170,11 @@
             },
             "default": "web"
         },
-        "bundle": {
+        "archive": {
             "ambient": false,
+            "formerly": [
+                "bundle"
+            ],
             "drivers": {
                 "fs": {
                     "owns": [],
@@ -171,8 +184,11 @@
             },
             "default": "fs"
         },
-        "docs": {
+        "doc_store": {
             "ambient": false,
+            "formerly": [
+                "docs"
+            ],
             "drivers": {
                 "fs": {
                     "owns": [],
@@ -186,6 +202,7 @@
         },
         "forge": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "gh": {
                     "owns": [],
@@ -199,6 +216,7 @@
         },
         "git": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "cli": {
                     "owns": [],
@@ -212,6 +230,7 @@
         },
         "mail_store": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "fs": {
                     "owns": [],
@@ -223,6 +242,7 @@
         },
         "harness": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "claude": {
                     "owns": [],
@@ -239,6 +259,7 @@
         },
         "build": {
             "ambient": false,
+            "formerly": [],
             "drivers": {
                 "uv": {
                     "owns": [],
@@ -250,8 +271,11 @@
             },
             "default": "uv"
         },
-        "templates": {
+        "template": {
             "ambient": false,
+            "formerly": [
+                "templates"
+            ],
             "drivers": {
                 "package": {
                     "owns": [
@@ -265,8 +289,11 @@
             },
             "default": "package"
         },
-        "registry": {
+        "schema_engine": {
             "ambient": false,
+            "formerly": [
+                "registry"
+            ],
             "drivers": {
                 "cue": {
                     "owns": [],

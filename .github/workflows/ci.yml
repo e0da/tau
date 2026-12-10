@@ -98,4 +98,4 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = pull_request ]; then set -- --base "$RUNNER_TEMP/base"; fi
-          mise run architecture:burndown -- "$@" --summary "$GITHUB_STEP_SUMMARY"
+          mise run architecture:check -- --report "$@" --summary "$GITHUB_STEP_SUMMARY"

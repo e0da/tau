@@ -93,6 +93,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--head", type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument("--base", type=Path)
     parser.add_argument("--summary", type=Path)
+    parser.add_argument(
+        "--report", action="store_true", help="print the counts and never fail on them"
+    )
     parser.add_argument("--measure", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.measure:
@@ -106,7 +109,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as summary:
             summary.write(table)
-    return 0
+    return 0 if args.report or head == Counts(contract=0, layout=0) else 1
 
 
 if __name__ == "__main__":

@@ -114,8 +114,8 @@ run = "uv --directory py run basedpyright"
 description = "Verify hexagonal import boundaries across active workspaces"
 run = "uv --directory py run lint-imports"
 
-[tasks."architecture:burndown"]
-description = "Report TEP-0004's contract and layout counts; report only, never fails on a count"
+[tasks."architecture:check"]
+description = "Check TEP-0004's contract and layout counts; fails on any, unless --report"
 run = "uv --directory py run python -m tau_dev.burndown"
 
 [tasks."model:check"]
