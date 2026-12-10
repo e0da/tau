@@ -5,8 +5,13 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+import re
+from pathlib import Path
 
 import tau
+import tau.app
+
+GLOSSARY = Path(__file__).resolve().parents[2] / "GLOSSARY.md"
 
 
 def test_protocols_live_only_in_tau_contracts() -> None:
@@ -20,3 +25,86 @@ def test_protocols_live_only_in_tau_contracts() -> None:
             if obj.__module__ == modinfo.name and getattr(obj, "_is_protocol", False):
                 violations.append(f"{modinfo.name}.{name}")
     assert not violations, "Protocols defined outside tau.contracts:\n" + "\n".join(violations)
+
+
+def _registered_verbs() -> frozenset[str]:
+    """The verbs named in the first column of GLOSSARY.md's Verb Table."""
+    table = GLOSSARY.read_text(encoding="utf-8").split("### Verb Table", 1)[1].split("\n#", 1)[0]
+    rows = (line.split("|")[1] for line in table.splitlines() if line.startswith("|"))
+    return frozenset(verb for cell in rows for verb in re.findall(r"`(\w+)`", cell))
+
+
+def test_verb_table_registers_the_standard_and_registered_verbs() -> None:
+    """The parser reads the table, so an empty or misread table cannot pass the verb test."""
+    assert {
+        "get",
+        "list",
+        "create",
+        "update",
+        "delete",
+        "ready",
+        "merge",
+        "drain",
+    } <= _registered_verbs()
+
+
+def _public_app_functions() -> tuple[tuple[str, str], ...]:
+    """(module, name) for every public function defined in tau.app or a module beneath it."""
+    modules = (
+        tau.app.__name__,
+        *(m.name for m in pkgutil.walk_packages(tau.app.__path__, prefix=f"{tau.app.__name__}.")),
+    )
+    return tuple(
+        (module, name)
+        for module in modules
+        for name, obj in inspect.getmembers(importlib.import_module(module), inspect.isfunction)
+        if obj.__module__ == module and not name.startswith("_")
+    )
+
+
+def test_app_walk_finds_the_actions() -> None:
+    """The walk reaches nested namespaces, so the verb test cannot pass on an empty walk."""
+    found = set(_public_app_functions())
+    assert {("tau.app.pr", "merge"), ("tau.app.chatgpt.conversation", "export")} <= found
+
+
+# The rename PR empties this set. Until then the test fails on any name added to it or
+# left in it after a rename, as import-linter's unmatched_ignore_imports_alerting does.
+PREDATING_NON_VERBS = frozenset(
+    {
+        "tau.app.bus.me",
+        "tau.app.bus.set_state",
+        "tau.app.bus.settings",
+        "tau.app.bus.subscribe",
+        "tau.app.bus.subscriptions",
+        "tau.app.bus.unsubscribe",
+        "tau.app.chatgpt.conversation.bundle",
+        "tau.app.chatgpt.conversation.export_with_evaluator",
+        "tau.app.ci.emit",
+        "tau.app.ci.stats",
+        "tau.app.docs.index",
+        "tau.app.mail.hook",
+        "tau.app.pr.merge_stack_guarded",
+        "tau.app.pr.ready_pr_guarded",
+        "tau.app.pr.verify_pr_merge_gates",
+        "tau.app.release.formula",
+        "tau.app.repo.find_root",
+    }
+)
+
+
+def test_public_app_functions_are_registered_verbs() -> None:
+    """Every public function defined in tau.app is named by a verb from GLOSSARY.md's Verb Table."""
+    verbs = _registered_verbs()
+    violations = {
+        f"{module}.{name}" for module, name in _public_app_functions() if name not in verbs
+    }
+    assert violations == PREDATING_NON_VERBS, (
+        "Public app/ functions whose names are not registered verbs:\n"
+        + "\n".join(f"  new: {v}" for v in sorted(violations - PREDATING_NON_VERBS))
+        + "\n"
+        + "\n".join(
+            f"  renamed, drop from PREDATING_NON_VERBS: {v}"
+            for v in sorted(PREDATING_NON_VERBS - violations)
+        )
+    )
