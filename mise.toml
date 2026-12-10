@@ -48,6 +48,12 @@ sources = ["docs/**/*.md", "schemas/doc-frontmatter.cue", "py/tau/**/*.py"]
 outputs = ["docs/INDEX.md"]
 run = "uv --directory py run tau docs index render"
 
+[tasks."bootstrap:render"]
+description = "Render py/tau/bootstrap/actions.py: every action, bound to bootstrap's providers"
+sources = ["py/tau/app/**/*.py", "py/tau/bootstrap/__init__.py", "py/tau_lint/bound.py", "schemas/generated/architecture.json"]
+outputs = ["py/tau/bootstrap/actions.py"]
+run = "uv --directory py run python -m tau_lint.bound tau"
+
 [tasks."docs:glossary"]
 description = "Render GLOSSARY.md from the vocabulary registry"
 sources = ["schemas/vocabulary.cue", "py/tau/**/*.py"]

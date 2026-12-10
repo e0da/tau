@@ -7,11 +7,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from tau.app import bus, ci, docs, mail, pr, release, repo
-from tau.app.docs import index as docs_index
-from tau.app.mail import hook as mail_hook
-from tau.app.release import formula as release_formula
-from tau.app.repo import git_hook
+from tau.app.mail import CODECS
+from tau.bootstrap import actions
 from tau.contracts.bus import BusError, Envelope
 from tau.domain.ci_stats import render_summary_table
 
@@ -139,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
         .add_parser("run", help="Answer a harness hook (stdin JSON to stdout JSON)")
     )
     hook_run.add_argument("--agent", required=True)
-    hook_run.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
+    hook_run.add_argument("--harness", required=True, choices=sorted(CODECS))
     _add_bus_parser(
         sub.add_parser("bus", help="Publish, subscribe and track state across machines")
     )
@@ -170,9 +167,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _cmd_docs(action: str, root: Path) -> int:
     if action == "glossary":
-        print(f"wrote {docs.glossary.render(root).relative_to(root)}")
+        print(f"wrote {actions.docs_glossary_render(root).relative_to(root)}")
         return 0
-    result = docs_index.render(root) if action == "index" else docs.check(root)
+    result = actions.docs_index_render(root) if action == "index" else actions.docs_check(root)
     problems = list(result.errors)
     if result.stale:
         problems.append("docs/INDEX.md is missing or stale. Run `mise run docs:index`.")
@@ -190,11 +187,13 @@ def _cmd_docs(action: str, root: Path) -> int:
 
 def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     if args.rel_action == "plan":
-        notes = release.plan(root, str(args.package), path=str(args.path), for_tag=args.for_tag)
+        notes = actions.release_plan(
+            root, str(args.package), path=str(args.path), for_tag=args.for_tag
+        )
         print(notes, end="")
         return 0
     if args.rel_action == "formula":
-        rendered = release_formula.render(
+        rendered = actions.release_formula_render(
             root,
             str(args.package),
             tag=str(args.tag),
@@ -203,7 +202,7 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
         )
         print(rendered, end="")
         return 0
-    formula_path, notes_path = release.build(
+    formula_path, notes_path = actions.release_build(
         root,
         tag=str(args.tag),
         out_dir=Path(str(args.out_dir)),
@@ -217,16 +216,18 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
 def _cmd_mail(args: argparse.Namespace) -> int:
     root: Path | None = args.root
     if args.mail_action == "send":
-        print(mail.send(str(args.sender), str(args.recipient), sys.stdin.read(), root=root))
+        print(actions.mail_send(str(args.sender), str(args.recipient), sys.stdin.read(), root=root))
         return 0
     if args.mail_action == "drain":
-        for message in mail.drain(str(args.agent), root=root):
+        for message in actions.mail_drain(str(args.agent), root=root):
             print(f"=== {message.name} from {message.sender}\n{message.body}")
         return 0
     if args.mail_action == "hook":
-        print(mail_hook.run(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
+        print(
+            actions.mail_hook_run(str(args.agent), str(args.harness), sys.stdin.read(), root=root)
+        )
         return 0
-    result = mail.watch(str(args.agent), timeout_s=float(args.timeout), root=root)
+    result = actions.mail_watch(str(args.agent), timeout_s=float(args.timeout), root=root)
     for peer in result.silent_peers:
         print(f"ALARM {peer} is silent with unread mail")
     return 0 if result.mail_waiting else 3
@@ -246,26 +247,34 @@ def _bus_drain(me: str) -> int:
             )
         )
 
-    bus.inbox.drain(me, on_messages=_emit)
+    actions.bus_inbox_drain(me, on_messages=_emit)
     return 0
 
 
 _BUS_COMMANDS: dict[tuple[str, str], Callable[[str, argparse.Namespace], int]] = {
     ("member", "get"): lambda me, _a: _bus_print(me),
-    ("member", "join"): lambda me, a: bus.member.join(me, a.label) or 0,
-    ("member", "leave"): lambda me, _a: bus.member.leave(me) or 0,
-    ("subscription", "create"): lambda me, a: bus.subscription.create(me, str(a.topic)) or 0,
-    ("subscription", "delete"): lambda me, a: bus.subscription.delete(me, str(a.topic)) or 0,
-    ("subscription", "list"): lambda me, _a: _bus_print("\n".join(bus.subscription.list(me))),
+    ("member", "join"): lambda me, a: actions.bus_member_join(me, a.label) or 0,
+    ("member", "leave"): lambda me, _a: actions.bus_member_leave(me) or 0,
+    ("subscription", "create"): lambda me, a: (
+        actions.bus_subscription_create(me, str(a.topic)) or 0
+    ),
+    ("subscription", "delete"): lambda me, a: (
+        actions.bus_subscription_delete(me, str(a.topic)) or 0
+    ),
+    ("subscription", "list"): lambda me, _a: _bus_print(
+        "\n".join(actions.bus_subscription_list(me))
+    ),
     ("message", "publish"): lambda me, a: _bus_print(
-        bus.message.publish(me, str(a.topic), sys.stdin.read()).id
+        actions.bus_message_publish(me, str(a.topic), sys.stdin.read()).id
     ),
     ("message", "send"): lambda me, a: _bus_print(
-        bus.message.send(me, str(a.target), sys.stdin.read()).id
+        actions.bus_message_send(me, str(a.target), sys.stdin.read()).id
     ),
     ("inbox", "drain"): lambda me, _a: _bus_drain(me),
-    ("inbox", "watch"): lambda me, a: 0 if bus.inbox.watch(me, timeout_s=float(a.timeout)) else 3,
-    ("state", "update"): lambda me, a: bus.state.update(me, str(a.key), str(a.patch)) and 0,
+    ("inbox", "watch"): lambda me, a: (
+        0 if actions.bus_inbox_watch(me, timeout_s=float(a.timeout)) else 3
+    ),
+    ("state", "update"): lambda me, a: actions.bus_state_update(me, str(a.key), str(a.patch)) and 0,
 }
 
 
@@ -274,9 +283,9 @@ def _cmd_bus(args: argparse.Namespace) -> int:
     command = (str(args.bus_resource), str(args.bus_action))
     try:
         if command == ("state", "get"):
-            value = bus.state.get(str(args.key))
+            value = actions.bus_state_get(str(args.key))
             return 1 if value is None else _bus_print(value)
-        return _BUS_COMMANDS[command](bus.member.get(), args)
+        return _BUS_COMMANDS[command](actions.bus_member_get(), args)
     except BusError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
@@ -284,7 +293,7 @@ def _cmd_bus(args: argparse.Namespace) -> int:
 
 def _cmd_git_hook_run(args: argparse.Namespace) -> int:
     name = str(args.name)
-    result = git_hook.run(name, list(args.argv))
+    result = actions.repo_git_hook_run(name, list(args.argv))
     if result.kept is not None:
         print(
             f"git-hook: {name} failed (exit {result.status}); output kept in {result.kept}",
@@ -296,28 +305,30 @@ def _cmd_git_hook_run(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
-        raise SystemExit(_cmd_docs(str(args.action), repo.get()))
+        raise SystemExit(_cmd_docs(str(args.action), actions.repo_get()))
     if args.command == "ci" and args.ci_action == "list":
         print(
             render_summary_table(
-                list(ci.telemetry.list(repo=str(args.repo), limit=int(args.limit)))
+                list(actions.ci_telemetry_list(repo=str(args.repo), limit=int(args.limit)))
             )
         )
         raise SystemExit(0)
     if args.command == "ci" and args.ci_action == "create":
-        root = repo.get()
-        out = ci.telemetry.create(root, start_ms=int(args.start_ms), output=str(args.output))
+        root = actions.repo_get()
+        out = actions.ci_telemetry_create(
+            root, start_ms=int(args.start_ms), output=str(args.output)
+        )
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
-        raise SystemExit(pr.merge(int(args.pr_number)))
+        raise SystemExit(actions.pr_merge(int(args.pr_number)))
     if args.command == "pr" and args.pr_action == "ready":
-        raise SystemExit(pr.ready(int(args.pr_number)))
+        raise SystemExit(actions.pr_ready(int(args.pr_number)))
     if args.command in ("mail", "bus", "repo"):
         handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
-        raise SystemExit(_cmd_release(repo.get(), args))
+        raise SystemExit(_cmd_release(actions.repo_get(), args))
 
 
 if __name__ == "__main__":

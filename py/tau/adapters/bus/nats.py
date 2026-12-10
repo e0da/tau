@@ -17,7 +17,7 @@ import hashlib
 import json
 import secrets
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import cast
@@ -52,7 +52,6 @@ from nats.js.errors import (
 from nats.js.kv import KeyValue
 
 from tau.contracts.bus import BusError, Envelope, Subscription
-from tau.domain.bus import validate_retention
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
@@ -94,9 +93,6 @@ class BusSettings:
     hub_timeout: float = 5.0
     max_bytes: int = DEFAULT_MAX_BYTES
     max_msgs: int = DEFAULT_MAX_MSGS
-
-    def __post_init__(self) -> None:
-        validate_retention(max_bytes=self.max_bytes, max_msgs=self.max_msgs)
 
 
 class NatsBus:
@@ -755,13 +751,3 @@ async def connect(settings: BusSettings) -> AsyncGenerator[NatsBus]:
         yield bus
     finally:
         await nc.close()
-
-
-def run_with[T](settings: BusSettings, action: Callable[[NatsBus], Awaitable[T]]) -> T:
-    """Connect, run one action against the bus, and close."""
-
-    async def go() -> T:
-        async with connect(settings) as bus:
-            return await action(bus)
-
-    return asyncio.run(go())

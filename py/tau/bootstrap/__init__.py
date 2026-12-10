@@ -1,0 +1,42 @@
+"""The composition root (TEP-0004): one provider per port, named for it, with its default driver.
+
+`actions.py` is generated from `app/`: each action, bound to these providers. A provider that
+returns an async context manager is entered with `async with` around the action.
+"""
+
+from __future__ import annotations
+
+from contextlib import AbstractAsyncContextManager
+
+from tau.adapters.bus.nats import BusSettings, connect
+from tau.adapters.config import config
+from tau.adapters.terminal_rex import RexTerminal
+from tau.contracts.bus import Bus, BusError
+from tau.contracts.terminal import Terminal
+from tau.domain.bus import validate_retention
+
+
+def bus_settings() -> BusSettings:
+    """This machine's way onto the bus (URL, user, leaf domain), from config."""
+    domain = config.get("bus.domain")
+    if not domain:
+        raise BusError("bus.domain is not set (TAU_BUS_DOMAIN): this machine's NATS leaf domain")
+    max_bytes, max_msgs = int(config.get("bus.max_bytes")), int(config.get("bus.max_msgs"))
+    validate_retention(max_bytes=max_bytes, max_msgs=max_msgs)
+    return BusSettings(
+        url=config.get("bus.url"),
+        user=config.get("bus.user"),
+        password=config.get("bus.password"),
+        domain=domain,
+        hub_domain=config.get("bus.hub_domain"),
+        max_bytes=max_bytes,
+        max_msgs=max_msgs,
+    )
+
+
+def bus() -> AbstractAsyncContextManager[Bus]:
+    return connect(bus_settings())
+
+
+def terminal() -> Terminal:
+    return RexTerminal()
