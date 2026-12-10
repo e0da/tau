@@ -17,20 +17,6 @@ def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
 
 
-def count_unresolved_threads(fetch_page: Callable[[str | None], dict[str, object]]) -> int:
-    """Page through GraphQL reviewThreads with cursor until hasNextPage is False."""
-    total = 0
-    cursor: str | None = None
-    while True:
-        rt = fetch_page(cursor)
-        nodes = cast(list[dict[str, object]], rt["nodes"])
-        total += sum(1 for n in nodes if not n.get("isResolved"))
-        page_info = cast(dict[str, object], rt["pageInfo"])
-        if not page_info.get("hasNextPage"):
-            return total
-        cursor = str(page_info["endCursor"])
-
-
 def _extract_stack_pr_numbers(data: object) -> list[int]:
     if not isinstance(data, dict):
         return []
@@ -57,10 +43,7 @@ class SubprocessGh:
         self._run = run
 
     def view_pr(self, pr_number: int) -> PRPayload:
-        fields = (
-            "title,body,headRefOid,baseRefOid,mergeable,isDraft,author,"
-            "comments,reviews,statusCheckRollup"
-        )
+        fields = "headRefOid,isDraft,reviewDecision,statusCheckRollup"
         result = self._run(
             ["gh", "pr", "view", str(pr_number), "--json", fields],
             text=True,
@@ -69,73 +52,6 @@ class SubprocessGh:
             check=True,
         )
         return cast(PRPayload, json.loads(result.stdout))
-
-    def checks_green(self, pr_number: int) -> bool:
-        checks = self._run(
-            ["gh", "pr", "checks", str(pr_number)],
-            text=True,
-            capture_output=True,
-            env=_gh_env(),
-            check=False,
-        )
-        return checks.returncode == 0
-
-    def unresolved_threads(self, pr_number: int) -> int:
-        query = (
-            "query($owner:String!,$repo:String!,$n:Int!,$cursor:String){"
-            "repository(owner:$owner,name:$repo){pullRequest(number:$n){"
-            "reviewThreads(first:100,after:$cursor){"
-            "pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
-        )
-
-        def fetch_page(cursor: str | None) -> dict[str, object]:
-            cmd = [
-                "gh",
-                "api",
-                "graphql",
-                "-f",
-                f"query={query}",
-                "-F",
-                "owner={owner}",
-                "-F",
-                "repo={repo}",
-                "-F",
-                f"n={pr_number}",
-            ]
-            if cursor is not None:
-                cmd.extend(["-f", f"cursor={cursor}"])
-            res = self._run(cmd, text=True, capture_output=True, env=_gh_env(), check=False)
-            if res.returncode != 0:
-                raise RuntimeError(f"reviewThreads lookup failed (exit {res.returncode})")
-            return cast(
-                dict[str, object],
-                json.loads(res.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"],
-            )
-
-        return count_unresolved_threads(fetch_page)
-
-    def open_code_scanning_alerts(self, pr_number: int) -> int:
-        res = self._run(
-            [
-                "gh",
-                "api",
-                f"repos/{{owner}}/{{repo}}/code-scanning/alerts?ref=refs/pull/{pr_number}/merge&state=open",
-                "--jq",
-                "length",
-            ],
-            text=True,
-            capture_output=True,
-            env=_gh_env(),
-            check=False,
-        )
-        if res.returncode != 0:
-            reason = (
-                "no analysis yet or code scanning off (404)"
-                if "404" in res.stderr
-                else res.stderr.strip()
-            )
-            raise RuntimeError(f"code-scanning alerts lookup failed: {reason}")
-        return int(res.stdout.strip())
 
     def stack_prs(self, pr_number: int) -> list[int]:
         res = subprocess.run(
@@ -157,12 +73,6 @@ class SubprocessGh:
 
     def mark_ready(self, pr_number: int) -> int:
         res = subprocess.run(["gh", "pr", "ready", str(pr_number)], env=_gh_env(), check=False)
-        return res.returncode
-
-    def mark_draft(self, pr_number: int) -> int:
-        res = subprocess.run(
-            ["gh", "pr", "ready", "--undo", str(pr_number)], env=_gh_env(), check=False
-        )
         return res.returncode
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:

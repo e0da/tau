@@ -13,7 +13,7 @@ depends_on:
 ## Causal Testing, BDD & Seam Selection
 
 - **Model-first & Executable BDD:** Every `kind: model` doc in `docs/models/` must declare an executable `test_*_model.py` proof in `evidence` (verified by `mise run model:check`). Every Z3 model test must pair its `UNSAT` invariant proof with a seeded-bug `SAT` counterexample so proofs cannot degrade into vacuous `P ∧ ¬P` tautologies. Every `kind: spec` doc in `docs/specs/` must link to a `model-*` doc in `depends_on` and declare an executable `.feature` Gherkin file in `evidence` executed by `pytest-bdd` in `mise run test` (prose-only BDD is forbidden).
-- **Red → Green** is mandatory for new behavior and bug fixes (observe failure first, record in PR receipt).
+- **Red → Green** is mandatory for new behavior and bug fixes (observe failure first, record it in the PR's Verification section).
 - **Green → Red → Green** is mandatory when pinning legacy/untested code.
 - **Test at deep module seams:**
   - `domain/`: behavioral, property-based (`hypothesis`/`proptest`/`stream_data`), and differential tests (fast/GPU impl vs. pure reference oracle). No internal mocking.
@@ -36,7 +36,7 @@ Enforce a rule statically **only** when all four hold:
 3. **Real cost on violation** (boundary break, bug class, secret leak, or recurring AI failure).
 4. **Fast enough** for its CI tier.
 
-Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) belong in specs, PR receipts, and two-axis review.
+Judgment calls (*"is this module deep enough?"*, *"is this optional earned?"*) belong in specs, PR descriptions, and two-axis review.
 
 ## Cross-Runtime Parity Loop
 

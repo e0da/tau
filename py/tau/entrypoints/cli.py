@@ -51,12 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
     pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
     merge_parser = pr_sub.add_parser(
         "merge",
-        help="Verify a PASS receipt (independence enforced by signed receipts, PR 91), then merge",
+        help="Merge a stack whose every layer is approved, green and ready",
     )
     merge_parser.add_argument("pr_number", type=int)
-    ready_parser = pr_sub.add_parser(
-        "ready", help="Verify PR body, fresh PASS Review Receipt, and green CI, then mark Ready"
-    )
+    ready_parser = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
     ready_parser.add_argument("pr_number", type=int)
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")

@@ -12,15 +12,6 @@ _CC_RE = re.compile(
 )
 
 
-MAX_SUMMARY = 72
-
-
-def is_conventional_title(title: str) -> bool:
-    """A commit or squash-merge title in Conventional Commits form, summary at most 72 chars."""
-    match = _CC_RE.match(title)
-    return match is not None and len(match.group("summary")) <= MAX_SUMMARY
-
-
 @dataclass(frozen=True, order=True)
 class SemVer:
     major: int

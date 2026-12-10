@@ -1,0 +1,246 @@
+"""The PR gate reads GitHub's own verdicts: review decision, checks at head, and draft state."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import pytest
+from hypothesis import settings
+from hypothesis import strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
+
+from tau.app.pr import merge_stack_guarded, ready_pr_guarded
+from tau.domain.pr_gate import evaluate_pr
+
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+def run(name: str, conclusion: str, started: str = "2026-12-10T01:00:00Z") -> dict[str, object]:
+    return {
+        "__typename": "CheckRun",
+        "name": name,
+        "workflowName": "CI",
+        "status": "COMPLETED",
+        "conclusion": conclusion,
+        "startedAt": started,
+    }
+
+
+GREEN = [run("Repo Checks", "SUCCESS")]
+
+
+def payload(
+    *,
+    decision: str = "APPROVED",
+    draft: bool = False,
+    checks: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    return {
+        "headRefOid": SHA_A,
+        "isDraft": draft,
+        "reviewDecision": decision,
+        "statusCheckRollup": GREEN if checks is None else checks,
+    }
+
+
+def test_an_approved_green_ready_pr_passes() -> None:
+    assert evaluate_pr(payload(), allow_draft=False) == []
+
+
+@pytest.mark.parametrize("decision", ["REVIEW_REQUIRED", "CHANGES_REQUESTED", "", None])
+def test_anything_but_a_current_approval_is_refused(decision: str | None) -> None:
+    errors = evaluate_pr({**payload(), "reviewDecision": decision}, allow_draft=False)
+    assert any("review" in e.lower() for e in errors)
+
+
+def test_a_draft_is_refused_for_merge_but_allowed_for_ready() -> None:
+    assert any("draft" in e for e in evaluate_pr(payload(draft=True), allow_draft=False))
+    assert evaluate_pr(payload(draft=True), allow_draft=True) == []
+
+
+def test_a_superseded_cancelled_run_does_not_block_its_successful_rerun() -> None:
+    checks = [
+        run("Repo Checks", "CANCELLED", "2026-12-10T01:00:00Z"),
+        run("Repo Checks", "SUCCESS", "2026-12-10T01:05:00Z"),
+    ]
+    assert evaluate_pr(payload(checks=checks), allow_draft=False) == []
+
+
+def test_the_latest_run_of_a_check_decides_even_when_it_fails() -> None:
+    checks = [
+        run("Repo Checks", "SUCCESS", "2026-12-10T01:00:00Z"),
+        run("Repo Checks", "FAILURE", "2026-12-10T01:05:00Z"),
+    ]
+    assert any("Repo Checks" in e for e in evaluate_pr(payload(checks=checks), allow_draft=False))
+
+
+@pytest.mark.parametrize(
+    ("checks", "needle"),
+    [
+        ([], "no CI checks"),
+        (["bogus", 123], "no CI checks"),
+        ([run("Lint", "FAILURE")], "Lint"),
+        ([run("Lint", "CANCELLED")], "Lint"),
+        ([run("Lint", "TIMED_OUT")], "Lint"),
+        ([{**run("Build", ""), "status": "IN_PROGRESS"}], "Build"),
+        ([run("A", "SKIPPED"), run("B", "SKIPPED")], "SKIPPED"),
+        ([{"context": "ci/ext", "state": "PENDING"}], "ci/ext"),
+        ([{"context": "ci/ext", "state": "ERROR"}], "ci/ext"),
+    ],
+)
+def test_checks_that_are_not_green_are_refused(checks: list[object], needle: str) -> None:
+    errors = evaluate_pr({**payload(), "statusCheckRollup": checks}, allow_draft=False)
+    assert any(needle in e for e in errors)
+
+
+def test_skipped_and_neutral_checks_pass_beside_a_success() -> None:
+    checks = [run("Repo Checks", "SUCCESS"), run("Optional", "SKIPPED"), run("N", "NEUTRAL")]
+    assert evaluate_pr(payload(checks=checks), allow_draft=False) == []
+    status: list[dict[str, object]] = [{"context": "ci/ext", "state": "SUCCESS"}]
+    assert evaluate_pr(payload(checks=status), allow_draft=False) == []
+
+
+@dataclass
+class FakePR:
+    number: int
+    head_sha: str = SHA_A
+    is_draft: bool = True
+    decision: str = "REVIEW_REQUIRED"
+    green: bool = True
+    merged_sha: str | None = None
+
+
+@dataclass
+class FakeGh:
+    """In-memory GitHub: a push dismisses the approval, as the ruleset does."""
+
+    prs: dict[int, FakePR]
+    stack: list[int] = field(default_factory=list)
+    fail_stack_lookup: bool = False
+    on_before_merge: Callable[[int], None] | None = None
+    on_after_merge: Callable[[int], None] | None = None
+
+    def view_pr(self, pr_number: int) -> dict[str, object]:
+        pr = self.prs[pr_number]
+        return {
+            "headRefOid": pr.head_sha,
+            "isDraft": pr.is_draft,
+            "reviewDecision": pr.decision,
+            "statusCheckRollup": [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")],
+        }
+
+    def stack_prs(self, pr_number: int) -> list[int]:
+        if self.fail_stack_lookup:
+            raise RuntimeError("gh stack view failed")
+        return list(self.stack) if pr_number in self.stack else [pr_number]
+
+    def mark_ready(self, pr_number: int) -> int:
+        self.prs[pr_number].is_draft = False
+        return 0
+
+    def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+        if self.on_before_merge is not None:
+            self.on_before_merge(pr_number)
+        pr = self.prs[pr_number]
+        if pr.head_sha != head_sha or pr.decision != "APPROVED":
+            return 1
+        pr.merged_sha = head_sha
+        if self.on_after_merge is not None:
+            self.on_after_merge(pr_number)
+        return 0
+
+
+def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one() -> None:
+    approved = FakePR(1, decision="APPROVED")
+    unapproved = FakePR(2)
+    gh = FakeGh({1: approved, 2: unapproved})
+    assert ready_pr_guarded(1, gh=gh) == 0 and not approved.is_draft
+    assert ready_pr_guarded(2, gh=gh) == 1 and unapproved.is_draft
+
+
+def test_merge_pins_each_head_and_reports_a_half_merged_stack(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    raced = FakePR(20, is_draft=False, decision="APPROVED")
+
+    def push(_num: int) -> None:
+        raced.head_sha = SHA_B
+
+    assert merge_stack_guarded(20, gh=FakeGh({20: raced}, on_before_merge=push)) == 1
+    assert raced.merged_sha is None
+
+    lower = FakePR(21, is_draft=False, decision="APPROVED")
+    upper = FakePR(22, is_draft=False, decision="APPROVED")
+
+    def dismiss_upper(num: int) -> None:
+        if num == 21:
+            upper.decision = "REVIEW_REQUIRED"
+
+    gh = FakeGh({21: lower, 22: upper}, stack=[21, 22], on_after_merge=dismiss_upper)
+    assert merge_stack_guarded(22, gh=gh) == 1
+    assert lower.merged_sha == SHA_A and upper.merged_sha is None
+    err = capsys.readouterr().err
+    assert "Merged: [21]" in err and "remaining: [22]" in err
+
+
+def test_merge_fails_closed_on_stack_lookup_draft_and_red_layer() -> None:
+    pr = FakePR(1, is_draft=False, decision="APPROVED")
+    assert merge_stack_guarded(1, gh=FakeGh({1: pr}, fail_stack_lookup=True)) == 1
+    draft = FakePR(2, decision="APPROVED")
+    assert merge_stack_guarded(2, gh=FakeGh({2: draft})) == 1
+    red = FakePR(3, is_draft=False, decision="APPROVED", green=False)
+    assert merge_stack_guarded(3, gh=FakeGh({3: red})) == 1
+    assert pr.merged_sha is None and draft.merged_sha is None and red.merged_sha is None
+
+
+class PRGateMachine(RuleBasedStateMachine):
+    """A two-PR stack under pushes, reviews and CI: nothing merges unless every layer is valid."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.prs = {1: FakePR(1, green=False), 2: FakePR(2, green=False)}
+        self.gh = FakeGh(self.prs, stack=[1, 2])
+        self.invalid = False
+
+    @rule(num=st.sampled_from([1, 2]), sha=st.sampled_from([SHA_A, SHA_B]))
+    def push(self, num: int, sha: str) -> None:
+        pr = self.prs[num]
+        if pr.merged_sha is None and pr.head_sha != sha:
+            pr.head_sha, pr.green, pr.decision = sha, False, "REVIEW_REQUIRED"
+
+    @rule(
+        num=st.sampled_from([1, 2]),
+        decision=st.sampled_from(["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"]),
+    )
+    def review(self, num: int, decision: str) -> None:
+        self.prs[num].decision = decision
+
+    @rule(num=st.sampled_from([1, 2]), green=st.booleans())
+    def ci(self, num: int, green: bool) -> None:
+        self.prs[num].green = green
+
+    @rule(num=st.sampled_from([1, 2]))
+    def ready(self, num: int) -> None:
+        pr = self.prs[num]
+        if pr.merged_sha is None and ready_pr_guarded(num, gh=self.gh) == 0:
+            self.invalid |= pr.decision != "APPROVED" or not pr.green
+
+    @rule()
+    def merge(self) -> None:
+        if any(p.merged_sha for p in self.prs.values()):
+            return
+        before = {n: (p.decision, p.green, p.is_draft) for n, p in self.prs.items()}
+        if merge_stack_guarded(2, gh=self.gh) == 0:
+            self.invalid |= any(d != "APPROVED" or not g or dr for d, g, dr in before.values())
+
+    @invariant()
+    def never_invalid(self) -> None:
+        assert not self.invalid
+
+
+PRGateMachine.TestCase.settings = settings(
+    max_examples=100, stateful_step_count=20, derandomize=True, deadline=None
+)
+TestPRGateMachine = PRGateMachine.TestCase

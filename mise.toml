@@ -53,11 +53,11 @@ description = "Lint GitHub Actions workflows with actionlint"
 run = "actionlint"
 
 [tasks."pr:merge"]
-description = "Verify PR body and fresh PASS Review Receipt, then squash-merge PR stack"
+description = "Squash-merge a PR stack whose every layer is approved, green and ready"
 run = "uv --directory py run tau pr merge"
 
 [tasks."pr:ready"]
-description = "Verify PR body, fresh PASS Review Receipt, and green CI, then mark PR Ready for Review"
+description = "Mark a PR ready for review once it is approved and green"
 run = "uv --directory py run tau pr ready"
 
 [tasks."release:plan"]
