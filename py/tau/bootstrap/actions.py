@@ -211,11 +211,11 @@ def pr_ready(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | N
 
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:
-    return release.build(root, tag=tag, out_dir=out_dir, notes_out=notes_out, repo=repo)
+    return release.build(root, tag=tag, out_dir=out_dir, notes_out=notes_out, repo=repo, git=bootstrap.git())
 
 
-def release_plan(root: Path, package: str, *, path: str = '.', for_tag: str | None = None) -> str:
-    return release.plan(root, package, path=path, for_tag=for_tag)
+def release_plan(package: str, *, path: str = '.', for_tag: str | None = None) -> str:
+    return release.plan(package, path=path, for_tag=for_tag, git=bootstrap.git())
 
 
 def release_formula_render(root: Path, package: str, *, tag: str, sdist: str, repo: str = 'e0da/tau') -> str:

@@ -8,10 +8,9 @@ import tomllib
 from pathlib import Path
 from typing import cast
 
-from tau.adapters.git_release import commits_since, latest_package_tag
 from tau.adapters.templates import load_template
 from tau.domain.homebrew import FormulaSpec, collect_lock_resources, render_python_formula
-from tau.domain.release import compute_next_version, parse_release_tag, render_release_notes
+from tau.domain.release import parse_release_tag
 
 
 def load_pyproject_scripts(root: Path) -> tuple[str, dict[str, str]]:
@@ -33,10 +32,11 @@ def build_python_release(
     tag: str,
     out_dir: Path,
     notes_out: Path,
+    notes: str,
     repo: str = "e0da/tau",
 ) -> tuple[Path, Path]:
     """Build wheel/sdist, render Homebrew formula, and write release notes for a CLI tag."""
-    cli_name, target_ver = parse_release_tag(tag)
+    cli_name, _ = parse_release_tag(tag)
     description, scripts = load_pyproject_scripts(root)
     if cli_name not in scripts:
         available = ", ".join(sorted(scripts))
@@ -77,12 +77,7 @@ def build_python_release(
     formula_path = resolved_out / f"{cli_name}.rb"
     formula_path.write_text(rendered_formula, encoding="utf-8")
 
-    latest = latest_package_tag(root, cli_name, exclude_tag=tag)
-    since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
-    commits = commits_since(root, since_tag, "py/tau")
-    _, bump = compute_next_version(current_ver, commits)
-    rendered_notes = render_release_notes(cli_name, target_ver, bump, commits)
     resolved_notes = notes_out if notes_out.is_absolute() else root / notes_out
     resolved_notes.parent.mkdir(parents=True, exist_ok=True)
-    resolved_notes.write_text(rendered_notes, encoding="utf-8")
+    resolved_notes.write_text(notes, encoding="utf-8")
     return formula_path, resolved_notes
