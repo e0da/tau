@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import secrets
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
@@ -41,6 +42,7 @@ from nats.js.api import (
 from nats.js.client import JetStreamContext
 from nats.js.errors import (
     APIError,
+    BadRequestError,
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
@@ -64,6 +66,8 @@ _FETCH_BATCH = 256
 _SEEN_ACKED = b"acked"
 DEFAULT_MAX_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_MSGS = 100_000
+_MAX_ENSURE_RETRIES = 32
+_HUB_LOCK_TTL_S = 5.0
 _HUB_UNREACHABLE = (ServiceUnavailableError, NoRespondersError, TimeoutError)
 
 
@@ -129,33 +133,167 @@ class NatsBus:
         cfg.discard = DiscardPolicy.NEW
         return changed
 
+    async def _raw_bucket(
+        self, name: str, *, history: int = 1, ttl: float | None = None
+    ) -> KeyValue:
+        try:
+            return await self._hub.key_value(name)
+        except BucketNotFoundError:
+            return await self._hub.create_key_value(
+                KeyValueConfig(bucket=name, history=history, ttl=ttl, storage=StorageType.FILE)
+            )
+
+    async def _register_source_cas(
+        self, domain: str, *, max_retries: int = _MAX_ENSURE_RETRIES
+    ) -> list[str]:
+        """Record `domain` in `bus_sources` KV under CAS with jittered backoff."""
+        kv = await self._raw_bucket("bus_sources")
+        for attempt in range(max_retries):
+            try:
+                entry = await kv.get("domains")
+                domains = list(json.loads((entry.value or b"[]").decode()))
+                rev = entry.revision or 0
+            except KeyNotFoundError:
+                domains, rev = [], 0
+            if domain in domains:
+                return domains
+            updated = sorted({*domains, domain})
+            payload = json.dumps(updated).encode()
+            try:
+                if rev == 0:
+                    await kv.create("domains", payload)
+                else:
+                    await kv.update("domains", payload, last=rev)
+                return updated
+            except KeyWrongLastSequenceError:
+                jitter = 0.5 + (secrets.randbelow(1000) / 1000.0)
+                await asyncio.sleep(min(0.01 * (1.5**attempt), 0.25) * jitter)
+        raise BusError(f"failed to register leaf source {domain!r} after {max_retries} CAS retries")
+
+    @asynccontextmanager
+    async def _hub_sources_lock(
+        self, *, max_retries: int = _MAX_ENSURE_RETRIES, ttl: float = _HUB_LOCK_TTL_S
+    ) -> AsyncGenerator[Callable[[], None]]:
+        """Serialize HUB_STREAM config writes across leaves via a renewable TTL KV lease."""
+        lock_kv = await self._raw_bucket("bus_sources_lock", ttl=ttl)
+        owner = f"{self._s.domain}:{secrets.token_hex(6)}".encode()
+        rev_box = [0]
+        lost = [False]
+        deadline = [0.0]
+        margin = ttl * 0.15
+        for attempt in range(max_retries):
+            try:
+                rev_box[0] = int(await lock_kv.create("hub-sources-lock", owner))
+                deadline[0] = time.monotonic() + ttl - margin
+                break
+            except KeyWrongLastSequenceError:
+                jitter = 0.5 + (secrets.randbelow(1000) / 1000.0)
+                await asyncio.sleep(min(0.01 * (1.5**attempt), 0.25) * jitter)
+        else:
+            raise BusError("failed to acquire hub-sources-lock after retries")
+
+        async def _renew() -> None:
+            while True:
+                await asyncio.sleep(ttl / 3)
+                try:
+                    rev_box[0] = int(
+                        await lock_kv.update("hub-sources-lock", owner, last=rev_box[0])
+                    )
+                    deadline[0] = time.monotonic() + ttl - margin
+                except (KeyWrongLastSequenceError, KeyNotFoundError, BadRequestError):
+                    lost[0] = True
+                    return
+
+        def check_alive() -> None:
+            if lost[0] or time.monotonic() >= deadline[0]:
+                raise BusError("hub-sources-lock lease lost during HUB_STREAM update")
+
+        renew_task = asyncio.create_task(_renew())
+        try:
+            yield check_alive
+        finally:
+            renew_task.cancel()
+            with suppress(Exception, asyncio.CancelledError):
+                await renew_task
+            with suppress(KeyNotFoundError, KeyWrongLastSequenceError, BadRequestError):
+                await lock_kv.delete("hub-sources-lock", last=rev_box[0])
+
+    async def _reconcile_hub_sources(
+        self,
+        kv: KeyValue,
+        *,
+        remove: str | None = None,
+        max_retries: int = _MAX_ENSURE_RETRIES,
+    ) -> None:
+        """Under renewable KV lease, union `bus_sources` KV into HUB_STREAM (or remove on leave)."""
+        async with self._hub_sources_lock(max_retries=max_retries) as check_alive:
+            try:
+                entry = await kv.get("domains")
+                domains = list(json.loads((entry.value or b"[]").decode()))
+            except KeyNotFoundError:
+                domains = []
+            sources = [
+                StreamSource(name=f"{HUB_STREAM}_{d}", external=ExternalStream(api=f"$JS.{d}.API"))
+                for d in domains
+            ]
+            try:
+                info = await self._hub.stream_info(HUB_STREAM)
+            except NotFoundError:
+                check_alive()
+                await self._hub.add_stream(
+                    StreamConfig(
+                        name=HUB_STREAM,
+                        sources=sources,
+                        retention=RetentionPolicy.INTEREST,
+                        max_age=0.0,
+                        max_bytes=self._s.max_bytes,
+                        max_msgs=self._s.max_msgs,
+                        discard=DiscardPolicy.NEW,
+                    )
+                )
+                return
+            hub = info.config
+            merged = {s.name: s for s in hub.sources or []}
+            before = set(merged)
+            for src in sources:
+                merged.setdefault(src.name, src)
+            if remove is not None:
+                merged.pop(f"{HUB_STREAM}_{remove}", None)
+            retention_changed = self._apply_retention(hub)
+            if set(merged) != before or retention_changed:
+                hub.sources = list(merged.values())
+                check_alive()
+                await self._hub.update_stream(hub)
+
+    async def leave_domain(self, domain: str) -> None:
+        """Explicitly remove `domain` from `bus_sources` KV under CAS and from HUB_STREAM."""
+        kv = await self._raw_bucket("bus_sources")
+        for attempt in range(_MAX_ENSURE_RETRIES):
+            try:
+                entry = await kv.get("domains")
+                domains = list(json.loads((entry.value or b"[]").decode()))
+                rev = entry.revision or 0
+            except KeyNotFoundError:
+                break
+            if domain not in domains:
+                break
+            updated = [d for d in domains if d != domain]
+            try:
+                await kv.update("domains", json.dumps(updated).encode(), last=rev)
+                break
+            except KeyWrongLastSequenceError:
+                jitter = 0.5 + (secrets.randbelow(1000) / 1000.0)
+                await asyncio.sleep(min(0.01 * (1.5**attempt), 0.25) * jitter)
+        else:
+            raise BusError(f"failed to unregister leaf source {domain!r} after CAS retries")
+        await self._reconcile_hub_sources(kv, remove=domain)
+
     async def _ensure_hub(self) -> None:
         if self._hub_ensured:
             return
-        local = f"{HUB_STREAM}_{self._s.domain}"
-        source = StreamSource(name=local, external=ExternalStream(api=f"$JS.{self._s.domain}.API"))
-        try:
-            info = await self._hub.stream_info(HUB_STREAM)
-        except NotFoundError:
-            await self._hub.add_stream(
-                StreamConfig(
-                    name=HUB_STREAM,
-                    sources=[source],
-                    retention=RetentionPolicy.INTEREST,
-                    max_age=0.0,
-                    max_bytes=self._s.max_bytes,
-                    max_msgs=self._s.max_msgs,
-                    discard=DiscardPolicy.NEW,
-                )
-            )
-            self._hub_ensured = True
-            return
-        hub = info.config
-        needs_source = all(s.name != local for s in hub.sources or [])
-        if needs_source:
-            hub.sources = [*(hub.sources or []), source]
-        if self._apply_retention(hub) or needs_source:
-            await self._hub.update_stream(hub)
+        await self._register_source_cas(self._s.domain)
+        kv = await self._raw_bucket("bus_sources")
+        await self._reconcile_hub_sources(kv)
         self._hub_ensured = True
 
     async def ensure(self) -> None:
