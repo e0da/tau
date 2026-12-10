@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.git.cli import CliGit
-from tau.adapters.process.subprocess import SubprocessProcess
 from tau.contracts.git import Commit, Git, GitError
+from tau.driven.git.cli import CliGit
+from tau.driven.process.subprocess import SubprocessProcess
 from tau.testing.contracts.git import GitContract
 from tau.testing.fakes.git import Committed, FakeGit
 

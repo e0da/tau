@@ -9,16 +9,16 @@ from __future__ import annotations
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
-from tau.adapters.bus.nats import BusSettings, connect
-from tau.adapters.config import config, subprocess_env
-from tau.adapters.git.cli import CliGit
-from tau.adapters.process.subprocess import SubprocessProcess
-from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.process import Process
 from tau.contracts.terminal import Terminal
 from tau.domain.bus import validate_retention
+from tau.driven.bus.nats import BusSettings, connect
+from tau.driven.config import config, subprocess_env
+from tau.driven.git.cli import CliGit
+from tau.driven.process.subprocess import SubprocessProcess
+from tau.driven.terminal.rex import RexTerminal
 
 
 def bus_settings() -> BusSettings:

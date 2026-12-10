@@ -33,19 +33,19 @@ Canonical vocabulary for tau and its overlays. Use one exact term per concept ac
 
 ## Architecture (hexagonal)
 
-Create only the layer directories a package actually uses (a pure library omits `entrypoints/`; a `script` uses no layer directories).
+Create only the layer directories a package actually uses (a pure library omits `driving/`; a `script` uses no layer directories).
 
 | Term | Meaning |
 | :--- | :--- |
-| **Layer** | One of the hexagonal code layers. Never a pull request (see Stacked PR), a repo or a config level. |
-| **`domain/`** | Pure, data-forward business logic with zero framework or raw IO imports and no exception swallowing. |
-| **`contracts/`** | Versioned schemas, public types, ports, error types, and protocol definitions. |
-| **`adapters/`** | Outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers) isolated behind import-fencing rules. |
-| **`app/`** | Transport-agnostic, library-first action layer composing `adapters/` and `domain/` into `[<namespace>.]<resource>.<verb>` actions. Zero CLI/HTTP/UI formatting or `input()`/`print()`. |
-| **`entrypoints/`** | Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to `app/` actions, render output, and translate `contracts/` errors to exit codes or statuses. Forbidden from importing `adapters/`. |
-| **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
+| **Layer** | One of TEP-0004's six code layers: `contracts`, `domain`, `app`, `driven`, `composition` and `driving`. Never a pull request (see Stacked PR), a repo or a config level. |
+| **`contracts/`** | The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau. |
+| **`domain/`** | The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`. |
+| **`app/`** | The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`. |
+| **`driven/`** | The `driven` layer, Cockburn's driven side (also called secondary): the drivers through which tau drives the outside world, at `driven/<port>/<driver>.py`. A driver imports `contracts` and the libraries it owns. |
+| **`driving/`** | The `driving` layer, Cockburn's driving side (also called primary): the interfaces that drive tau, at `driving/<interface>.py` (CLI, harness hooks, git hooks, control socket, HTTP, MCP). Each parses input, calls the composition root's bound actions, renders output and maps errors to exit codes. It imports `composition` and `contracts`. |
+| **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `driven/`. |
 | **Port** | A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema. |
-| **Driver** | One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |
+| **Driver** | One implementation of one port, at `driven/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |
 | **Architecture registry** | `schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it. |
 | **Owned library** | A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import. |
 | **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
@@ -62,7 +62,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Trace** | W3C Trace Context (`traceparent`), carried by every message as the CloudEvents distributed-tracing extension and read and written only through OpenTelemetry's propagator. Every reply and trigger run continues its cause's trace. |
 | **JSONL** | JSON Lines: one JSON object per line, UTF-8, newline-terminated. The one format for streams and exported logs; each line carries a schema version (`v`). |
 | **Error kind** | One of the `contracts/` error bases in the exit-code table of [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes). Every raised error belongs to exactly one. |
-| **Exit code** | The process status an entrypoint returns for an error kind. One table for all of tau, in [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes). |
+| **Exit code** | The process status a driving interface returns for an error kind. One table for all of tau, in [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes). |
 
 ## Vocabulary
 
@@ -78,22 +78,22 @@ Create only the layer directories a package actually uses (a pure library omits 
 | Term | Meaning |
 | :--- | :--- |
 | **Package kind** | A package's shape: `script` (flat POSIX or single file), `tool` (library and CLI) or `service` (long-running app with control plane, telemetry and channels). |
-| **Env** | Sole import-fenced adapter allowed to read raw process environment variables. |
+| **Env** | Sole import-fenced driver allowed to read raw process environment variables. |
 | **Config** | Synchronous, typed, hierarchical configuration queried by path with explicit precedence across config levels. |
 | **Config level** | One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Context`). |
 | **Feature flag** | Strictly boolean hierarchical toggle controlling flat `if/else` routing, optimized for deletion. |
 | **Channel** | Named, cascading inheritable map of feature flags (`stable` total base → `beta` → `alpha` → dev/test overrides), supporting live switching. Never a messaging term. |
 | **Observer** | An in-process callback registered with `observe(...)` on config or a channel, called when its value changes. Never a bus subscription. |
-| **Identity** | Who an action acts as. Resolved once by the entrypoint's `app/` call and passed explicitly; never read ambiently deep in `app/`. |
+| **Identity** | Who an action acts as. Resolved once by the driving interface's `app/` call and passed explicitly; never read ambiently deep in `app/`. |
 | **Control surface** | Any explicit interface through which a human or agent invokes or observes a capability (CLI, harness hook, TUI, GUI, HTTP/WebSocket, MCP, Unix socket, `mise` task, or library import). |
 | **Control plane** | The composed set of control surfaces (plus live full-duplex introspection on `service` apps) that lets humans and agents operate, debug, test, and evolve a system. |
-| **Control socket** | Default local Unix-domain-socket adapter implementing a `service` control plane, exposing the same action names as the CLI. |
-| **Backing service** | External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`. |
+| **Control socket** | Default local Unix-domain-socket driving interface for a `service` control plane, exposing the same action names as the CLI. |
+| **Backing service** | External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed driver in `driven/`. |
 | **Telemetry** | Structured operational and CI signals: OpenTelemetry (OTel) traces/metrics and JSONL event logs. |
 
 ## Bus participants
 
-The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus.nats`.
+The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.driven.bus.nats`.
 
 | Term | Meaning |
 | :--- | :--- |
@@ -143,14 +143,14 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Harness hook** | A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. An entrypoint, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down. |
+| **Harness hook** | A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. A driving interface, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down. |
 | **Hook decision** | One harness hook's outcome (`inject`, `block` or `allow`), identified by a `hook_decision` TypeID. |
 | **Wake** | A hint that an inbox may have changed. May be lost; correctness never depends on it. |
 | **Steering** | Delivering messages into a running turn (between tool calls) rather than queuing them for the next one. |
 | **Idle gate** | A harness hook that blocks an agent going idle while its inbox has messages. |
 | **Lost wakeup** | Every agent idle while messages wait. The bus must make it unreachable (model-0006). |
 
-## Bus transport (NATS, adapter-only)
+## Bus transport (NATS, driver-only)
 
 | Term | Meaning |
 | :--- | :--- |
@@ -175,7 +175,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | :--- | :--- |
 | **Runtime** | A language and its toolchain, one workspace each (`py/`, `rs/`, `ex/`, `js/`). |
 | **Workspace** | Top-level runtime directory (`py/`, `ex/`, `rs/`, `js/`) owning shared lint, typecheck, and boundary rules. |
-| **Package** | Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `entrypoints/` exposed in `[project.scripts]`; never a loose executable. |
+| **Package** | Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `driving/` exposed in `[project.scripts]`; never a loose executable. |
 | **Module** | Cohesive unit inside a package following the deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Metapackage** | A Homebrew formula that installs a curated set of artifacts for a seat or role. |
@@ -195,7 +195,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Governed doc** | Markdown file under `docs/` with CUE-validated YAML front matter, indexed in `docs/INDEX.md`. |
 | **Git hook** | A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook. |
 | **Review** | A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy. |
-| **Review verdict** | A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9). |
+| **Review verdict** | A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge driver (C9). |
 | **Approval** | A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`. |
 | **Change kind** | Gerrit's classification of how a commit differs from a reviewed one: `NO_CHANGE`, `NO_CODE_CHANGE`, `TRIVIAL_REBASE` or `REWORK`. On a stacked pull request, tau's gate tells `REWORK` from the rest by comparing `git patch-id --verbatim`. |
 | **Nit** | A non-blocking review finding, filed as a `nit` issue. A review ranks each finding Blocker or Nit. |
@@ -302,6 +302,12 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 
 | Word or pattern | Use |
 | :--- | :--- |
+| tau.adapters | driven/ |
+| tau/adapters | driven/ |
+| adapters layer | driven/ |
+| tau.entrypoints | driving/ |
+| tau/entrypoints | driving/ |
+| entrypoints layer | driving/ |
 | tau.bootstrap | Composition root |
 | tau/bootstrap | Composition root |
 | bootstrap layer | Composition root |
@@ -322,7 +328,7 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | capability matrix | Support matrix |
 | computational impedance matching | Risk-proportionate effort |
 | `(?<!trigger )(?<!gate )\brun logs?\b` | trigger run log or gate run log |
-| `\bNATS subjects?\b` | the NATS sense stays inside adapters/bus/nats.py (C9); elsewhere say topic |
+| `\bNATS subjects?\b` | the NATS sense stays inside driven/bus/nats.py (C9); elsewhere say topic |
 | `\b(review )?receipts?\b` | review (GitHub keeps it); a judged result outside a pull request is a verdict record |
 | `\btier run\b` | gate run |
 | `\brun_[0-9a-z]{26}\b` | the trigger_run TypeID prefix |
@@ -331,4 +337,8 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\bhuman owner\b` | maintainer |
 | `\bconfig layers?\b` | config level |
 | `\bmax_layer_lines\b` | max_pr_lines |
+| `\badapters/` | driven/ |
+| ``adapters`` | `driven` |
+| `\bentrypoints/` | driving/ |
+| ``entrypoints`` | `driving` |
 | `\b(bus\|member'?s?) mailbox(es)?\b` | address (a member's reserved topics) |

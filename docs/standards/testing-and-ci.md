@@ -19,8 +19,8 @@ depends_on:
 - **Green → Red → Green** is mandatory when pinning legacy/untested code.
 - **Test at deep module seams:**
   - `domain/`: behavioral, property-based (`hypothesis`/`proptest`/`stream_data`), and differential tests (fast/GPU impl vs. pure reference oracle). No internal mocking.
-  - `adapters/`: shared contract tests run against both real IO and in-memory fakes where practical.
-  - `entrypoints/`: thin end-to-end smoke and snapshot tests.
+  - `driven/`: shared contract tests run against both real IO and in-memory fakes where practical.
+  - `driving/`: thin end-to-end smoke and snapshot tests.
 - **Mutation testing:** Scoped to `domain/` only—diff-scoped on PRs, full sweeps nightly. Target ≥90% `domain/` branch coverage; mark equivalent mutants explicitly rather than chasing dogmatic 100%.
 
 ## Four Verification Tiers

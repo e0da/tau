@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.vocabulary import load_glossary
 from tau.app import docs
 from tau.domain.glossary import Entry, Forbidden, Glossary, Group, forbidden, lint, render_glossary
 from tau.domain.vocabulary import Resource
-from tau.entrypoints.cli import main
+from tau.driven.vocabulary import load_glossary
+from tau.driving.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

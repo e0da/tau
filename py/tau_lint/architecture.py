@@ -43,7 +43,7 @@ class Model:
 
     def port(self, module: str) -> str | None:
         parts = module.split(".")
-        return ".".join(parts[:3]) if self.layer(module) == "adapters" and parts[2:] else None
+        return ".".join(parts[:3]) if self.layer(module) == "driven" and parts[2:] else None
 
     def program(self, module: str) -> str | None:
         return next((name for m, name in self.programs.items() if _within(module, m)), None)
@@ -62,7 +62,7 @@ def load(registry: Mapping[str, Any], root: str) -> Model:
             "testing": frozenset(cast("dict[str, list[str]]", registry["testing"])["may_import"]),
         },
         owners={
-            library: f"{root}.adapters.{port}.{driver}"
+            library: f"{root}.driven.{port}.{driver}"
             for port, entry in ports.items()
             for driver, owned in entry["drivers"].items()
             for library in owned["owns"]
@@ -95,7 +95,7 @@ def _owned(model: Model, importer: str, imported: str) -> str | None:
 
 
 def _ports(model: Model, importer: str, imported: str) -> str | None:
-    if not model.layer(importer) == model.layer(imported) == "adapters":
+    if not model.layer(importer) == model.layer(imported) == "driven":
         return None
     source, target = model.port(importer) or importer, model.port(imported) or imported
     return f"{source} may not import {target}" if source != target else None

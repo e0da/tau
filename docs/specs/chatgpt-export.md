@@ -25,11 +25,11 @@ A standalone, loss-aware ChatGPT conversation exporter in `py/tau/` distributed 
 
 - **Contracts (`py/tau/contracts/chatgpt.py`):** Frozen dataclass models (`ConversationNode`, `Conversation`, `ResourceRef`, `ResourceRecord`, `Manifest`), ports (`PageEvaluator` Protocol), and errors (`AuthRequiredError`, `CdpError`).
 - **Domain (`py/tau/domain/chatgpt.py`):** One pure deep module for URL/ID parsing (rejecting public `/share/` links), active-branch DAG linearization with cycle & dangling-parent detection, chronological Markdown rendering, immutable bundle naming (`<YYYY-MM-DD>-<slug>-<short-id>`), and manifest assembly. Zero IO, zero raw JSON dict-walking.
-- **Adapters (`py/tau/adapters/`):**
+- **Adapters (`py/tau/driven/`):**
   - Trust-boundary JSON parser (`chatgpt_parse.py`) converting raw `/backend-api/conversation/<id>` payloads into strict `Conversation` domain models once at the edge.
   - System Chrome/Chromium CDP launcher & WebSocket client (`cdp.py`), authenticated session & resource downloader (`chatgpt_cdp.py`), and atomic temp-dir bundler (`chatgpt_bundle.py`).
-  - Uses `tau.adapters.config.config` (`TauConfig`, backed by `ConfigStore`) for `chatgpt.out_dir` and `chatgpt.profile_dir`.
-- **Entrypoint (`py/tau/entrypoints/chatgpt_export.py`):** Thin CLI (`login`, `list`, `export`, `bundle`) with `--json` structured output, library-first API, and distinct exit codes (`0` ok, `1` error, `2` ambiguous selection, `3` auth required).
+  - Uses `tau.driven.config.config` (`TauConfig`, backed by `ConfigStore`) for `chatgpt.out_dir` and `chatgpt.profile_dir`.
+- **Entrypoint (`py/tau/driving/chatgpt_export.py`):** Thin CLI (`login`, `list`, `export`, `bundle`) with `--json` structured output, library-first API, and distinct exit codes (`0` ok, `1` error, `2` ambiguous selection, `3` auth required).
 
 ## Executable BDD Specification
 

@@ -2,9 +2,9 @@
 
 from uuid import UUID
 
-from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.process import Exit
 from tau.contracts.terminal import Terminal
+from tau.driven.terminal.rex import RexTerminal
 from tau.testing.contracts.terminal import TerminalContract
 from tau.testing.fakes.process import FakeProcess
 from tau.testing.fakes.terminal import FakeTerminal

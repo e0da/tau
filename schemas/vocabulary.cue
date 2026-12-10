@@ -88,7 +88,7 @@ vocabulary: #Vocabulary & {
 		subject: {
 			definition: "What a record or verdict is about."
 			source: ["RDF triple subject"]
-			never: [{pattern: "\\bNATS subjects?\\b", use: "the NATS sense stays inside adapters/bus/nats.py (C9); elsewhere say topic"}]
+			never: [{pattern: "\\bNATS subjects?\\b", use: "the NATS sense stays inside driven/bus/nats.py (C9); elsewhere say topic"}]
 		}
 		verdict: {
 			definition: "The outcome of judging a subject: one value from a closed set that belongs to the kind of judging. Always qualified by that kind: review verdict, test verdict, entailment verdict."
@@ -162,60 +162,64 @@ vocabulary: #Vocabulary & {
 		}
 	}
 	groups: {
-		"Architecture (hexagonal)": {intro: "Create only the layer directories a package actually uses (a pure library omits `entrypoints/`; a `script` uses no layer directories)."}
+		"Architecture (hexagonal)": {intro: "Create only the layer directories a package actually uses (a pure library omits `driving/`; a `script` uses no layer directories)."}
 		"API model": {}
 		"Vocabulary": {}
 		"Runtime": {}
-		"Bus participants": {intro: "The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus.nats`."}
+		"Bus participants": {intro: "The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.driven.bus.nats`."}
 		"Bus messages": {}
 		"Bus tracked state": {}
 		"Bus reactions": {}
 		"Agent attention": {}
-		"Bus transport (NATS, adapter-only)": {}
+		"Bus transport (NATS, driver-only)": {}
 		"Agent mail": {}
 		"Repository and delivery": {}
 		"Process, modeling and verification": {}
 	}
 	terms: {
 		"Layer": {
-			definition: "One of the hexagonal code layers. Never a pull request (see Stacked PR), a repo or a config level."
-			source: ["adr-0003", "tep-0004"]
+			definition: "One of TEP-0004's six code layers: `contracts`, `domain`, `app`, `driven`, `composition` and `driving`. Never a pull request (see Stacked PR), a repo or a config level."
+			source: ["tep-0004"]
 			never: [{pattern: "\\bconfig layers?\\b", use: "config level"}, {pattern: "\\bmax_layer_lines\\b", use: "max_pr_lines"}]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
-		"domain/": {
-			definition: "Pure, data-forward business logic with zero framework or raw IO imports and no exception swallowing."
-			source: ["adr-0003"]
-			head:  "domain"
-			group: "Architecture (hexagonal)"
-		}
 		"contracts/": {
-			definition: "Versioned schemas, public types, ports, error types, and protocol definitions."
-			source: ["adr-0003"]
+			definition: "The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
-		"adapters/": {
-			definition: "Outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers) isolated behind import-fencing rules."
-			source: ["adr-0003"]
+		"domain/": {
+			definition: "The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"app/": {
-			definition: "Transport-agnostic, library-first action layer composing `adapters/` and `domain/` into `[<namespace>.]<resource>.<verb>` actions. Zero CLI/HTTP/UI formatting or `input()`/`print()`."
-			source: ["adr-0003"]
+			definition: "The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
-		"entrypoints/": {
-			definition: "Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to `app/` actions, render output, and translate `contracts/` errors to exit codes or statuses. Forbidden from importing `adapters/`."
-			source: ["adr-0003"]
+		"driven/": {
+			definition: "The `driven` layer, Cockburn's driven side (also called secondary): the drivers through which tau drives the outside world, at `driven/<port>/<driver>.py`. A driver imports `contracts` and the libraries it owns."
+			source: ["tep-0004"]
+			replaces: ["tau.adapters", "tau/adapters", "adapters layer"]
+			never: [{pattern: "\\badapters/", use: "driven/"}, {pattern: "`adapters`", use: "`driven`"}]
+			head:  "domain"
+			group: "Architecture (hexagonal)"
+		}
+		"driving/": {
+			definition: "The `driving` layer, Cockburn's driving side (also called primary): the interfaces that drive tau, at `driving/<interface>.py` (CLI, harness hooks, git hooks, control socket, HTTP, MCP). Each parses input, calls the composition root's bound actions, renders output and maps errors to exit codes. It imports `composition` and `contracts`."
+			source: ["tep-0004"]
+			replaces: ["tau.entrypoints", "tau/entrypoints", "entrypoints layer"]
+			never: [{pattern: "\\bentrypoints/", use: "driving/"}, {pattern: "`entrypoints`", use: "`driving`"}]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Composition root": {
-			definition: "`tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`."
+			definition: "`tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `driven/`."
 			source: ["tep-0004"]
 			replaces: ["tau.bootstrap", "tau/bootstrap", "bootstrap layer", "bootstrap:render", "import bootstrap"]
 			head:  "domain"
@@ -228,7 +232,7 @@ vocabulary: #Vocabulary & {
 			group: "Architecture (hexagonal)"
 		}
 		"Driver": {
-			definition: "One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing."
+			definition: "One implementation of one port, at `driven/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing."
 			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
@@ -300,7 +304,7 @@ vocabulary: #Vocabulary & {
 			group: "API model"
 		}
 		"Exit code": {
-			definition: "The process status an entrypoint returns for an error kind. One table for all of tau, in [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes)."
+			definition: "The process status a driving interface returns for an error kind. One table for all of tau, in [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md#error-kinds-and-exit-codes)."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "API model"
@@ -337,7 +341,7 @@ vocabulary: #Vocabulary & {
 			group: "Runtime"
 		}
 		"Env": {
-			definition: "Sole import-fenced adapter allowed to read raw process environment variables."
+			definition: "Sole import-fenced driver allowed to read raw process environment variables."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Runtime"
@@ -374,7 +378,7 @@ vocabulary: #Vocabulary & {
 			group: "Runtime"
 		}
 		"Identity": {
-			definition: "Who an action acts as. Resolved once by the entrypoint's `app/` call and passed explicitly; never read ambiently deep in `app/`."
+			definition: "Who an action acts as. Resolved once by the driving interface's `app/` call and passed explicitly; never read ambiently deep in `app/`."
 			source: ["standard-api-and-entrypoints"]
 			head:  "domain"
 			group: "Runtime"
@@ -392,13 +396,13 @@ vocabulary: #Vocabulary & {
 			group: "Runtime"
 		}
 		"Control socket": {
-			definition: "Default local Unix-domain-socket adapter implementing a `service` control plane, exposing the same action names as the CLI."
+			definition: "Default local Unix-domain-socket driving interface for a `service` control plane, exposing the same action names as the CLI."
 			source: ["adr-0003"]
 			head:  "domain"
 			group: "Runtime"
 		}
 		"Backing service": {
-			definition: "External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`."
+			definition: "External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed driver in `driven/`."
 			source: ["The Twelve-Factor App, IV"]
 			head:  "domain"
 			group: "Runtime"
@@ -567,7 +571,7 @@ vocabulary: #Vocabulary & {
 			group: "Bus reactions"
 		}
 		"Harness hook": {
-			definition: "A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. An entrypoint, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down."
+			definition: "A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. A driving interface, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down."
 			source: ["model-0006-agent-mail"]
 			head:  "domain"
 			group: "Agent attention"
@@ -607,49 +611,49 @@ vocabulary: #Vocabulary & {
 			definition: "The always-on NATS server every leaf links to. Holds the hub stream and the key-value buckets."
 			source: ["NATS leaf nodes", "model-0007-bus"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"Leaf": {
 			definition: "The NATS server on each host. Local clients connect to it. Keeps accepting publishes while the hub is away."
 			source: ["NATS leaf nodes"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"JetStream domain": {
 			definition: "The name that keeps a leaf's streams apart from the hub's (`hub`, or the host name). Unrelated to `domain/`."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"Leaf stream / Hub stream": {
 			definition: "`BUS_<jetstream-domain>` takes this host's publishes; `BUS` on the hub sources every leaf stream into one. The hub stream is the message log."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"Durable consumer": {
 			definition: "NATS's queue for one subscription: named `<member-id>_<pattern-hash>`, filtered to its one topic pattern."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"KV bucket": {
 			definition: "A hub key-value store: `bus_labels` (create claims), `bus_seen` (taken ids, 30-day TTL), `bus_state` (tracked state, history 16)."
 			source: ["NATS JetStream key-value"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"Dedupe window": {
 			definition: "How long NATS drops a repeated `Nats-Msg-Id`. Too short to rely on alone, which is why at-most-once processing keeps its own record."
 			source: ["NATS JetStream"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"nats CLI": {
 			definition: "The tool for anything below tau's vocabulary: streams, consumers, buckets, servers. `tau bus status` shows only members, labels, inboxes, state and triggers, and never rebuilds a NATS admin view."
 			source: ["NATS"]
 			head:  "domain"
-			group: "Bus transport (NATS, adapter-only)"
+			group: "Bus transport (NATS, driver-only)"
 		}
 		"Mailbox": {
 			definition: "Agent mail's store of every agent's inbox."
@@ -672,7 +676,7 @@ vocabulary: #Vocabulary & {
 			group: "Repository and delivery"
 		}
 		"Package": {
-			definition: "Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `entrypoints/` exposed in `[project.scripts]`; never a loose executable."
+			definition: "Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `driving/` exposed in `[project.scripts]`; never a loose executable."
 			source: ["adr-0001"]
 			head:  "domain"
 			group: "Repository and delivery"
@@ -766,7 +770,7 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Review verdict": {
-			definition: "A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9)."
+			definition: "A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge driver (C9)."
 			source: ["tep-0003", "GitHub review states"]
 			head:  "verdict"
 			group: "Process, modeling and verification"

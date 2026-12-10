@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from tau.adapters.cdp import BrowserSession, CdpClient, resolve_page_ws_url
-from tau.adapters.chatgpt_cdp import ensure_authenticated
 from tau.contracts.chatgpt import SessionConfig
+from tau.driven.cdp import BrowserSession, CdpClient, resolve_page_ws_url
+from tau.driven.chatgpt_cdp import ensure_authenticated
 
 
 def login(session: SessionConfig | None = None) -> bool:

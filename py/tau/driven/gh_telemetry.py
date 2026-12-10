@@ -10,8 +10,8 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-from tau.adapters.config import config, subprocess_env
 from tau.domain.ci_stats import CITelemetryEvent
+from tau.driven.config import config, subprocess_env
 
 
 def emit_telemetry_event(root: Path, start_ms: int, output_path: Path) -> Path:

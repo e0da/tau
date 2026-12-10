@@ -6,13 +6,13 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from tau.adapters.config import config
-from tau.adapters.mail_antigravity import AntigravityCodec
-from tau.adapters.mail_claude import ClaudeCodec
-from tau.adapters.mail_fs import FsMailbox
 from tau.contracts.mail import HookCodec, Mailbox, Message, WatchResult
 from tau.domain.mail import hook_decision as hook_decision
 from tau.domain.mail import message_name, sender_of, silent_peers
+from tau.driven.config import config
+from tau.driven.mail_antigravity import AntigravityCodec
+from tau.driven.mail_claude import ClaudeCodec
+from tau.driven.mail_fs import FsMailbox
 
 # A running watch beats every poll; a beat older than this means no listener is armed.
 LISTENER_FRESH = timedelta(seconds=10)

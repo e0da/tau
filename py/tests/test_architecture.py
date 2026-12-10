@@ -14,9 +14,9 @@ from pathlib import Path
 
 import tau
 import tau.app
-from tau.adapters.vocabulary import load_vocabulary
 from tau.domain.vocabulary import derive, parse_cli, parse_event_type, parse_module
-from tau.entrypoints.cli import build_parser
+from tau.driven.vocabulary import load_vocabulary
+from tau.driving.cli import build_parser
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REGISTRY = REPO_ROOT / "schemas" / "vocabulary.cue"
@@ -104,7 +104,7 @@ def _workspaces() -> frozenset[str]:
 
 
 def test_no_tracked_file_is_executable() -> None:
-    """Programs are entrypoints in [project.scripts], never loose executables."""
+    """Programs are entry points in [project.scripts], never loose executables."""
     executables = [
         line.split("\t", 1)[1] for line in _tracked("ls-files", "-s") if line.startswith("100755")
     ]

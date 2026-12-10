@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tau.adapters.git_hook import GitSite, SubprocessCommand
 from tau.contracts.git_hook import CommandPort, GitHookRun, SitePort
 from tau.domain.git_hook import log_name, trailer
+from tau.driven.git_hook import GitSite, SubprocessCommand
 
 
 def run(

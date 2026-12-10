@@ -1,4 +1,4 @@
-"""Outbound IO adapters for CUE validation and filesystem doc loading."""
+"""Outbound IO drivers for CUE validation and filesystem doc loading."""
 
 from __future__ import annotations
 

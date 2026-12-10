@@ -14,17 +14,19 @@ depends_on:
 
 > Terms updated by TEP-0003 (#209): hill-climb → corrective action.
 
+> Terms updated by TEP-0004: `entrypoints/` → `driving/`, `adapters/` → `driven/`.
+
 ## What Worked
 
-- Attacking the premise with external evidence (`py/pyproject.toml` + `tau.entrypoints.cli`) immediately exposed the structural root cause: the 4-layer `import-linter` config left `entrypoints/` as the only layer above `adapters/`, forcing orchestration into CLIs.
-- Landed a 3-layer stack (#56, #57, #58 via Stack #59) closing #55: added `docs/standards/api-and-entrypoints.md`, the Standard API Verb Vocabulary in `GLOSSARY.md`, `tau.app.chatgpt.{auth,conversation}`, `tau.app.{repo,docs,ci,pr,release}`, and the `import-linter` gate forbidding `tau.entrypoints -> tau.adapters`.
+- Attacking the premise with external evidence (`py/pyproject.toml` + `tau.driving.cli`) immediately exposed the structural root cause: the 4-layer `import-linter` config left `driving/` as the only layer above `driven/`, forcing orchestration into CLIs.
+- Landed a 3-layer stack (#56, #57, #58 via Stack #59) closing #55: added `docs/standards/api-and-entrypoints.md`, the Standard API Verb Vocabulary in `GLOSSARY.md`, `tau.app.chatgpt.{auth,conversation}`, `tau.app.{repo,docs,ci,pr,release}`, and the `import-linter` gate forbidding `tau.driving -> tau.driven`.
 - Independent cold Two-Axis Reviews verified all three layers (including delta re-reviews after namespace nesting and comment cleanup) with zero blockers.
 
 ## Misses Converted into Durable Gates (Corrective Actions)
 
 | Miss | Scope | Durable Gate / Follow-Up |
 | :--- | :--- | :--- |
-| Entrypoints (`chatgpt_export.py`, `cli.py`) absorbed multi-adapter orchestration and I/O | `cross-runtime` | Added `app/` layer + `docs/standards/api-and-entrypoints.md` + `import-linter` contract forbidding direct `tau.entrypoints -> tau.adapters` (#56–#58) |
+| Entrypoints (`chatgpt_export.py`, `cli.py`) absorbed multi-adapter orchestration and I/O | `cross-runtime` | Added `app/` layer + `docs/standards/api-and-entrypoints.md` + `import-linter` contract forbidding direct `tau.driving -> tau.driven` (#56–#58) |
 | Initial `api-and-entrypoints.md` omitted flat vs. nested namespace rules | `repo` | Added explicit 2-level max namespace grouping & nesting rules to `docs/standards/api-and-entrypoints.md` and nested `tau.app.chatgpt.*` (#56–#57) |
 | Added a non-load-bearing inline comment in `test_chatgpt_adapters_cli.py` | `repo` | Removed comment (#57) and added **Load-bearing comments only** Hard Guardrail to `AGENTS.md` (#56) |
 | Used raw `git checkout -b` + `gh pr create` instead of `gh stack init` / `gh stack submit` initially | `repo` | Adopted and linked via `gh stack init` + `gh stack link` (Stack #59); used `gh stack` for all subsequent rebases/pushes |

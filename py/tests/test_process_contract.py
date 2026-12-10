@@ -6,10 +6,10 @@ import sys
 import pytest
 
 from tau import composition
-from tau.adapters import env
-from tau.adapters.config import subprocess_env
-from tau.adapters.process.subprocess import SubprocessProcess
 from tau.contracts.process import Exit, Process, ProcessError
+from tau.driven import env
+from tau.driven.config import subprocess_env
+from tau.driven.process.subprocess import SubprocessProcess
 from tau.testing.contracts.process import ProcessContract
 from tau.testing.fakes.process import Call, FakeProcess, Program
 

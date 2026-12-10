@@ -11,8 +11,8 @@ dependencies = [
 ]
 
 [project.scripts]
-tau = "tau.entrypoints.cli:main"
-chatgpt-export = "tau.entrypoints.chatgpt_export:main"
+tau = "tau.driving.cli:main"
+chatgpt-export = "tau.driving.chatgpt_export:main"
 
 [project.optional-dependencies]
 lint = [
@@ -78,18 +78,18 @@ include_external_packages = true
 name = "tau hexagonal layers"
 type = "layers"
 layers = [
-    "tau.entrypoints",
+    "tau.driving",
     "tau.app",
-    "tau.adapters",
+    "tau.driven",
     "tau.domain",
     "tau.contracts",
 ]
 
 [[tool.importlinter.contracts]]
-name = "tau entrypoints forbid direct adapter imports"
+name = "tau driving forbids direct driven imports"
 type = "forbidden"
-source_modules = ["tau.entrypoints"]
-forbidden_modules = ["tau.adapters"]
+source_modules = ["tau.driving"]
+forbidden_modules = ["tau.driven"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -99,54 +99,54 @@ source_modules = ["tau.domain"]
 forbidden_modules = ["os", "subprocess", "urllib", "http", "socket", "httpx", "websockets"]
 
 [[tool.importlinter.contracts]]
-name = "tau forbids raw os outside tau.adapters.env"
+name = "tau forbids raw os outside tau.driven.env"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["os"]
-ignore_imports = ["tau.adapters.env -> os"]
+ignore_imports = ["tau.driven.env -> os"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau forbids importing tau.adapters.env outside tau.adapters.config"
+name = "tau forbids importing tau.driven.env outside tau.driven.config"
 type = "forbidden"
 source_modules = ["tau"]
-forbidden_modules = ["tau.adapters.env"]
-ignore_imports = ["tau.adapters.config -> tau.adapters.env"]
+forbidden_modules = ["tau.driven.env"]
+ignore_imports = ["tau.driven.config -> tau.driven.env"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau forbids nats outside tau.adapters.bus.nats"
+name = "tau forbids nats outside tau.driven.bus.nats"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["nats"]
-ignore_imports = ["tau.adapters.bus.nats -> nats"]
+ignore_imports = ["tau.driven.bus.nats -> nats"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
 name = "tau reaches the Rex terminal driver only from the composition root"
 type = "forbidden"
 source_modules = ["tau"]
-forbidden_modules = ["tau.adapters.terminal.rex"]
-ignore_imports = ["tau.composition -> tau.adapters.terminal.rex"]
+forbidden_modules = ["tau.driven.terminal.rex"]
+ignore_imports = ["tau.composition -> tau.driven.terminal.rex"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau forbids third-party network libs outside tau.adapters.cdp"
+name = "tau forbids third-party network libs outside tau.driven.cdp"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["httpx", "websockets"]
 ignore_imports = [
-    "tau.adapters.cdp -> httpx",
-    "tau.adapters.cdp -> websockets",
+    "tau.driven.cdp -> httpx",
+    "tau.driven.cdp -> websockets",
 ]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau entrypoints stay independent"
+name = "tau driving interfaces stay independent"
 type = "independence"
 modules = [
-    "tau.entrypoints.cli",
-    "tau.entrypoints.chatgpt_export",
+    "tau.driving.cli",
+    "tau.driving.chatgpt_export",
 ]
 
 [tool.pytest.ini_options]

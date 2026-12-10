@@ -10,7 +10,7 @@ from tau_lint.layout import problems
 REGISTRY: dict[str, Any] = {
     "layers": {
         layer: {"rank": 0, "may_import": []}
-        for layer in ("contracts", "domain", "app", "adapters", "composition", "entrypoints")
+        for layer in ("contracts", "domain", "app", "driven", "composition", "driving")
     },
     "testing": {"may_import": ["contracts"]},
     "ports": {
@@ -29,11 +29,11 @@ TREE = {
     "app/bus/message.py": (
         "from x.contracts.bus import Bus\ndef publish(subject: str, *, bus: Bus) -> None: ...\n"
     ),
-    "adapters/__init__.py": "",
-    "adapters/bus/__init__.py": "",
-    "adapters/bus/nats.py": "class NatsBus: ...\n",
-    "adapters/mail_store/fs.py": "class FsMailStore: ...\n",
-    "entrypoints/cli.py": "",
+    "driven/__init__.py": "",
+    "driven/bus/__init__.py": "",
+    "driven/bus/nats.py": "class NatsBus: ...\n",
+    "driven/mail_store/fs.py": "class FsMailStore: ...\n",
+    "driving/cli.py": "",
     "testing/fakes/bus.py": "class FakeBus: ...\n",
     "testing/fakes/mail_store.py": "class FakeMailStore: ...\n",
     "testing/contracts/bus.py": "",
@@ -69,8 +69,8 @@ def test_a_package_at_its_derived_paths_has_no_problems(tmp_path: Path) -> None:
             "testing/contracts/bus.py: port bus has no contract suite",
         ),
         (
-            {"adapters/bus/nats.py": "class Nats: ...\n"},
-            "adapters/bus/nats.py: driver bus/nats has no NatsBus",
+            {"driven/bus/nats.py": "class Nats: ...\n"},
+            "driven/bus/nats.py: driver bus/nats has no NatsBus",
         ),
     ],
 )
@@ -81,7 +81,7 @@ def test_every_port_has_its_protocol_fake_suite_and_drivers(
 
 
 @pytest.mark.parametrize(
-    "name", ["adapters/bus_nats.py", "adapters/bus/grpc.py", "adapters/calendar/__init__.py"]
+    "name", ["driven/bus_nats.py", "driven/bus/grpc.py", "driven/calendar/__init__.py"]
 )
 def test_every_adapter_module_is_a_registered_driver(tmp_path: Path, name: str) -> None:
     assert problems(REGISTRY, _package(tmp_path, {name: ""})) == [

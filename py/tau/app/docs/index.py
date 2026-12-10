@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tau.adapters.docs_fs import load_governed_docs
 from tau.app.docs import DocsResult
 from tau.domain.docs import render_index, validate_graph
+from tau.driven.docs_fs import load_governed_docs
 
 
 def render(root: Path) -> DocsResult:

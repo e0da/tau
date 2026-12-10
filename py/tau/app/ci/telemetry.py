@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tau.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau.domain.ci_stats import JobSummary, summarize_events
+from tau.driven.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 
 
 def list(*, repo: str = "e0da/tau", limit: int = 30) -> tuple[JobSummary, ...]:

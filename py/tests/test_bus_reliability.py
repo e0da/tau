@@ -16,11 +16,11 @@ import pytest
 from typeid import TypeID
 
 from tau import composition
-from tau.adapters import env
-from tau.adapters.bus.nats import HUB_STREAM, PREFIX, connect
 from tau.composition import actions
 from tau.contracts.bus import Envelope
 from tau.domain.bus import new_message_id
+from tau.driven import env
+from tau.driven.bus.nats import HUB_STREAM, PREFIX, connect
 
 
 def _port() -> int:
@@ -148,7 +148,7 @@ def test_b1_crash_after_claim_os_exit_recovers_message(leaf: str) -> None:
     asyncio.run(setup())
     child_code = (
         "import os\n"
-        "from tau.adapters import env\n"
+        "from tau.driven import env\n"
         "from tau.composition import actions\n"
         f"with env.scope({{'TAU_BUS_URL': {leaf!r}, 'TAU_BUS_DOMAIN': 't1'}}):\n"
         f"    actions.bus_inbox_drain({member!r}, wait_s=0.3, on_messages=lambda _m: os._exit(9))\n"
@@ -256,7 +256,7 @@ def test_b1_slow_handler_outlasting_ack_wait_delivers_once(leaf: str) -> None:
 
 def test_b1_repeated_crash_deadletters_after_cap(leaf: str) -> None:
     """PR 86 round 3: after MAX_CRASH_DELIVERIES crashes, message is dead-lettered and termed."""
-    from tau.adapters.bus.nats import MAX_CRASH_DELIVERIES
+    from tau.driven.bus.nats import MAX_CRASH_DELIVERIES
 
     del leaf
     member = str(TypeID("member"))

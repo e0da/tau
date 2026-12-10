@@ -3,7 +3,7 @@ package schemas
 // The architecture registry (TEP-0004). `layers` is a TEP-0002 constraint: no
 // overlay changes it. `ports` and `programs` are registries: an overlay adds
 // entries, and replaces a port's default driver by registering its own.
-#Layer: "contracts" | "domain" | "app" | "adapters" | "composition" | "entrypoints"
+#Layer: "contracts" | "domain" | "app" | "driven" | "composition" | "driving"
 
 #Architecture: {
 	layers: close({[#Layer]: {
@@ -37,7 +37,7 @@ package schemas
 	_single: {for lib, owners in _owners {(lib): len(owners) & 1}}
 
 	programs: [#Identifier]: {
-		entrypoint: =~"^[a-z_][a-z0-9_]*\\.entrypoints\\.[a-z_]+:[a-z_]+$"
+		entrypoint: =~"^[a-z_][a-z0-9_]*\\.driving\\.[a-z_]+:[a-z_]+$"
 		kind:       "script" | "tool" | "service"
 	}
 }
@@ -47,9 +47,9 @@ architecture: #Architecture & {
 		contracts: {rank: 0, may_import: []}
 		domain: {rank: 1, may_import: ["contracts"]}
 		app: {rank: 2, may_import: ["domain", "contracts"]}
-		adapters: {rank: 2, may_import: ["contracts"]}
-		composition: {rank: 3, may_import: ["app", "adapters", "domain", "contracts"]}
-		entrypoints: {rank: 4, may_import: ["composition", "contracts"]}
+		driven: {rank: 2, may_import: ["contracts"]}
+		composition: {rank: 3, may_import: ["app", "driven", "domain", "contracts"]}
+		driving: {rank: 4, may_import: ["composition", "contracts"]}
 	}
 
 	ports: {
@@ -76,7 +76,7 @@ architecture: #Architecture & {
 	}
 
 	programs: {
-		tau: {entrypoint: "tau.entrypoints.cli:main", kind: "tool"}
-		chatgpt_export: {entrypoint: "tau.entrypoints.chatgpt_export:main", kind: "tool"}
+		tau: {entrypoint: "tau.driving.cli:main", kind: "tool"}
+		chatgpt_export: {entrypoint: "tau.driving.chatgpt_export:main", kind: "tool"}
 	}
 }

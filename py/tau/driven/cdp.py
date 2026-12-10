@@ -16,8 +16,8 @@ import httpx
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import ClientConnection, connect
 
-from tau.adapters.config import config
 from tau.contracts.chatgpt import CdpError
+from tau.driven.config import config
 
 _HTTP_OK = 200
 _MACOS_CHROME_CANDIDATES = (

@@ -11,8 +11,8 @@ from typing import cast
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters import env
-from tau.adapters.config import config, load_config
+from tau.driven import env
+from tau.driven.config import config, load_config
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "config-surface.feature"))

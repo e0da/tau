@@ -7,8 +7,8 @@ import subprocess
 from collections.abc import Callable
 from typing import cast
 
-from tau.adapters.config import subprocess_env
 from tau.contracts.pr import PRPayload
+from tau.driven.config import subprocess_env
 
 NOT_IN_STACK_EXIT = 2
 

@@ -14,6 +14,8 @@ depends_on:
 
 > Terms updated by TEP-0003 (#209): hill-climb → corrective action, review receipt → review, private overlay → overlay, kept private.
 
+> Terms updated by TEP-0004: `entrypoints/` → `driving/`, `adapters/` → `driven/`.
+
 **Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
 
 ## Outcome & Metrics
@@ -32,7 +34,7 @@ depends_on:
 
 1. **Architecture-drift shortcuts under speed pressure (3×):** Started with `scripts/docs_gov.py`, inline bash/Python in `ci.yml`, and prose-only retro remediation before walking the corrective-action ladder top-down.
 2. **Pre-merge momentum skipping checks (3×):** Offered merge before independent review and CodeQL completion on Stack #7; left `README.md` stale on PR #23. *(Mitigated by executable `mise run pr:merge`.)*
-3. **Untested `adapters/` & `entrypoints/` seams (3×):** High coverage on `domain/` (98.76%) while `gh_pr.py`, `git_release.py`, and `cli.py` lacked unit tests.
+3. **Untested `driven/` & `driving/` seams (3×):** High coverage on `domain/` (98.76%) while `gh_pr.py`, `git_release.py`, and `cli.py` lacked unit tests.
 4. **Deferred tooling optimizations (2×):** Diff-scoped `mutmut` on `domain/` and local artifact caching for `mise run ci:stats` (currently ~35s for 26 sequential artifact downloads).
 
 ## Misses Converted into Durable Gates (Corrective Actions)

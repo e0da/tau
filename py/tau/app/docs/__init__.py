@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from tau.adapters.docs_fs import load_governed_docs
 from tau.app.docs import glossary
 from tau.domain.docs import render_index, validate_graph
+from tau.driven.docs_fs import load_governed_docs
 
 
 @dataclass(frozen=True, slots=True)

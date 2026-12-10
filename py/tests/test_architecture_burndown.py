@@ -14,15 +14,15 @@ REGISTRY: dict[str, Any] = {
         "contracts": {"rank": 0, "may_import": []},
         "domain": {"rank": 1, "may_import": ["contracts"]},
         "app": {"rank": 2, "may_import": ["domain", "contracts"]},
-        "adapters": {"rank": 2, "may_import": ["contracts"]},
-        "composition": {"rank": 3, "may_import": ["app", "adapters", "domain", "contracts"]},
-        "entrypoints": {"rank": 4, "may_import": ["composition", "contracts"]},
+        "driven": {"rank": 2, "may_import": ["contracts"]},
+        "composition": {"rank": 3, "may_import": ["app", "driven", "domain", "contracts"]},
+        "driving": {"rank": 4, "may_import": ["composition", "contracts"]},
     },
     "testing": {"may_import": ["contracts"]},
     "ports": {
         "bus": {"default": "nats", "drivers": {"nats": {"owns": ["nats"], "uses": [], "data": []}}}
     },
-    "programs": {"tau": {"entrypoint": "tau.entrypoints.cli:main", "kind": "tool"}},
+    "programs": {"tau": {"entrypoint": "tau.driving.cli:main", "kind": "tool"}},
 }
 
 TREE = {

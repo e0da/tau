@@ -8,18 +8,18 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.cdp import default_output_dir
-from tau.adapters.chatgpt_bundle import write_bundle_atomic
-from tau.adapters.chatgpt_cdp import (
+from tau.app.chatgpt import bundle
+from tau.contracts.chatgpt import AuthRequiredError, ResourceRef
+from tau.driven.cdp import default_output_dir
+from tau.driven.chatgpt_bundle import write_bundle_atomic
+from tau.driven.chatgpt_cdp import (
     download_resources,
     ensure_authenticated,
     fetch_conversation_raw,
     list_conversations,
 )
-from tau.adapters.env import scope as env_scope
-from tau.app.chatgpt import bundle
-from tau.contracts.chatgpt import AuthRequiredError, ResourceRef
-from tau.entrypoints.chatgpt_export import EXIT_OK, main
+from tau.driven.env import scope as env_scope
+from tau.driving.chatgpt_export import EXIT_OK, main
 
 
 class _FakeEvaluator:

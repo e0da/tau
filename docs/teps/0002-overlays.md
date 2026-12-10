@@ -57,6 +57,8 @@ makes_stale:
 
 > Terms updated by TEP-0003 (#209): config layer → config level, `max_layer_lines` → `max_pr_lines`, private overlay → overlay.
 
+> Terms updated by TEP-0004: `entrypoints/` → `driving/`, `adapters/` → `driven/`.
+
 ## Summary
 
 tau is a **base**. An **overlay** is a repo that pins the repo beneath it and contributes to its **extension points**. The base, then each overlay pinning the one beneath it, is an **overlay chain**. tau never names an overlay, and no overlay changes what is beneath it.
@@ -260,8 +262,8 @@ The governed docs this TEP makes stale are listed in `makes_stale`. These other 
 - `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a constraint-or-default marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
 - `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
-- `py/tau/entrypoints/cli.py`: hand-written dispatch, closed to overlays.
-- Docstrings naming `tau-gov`: `py/tau/adapters/templates.py:1`, `py/tau/templates/__init__.py:1`, `py/tests/test_homebrew.py:1`.
+- `py/tau/driving/cli.py`: hand-written dispatch, closed to overlays.
+- Docstrings naming `tau-gov`: `py/tau/driven/templates.py:1`, `py/tau/templates/__init__.py:1`, `py/tests/test_homebrew.py:1`.
 
 What changes in each governed doc:
 

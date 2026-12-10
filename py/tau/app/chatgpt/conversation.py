@@ -6,14 +6,6 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
-from tau.adapters.cdp import BrowserSession, CdpClient, default_output_dir, resolve_page_ws_url
-from tau.adapters.chatgpt_bundle import write_bundle_atomic
-from tau.adapters.chatgpt_cdp import (
-    download_resources,
-    ensure_authenticated,
-    fetch_conversation_raw,
-    list_conversations,
-)
 from tau.contracts.chatgpt import (
     AmbiguousMatchError,
     ConversationSummary,
@@ -25,6 +17,14 @@ from tau.contracts.chatgpt import (
     SessionConfig,
 )
 from tau.domain.chatgpt import parse_conversation_id
+from tau.driven.cdp import BrowserSession, CdpClient, default_output_dir, resolve_page_ws_url
+from tau.driven.chatgpt_bundle import write_bundle_atomic
+from tau.driven.chatgpt_cdp import (
+    download_resources,
+    ensure_authenticated,
+    fetch_conversation_raw,
+    list_conversations,
+)
 
 MatchSelector = Callable[[tuple[ConversationSummary, ...]], Sequence[str]]
 
