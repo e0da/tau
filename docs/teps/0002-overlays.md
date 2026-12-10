@@ -240,6 +240,16 @@ One `gh stack` in tau, on TEP-0000:
 
 Each step is red-green, and the first overlay that adopts each step is its acceptance test.
 
+## Minimalism test
+
+- **Value.** It removes observed failures: a pinned package that can carry only code, so an overlay would copy every rule, schema and config, and the copies would drift (the installed wheel holds only `py/tau/`, Motivation 2); harness files of the same name replacing each other with no report (Motivation 3); and an override that left agents reading two answers to one question, a review Blocker on ADR-0001's own amendment (Motivation 4).
+- **No added steps.** tau's routine work gains none: the export-surface diff runs inside the existing commit check. An overlay's routine work gains none: sync runs in its setup task, `--check` runs inside its gate, and `tau overlay check` runs in the gate and at a pin bump, which is already a deliberate step. Copying tau's files by hand at every bump, and reconciling the copies, goes away.
+- **Removable.** Each check names what to delete if it never catches anything, judged from TEP-0001's run records:
+  - `tau overlay check`: if a year of gate runs and pin bumps across every overlay shows it never refused a contribution that the type checker, `cue vet` or a contract suite didn't also refuse, delete it and keep those.
+  - The export-surface diff: if a year passes in which it never fails a commit and no miss is filed against tau for a break on a bump (TEP-0001 OV5), delete it. Misses filed under OV5 then remain the only signal.
+  - `tau overlay sync --check`: if a year shows no drift, drop it from the gate. Sync itself stays: it is how the exported files reach an overlay.
+  - The deny-list config key: if no overlay sets `leaks.deny` within a year of this TEP's acceptance, delete the key and its read in the leak check.
+
 ## Stale files outside the governed docs
 
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
