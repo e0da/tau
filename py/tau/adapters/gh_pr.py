@@ -114,10 +114,13 @@ class SubprocessGh:
 
     def reviews(self, pr_number: int) -> list[Review]:
         dismissed: dict[int, str] = {}
+        by_push: set[int] = set()
         for event in self._api_lines(f"repos/{{owner}}/{{repo}}/issues/{pr_number}/timeline"):
             if event.get("event") == "review_dismissed":
                 review = cast(dict[str, object], event["dismissed_review"])
                 dismissed[int(cast(int, review["review_id"]))] = str(review["state"])
+                if review.get("dismissal_commit_id"):
+                    by_push.add(int(cast(int, review["review_id"])))
         return [
             Review(
                 id=int(cast(int, r["id"])),
@@ -126,7 +129,7 @@ class SubprocessGh:
                 state=dismissed.get(int(cast(int, r["id"])), str(r.get("state") or "")).upper(),
                 commit=str(r.get("commit_id") or ""),
                 submitted_at=str(r.get("submitted_at") or ""),
-                dismissed=r.get("state") == "DISMISSED",
+                dismissed_by_push=int(cast(int, r["id"])) in by_push,
             )
             for r in self._api_lines(f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews")
         ]
@@ -140,6 +143,9 @@ class SubprocessGh:
         token = self._run(
             shlex.split(command), text=True, capture_output=True, check=True
         ).stdout.strip()
+        if not token:
+            print("ERROR: pr.review_token_command printed no token; refusing to approve.")
+            return 1
         res = self._run(
             [
                 *("gh", "api", "-X", "POST", f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews"),

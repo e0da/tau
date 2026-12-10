@@ -114,27 +114,22 @@ def approved_commits(payload: dict[str, object]) -> list[str]:
 
 
 def carry_candidate(reviews: list[Review], *, author: str, head: str) -> Review | None:
-    """The review App's approval to carry to `head`, if its verdict is the latest that stands.
+    """The review App's approval to carry to `head`, if every reviewer's latest verdict allows it.
 
-    Only an approval by the review App carries, never the author's or a human's. A change
-    request submitted after it, by anyone but the author, blocks the carry even once dismissed.
+    Only an approval by the review App carries, and only one GitHub dismissed for a push: one
+    dismissed by hand stays dismissed. Each reviewer other than the author counts by their
+    latest verdict, dismissed or not, and any that requests changes blocks the carry.
     """
-    verdicts = sorted(
-        (
-            r
-            for r in reviews
-            if r.login not in ("", author) and r.state in ("APPROVED", "CHANGES_REQUESTED")
-        ),
-        key=lambda r: r.submitted_at,
-    )
-    if not verdicts:
+    latest: dict[str, Review] = {}
+    for r in sorted(reviews, key=lambda r: r.submitted_at):
+        if r.login not in ("", author) and r.state in ("APPROVED", "CHANGES_REQUESTED"):
+            latest[r.login] = r
+    if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         return None
-    last = verdicts[-1]
-    if last.state != "APPROVED" or last.login != REVIEW_APP:
+    app = latest.get(REVIEW_APP)
+    if app is None or app.commit == head or not app.dismissed_by_push:
         return None
-    if last.commit == head and not last.dismissed:
-        return None
-    return last
+    return app
 
 
 def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id: str) -> str:
