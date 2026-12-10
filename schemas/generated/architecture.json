@@ -50,7 +50,9 @@
         "driver": "adapters/{port}/{driver}.py",
         "fake": "testing/fakes/{port}.py",
         "suite": "testing/conformance/{port}.py",
-        "actions": "app"
+        "actions": "app",
+        "providers": "composition/__init__.py",
+        "bound": "composition/actions.py"
     },
     "ports": {
         "process": {

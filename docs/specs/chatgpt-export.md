@@ -23,7 +23,7 @@ A standalone, loss-aware ChatGPT conversation exporter in `py/tau/` distributed 
 
 ## Architecture & Boundaries
 
-- **Contracts (`py/tau/contracts/chatgpt.py`):** Frozen dataclass models (`ConversationNode`, `Conversation`, `ResourceRef`, `ResourceRecord`, `Manifest`), ports (`PageEvaluator` Protocol), and errors (`AuthRequiredError`, `CdpError`).
+- **Contracts (`py/tau/contracts/chatgpt.py`):** Frozen dataclass models (`ConversationNode`, `Conversation`, `ResourceRef`, `ResourceRecord`, `Manifest`), ports (`Browser` Protocol), and errors (`AuthRequiredError`, `CdpError`).
 - **Domain (`py/tau/domain/chatgpt.py`):** One pure deep module for URL/ID parsing (rejecting public `/share/` links), active-branch DAG linearization with cycle & dangling-parent detection, chronological Markdown rendering, immutable bundle naming (`<YYYY-MM-DD>-<slug>-<short-id>`), and manifest assembly. Zero IO, zero raw JSON dict-walking.
 - **Adapters (`py/tau/adapters/`):**
   - Trust-boundary JSON parser (`chatgpt_parse.py`) converting raw `/backend-api/conversation/<id>` payloads into strict `Conversation` domain models once at the edge.

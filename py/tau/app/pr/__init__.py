@@ -8,7 +8,7 @@ from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
-from tau.contracts.pr import GhPort, PRPayload
+from tau.contracts.pr import Forge, PRPayload
 from tau.domain.pr_gate import PROTECTED_BASE, approved_commits, evaluate_pr
 
 
@@ -52,7 +52,7 @@ def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
     return evaluate_pr(payload, allow_draft=allow_draft, same_change=_same_change(payload, git))
 
 
-def ready(pr_number: int, *, gh: GhPort | None = None, git: Git) -> int:
+def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     """Mark a PR ready once it has a current approval and green checks at its head."""
     port = gh or SubprocessGh()
     errors = _evaluate(port.view_pr(pr_number), git, allow_draft=True)
@@ -62,7 +62,7 @@ def ready(pr_number: int, *, gh: GhPort | None = None, git: Git) -> int:
     return port.mark_ready(pr_number)
 
 
-def merge(pr_number: int, *, gh: GhPort | None = None, git: Git) -> int:
+def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
     GitHub re-checks the ruleset at each merge, and `--match-head-commit` refuses a moved head.

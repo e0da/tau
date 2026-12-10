@@ -6,6 +6,7 @@ counts reach zero. Until then CI prints the counts on every pull request and war
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -43,6 +44,8 @@ def _measured(root: Path) -> Counts:
 def _tools(root: Path) -> str | None:
     """The checkout's own development package: the one holding its copy of this module."""
     found = sorted(path.parent.name for path in (root / "py").glob(f"*/{Path(__file__).name}"))
+    if len(found) > 1:
+        raise ValueError(f"{root} has more than one development package: {', '.join(found)}")
     return found[0] if found else None
 
 
@@ -53,7 +56,9 @@ def measure(root: Path) -> Counts | None:
     if tools is None or not (root / REGISTRY).is_file():
         return None
     child = [sys.executable, "-m", f"{tools}.burndown", "--measure", str(root.resolve())]
-    done = subprocess.run(child, check=True, stdout=subprocess.PIPE, cwd=root / "py")
+    paths = [str((root / "py").resolve()), os.environ.get("PYTHONPATH", "")]
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, paths))}
+    done = subprocess.run(child, check=True, stdout=subprocess.PIPE, cwd=root / "py", env=env)
     return Counts(**json.loads(done.stdout))
 
 

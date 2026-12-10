@@ -12,6 +12,13 @@ import pytest
 
 from tau_dev.composition import render
 
+PATHS = {
+    "port": "contracts/{port}.py",
+    "actions": "app",
+    "providers": "composition/__init__.py",
+    "bound": "composition/actions.py",
+}
+
 PROVIDERS = """
 from contextlib import AbstractAsyncContextManager
 
@@ -107,7 +114,7 @@ def _package(tmp_path: Path, app: dict[str, str]) -> Path:
 
 
 def test_each_action_is_bound_to_its_ports_providers(tmp_path: Path) -> None:
-    assert render(_package(tmp_path, APP), ports=("bus", "terminal")) == EXPECTED
+    assert render(_package(tmp_path, APP), ports=("bus", "terminal"), paths=PATHS) == EXPECTED
 
 
 def test_a_sync_action_cannot_take_an_async_port(tmp_path: Path) -> None:
@@ -117,7 +124,7 @@ def test_a_sync_action_cannot_take_an_async_port(tmp_path: Path) -> None:
         )
     }
     with pytest.raises(ValueError, match=r"bus\.message\.publish is sync but port bus is async"):
-        render(_package(tmp_path, app), ports=("bus", "terminal"))
+        render(_package(tmp_path, app), ports=("bus", "terminal"), paths=PATHS)
 
 
 def test_two_sources_for_one_type_name_are_refused(tmp_path: Path) -> None:
@@ -126,7 +133,7 @@ def test_two_sources_for_one_type_name_are_refused(tmp_path: Path) -> None:
         "app/b.py": "from x.contracts.b import Result\ndef run() -> Result: ...\n",
     }
     with pytest.raises(ValueError, match="Result is bound to both"):
-        render(_package(tmp_path, app), ports=("bus", "terminal"))
+        render(_package(tmp_path, app), ports=("bus", "terminal"), paths=PATHS)
 
 
 PROBE = {
@@ -175,7 +182,7 @@ def probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 def test_a_bound_action_imports_every_name_its_signature_uses_and_runs(probe: Path) -> None:
     (probe / "composition" / "actions.py").write_text(
-        render(probe, ports=("bus",)), encoding="utf-8"
+        render(probe, ports=("bus",), paths=PATHS), encoding="utf-8"
     )
     actions = importlib.import_module("probe.composition.actions")
     stamp = actions.tools_stamp
@@ -197,7 +204,7 @@ def test_an_action_on_a_port_with_no_provider_is_refused(tmp_path: Path) -> None
     with pytest.raises(
         ValueError, match=r"git\.log takes port git, which the composition root has no provider"
     ):
-        render(_package(tmp_path, app), ports=("bus", "terminal", "git"))
+        render(_package(tmp_path, app), ports=("bus", "terminal", "git"), paths=PATHS)
 
 
 @pytest.mark.parametrize("parameter", ["go", "composition", "asyncio", "bus_message"])
@@ -211,13 +218,13 @@ def test_a_parameter_that_would_shadow_a_name_the_binding_uses_is_refused(
         )
     }
     with pytest.raises(ValueError, match=f"parameter {parameter} would shadow"):
-        render(_package(tmp_path, app), ports=("bus", "terminal"))
+        render(_package(tmp_path, app), ports=("bus", "terminal"), paths=PATHS)
 
 
 def test_a_name_the_module_does_not_bind_is_refused(tmp_path: Path) -> None:
     app = {"app/a.py": "def run() -> Missing: ...\n"}
     with pytest.raises(ValueError, match=r"a\.run refers to Missing"):
-        render(_package(tmp_path, app), ports=("bus", "terminal"))
+        render(_package(tmp_path, app), ports=("bus", "terminal"), paths=PATHS)
 
 
 def test_the_committed_bound_actions_are_current() -> None:
@@ -229,8 +236,9 @@ def test_the_committed_bound_actions_are_current() -> None:
         (package.parents[1] / "schemas" / "generated" / "architecture.json").read_text()
     )
     ports = tuple(registry["ports"])
-    assert (package / "composition" / "actions.py").read_text(encoding="utf-8") == render(
-        package, ports=ports
+    paths = registry["paths"]
+    assert (package / paths["bound"]).read_text(encoding="utf-8") == render(
+        package, ports=ports, paths=paths
     )
 
 
@@ -240,4 +248,28 @@ def test_a_dotted_import_binds_its_first_name(tmp_path: Path) -> None:
         "app/q.py": "from x.contracts.q import os\ndef run(value: os) -> None: ...\n",
     }
     with pytest.raises(ValueError, match="os is bound to both"):
-        render(_package(tmp_path, app), ports=("bus", "terminal"))
+        render(_package(tmp_path, app), ports=("bus", "terminal"), paths=PATHS)
+
+
+def test_the_folders_are_read_from_the_models_paths(tmp_path: Path) -> None:
+    """A rename in the model moves where actions and providers are read, and what is imported."""
+    renamed = {
+        "port": "ports/{port}.py",
+        "actions": "usecases",
+        "providers": "wiring/providers.py",
+        "bound": "wiring/bound.py",
+    }
+    package = tmp_path / "x"
+    files = {"wiring/providers.py": PROVIDERS.replace("x.contracts.", "x.ports.")}
+    files |= {
+        name.replace("app/", "usecases/", 1): text.replace("x.contracts.", "x.ports.")
+        for name, text in APP.items()
+    }
+    for name, text in files.items():
+        (package / name).parent.mkdir(parents=True, exist_ok=True)
+        (package / name).write_text(text, encoding="utf-8")
+    text = render(package, ports=("bus", "terminal"), paths=renamed)
+    assert "from x.wiring import providers as composition" in text
+    assert "composition.terminal()" in text
+    assert "import x.usecases.bus.message as bus_message" in text
+    assert "x.app" not in text
