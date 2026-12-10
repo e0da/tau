@@ -350,7 +350,7 @@ The rename layer updates every governed doc to the current terms, retrospectives
 
 | Id | Invariant | Seeded bug the test must catch |
 | :--- | :--- | :--- |
-| **VI1** | Injective: distinct `(resource, verb)` pairs derive distinct modules, actions and CLI paths; distinct `(resource, event)` pairs derive distinct CloudEvent types; distinct resources derive distinct TypeID prefixes, CUE definitions, topics and collections | Namespace and resource joined with `_`, so `a_b.c` and `a.b_c` collide |
+| **VI1** | Injective: distinct `(resource, verb)` pairs derive distinct actions and CLI paths; distinct `(resource, event)` pairs derive distinct CloudEvent types; distinct resources derive distinct modules, TypeID prefixes, CUE definitions, topics and collections | Namespace and resource joined with `_`, so `a_b.c` and `a.b_c` collide |
 | **VI2** | Total over the registry: every registered resource, verb and event word derives every form | `derive` ignores a registered plural and appends `s` |
 | **VI3** | Reversible: an action parses back to its `(resource, verb)`, and a CloudEvent type to its `(resource, event)` | A two-word resource split at the wrong underscore |
 

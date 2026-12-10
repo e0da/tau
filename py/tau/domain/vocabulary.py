@@ -1,0 +1,127 @@
+"""TEP-0003's derivation (C4): one resource noun derives every name, and every name parses back."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Resource:
+    name: str
+    parent: str | None = None
+    plural: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Vocabulary:
+    resources: Mapping[str, Resource]
+    verbs: frozenset[str]
+    events: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Derived:
+    module: str
+    action: str
+    cli: str
+    type_id_prefix: str
+    cue_definition: str
+    topic: str
+    collection: str
+    not_found: str
+
+
+def _resource(vocabulary: Vocabulary, name: str) -> Resource:
+    if name not in vocabulary.resources:
+        raise ValueError(f"no such resource: {name}")
+    return vocabulary.resources[name]
+
+
+def _path(resource: Resource) -> list[str]:
+    return [resource.parent, resource.name] if resource.parent else [resource.name]
+
+
+def derive(vocabulary: Vocabulary, resource: str, verb: str) -> Derived:
+    """Every name C4 derives for `verb` on `resource`."""
+    entry = _resource(vocabulary, resource)
+    if verb not in vocabulary.verbs:
+        raise ValueError(f"no such verb: {verb}")
+    path = _path(entry)
+    module = f"app/{'/'.join(path)}.py" if entry.parent else f"app/{entry.name}/__init__.py"
+    return Derived(
+        module=module,
+        action=".".join([*path, verb]),
+        cli=" ".join(["tau", *(p.replace("_", "-") for p in path), verb]),
+        type_id_prefix=entry.name,
+        cue_definition="#" + "".join(w.title() for w in entry.name.split("_")),
+        topic=entry.name,
+        collection=entry.plural or f"{entry.name}s",
+        not_found=f"no such {entry.name.replace('_', ' ')}",
+    )
+
+
+def event_type(vocabulary: Vocabulary, resource: str, event: str) -> str:
+    """The CloudEvent type `tau.[<ns>.]<x>.<e>`."""
+    if event not in vocabulary.events:
+        raise ValueError(f"no such event word: {event}")
+    return ".".join(["tau", *_path(_resource(vocabulary, resource)), event])
+
+
+def _parse_path(vocabulary: Vocabulary, path: list[str]) -> str:
+    """The resource whose derived path is exactly `path`, which parses from the right."""
+    if not path:
+        raise ValueError("no such resource: (none)")
+    entry = _resource(vocabulary, path[-1])
+    if _path(entry) != path:
+        raise ValueError(f"no such resource at {'.'.join(path)}")
+    return entry.name
+
+
+def _verb(vocabulary: Vocabulary, verb: str) -> str:
+    if verb not in vocabulary.verbs:
+        raise ValueError(f"no such verb: {verb}")
+    return verb
+
+
+def _split(text: str, sep: str, what: str) -> list[str]:
+    if sep not in text:
+        raise ValueError(f"no such {what}: {text}")
+    return text.split(sep)
+
+
+def parse_action(vocabulary: Vocabulary, action: str) -> tuple[str, str]:
+    *path, verb = _split(action, ".", "action")
+    return _parse_path(vocabulary, path), _verb(vocabulary, verb)
+
+
+def parse_cli(vocabulary: Vocabulary, cli: str) -> tuple[str, str]:
+    program, *path, verb = _split(cli, " ", "command")
+    if program != "tau" or any("_" in p for p in path):
+        raise ValueError(f"no such command: {cli}")
+    return _parse_path(vocabulary, [p.replace("-", "_") for p in path]), _verb(vocabulary, verb)
+
+
+def parse_event_type(vocabulary: Vocabulary, type_: str) -> tuple[str, str]:
+    prefix, *path, event = _split(type_, ".", "event type")
+    if prefix != "tau" or event not in vocabulary.events:
+        raise ValueError(f"no such event type: {type_}")
+    return _parse_path(vocabulary, path), event
+
+
+def parse_type_id(vocabulary: Vocabulary, type_id: str) -> str:
+    """The resource a TypeID names: its prefix is everything before the last `_`."""
+    prefix = type_id.rpartition("_")[0]
+    return _resource(vocabulary, prefix).name
+
+
+def vocabulary_from(data: Mapping[str, Mapping[str, Mapping[str, str]]]) -> Vocabulary:
+    """The derivation's view of the registry, from `cue export` of `vocabulary`."""
+    return Vocabulary(
+        resources={
+            name: Resource(name=name, parent=entry.get("parent"), plural=entry.get("plural"))
+            for name, entry in data["resources"].items()
+        },
+        verbs=frozenset(data["verbs"]),
+        events=frozenset(data["events"]),
+    )

@@ -52,6 +52,10 @@ _entry: {
 		if r.parent != _|_ {resources: (r.parent): parent?: _|_} // one level deep
 	}
 	for e, _ in events {resources: (e)?: _|_} // no event word is a resource noun
+	_collections: {for n, r in resources { // each collection names one resource
+		if r.plural != _|_ {(r.plural): n}
+		if r.plural == _|_ {"\(n)s": n}
+	}}
 }
 
 vocabulary: #Vocabulary & {
