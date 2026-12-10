@@ -20,6 +20,12 @@ sightings:
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/136
     note: The gh fake returned its own view_pr dict and the real adapter cast gh JSON, so a base-SHA bug passed every test.
+  - date: 2026-12-10
+    ref: tep-0001 branch, local commit 1af5516 (docs only)
+    note: The pre-commit hook ran the whole check for a docs-only commit; its test stage took 444 s, over the 300 s T1 limit. Measured before the temp-root fix, while the shared root was still being cleared; a pre-fix data point, not a baseline.
+  - date: 2026-12-10
+    ref: tep-0002 branch, local docs-only commit (lefthook summary)
+    note: A docs-only commit's pre-commit repo-check took 480 s; gitleaks took 0.65 s. Also before the temp-root fix; a pre-fix data point, not a baseline.
 check: py/tests/test_architecture.py::test_every_fake_has_a_contract_suite
 glossary:
   - term: Guarantee
@@ -72,7 +78,7 @@ Every guarantee tau makes has one **owner**: the cheapest rung of evidence, at t
 
 The per-commit tier starts with a budget of under 1 minute, and never more than 5, measured on the machine as it is really used: busy with parallel agents. Every budget is a named parameter that can be tuned.
 
-This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make claims checkable. The rules of structural conformance are TEP-0003. The overlay mechanism is TEP-0002.
+This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make claims checkable. The rules of structural conformance belong to TEP-0003, planned and not yet filed. The overlay mechanism is TEP-0002.
 
 ## Motivation
 
@@ -234,14 +240,14 @@ Corollary: scenarios that run against a real service at T1 move to the fake, and
 
 ### Architecture and design conformance (a guarantee class)
 
-Conformance is the class of guarantees that the code and docs keep the architecture's shapes, boundaries and decisions. TEP-0003 writes its rules. This TEP fixes its owners:
+Conformance is the class of guarantees that the code and docs keep the architecture's shapes, boundaries and decisions. Its rules will be TEP-0003, planned and not yet filed; until then the existing rung-2 checks stand. This TEP fixes the owners:
 
 | Id | Guarantee | Owner |
 | --- | --- | --- |
 | C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (receipts, run records, claim records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
 | C2 | Language types at a boundary are generated from the exported JSON Schema, not written by hand, so the fake, the real adapter and every runtime share one definition | Rung 1, plus a freshness check (rung 2): regenerating them produces no diff |
 | C3 | Generated types keep the schema's strictness | Rung 4: each schema has conformance fixtures (`schemas/conformance/`) with valid documents and one refusal per constraint, run against every generated binding |
-| C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep), per TEP-0003 |
+| C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0003 (planned) |
 | C5 | Design converges: a doc that extends, overrides or supersedes another names that doc's id, and `docs:check` resolves it | Rung 2 |
 
 A probe of C2 and C3, run for this TEP: a closed CUE definition (a pattern, an enum, an integer bound, a non-empty list, a non-empty string), exported with `cue export --out jsonschema`, generated into Pydantic v2 with `datamodel-codegen` (strict types, forbidden extras, frozen models). It refused all 9 invalid fixtures, and the models are immutable, with one condition. CUE's `!=""` exports as `not: {const: ""}`, which the generator silently drops. Written as `strings.MinRunes(1)`, it exports as `minLength: 1`, and the generated model enforces it. So C3's refusal fixtures are required, not optional: a constraint can vanish between the schema and the language without any error.
@@ -252,7 +258,7 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 
 - **OV1** An overlay pins tau to a commit (by tag or SHA; TEP-0002 sets the pin format). It rests on tau's CI having been green at the pinned commit **for everything it does not override**, and never re-runs tau's own tests. The CI lookup reads the commit SHA from the overlay's lock file, never a tag name. Of TEP-0002's contribution kinds, a *constraint* (narrowed only, by unification), a *default* replaced inside its bound where the bound can only tighten it (such as a budget parameter), and a *registry* entry leave ownership with tau, because tightening never breaks tau's guarantee. Any other *default* override, or a replaced driver, moves that guarantee's ownership to the overlay.
 - **OV2** An overlay that implements a tau port runs **tau's** contract suite for that port against its adapter and any fake it writes. The suites ship inside tau's package, as an optional extra (TEP-0002's export surface), so test tools stay out of tau's runtime dependencies.
-- **OV3** An overlay's override names the tau doc id it overrides (C5). Its `docs:check` resolves that id at the pinned commit, so an undeclared shadow fails.
+- **OV3** An overlay's override names the qualified id of the tau doc it overrides (C5), such as `tau:tep-0001`, in TEP-0002's form. Its `docs:check` resolves that id at the pinned commit, so an undeclared shadow fails.
 - **OV4** Bumping the tau pin is a pin bump (G20). It selects what the change reaches, and runs the contract suites whose contract changed. The bump's diff of the files TEP-0002 syncs from the pinned package, together with the contract-suite files, is the "contract changed" signal.
 - **OV5** A miss whose root is in tau is filed against tau.
 
@@ -329,7 +335,9 @@ Ordered by dependency. Each step is red-green, and each is measured against the 
   - the contract-suite check, if a year of T4 audits finds no contract gap;
   - the refinement check, if no model invariant ever loses its property test;
   - test selection, which is built only if K4's trigger fires;
-  - any budget parameter, by retuning it.
+  - any budget parameter, by retuning it;
+  - the telemetry store's sync, if a quarter passes with no retune commit or audit citing a store query (run records stay local);
+  - each catalog id (G, C, OV, MI) with the check that owns it. An id is a name for one owner check and costs nothing on its own: deleting the check deletes the id, and an id with no owner check is deleted at review.
 
 ## Stale files outside the governed docs
 
