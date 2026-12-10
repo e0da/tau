@@ -6,6 +6,7 @@ title: Vocabulary
 applies_to: repo
 depends_on:
   - tep-0000
+  - tep-0001
   - tep-0002
   - standard-api-and-entrypoints
 occurrences:
@@ -48,9 +49,15 @@ glossary:
   - term: Review verdict
     definition: "A review's outcome, one of GitHub's review states: APPROVED, CHANGES_REQUESTED, COMMENTED or DISMISSED. GitHub's field name, state, stays inside the forge adapter (C9)."
   - term: Approval
-    definition: "A review whose verdict is APPROVED, by someone other than the pull request's author. It is current while its commit_id's change kind to the head is NO_CHANGE, NO_CODE_CHANGE or TRIVIAL_REBASE, and stale otherwise."
+    definition: "A review whose verdict is APPROVED, by someone other than the pull request's author. On a pull request into main, GitHub's ruleset keeps it current while its commit_id's change kind to the head is NO_CHANGE, NO_CODE_CHANGE or TRIVIAL_REBASE. On a stacked pull request, GitHub gives no review decision, and tau's gate counts an approval only at the head, so a restack needs a new one."
   - term: Change kind
-    definition: "Gerrit's classification of how a commit differs from a reviewed one: NO_CHANGE, NO_CODE_CHANGE, TRIVIAL_REBASE or REWORK, computed with git patch-id."
+    definition: "Gerrit's classification of how a commit differs from a reviewed one: NO_CHANGE, NO_CODE_CHANGE, TRIVIAL_REBASE or REWORK. In tau, GitHub's ruleset applies it when it decides whether to dismiss an approval; tau computes none."
+  - term: Tier
+    definition: "When a gate runs, one of T1 to T5 (TEP-0001), each with a budget."
+  - term: Registry
+    definition: "A CUE map of named entries that grows only by new entries under an owned name (TEP-0002); an existing entry never changes."
+  - term: Event word
+    definition: "A registered past participle naming what happened to a resource (created, updated, deleted, changed). The last segment of a CloudEvent type. No event word is a resource noun."
   - term: Store
     definition: "A durable place where records or values live, and the authority for them."
   - term: Cache
@@ -89,6 +96,10 @@ glossary:
     definition: "A language and its toolchain, one workspace each (py/, rs/, ex/). Formerly substrate."
 makes_stale:
   - tep-0000
+  - tep-0001
+  - tep-0002
+  - adr-0003
+  - standard-testing-and-ci
   - standard-api-and-entrypoints
   - standard-formats
   - workflow-pr-review
@@ -130,7 +141,7 @@ Nothing in tau stops any of these from recurring: the glossary is prose, and not
 
 ## Primitives
 
-Twenty-two primitives. Their definitions are in this TEP's `glossary`. Each was already in use in at least two places with one sense, so none is invented. The table gives each one's source and the rule a term inherits when this primitive is its head noun.
+Twenty-two primitives. Their definitions are in this TEP's `glossary`, or in GLOSSARY.md for the three already there (resource, verb, namespace). Each was already in use in at least two places with one sense, so none is invented. The table gives each one's source and the rule a term inherits when this primitive is its head noun.
 
 ### Data
 
@@ -179,22 +190,22 @@ A relation links a dependent record to what it depends on. It is snake_case, pre
 
 **C3. One word, one meaning, across the chain.** A qualifier narrows a meaning and never adds a second. A collision is resolved by a new word for one sense, not by context. CUE enforces this: an overlay that redefines a registered word fails unification.
 
-**C4. One resource noun derives every name.** For resource `x`, optional namespace `ns`, and verb `v` from the verb registry:
+**C4. One resource noun derives every name.** A resource noun is registered once and names one resource across tau and every overlay, whatever its namespace (C3): `bus.config` and a top-level `config` can't both exist. A namespace is itself a registered resource. So the names below that leave out the namespace still name exactly one resource. For resource `x`, its namespace `ns` if it has one, verb `v` from the verb registry and event word `e`:
 
 | Derived name | Form | Example: `subscription` in `bus` |
 | :--- | :--- | :--- |
-| App module | `app/<ns>/<x>.py`; `app/<x>.py` with no namespace | `app/bus/subscription.py` |
-| Action | `<ns>.<x>.<v>` | `bus.subscription.create` |
-| CLI | `tau <ns> <x> <v>` | `tau bus subscription create` |
+| App module | `app/<ns>/<x>.py` for a child resource; `app/<x>/__init__.py` for a top-level one | `app/bus/subscription.py` |
+| Action | `[<ns>.]<x>.<v>` | `bus.subscription.create` |
+| CLI | `tau [<ns>] <x> <v>` | `tau bus subscription create` |
 | TypeID prefix | `<x>`, snake_case if two words | `subscription_01jf…` |
 | CUE definition | `#<X>`, PascalCase | `#Subscription` |
-| CloudEvent type | `tau.<ns>.<x>[.<event>]` | (as `tau.bus.state.change`) |
+| CloudEvent type | `tau.[<ns>.]<x>.<e>` | `tau.bus.subscription.created` |
 | Reserved topic | `<x>.<id-or-key>` | `member.<member-id>` |
 | Record, log | `<x> record`, `<x> log` | `subscription log` |
-| Collection | the plural, `<x>s` unless registered | `docs/teps/` |
+| Collection | the registered plural; `<x>s` only for a noun that doesn't end in s, x, z, ch, sh or y | `docs/teps/` |
 | Not-found message | `no such <x>` | `no such subscription` |
 
-A namespace is the parent resource (AIP-122). Actions on the namespace itself live in `app/<ns>/__init__.py` as `<ns>.<v>`. A flat `app/<x>.py` becomes `app/<x>/` the day it gains a child resource, in the same PR. The namespace is never called a "domain" (the hexagonal layer).
+A namespace is the parent resource (AIP-122), one level deep: a child resource has no children. Actions on a top-level resource live in `app/<x>/__init__.py` as `<x>.<v>`, so adding a child adds one file and moves nothing. The event word is always present and is never a resource noun, so a CloudEvent type parses from the right: event, resource, then the namespace if one is left. The namespace is never called a "domain" (the hexagonal layer).
 
 **C5. A verb's output is named by its unit.** Running makes a *`<unit>` run*; judging makes a *`<kind>` verdict*, stored as a *verdict record* unless an outside system keeps it (GitHub keeps a review); freezing makes a *source*; pinning makes a *pin*. A sync that changes nothing writes nothing.
 
@@ -245,9 +256,9 @@ And the 17 functions the verb check catches on `main`, renamed by derivation. Th
 | Now | Becomes |
 | :--- | :--- |
 | `bus.subscribe`, `bus.unsubscribe`, `bus.subscriptions` | `bus.subscription.create`, `.delete`, `.list` |
-| `bus.get`, `bus.set_state` | `bus.state.get`, `bus.state.update` |
+| `bus.set_state` | `bus.state.update` |
 | `bus.me` | `bus.member.get` (this pane's member) |
-| `bus.settings` | `bus.config.get` |
+| `bus.settings` | `bus.connection.get` (its URL, user and leaf domain; `config` names tau's config) |
 | `ci.emit`, `ci.stats` | `ci.telemetry.create`, `ci.telemetry.list` (the table is rendered by the entrypoint, since `app/` does no formatting) |
 | `docs.index` | `docs.index.render` |
 | `mail.hook` | `mail.hook.run` |
@@ -257,7 +268,7 @@ And the 17 functions the verb check catches on `main`, renamed by derivation. Th
 | `chatgpt.conversation.export_with_evaluator` | folded into `chatgpt.conversation.export`, or private if nothing outside calls it |
 | `pr.ready_pr_guarded`, `pr.merge_stack_guarded` | folded into `pr.ready` and `pr.merge`, which take the forge port as a keyword-only parameter (TEP-0004); `pr.verify_pr_merge_gates` was deleted by the PR gate redesign beneath this TEP |
 
-The verbs `join`, `leave`, `publish`, `send`, `drain` and `watch` already pass and move with their resources: `bus.member.join`, `bus.message.publish`, `bus.inbox.drain`.
+`bus.get` and the verbs `join`, `leave`, `publish`, `send`, `drain` and `watch` already pass and move with their resources: `bus.state.get`, `bus.member.join`, `bus.message.publish`, `bus.inbox.drain`.
 
 ## The registry
 
@@ -282,18 +293,37 @@ _entry: {
 	group: string // its GLOSSARY.md section
 }
 #Verb: {kind: "standard" | "registered", semantics: string}
-#IdPrefix: {names: string}
+#Resource: {
+	parent?: string // its namespace: a top-level resource
+	plural?: string // required when <name>s is not its plural
+}
 
 #Vocabulary: {
 	primitives: [#Word]: #Primitive
 	terms: [string]: #Term & {head: "domain" | or([for p, _ in primitives {p}])}
 	verbs: [#Identifier]: #Verb
+	resources: [#Identifier]: #Resource
+	events: [#Identifier]: {semantics: string}
 	initialisms: [string]: {expands: string}
-	id_prefixes: [#Identifier]: #IdPrefix & {names: or([for t, _ in terms {t}])}
+	id_prefixes: [#Identifier]: {names: or([for r, _ in resources {r}])}
+
+	for n, r in resources {
+		if n =~ "(s|x|z|ch|sh|y)$" {resources: (n): plural!: string}
+		if r.parent != _|_ {resources: (r.parent): parent?: _|_} // one level deep
+	}
+	for e, _ in events {resources: (e)?: _|_} // no event word is a resource noun
 }
 ```
 
-This was run with CUE v0.18.0. The base vets. An overlay adding a term on a registered primitive vets. These are refused: an overlay that changes a primitive's definition (`conflicting values`), a term whose head noun isn't a primitive, and an id prefix that names no registered term (`msg`).
+This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a term on a registered primitive vets. These are refused:
+- an overlay that changes a primitive's definition (`conflicting values`);
+- a term whose head noun isn't a primitive;
+- an id prefix that names no registered resource (`msg`);
+- a resource registered twice with two namespaces (`conflicting values`);
+- a namespace that isn't a registered resource;
+- a child of a child;
+- a noun ending in s, x, z, ch, sh or y with no registered plural (`bus` must register `buses`);
+- an event word that is also a resource noun.
 
 - `plural` is the inflection table: the derivation reads it, so an irregular plural is registered once.
 - `replaces` is provenance. The rename is recorded on the term that won, and the glossary lint forbids the old word everywhere outside a quotation.
@@ -304,15 +334,15 @@ This was run with CUE v0.18.0. The base vets. An overlay adding a term on a regi
 | Check | What fails it | Reads |
 | :--- | :--- | :--- |
 | **Verb check** (PR #143) | A public `app/` function named by a word that isn't a registered verb | `verbs` |
-| **Derivation check** | An action whose module, CLI path, TypeID prefix, CUE definition or CloudEvent type differs from C4's derivation of its resource noun; two actions that derive the same name | `terms`, `verbs`, `primitives.plural` |
-| **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix; a prefix that isn't a registered term in snake_case | `id_prefixes` |
+| **Derivation check** | An action whose module, CLI path, TypeID prefix, CUE definition or CloudEvent type differs from C4's derivation of its resource noun; an action whose resource isn't registered | `resources`, `verbs`, `events` |
+| **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix | `id_prefixes` |
 | **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote; a bare primitive from C7's list in a heading or field name; GLOSSARY.md out of date | the whole registry |
 
-The derivation lives in `domain/vocabulary.py` as one pure function, `derive(namespace, resource, verb)`. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. When a quoted word is confusing, annotate it next to the quote rather than edit it.
+The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. When a quoted word is confusing, annotate it next to the quote rather than edit it.
 
 ## Provenance of renamed docs
 
-The rename layer updates every governed doc to the current terms, retrospectives included. Each doc it rewrites gets one line under its title: `Terms updated by TEP-0003 (<commit>): <old> → <new>, …`. git keeps the original. Frozen quotations are never rewritten.
+The rename layer updates every governed doc to the current terms, retrospectives included. Each doc it rewrites gets one blockquote line under its title: `> Terms updated by TEP-0003 (#<PR>): <old> → <new>, …`. The pull request number survives a squash merge, and git keeps the original. This replaces the "Written before the glossary renames" notes the term-renames layer beneath this TEP added to older retrospectives: those retrospectives are rewritten too, and their old words go. Frozen quotations are never rewritten.
 
 ## Model obligations (before building)
 
@@ -320,9 +350,9 @@ The rename layer updates every governed doc to the current terms, retrospectives
 
 | Id | Invariant | Seeded bug the test must catch |
 | :--- | :--- | :--- |
-| **VI1** | Injective: distinct `(namespace, resource, verb)` derive distinct actions, CLI paths and CloudEvent types | Namespace and resource joined with `_`, so `a_b.c` and `a.b_c` collide |
-| **VI2** | Total over registered words: every registered resource and verb derives every form | An irregular plural that isn't registered falls back to `+s` silently |
-| **VI3** | Reversible: the action string parses back to its `(namespace, resource, verb)` | A two-word resource split at the wrong underscore |
+| **VI1** | Injective: distinct `(resource, verb)` pairs derive distinct modules, actions and CLI paths; distinct `(resource, event)` pairs derive distinct CloudEvent types; distinct resources derive distinct TypeID prefixes, CUE definitions, topics and collections | Namespace and resource joined with `_`, so `a_b.c` and `a.b_c` collide |
+| **VI2** | Total over the registry: every registered resource, verb and event word derives every form | `derive` ignores a registered plural and appends `s` |
+| **VI3** | Reversible: an action parses back to its `(resource, verb)`, and a CloudEvent type to its `(resource, event)` | A two-word resource split at the wrong underscore |
 
 ## Rollout
 
@@ -330,7 +360,7 @@ On the TEP stack, above the PR gate redesign:
 
 1. This TEP.
 2. `schemas/vocabulary.cue` with tau's primitives, terms, verbs, initialisms and id prefixes; `domain/vocabulary.py` with `derive` and its property tests; the verb check reads the registry instead of GLOSSARY.md's table; GLOSSARY.md is rendered.
-3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes with a one-time rewrite of stored ids (a prefix change is lossless, because the suffix is the UUID), and every doc. The `xfail` comes off the verb check.
+3. The renames not already made beneath this TEP, all in one layer: the 16 functions left after the PR gate redesign, and their modules (C4), the CLI, the TypeID prefixes with a one-time rewrite of stored ids (a prefix change is lossless, because the suffix is the UUID), and every doc. The verb check's `PREDATING_NON_VERBS` pin is deleted.
 4. The derivation check, the TypeID prefix check and the glossary lint, each red on the layer beneath step 3 and green on step 3.
 
 ## Minimalism test
