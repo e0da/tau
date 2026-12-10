@@ -11,7 +11,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
-from tau.app.pr import merge_stack_guarded, ready_pr_guarded
+from tau.app.pr import merge, ready
 from tau.domain.pr_gate import approved_commits, evaluate_pr
 
 SHA_A = "a" * 40
@@ -161,8 +161,8 @@ def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one
     approved = FakePR(1, decision="APPROVED")
     unapproved = FakePR(2)
     gh = FakeGh({1: approved, 2: unapproved})
-    assert ready_pr_guarded(1, gh=gh) == 0 and not approved.is_draft
-    assert ready_pr_guarded(2, gh=gh) == 1 and unapproved.is_draft
+    assert ready(1, gh=gh) == 0 and not approved.is_draft
+    assert ready(2, gh=gh) == 1 and unapproved.is_draft
 
 
 def test_merge_pins_each_head_and_reports_a_half_merged_stack(
@@ -173,7 +173,7 @@ def test_merge_pins_each_head_and_reports_a_half_merged_stack(
     def push(_num: int) -> None:
         raced.head_sha = SHA_B
 
-    assert merge_stack_guarded(20, gh=FakeGh({20: raced}, on_before_merge=push)) == 1
+    assert merge(20, gh=FakeGh({20: raced}, on_before_merge=push)) == 1
     assert raced.merged_sha is None
 
     lower = FakePR(21, is_draft=False, decision="APPROVED")
@@ -184,7 +184,7 @@ def test_merge_pins_each_head_and_reports_a_half_merged_stack(
             upper.decision = "REVIEW_REQUIRED"
 
     gh = FakeGh({21: lower, 22: upper}, stack=[21, 22], on_after_merge=dismiss_upper)
-    assert merge_stack_guarded(22, gh=gh) == 1
+    assert merge(22, gh=gh) == 1
     assert lower.merged_sha == SHA_A and upper.merged_sha is None
     err = capsys.readouterr().err
     assert "Merged: [21]" in err and "remaining: [22]" in err
@@ -192,11 +192,11 @@ def test_merge_pins_each_head_and_reports_a_half_merged_stack(
 
 def test_merge_fails_closed_on_stack_lookup_draft_and_red_layer() -> None:
     pr = FakePR(1, is_draft=False, decision="APPROVED")
-    assert merge_stack_guarded(1, gh=FakeGh({1: pr}, fail_stack_lookup=True)) == 1
+    assert merge(1, gh=FakeGh({1: pr}, fail_stack_lookup=True)) == 1
     draft = FakePR(2, decision="APPROVED")
-    assert merge_stack_guarded(2, gh=FakeGh({2: draft})) == 1
+    assert merge(2, gh=FakeGh({2: draft})) == 1
     red = FakePR(3, is_draft=False, decision="APPROVED", green=False)
-    assert merge_stack_guarded(3, gh=FakeGh({3: red})) == 1
+    assert merge(3, gh=FakeGh({3: red})) == 1
     assert pr.merged_sha is None and draft.merged_sha is None and red.merged_sha is None
 
 
@@ -229,7 +229,7 @@ class PRGateMachine(RuleBasedStateMachine):
     @rule(num=st.sampled_from([1, 2]))
     def ready(self, num: int) -> None:
         pr = self.prs[num]
-        if pr.merged_sha is None and ready_pr_guarded(num, gh=self.gh) == 0:
+        if pr.merged_sha is None and ready(num, gh=self.gh) == 0:
             self.invalid |= pr.decision != "APPROVED" or not pr.green
 
     @rule()
@@ -237,7 +237,7 @@ class PRGateMachine(RuleBasedStateMachine):
         if any(p.merged_sha for p in self.prs.values()):
             return
         before = {n: (p.decision, p.green, p.is_draft) for n, p in self.prs.items()}
-        if merge_stack_guarded(2, gh=self.gh) == 0:
+        if merge(2, gh=self.gh) == 0:
             self.invalid |= any(d != "APPROVED" or not g or dr for d, g, dr in before.values())
 
     @invariant()
@@ -399,17 +399,17 @@ def restacked(base: str = "lower-layer") -> dict[str, object]:
 
 def test_ready_keeps_a_stacked_approval_across_a_restack() -> None:
     gh, patches = OnePR(restacked()), FakePatches()
-    assert ready_pr_guarded(1, gh=gh, patches=patches) == 0
+    assert ready(1, gh=gh, patches=patches) == 0
     assert gh.readied and patches.calls == [SHA_B]
 
 
 def test_ready_fails_closed_when_git_cannot_compare() -> None:
     gh = OnePR(restacked())
-    assert ready_pr_guarded(1, gh=gh, patches=FakePatches(fail=True)) == 1
+    assert ready(1, gh=gh, patches=FakePatches(fail=True)) == 1
     assert not gh.readied
 
 
 def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
     gh, patches = OnePR({**restacked("main"), "reviewDecision": "REVIEW_REQUIRED"}), FakePatches()
-    assert ready_pr_guarded(1, gh=gh, patches=patches) == 1
+    assert ready(1, gh=gh, patches=patches) == 1
     assert patches.calls == []

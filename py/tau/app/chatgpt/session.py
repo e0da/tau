@@ -1,4 +1,4 @@
-"""Resource-oriented authentication actions (`auth.login`)."""
+"""`chatgpt.session`: an authenticated ChatGPT browser session."""
 
 from __future__ import annotations
 

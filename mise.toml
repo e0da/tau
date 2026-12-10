@@ -38,13 +38,13 @@ cue export schemas/vocabulary.cue -e '#Vocabulary' --out jsonschema > schemas/ge
 
 [tasks."ci:stats"]
 description = "Summarize recent CI telemetry artifacts"
-run = "uv --directory py run tau ci stats"
+run = "uv --directory py run tau ci telemetry list"
 
 [tasks."docs:index"]
 description = "Generate deterministic docs/INDEX.md from governed doc front matter"
 sources = ["docs/**/*.md", "schemas/doc-frontmatter.cue", "py/tau/**/*.py"]
 outputs = ["docs/INDEX.md"]
-run = "uv --directory py run tau docs index"
+run = "uv --directory py run tau docs index render"
 
 [tasks."docs:glossary"]
 description = "Render GLOSSARY.md from the vocabulary registry"
@@ -74,7 +74,7 @@ run = "uv --directory py run tau release plan"
 
 [tasks."release:formula"]
 description = "Render a Homebrew Python formula from uv.lock and a built sdist"
-run = "uv --directory py run tau release formula"
+run = "uv --directory py run tau release formula render"
 
 [tasks."release:build"]
 description = "Build release artifacts, Homebrew formula, and release notes for a tag"

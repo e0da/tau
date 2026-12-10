@@ -8,9 +8,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 from tau.app import bus, ci, docs, mail, pr, release, repo
+from tau.app.docs import index as docs_index
+from tau.app.mail import hook as mail_hook
+from tau.app.release import formula as release_formula
 from tau.app.repo import git_hook
 from tau.contracts.bus import BusError
 from tau.domain.bus import Envelope
+from tau.domain.ci_stats import render_summary_table
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -85,7 +89,9 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
 def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     docs_sub = docs_parser.add_subparsers(dest="action", required=True)
     docs_sub.add_parser("check", help="Validate governed docs; fail on a stale generated doc")
-    docs_sub.add_parser("index", help="Generate docs/INDEX.md")
+    index_parser = docs_sub.add_parser("index", help="docs/INDEX.md, from doc front matter")
+    index_sub = index_parser.add_subparsers(dest="index_action", required=True)
+    index_sub.add_parser("render", help="Render docs/INDEX.md")
     glossary_parser = docs_sub.add_parser("glossary", help="GLOSSARY.md, from the registry")
     glossary_sub = glossary_parser.add_subparsers(dest="glossary_action", required=True)
     glossary_sub.add_parser("render", help="Render GLOSSARY.md from schemas/vocabulary.cue")
@@ -96,13 +102,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
-    ci_sub = ci_parser.add_subparsers(dest="ci_action", required=True)
-    stats_parser = ci_sub.add_parser("stats", help="Summarize recent CI telemetry artifacts")
-    stats_parser.add_argument("--repo", default="e0da/tau")
-    stats_parser.add_argument("--limit", type=int, default=30)
-    emit_parser = ci_sub.add_parser("emit", help="Emit and validate CI telemetry JSONL event")
-    emit_parser.add_argument("--start-ms", type=int, required=True)
-    emit_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
+    telemetry = (
+        ci_parser.add_subparsers(dest="ci_resource", required=True)
+        .add_parser("telemetry", help="The JSONL events CI runs emit")
+        .add_subparsers(dest="ci_action", required=True)
+    )
+    list_parser = telemetry.add_parser("list", help="Summarize recent CI telemetry artifacts")
+    list_parser.add_argument("--repo", default="e0da/tau")
+    list_parser.add_argument("--limit", type=int, default=30)
+    create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
+    create_parser.add_argument("--start-ms", type=int, required=True)
+    create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     pr_parser = sub.add_parser("pr", help="Guarded pull request operations")
     pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
     merge_parser = pr_sub.add_parser(
@@ -124,11 +134,13 @@ def build_parser() -> argparse.ArgumentParser:
     watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
     watch_parser.add_argument("--agent", required=True)
     watch_parser.add_argument("--timeout", type=float, default=600.0, help="Seconds")
-    hook_parser = mail_sub.add_parser(
-        "hook", help="Answer a harness hook (stdin JSON to stdout JSON)"
+    hook_run = (
+        mail_sub.add_parser("hook", help="Harness hook calls")
+        .add_subparsers(dest="hook_action", required=True)
+        .add_parser("run", help="Answer a harness hook (stdin JSON to stdout JSON)")
     )
-    hook_parser.add_argument("--agent", required=True)
-    hook_parser.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
+    hook_run.add_argument("--agent", required=True)
+    hook_run.add_argument("--harness", required=True, choices=sorted(mail.CODECS))
     _add_bus_parser(
         sub.add_parser("bus", help="Publish, subscribe and track state across machines")
     )
@@ -138,8 +150,10 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("package")
     plan_parser.add_argument("--path", default=".")
     plan_parser.add_argument("--for-tag", default=None)
-    formula_parser = rel_sub.add_parser(
-        "formula", help="Render a Homebrew Python formula from uv.lock and sdist"
+    formula_parser = (
+        rel_sub.add_parser("formula", help="The release's Homebrew formula")
+        .add_subparsers(dest="formula_action", required=True)
+        .add_parser("render", help="Render a Homebrew Python formula from uv.lock and sdist")
     )
     formula_parser.add_argument("package")
     formula_parser.add_argument("--tag", required=True)
@@ -159,7 +173,7 @@ def _cmd_docs(action: str, root: Path) -> int:
     if action == "glossary":
         print(f"wrote {docs.glossary.render(root).relative_to(root)}")
         return 0
-    result = docs.index(root) if action == "index" else docs.check(root)
+    result = docs_index.render(root) if action == "index" else docs.check(root)
     problems = list(result.errors)
     if result.stale:
         problems.append("docs/INDEX.md is missing or stale. Run `mise run docs:index`.")
@@ -182,7 +196,7 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
         print(notes, end="")
         return 0
     if args.rel_action == "formula":
-        rendered = release.formula(
+        rendered = release_formula.render(
             root,
             str(args.package),
             tag=str(args.tag),
@@ -212,7 +226,7 @@ def _cmd_mail(args: argparse.Namespace) -> int:
             print(f"=== {message.name} from {message.sender}\n{message.body}")
         return 0
     if args.mail_action == "hook":
-        print(mail.hook(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
+        print(mail_hook.run(str(args.agent), str(args.harness), sys.stdin.read(), root=root))
         return 0
     result = mail.watch(str(args.agent), timeout_s=float(args.timeout), root=root)
     for peer in result.silent_peers:
@@ -284,13 +298,17 @@ def _cmd_git_hook_run(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if args.command == "docs":
-        raise SystemExit(_cmd_docs(str(args.action), repo.find_root()))
-    if args.command == "ci" and args.ci_action == "stats":
-        print(ci.stats(repo=str(args.repo), limit=int(args.limit)))
+        raise SystemExit(_cmd_docs(str(args.action), repo.get()))
+    if args.command == "ci" and args.ci_action == "list":
+        print(
+            render_summary_table(
+                list(ci.telemetry.list(repo=str(args.repo), limit=int(args.limit)))
+            )
+        )
         raise SystemExit(0)
-    if args.command == "ci" and args.ci_action == "emit":
-        root = repo.find_root()
-        out = ci.emit(root, start_ms=int(args.start_ms), output=str(args.output))
+    if args.command == "ci" and args.ci_action == "create":
+        root = repo.get()
+        out = ci.telemetry.create(root, start_ms=int(args.start_ms), output=str(args.output))
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
     if args.command == "pr" and args.pr_action == "merge":
@@ -301,7 +319,7 @@ def main(argv: list[str] | None = None) -> None:
         handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
-        raise SystemExit(_cmd_release(repo.find_root(), args))
+        raise SystemExit(_cmd_release(repo.get(), args))
 
 
 if __name__ == "__main__":

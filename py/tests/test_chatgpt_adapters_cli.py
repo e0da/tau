@@ -17,7 +17,7 @@ from tau.adapters.chatgpt_cdp import (
     list_conversations,
 )
 from tau.adapters.env import scope as env_scope
-from tau.app.chatgpt import conversation
+from tau.app.chatgpt import bundle
 from tau.contracts.chatgpt import AuthRequiredError, ResourceRef
 from tau.entrypoints.chatgpt_export import EXIT_OK, main
 
@@ -93,7 +93,7 @@ def test_offline_bundle_cli_json_and_prebrowser_validation(
     assert main(["export"]) == 1
     assert main(["export", "https://chatgpt.com/share/abc12345"]) == 1
 
-    app_result = conversation.bundle(capture_file, out_dir=out_dir, force=True)
+    app_result = bundle.create(capture_file, out_dir=out_dir, force=True)
     assert app_result.manifest.schema_version == "1.0.0"
     assert app_result.bundle_path.is_dir()
 

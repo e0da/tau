@@ -68,38 +68,14 @@ def test_app_walk_finds_the_actions() -> None:
     assert {("tau.app.pr", "merge"), ("tau.app.chatgpt.conversation", "export")} <= found
 
 
-# The rename PR empties this set. Until then the test fails on any name added to it or
-# left in it after a rename, as import-linter's unmatched_ignore_imports_alerting does.
-PREDATING_NON_VERBS = frozenset(
-    {
-        "tau.app.chatgpt.conversation.bundle",
-        "tau.app.chatgpt.conversation.export_with_evaluator",
-        "tau.app.ci.emit",
-        "tau.app.ci.stats",
-        "tau.app.docs.index",
-        "tau.app.mail.hook",
-        "tau.app.pr.merge_stack_guarded",
-        "tau.app.pr.ready_pr_guarded",
-        "tau.app.release.formula",
-        "tau.app.repo.find_root",
-    }
-)
-
-
 def test_public_app_functions_are_registered_verbs() -> None:
     """Every public function defined in tau.app is named by a verb in the vocabulary registry."""
     verbs = _registered_verbs()
     violations = {
         f"{module}.{name}" for module, name in _public_app_functions() if name not in verbs
     }
-    assert violations == PREDATING_NON_VERBS, (
-        "Public app/ functions whose names are not registered verbs:\n"
-        + "\n".join(f"  new: {v}" for v in sorted(violations - PREDATING_NON_VERBS))
-        + "\n"
-        + "\n".join(
-            f"  renamed, drop from PREDATING_NON_VERBS: {v}"
-            for v in sorted(PREDATING_NON_VERBS - violations)
-        )
+    assert violations == set(), "Public app/ functions whose names are not registered verbs:\n" + (
+        "\n".join(f"  {v}" for v in sorted(violations))
     )
 
 

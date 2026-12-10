@@ -42,9 +42,7 @@ def _evaluate(payload: PRPayload, patches: PatchPort, *, allow_draft: bool) -> l
     return evaluate_pr(payload, allow_draft=allow_draft, same_change=_same_change(payload, patches))
 
 
-def ready_pr_guarded(
-    pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None
-) -> int:
+def ready(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None) -> int:
     """Mark a PR ready once it has a current approval and green checks at its head."""
     port = gh or SubprocessGh()
     errors = _evaluate(
@@ -56,9 +54,7 @@ def ready_pr_guarded(
     return port.mark_ready(pr_number)
 
 
-def merge_stack_guarded(
-    pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None
-) -> int:
+def merge(pr_number: int, *, gh: GhPort | None = None, patches: PatchPort | None = None) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
     GitHub re-checks the ruleset at each merge, and `--match-head-commit` refuses a moved head.
@@ -95,13 +91,3 @@ def merge_stack_guarded(
             return rc
         merged.append(num)
     return 0
-
-
-def merge(pr_number: int) -> int:
-    """Merge a stack whose every layer is approved, green and ready."""
-    return merge_stack_guarded(pr_number)
-
-
-def ready(pr_number: int) -> int:
-    """Mark a PR ready once it is approved and green."""
-    return ready_pr_guarded(pr_number)
