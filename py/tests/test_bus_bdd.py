@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import nats
 import pytest
@@ -20,6 +21,7 @@ from tau.adapters.bus.nats import NatsBus, connect
 from tau.app.bus import member as bus_member
 from tau.bootstrap import actions
 from tau.contracts.bus import BusError, Envelope, Subscription
+from tau.testing.fakes.terminal import FakeTerminal
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "bus.feature"))
@@ -47,25 +49,12 @@ def world() -> World:
     return World()
 
 
-class _Quiet:
-    """A terminal for tests: a fixed identity and no terminal to label."""
-
-    def __init__(self, member: str) -> None:
-        self._member = member
-
-    def identity(self) -> str:
-        return self._member
-
-    def rename(self, label: str) -> None:
-        del label
-
-
 def _join(world: World, name: str, label: str) -> None:
     member = world.members.setdefault(name, str(TypeID(prefix="member")))
 
     async def go() -> None:
         async with bootstrap.bus() as port:
-            await bus_member.join(member, label, bus=port, terminal=_Quiet(member))
+            await bus_member.join(member, label, bus=port, terminal=FakeTerminal(uuid4()))
 
     asyncio.run(go())
     world.labels[label] = member
