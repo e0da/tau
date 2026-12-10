@@ -10,6 +10,58 @@ depends_on:
   - model-0005-causal-graph
   - standard-testing-and-ci
   - workflow-model-to-ship
+sightings:
+  - date: 2026-12-06
+    ref: docs/retros/0001-bootstrap-retro.md
+    note: High domain coverage while the gh, git-release and CLI adapters had no tests; no owner for adapter guarantees.
+  - date: 2026-12-06
+    ref: docs/retros/0005-flat-py-tau-and-release-build-retro.md
+    note: Vacuous Z3 proofs passed until review; models had no non-vacuity owner.
+  - date: 2026-12-10
+    ref: https://github.com/e0da/tau/pull/136
+    note: The gh fake returned its own view_pr dict and the real adapter cast gh JSON, so a base-SHA bug passed every test.
+check: py/tests/test_architecture.py::test_every_fake_has_a_contract_suite
+glossary:
+  - term: Guarantee
+    definition: A property an artifact must have, catalogued with an id (G-, C-, OV-) in TEP-0001.
+  - term: Owner
+    definition: The rung and tier that establish a guarantee. Every other rung and tier assumes it.
+  - term: Rung
+    definition: "A step of the evidence ladder: schema and type, lint, model, test, mutation, integration, judged."
+  - term: Tier
+    definition: "When evidence runs: T1 commit, T2 change, T3 merge, T4 nightly, T5 release, each with a time budget."
+  - term: Budget parameter
+    definition: A named, tunable time limit with a starting value, in schemas/assurance.cue. A TEP-0002 default bounded by its starting value, so overlays may only tighten it.
+  - term: Escalation
+    definition: Work a change selects that won't fit its tier's budget, recorded as deferred to a named later tier.
+  - term: Telemetry store
+    definition: Immutable JSONL files of run records and claims, partitioned by kind, date and host, synced by copy to a store the owner controls, and queried with one DuckDB glob.
+  - term: Run record
+    definition: "One line per tier run: tree, stages, wall time per stage, load, budget values in force, result and deferred work."
+  - term: Closure
+    definition: The files a test read or executed, plus the external inputs it declared, each hashed.
+  - term: Closure key
+    definition: The hash of a closure. A cached verdict is reused while its closure key is unchanged.
+  - term: Contract suite
+    definition: One suite run against a port's fake and its real adapter.
+  - term: Contract gap
+    definition: A behavior the app tests rely on that the contract suite doesn't pin down, found by mutating the fake.
+  - term: Refinement link
+    definition: The property test a model invariant names, which checks the code against the model.
+  - term: Claim
+    definition: A judged or audited result, recorded as a causal-graph node resting on the hashes it judged. Distinct from the bus's verb "claims a label".
+  - term: Audit
+    definition: T4's comparison of full results with what earlier tiers claimed, reused or skipped.
+  - term: Selection miss
+    definition: A result T4 finds that contradicts a verdict an earlier tier reused or skipped.
+  - term: Conformance
+    definition: "The guarantee class C1 to C5: canonical schemas, generated bindings, layering and convergent design."
+makes_stale:
+  - standard-testing-and-ci
+  - adr-0003
+  - workflow-model-to-ship
+  - workflow-pr-review
+  - standard-formats
 ---
 
 # TEP-0001: Assurance by Composition
@@ -28,6 +80,23 @@ Three measured problems, all in tau:
 
 1. **Fakes drift from the real adapters, and nothing notices.** The `gh` fake used by the PR-gate tests builds its own `view_pr` payload as `dict[str, object]`. The real adapter casts `gh` JSON to `PRPayload`. Neither side is held to the payload's fields, so a bug in the base SHA passed every test (fixed in #136). The testing standard already asks for "shared contract tests run against both real IO and in-memory fakes where practical"; "where practical" let it slide.
 2. **Slow gates were blamed on the wrong thing.** A full parallel run of tau's 221 tests took 714 s of wall time on a developer machine, while the tests' own setup, call and teardown summed to about 14 s, and the slowest single test took 1.9 s. A profile showed most of the time in pytest's temp-directory numbering, which scans a shared per-user root (`pytest-of-<user>`). That root had grown to about 93,000 directories. With a private `--basetemp`, the same suite ran in **6.8 s**. Tests that wait on NATS, and the size of the suite, were both suspected first; measurement cleared both.
+
+Measured on 2026-12-10 at `main` bdcbdb9, on a 16-core machine at load 12 to 26. To re-run, from `py/`:
+
+```sh
+# Wall time of the whole suite, shared temp root, then a private one
+time uv run pytest -q -n auto -p no:cacheprovider
+time uv run pytest -q -n auto -p no:cacheprovider --basetemp="$(mktemp -d)"
+# Per-test phases (setup, call, teardown), to sum against the wall time
+uv run pytest -q -n auto -p no:cacheprovider --durations=0
+# Where a small run's time goes
+uv run python -m cProfile -s cumtime -m pytest -q -p no:cacheprovider tests/test_domain.py
+# Static checks, from the repo root; each one ran in 0.6 to 6.3 s
+for t in lint typecheck boundaries docs:check lock:check; do time mise run -q "$t"; done
+# CI wall time over the last 60 green runs: median 140 s, p90 198 s
+gh run list -R e0da/tau --workflow ci.yml --limit 60 --json conclusion,startedAt,updatedAt \
+  --jq '[.[]|select(.conclusion=="success")|((.updatedAt|fromdate)-(.startedAt|fromdate))]|sort'
+```
 3. **Every tier re-runs everything.** The pre-commit hook runs the whole `mise run check`, every model included. CI runs it again. Mutation testing was planned for `domain/` only, and its first whole-suite baseline didn't finish within 5 minutes.
 
 The lesson of problem 2 sets the order of this TEP's rollout: **measure, fix the environment, then decide what to select.** Selection machinery is built only when the measurements show the budget can't be met without it.
@@ -252,41 +321,33 @@ Ordered by dependency. Each step is red-green, and each is measured against the 
 10. **The overlay assurance rules** (OV1 to OV5), once TEP-0002 lands.
 11. **Test selection**, only if K4's trigger fires.
 
-## What this makes stale
+## Minimalism test
 
-- `docs/standards/testing-and-ci.md`: its "Four Verification Tiers" become this TEP's tiers; mutation "scoped to `domain/` only" becomes changed functions everywhere; "where practical" goes; the ≥90% `domain/` coverage floor goes (REQ-10).
-- `docs/adr/0003-architecture-and-governance-invariants.md` §4: the 4-tier cadence, `domain/`-only mutation, and the CI telemetry line. Its "swappable sink adapter" becomes the telemetry store: a file layout and a sync, with object storage as a later root.
+- **Value.** It removes measured costs and an observed failure class: a suite at 714 s that runs in 6.8 s once the environment is fixed; a whole-repo `check` run at every commit and again in CI; and fakes that drifted from their adapters (#136).
+- **No added steps.** Routine work gains no step. The commit hook runs the T1 tier in place of the whole `check`. Run records, the telemetry store and the audit run inside existing hooks, CI and a nightly job. Writing a contract suite replaces writing ad hoc fake tests; it isn't an extra step.
+- **Removable.** Each mechanism names what to delete if its check never catches anything:
+  - the contract-suite check, if a year of T4 audits finds no contract gap;
+  - the refinement check, if no model invariant ever loses its property test;
+  - test selection, which is built only if K4's trigger fires;
+  - any budget parameter, by retuning it.
+
+## Stale files outside the governed docs
+
+The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
+
 - `schemas/ci-telemetry.cue`: its `tier` enum (`pr | main | nightly | release`) maps onto T1 to T5. Its `!=""` constraints export to a JSON Schema keyword that generated bindings drop (see C3), so they become `strings.MinRunes(1)`.
-- `docs/workflows/model-to-ship.md` stage 2 (the refinement link) and stage 4 (the ≥90% coverage line).
-- `mise.toml` `test` task: `--cov-fail-under=90` goes.
-- `docs/workflows/pr-review.md`: receipts are judged claims, and findings a lower rung could catch are misses.
-- `docs/standards/formats.md`: CUE owns every boundary shape, and language types are generated.
+- `mise.toml`: exact pins; `model:check` runs only on a model change; `--cov-fail-under=90` goes from the `test` task (REQ-10).
 - `AGENTS.md`: "reserve full-suite or mutation checks for PR/final verification" gets replaced by the tiers.
 - `lefthook.yml`: pre-commit runs T1, not the whole `check`.
-- `mise.toml`: exact pins, and `model:check` runs only on a model change.
-- `GLOSSARY.md`: the terms below.
+- `GLOSSARY.md`: the `glossary` entries in this TEP's front matter.
 
-## Glossary (for `GLOSSARY.md`)
+What changes in each governed doc:
 
-| Term | Meaning |
-| --- | --- |
-| **Guarantee** | A property an artifact must have, catalogued with an id (G-, C-, OV-) in TEP-0001 |
-| **Owner** | The rung and tier that establish a guarantee. Every other rung and tier assumes it |
-| **Rung** | A step of the evidence ladder: schema and type, lint, model, test, mutation, integration, judged |
-| **Tier** | When evidence runs: T1 commit, T2 change, T3 merge, T4 nightly, T5 release, each with a time budget |
-| **Budget parameter** | A named, tunable time limit with a starting value, in `schemas/assurance.cue`. A TEP-0002 default bounded by its starting value, so overlays may only tighten it |
-| **Escalation** | Work a change selects that won't fit its tier's budget, recorded as deferred to a named later tier |
-| **Telemetry store** | Immutable JSONL files of run records and claims, partitioned by kind, date and host, synced by copy to a store the owner controls, and queried with one DuckDB glob |
-| **Run record** | One line per tier run: tree, stages, wall time per stage, load, result and deferred work |
-| **Closure** | The files a test read or executed, plus the external inputs it declared, each hashed |
-| **Closure key** | The hash of a closure. A cached verdict is reused while its closure key is unchanged |
-| **Contract suite** | One suite run against a port's fake and its real adapter |
-| **Contract gap** | A behavior the app tests rely on that the contract suite doesn't pin down, found by mutating the fake |
-| **Refinement link** | The property test a model invariant names, which checks the code against the model |
-| **Claim** | A judged or audited result, recorded as a causal-graph node resting on the hashes it judged. (Distinct from the bus's verb "claims a label".) |
-| **Audit** | T4's comparison of full results with what earlier tiers claimed, reused or skipped |
-| **Selection miss** | A result T4 finds that contradicts a verdict an earlier tier reused or skipped |
-| **Conformance** | The guarantee class C1 to C5: canonical schemas, generated bindings, layering and convergent design |
+- `standard-testing-and-ci`: its "Four Verification Tiers" become this TEP's tiers; mutation "scoped to `domain/` only" becomes changed functions everywhere; "where practical" goes; the ≥90% `domain/` coverage floor goes (REQ-10).
+- `adr-0003` §4: the 4-tier cadence, `domain/`-only mutation, and the CI telemetry line. Its "swappable sink adapter" becomes the telemetry store.
+- `workflow-model-to-ship`: stage 2 gains the refinement link; stage 4 loses the ≥90% coverage line.
+- `workflow-pr-review`: receipts are judged claims, and findings a lower rung could catch are misses.
+- `standard-formats`: CUE owns every boundary shape, and language types are generated.
 
 ## Decisions
 
