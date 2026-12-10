@@ -36,11 +36,11 @@ The NATS JetStream bus (`tau/adapters/bus_nats.py`, ADR-0006) enforces six concr
    - Enforced by `py/tests/test_bus_conformance_model.py`: `test_reclaim_sourced_leaf_never_purges_concurrent_publish`, `test_recreate_leaf_never_purges_unsourced_messages`, `test_recreate_leaf_clock_skew_never_purges_unsourced_messages`, `test_fetch_ignores_stale_leaf_incarnation_header`.
 
 5. **Serialized hub-stream config writes with CAS lease and local monotonic deadline:**
-   - Leaf registration (`_ensure_hub`) and deregistration (`leave_domain`) are additive against a CAS-updated `bus_sources` KV registry, serialized by a `bus_hub_lock` KV lease renewed via CAS.
+   - Leaf registration (`_ensure_hub`) and deregistration (`leave_domain`) are additive against a CAS-updated `bus_sources` KV registry, serialized by a lease on key `hub-sources-lock` in the `bus_sources_lock` KV bucket, renewed via CAS.
    - `check_alive()` enforces both the CAS renewal state and a local monotonic deadline (`last_renewal + ttl - margin`), so a holder whose event loop stalls past its TTL aborts before mutating `HUB_STREAM`.
    - Enforced by `py/tests/test_bus_conformance_model.py`: `test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal`.
 
 6. **Crash-safe state events from an incremental watermark:**
-   - `set_state` writes `{"by", "value"}` to `bus_state` KV with CAS and bounded retries; the KV revision is the event's identity (`state:<key>:<rev>`).
+   - `set_state` writes `{"by", "value"}` to `bus_state` KV with CAS and bounded retries; the KV revision is the event's identity (`state.<key>.<rev>`).
    - `drain()` and `watch()` incrementally reconcile `KV_bus_state` from a CAS-advanced `bus_state_meta/watermark` using a single ordered consumer (`DeliverPolicy.BY_START_SEQUENCE`), recovering any event lost in a crash between `kv.put` and publish without per-key history scans or duplicate republishing.
    - Enforced by `py/tests/test_bus_state_crash_model.py`: `test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries`, `test_state_reconcile_watermark_scales_and_does_not_republish`.
