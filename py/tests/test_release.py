@@ -118,7 +118,7 @@ def test_the_sdist_holds_only_source_never_test_caches(
     (sdist,) = out_dir.glob("*.tar.gz")
     with tarfile.open(sdist) as tar:
         tops = {name.split("/")[1] for name in tar.getnames() if name.count("/")}
-    assert tops <= {"tau", "tau_lint", "pyproject.toml", "uv.lock", "PKG-INFO", ".gitignore"}
+    assert tops <= {"tau", "tau_dev", "pyproject.toml", "uv.lock", "PKG-INFO", ".gitignore"}
 
 
 HISTORY = (

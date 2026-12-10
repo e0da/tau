@@ -50,9 +50,9 @@ run = "uv --directory py run tau docs index render"
 
 [tasks."composition:render"]
 description = "Render py/tau/composition/actions.py: every action, bound to the composition root's providers"
-sources = ["py/tau/app/**/*.py", "py/tau/composition/__init__.py", "py/tau_lint/composition.py", "schemas/generated/architecture.json"]
+sources = ["py/tau/app/**/*.py", "py/tau/composition/__init__.py", "py/tau_dev/composition.py", "schemas/generated/architecture.json"]
 outputs = ["py/tau/composition/actions.py"]
-run = "uv --directory py run python -m tau_lint.composition tau"
+run = "uv --directory py run python -m tau_dev.composition tau"
 
 [tasks."docs:glossary"]
 description = "Render GLOSSARY.md from the vocabulary registry"
@@ -116,7 +116,7 @@ run = "uv --directory py run lint-imports"
 
 [tasks."architecture:burndown"]
 description = "Report TEP-0004's contract and layout counts; report only, never fails on a count"
-run = "uv --directory py run python -m tau_lint.burndown"
+run = "uv --directory py run python -m tau_dev.burndown"
 
 [tasks."model:check"]
 description = "Run executable Z3 formal model checks"

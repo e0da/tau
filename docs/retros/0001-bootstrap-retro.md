@@ -14,6 +14,8 @@ depends_on:
 
 > Terms updated by TEP-0003 (#209): hill-climb → corrective action, review receipt → review, private overlay → overlay, kept private.
 
+> Terms updated by TEP-0004: contract tests → conformance suites.
+
 **Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
 
 ## Outcome & Metrics
@@ -48,7 +50,7 @@ depends_on:
 
 ## Independent Post-Bootstrap Follow-Ups
 
-1. Add unit/contract tests for `tau-gov` adapters (`gh_pr.py` checking `stderr` on exit 2, `git_release.py`) + shared `gh_cli.py` helper + minor/major rollup tag lookups in `release:plan`.
+1. Add unit tests and conformance suites for `tau-gov` adapters (`gh_pr.py` checking `stderr` on exit 2, `git_release.py`) + shared `gh_cli.py` helper + minor/major rollup tag lookups in `release:plan`.
 2. Cache downloaded CI telemetry artifacts in `.tau-cache/` by artifact ID so `mise run ci:stats` runs in <1s.
 3. Add declarative `schemas/registry.cue` for `schemas:export` and wire diff-scoped `mutmut` on `domain/`.
 4. Tag `tau-gov/v0.1.0` & `tau-core/v0.1.0` and bootstrap `e0da/theta` as a thin overlay, kept private, consuming them by tag.

@@ -14,8 +14,8 @@ from pathlib import Path
 
 import grimp
 
-from tau_lint.architecture import breaks, load
-from tau_lint.layout import problems
+from tau_dev.architecture import breaks, load
+from tau_dev.layout import problems
 
 REGISTRY = "schemas/generated/architecture.json"
 ROOT = "tau"
@@ -44,7 +44,7 @@ def measure(root: Path) -> Counts | None:
     """The counts of one checkout, or None when it has no exported registry to judge against."""
     if not (root / REGISTRY).is_file():
         return None
-    child = [sys.executable, "-m", "tau_lint.burndown", "--measure", str(root)]
+    child = [sys.executable, "-m", "tau_dev.burndown", "--measure", str(root)]
     return Counts(**json.loads(subprocess.run(child, check=True, stdout=subprocess.PIPE).stdout))
 
 

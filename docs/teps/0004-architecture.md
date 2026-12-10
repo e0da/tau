@@ -58,7 +58,7 @@ It carries out TEP-0001's conformance guarantee C4 ("layering, fences, naming an
 Each failure below is in `occurrences`. To measure the target, write the contracts **The check** derives into a TOML file, one `forbidden` contract per layer with `allow_indirect_imports = true` (leave out `composition`, which doesn't exist yet), and run `uv --directory py run lint-imports --no-cache <file>`. On this TEP's base, the PR gate redesign at `5953ba8`, that reports 38 broken imports: 18 from `app/` into 15 adapter modules, 11 from `adapters/` into `domain/`, and 9 from `entrypoints/` into `app/`.
 
 1. **`app/` is the composition root by accident.** It imports 15 adapter modules (18 imports). Every action builds its own drivers, so a test replaces one only through keyword parameters every caller sees (`pr.ready`'s `gh` and `patches`).
-2. **Adapters decide things.** 11 imports from `adapters/` into `domain/`: config precedence is merged in the config adapter, and the Homebrew formula is rendered in the release adapter. A driver swapped in under TEP-0002 would have to repeat that logic, and a contract suite can't tell whether it did.
+2. **Adapters decide things.** 11 imports from `adapters/` into `domain/`: config precedence is merged in the config adapter, and the Homebrew formula is rendered in the release adapter. A driver swapped in under TEP-0002 would have to repeat that logic, and a conformance suite can't tell whether it did.
 3. **Fences are cases, not a rule.** `os` only in `adapters.env`, `adapters.env` only from `adapters.config`, and `adapters.terminal_rex` only from `app.bus` are three special cases of one missing rule: only the composition root picks drivers, and each library has one owner.
 4. **An inbound surface in the outbound layer.** `adapters/control_socket.py` serves requests. The glossary calls a control socket an entrypoint.
 
@@ -85,9 +85,9 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 | `contracts/` | Ports (Protocols), boundary types generated from CUE, error kinds, the Context accessors | nothing in tau |
 | `domain/` | Pure, synchronous logic over contract types | `contracts` |
 | `app/` | Actions, `<ns>.<resource>.<verb>`. Each takes the ports it needs as keyword-only parameters | `domain`, `contracts` |
-| `adapters/` | Drivers, `adapters/<port>/<driver>.py`. A driver translates between its technology and contract types, and decides nothing | `contracts`, and only the libraries it owns |
+| `adapters/` | Driven adapters, how tau calls out: one folder per port and one driver file each, `adapters/<port>/<driver>.py`. A driver translates between its technology and contract types, and decides nothing | `contracts`, and only the libraries it owns |
 | `composition/` | The composition root: one provider per port, and the generated bound actions | `app`, `adapters`, `domain`, `contracts` |
-| `entrypoints/` | Inbound surfaces: CLI, harness hooks, control socket, HTTP, MCP. Parse, call, render, map errors to exit codes | `composition`, `contracts` |
+| `entrypoints/` | Driving adapters, how the outside calls in: CLI, harness hooks, control socket, HTTP, MCP. Parse, call, render, map errors to exit codes | `composition`, `contracts` |
 
 What changes from ADR-0003:
 
@@ -106,7 +106,7 @@ What changes from ADR-0003:
 | Port payloads | `schemas/<port>.cue` → `contracts/generated/<port>.py` | the CUE definitions' names |
 | Driver | `adapters/<port>/<driver>.py` | `class <Driver><Port>` (`RexTerminal`, `NatsBus`) |
 | Fake | `tau/testing/fakes/<port>.py` | `class Fake<Port>` |
-| Contract suite | `tau/testing/contracts/<port>.py` | runs against every driver and the fake (TEP-0001 G6, OV2) |
+| Conformance suite | `tau/testing/conformance/<port>.py` | runs against every driver and the fake (TEP-0001 G6, OV2) |
 | Action | TEP-0003 C4 | `<ns>.<resource>.<verb>` |
 | Domain module | `domain/<ns>.py`, or `domain/<ns>/<resource>.py` once it grows | the namespace it serves |
 | Program | `entrypoints/<program>.py`, `[project.scripts]` | the binary's name |
@@ -116,7 +116,7 @@ What changes from ADR-0003:
 
 ## Ports and drivers now
 
-The current adapters, mapped onto ports. Each port and driver name is a TEP-0003 term. Rollout step 3 settles them with their contract suites.
+The current adapters, mapped onto ports. Each port and driver name is a TEP-0003 term. Rollout step 3 settles them with their conformance suites.
 
 | Today | Port / driver | Owns |
 | :--- | :--- | :--- |
@@ -193,7 +193,7 @@ One import-linter contract type, `tau_architecture`, reads `architecture.json` a
 
 Architecture tests in `py/tests/test_architecture.py` cover what imports can't:
 
-- every port in the registry has a Protocol, a fake, a contract suite and at least one driver at its derived path;
+- every port in the registry has a Protocol, a fake, a conformance suite and at least one driver at its derived path;
 - every module under `adapters/` is a registered driver;
 - every action's port parameters are keyword-only and typed by a registered port;
 - every module is in a layer. Package data such as `tau/templates/` belongs to the driver that reads it (`templates/package`).
@@ -226,7 +226,7 @@ On the stack above TEP-0003's rename layer:
 
 1. This TEP.
 2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type, its refusal fixtures and the layout checks. They report without gating: `mise run architecture:burndown` counts the contract's breaks and the layout problems, and CI prints both counts on every pull request against its base, with a warning when either rises. The nine contracts in `pyproject.toml` stay the gate meanwhile. Red: 38 imports, plus every adapter path.
-3. The `tau/composition/` package. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and contract suites go in `tau/testing/`. Green. Split by namespace if the layer is too large to review; each split lowers the counts. The split that brings both to zero makes the checks required: the contract replaces the nine in `pyproject.toml`, the layout checks join `mise run check`, and the burn-down report is deleted.
+3. The `tau/composition/` package. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and conformance suites go in `tau/testing/`. Green. Split by namespace if the layer is too large to review; each split lowers the counts. The split that brings both to zero makes the checks required: the contract replaces the nine in `pyproject.toml`, the layout checks join `mise run check`, and the burn-down report is deleted.
 4. ADR-0003's section 1 is superseded by an ADR recording this model, per TEP-0000, because a layer change is expensive to reverse.
 
 ## Minimalism test
@@ -239,8 +239,12 @@ On the stack above TEP-0003's rename layer:
 
 - **D1** The composition root is a package, `tau.composition`, named for the pattern: Seemann's *composition root*, the one place an application's object graph is composed. It holds one provider function per port, and generated bound actions. Cosmic Python calls the same module `bootstrap.py`; that name was rejected because *bootstrap* also names a minimal-dependency zone for build-critical commands, a different idea kept free for its own TEP. A DI container was rejected: it would be a framework where one function will do. A generic `bind(action)` was rejected: it returns `Callable[..., T]`, so no entrypoint call would be type-checked.
 - **D2** Capabilities come in as keyword-only parameters, and ambient services through the Context. All-through-Context was rejected because it hides what an action touches. All-as-parameters was rejected because config would then sit in every signature.
-- **D3** Adapters may import only `contracts`. Allowing `domain` was rejected: then a driver can decide things, and a contract suite can't see what it decided.
+- **D3** Adapters may import only `contracts`. Allowing `domain` was rejected: then a driver can decide things, and a conformance suite can't see what it decided.
 - **D4** The model is CUE data read by a custom import-linter contract type. A generated `importlinter` file was rejected, because it is a second copy that could drift.
+- **D5** Outer layer names. The outer layers keep the folder names `entrypoints/` and `adapters/`, and the hexagon's terms live in their definitions: `entrypoints/` holds the driving adapters, how the outside calls in, and `adapters/` the driven adapters, how tau calls out. The criterion is what is clearest and most obvious to a reader, agent or person: someone opening the tree cold should guess each folder's contents and which way its imports point. They are also Cosmic Python's names. Rejected:
+  - `driving/` and `driven/`: they need hexagonal vocabulary to read, and they are adjectives where a folder wants a noun. This was built in #285, which was closed unmerged; its branch is kept as a backup ref.
+  - `inbound/` and `outbound/`: they give a direction but not what the folder holds.
+  - `cli/` and `integrations/`: the first stops being true at a second entry point, such as the control socket or a harness hook.
 
 ## References
 

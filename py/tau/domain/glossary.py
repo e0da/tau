@@ -90,6 +90,11 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
+def _code(text: str) -> str:
+    """A code span, fenced with double backticks when `text` holds one (CommonMark 6.1)."""
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
+
+
 def _name(name: str) -> str:
     return f"**`{name}`**" if name.endswith("/") else f"**{name}**"
 
@@ -150,6 +155,6 @@ def render_glossary(glossary: Glossary) -> str:
         _table(("Initialism", "Expands to"), [(i, x) for i, x in glossary.initialisms]),
     )
     retired = [(w, e.name) for e in entries for w in e.replaces]
-    retired += [(f"`{f.pattern}`", f.use) for e in entries for f in e.never]
+    retired += [(_code(f.pattern), f.use) for e in entries for f in e.never]
     lines += _section("Retired words", RETIRED_INTRO, _table(("Word or pattern", "Use"), retired))
     return "\n".join(lines).rstrip("\n") + "\n"

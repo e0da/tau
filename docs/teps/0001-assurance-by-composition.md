@@ -51,10 +51,10 @@ glossary:
     definition: "Every input that can change a check's verdict, each hashed: the union of the static half, known before the check runs (its tool and runtime pins, its config files, the platform, the files its imports reach, the files and globs its code names), and the dynamic half, recorded the last time it ran (the files a test or mutant read or executed), together with the external inputs it declares."
   - term: Cache key
     definition: The hash of a check's name, target and closure. A cached verdict is reused while its cache key is unchanged, for every check, not only tests and mutants.
-  - term: Contract suite
+  - term: Conformance suite
     definition: One suite run against a port's fake and its real adapter.
   - term: Contract gap
-    definition: A behavior the app tests rely on that the contract suite doesn't pin down, found by mutating the fake.
+    definition: A behavior the app tests rely on that the conformance suite doesn't pin down, found by mutating the fake.
   - term: Refinement link
     definition: The property test a model invariant names, which checks the code against the model.
   - term: Verdict record
@@ -77,6 +77,8 @@ makes_stale:
 
 > Terms updated by TEP-0003 (#209): tier run → gate run, `tau ci stats` → `tau ci telemetry list`.
 
+> Terms updated by TEP-0004: contract suite → conformance suite.
+
 ## Summary
 
 Every guarantee tau makes has one **owner**: the cheapest rung of evidence, at the earliest tier, that can establish it. Every other rung and tier **assumes** that guarantee instead of testing it again. Composition carries guarantees upward across ports and across the overlay boundary. A nightly **audit** checks the assumptions, and anything a later tier catches that an earlier one owned is a **miss**, fixed where it first went wrong.
@@ -89,7 +91,7 @@ This TEP defines the evidence ladder, the tiers and their budgets, the guarantee
 
 Three measured problems, all in tau:
 
-1. **Fakes drift from the real adapters, and nothing notices.** The `gh` fake used by the PR-gate tests builds its own `view_pr` payload as `dict[str, object]`. The real adapter casts `gh` JSON to `PRPayload`. Neither side is held to the payload's fields, so a bug in the base SHA passed every test (fixed in #136). The testing standard already asks for "shared contract tests run against both real IO and in-memory fakes where practical"; "where practical" let it slide.
+1. **Fakes drift from the real adapters, and nothing notices.** The `gh` fake used by the PR-gate tests builds its own `view_pr` payload as `dict[str, object]`. The real adapter casts `gh` JSON to `PRPayload`. Neither side is held to the payload's fields, so a bug in the base SHA passed every test (fixed in #136). The testing standard already asks for "shared conformance suites run against both real IO and in-memory fakes where practical"; "where practical" let it slide.
 2. **Slow gates were blamed on the wrong thing.** A full parallel run of tau's 221 tests took 714 s of wall time on a developer machine, while the tests' own setup, call and teardown summed to about 14 s, and the slowest single test took 1.9 s. A profile showed most of the time in pytest's temp-directory numbering, which scans a shared per-user root (`pytest-of-<user>`). That root had grown to about 93,000 directories. With a private `--basetemp`, the same suite ran in **6.8 s**. Tests that wait on NATS, and the size of the suite, were both suspected first; measurement cleared both.
 
 Measured on 2026-12-10 at `main` bdcbdb9, on a 16-core machine at load 12 to 26. To re-run, from `py/`:
@@ -151,7 +153,7 @@ This extends tau's corrective-action ladder (type/schema → gate/lint → test 
 | Tier | Where | Budget | Runs |
 | --- | --- | --- | --- |
 | **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo, skipping each check that has a passing result-cache entry for its key (K3); rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
-| **T2 change** | CI on each PR head; in a repo with no CI, the pre-push hook | `t2.p90_s` (median today 140 s) | Everything T1 runs: CI reruns it, because CI is the trust boundary and has no local result cache; a pre-push hook accepts T1's passing entries (K3) and runs only the checks without one. Then the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the verdict-record gate |
+| **T2 change** | CI on each PR head; in a repo with no CI, the pre-push hook | `t2.p90_s` (median today 140 s) | Everything T1 runs: CI reruns it, because CI is the trust boundary and has no local result cache; a pre-push hook accepts T1's passing entries (K3) and runs only the checks without one. Then the full suite; the real halves of the conformance suites the change touches; anything T1 deferred; the verdict-record gate |
 | **T3 merge** | GitHub's ruleset requires a current approving review, green checks and resolved threads, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
 | **T4 nightly** | One machine | `t4.hard_s` | Full mutation; every real half; smoke end to end; flake reruns; the selection audit; agent evals |
 | **T5 release** | `release.yml` | As today | Check, build, attestation, smoke |
@@ -206,7 +208,7 @@ The owners. The rungs and tiers above an owner assume its guarantee and don't re
 | Id | Guarantee | Owner rung, tier | Assumed by |
 | --- | --- | --- | --- |
 | G1 | Layering and import fences hold | 2, T1 | Review; every test |
-| G2 | Types are sound; no `Any` and no `cast` across a port | 1, T1 | Contract suites don't check shape |
+| G2 | Types are sound; no `Any` and no `cast` across a port | 1, T1 | Conformance suites don't check shape |
 | G3 | A domain invariant holds for the design | 3, T1 on a model change | G4 |
 | G4 | The domain code meets the invariant (refinement) | 4, T1 | App tests: they don't re-enumerate domain edge cases |
 | G5 | The tests would notice a fault in the changed code. An untested changed line leaves mutants no test kills, so this also owns "changed code is tested"; there is no coverage-percentage gate (REQ-10) | 5, T1 (changed functions); T4 (full) | Review: a seed counts only when the repo's suite kills it |
@@ -238,13 +240,13 @@ The owners. The rungs and tiers above an owner assume its guarantee and don't re
 For every port in `contracts/` that has a fake:
 
 1. **Shape is a type.** The port's payloads are closed types generated from the CUE schema (see conformance). The fake returns them. The real adapter **parses** external data into them at the trust boundary, never with a `cast`. A missing field is a type error at T1, at no extra cost.
-2. **Behavior is one suite run against both sides.** The contract suite is parameterized over `[fake, real]`. The fake half runs at T1 like any test. The real half runs at T2 when the adapter, the contract or the external tool's pin changes, and at T4, because the outside world changes without a commit.
-3. **A fake without a contract suite fails a rung-2 check.** "Where practical" is gone.
-4. **The gap is measured.** Mutating the fake against both the contract suite *C* and the app tests *T* gives the gap: a mutant *T* kills and *C* doesn't marks a behavior the app relies on that the contract doesn't pin down. Fakes are small, so this is cheap.
+2. **Behavior is one suite run against both sides.** The conformance suite is parameterized over `[fake, real]`. The fake half runs at T1 like any test. The real half runs at T2 when the adapter, the contract or the external tool's pin changes, and at T4, because the outside world changes without a commit.
+3. **A fake without a conformance suite fails a rung-2 check.** "Where practical" is gone.
+4. **The gap is measured.** Mutating the fake against both the conformance suite *C* and the app tests *T* gives the gap: a mutant *T* kills and *C* doesn't marks a behavior the app relies on that the contract doesn't pin down. Fakes are small, so this is cheap.
 
 The composition argument: if *C* passes on the fake and on the real adapter, and *T* passes on the fake, then *T*'s behaviors hold on the real adapter, to the extent *T* relies only on what *C* constrains. Rule 4 measures that extent.
 
-Corollary: scenarios that run against a real service at T1 move to the fake, and their real-service behaviors move into the port's contract suite. Example: the bus scenarios, which today start a NATS hub and leaf.
+Corollary: scenarios that run against a real service at T1 move to the fake, and their real-service behaviors move into the port's conformance suite. Example: the bus scenarios, which today start a NATS hub and leaf.
 
 ### Architecture and design conformance (a guarantee class)
 
@@ -265,9 +267,9 @@ A probe of C2 and C3, run for this TEP: a closed CUE definition (a pattern, an e
 TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and how. This TEP adds only the assurance rules on top. They are provisional until TEP-0002 settles the mechanism.
 
 - **OV1** An overlay pins tau to a commit (by tag or SHA; TEP-0002 sets the pin format). It rests on tau's CI having been green at the pinned commit **for everything it does not override**, and never re-runs tau's own tests. The CI lookup reads the commit SHA from the overlay's lock file, never a tag name. Of TEP-0002's contribution kinds, a *constraint* (narrowed only, by unification), a *default* replaced inside its bound where the bound can only tighten it (such as a budget parameter), and a *registry* entry leave ownership with tau, because tightening never breaks tau's guarantee. Any other *default* override, or a replaced driver, moves that guarantee's ownership to the overlay.
-- **OV2** An overlay that implements a tau port runs **tau's** contract suite for that port against its adapter and any fake it writes. The suites ship inside tau's package, as an optional extra (TEP-0002's export surface), so test tools stay out of tau's runtime dependencies.
+- **OV2** An overlay that implements a tau port runs **tau's** conformance suite for that port against its adapter and any fake it writes. The suites ship inside tau's package, as an optional extra (TEP-0002's export surface), so test tools stay out of tau's runtime dependencies.
 - **OV3** An overlay's override names the qualified id of the tau doc it overrides (C5), such as `tau:tep-0001`, in TEP-0002's form. Its `docs:check` resolves that id at the pinned commit, so an undeclared shadow fails.
-- **OV4** Bumping the tau pin is a pin bump (G20). It selects what the change reaches, and runs the contract suites whose contract changed. The bump's diff of the files TEP-0002 syncs from the pinned package, together with the contract-suite files, is the "contract changed" signal.
+- **OV4** Bumping the tau pin is a pin bump (G20). It selects what the change reaches, and runs the conformance suites whose contract changed. The bump's diff of the files TEP-0002 syncs from the pinned package, together with the contract-suite files, is the "contract changed" signal.
 - **OV5** A miss whose root is in tau is filed against tau.
 
 ## The audit loop
@@ -340,7 +342,7 @@ Ordered by dependency. Each step is red-green, and each is measured against the 
 ## Minimalism test
 
 - **Value.** It removes measured costs and an observed failure class: a suite at 714 s that runs in 6.8 s once the environment is fixed; a whole-repo `check` run at every commit and again in CI; and fakes that drifted from their adapters (#136).
-- **No added steps.** Routine work gains no step. The commit hook runs the T1 tier in place of the whole `check`. Run records, the telemetry store and the audit run inside existing hooks, CI and a nightly job. Writing a contract suite replaces writing ad hoc fake tests; it isn't an extra step.
+- **No added steps.** Routine work gains no step. The commit hook runs the T1 tier in place of the whole `check`. Run records, the telemetry store and the audit run inside existing hooks, CI and a nightly job. Writing a conformance suite replaces writing ad hoc fake tests; it isn't an extra step.
 - **Removable.** Each mechanism names what to delete if its check never catches anything:
   - the contract-suite check, if a year of T4 audits finds no contract gap;
   - the refinement check, if no model invariant ever loses its property test;

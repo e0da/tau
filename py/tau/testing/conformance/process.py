@@ -1,6 +1,6 @@
-"""The process port's contract (TEP-0004): every driver and `FakeProcess` pass the same checks.
+"""The process port's conformance suite (TEP-0004): every driver and `FakeProcess` must pass it.
 
-Subclass `ProcessContract` as `Test<Driver>Process` with `open()`, a process port, and
+Subclass `ProcessConformance` as `Test<Driver>Process` with `open()`, a process port, and
 `program(name, *args)`, the argv of one of the suite's programs:
 
 - `stdin`: writes its stdin to stdout;
@@ -26,7 +26,7 @@ STOP_S = 10.0
 FAIL_STATUS = 3  # what the suite's `fail` program exits with
 
 
-class ProcessContract:
+class ProcessConformance:
     def open(self) -> Process:
         raise NotImplementedError
 

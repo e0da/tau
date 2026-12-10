@@ -1,4 +1,4 @@
-"""The process contract suite (TEP-0004), run against the subprocess driver and `FakeProcess`."""
+"""The process conformance suite (TEP-0004), run against the subprocess driver and `FakeProcess`."""
 
 import os
 import sys
@@ -10,7 +10,7 @@ from tau.adapters import env
 from tau.adapters.config import subprocess_env
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.contracts.process import Exit, Process, ProcessError
-from tau.testing.contracts.process import ProcessContract
+from tau.testing.conformance.process import ProcessConformance
 from tau.testing.fakes.process import Call, FakeProcess, Program
 
 SCRIPTS = {
@@ -27,7 +27,7 @@ def _as_process(driver: SubprocessProcess | FakeProcess) -> Process:
     return driver
 
 
-class TestSubprocessProcess(ProcessContract):
+class TestSubprocessProcess(ProcessConformance):
     def open(self) -> Process:
         return _as_process(SubprocessProcess(subprocess_env))
 
@@ -50,7 +50,7 @@ PROGRAMS: dict[str, Program] = {
 }
 
 
-class TestFakeProcess(ProcessContract):
+class TestFakeProcess(ProcessConformance):
     def open(self) -> Process:
         return _as_process(FakeProcess(PROGRAMS))
 

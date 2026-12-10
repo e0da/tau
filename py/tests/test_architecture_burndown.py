@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from tau_lint.burndown import Counts, main, measure, report
-from tau_lint.layout import problems
+from tau_dev.burndown import Counts, main, measure, report
+from tau_dev.layout import problems
 
 REGISTRY: dict[str, Any] = {
     "layers": {

@@ -1,6 +1,6 @@
-"""The bus port's contract (TEP-0004): every driver and `FakeBus` pass the same checks.
+"""The bus port's conformance suite (TEP-0004): every driver and `FakeBus` must pass it.
 
-Subclass `BusContract` as `Test<Driver>Bus` with `open()`, an async context manager on a fresh,
+Subclass `BusConformance` as `Test<Driver>Bus` with `open()`, an async context manager on a fresh,
 empty bus; pytest collects the checks through the subclass. A driver may deliver a message some
 time after it is published, so a check takes with a deadline, and proves a message did not
 arrive by taking a later one it did: a member receives matching messages in publish order.
@@ -57,7 +57,7 @@ async def waiting(bus: Bus, member: str, count: int) -> None:
         await asyncio.sleep(0.05)
 
 
-class BusContract:
+class BusConformance:
     def open(self) -> AbstractAsyncContextManager[Bus]:
         raise NotImplementedError
 

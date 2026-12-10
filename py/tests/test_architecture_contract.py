@@ -7,7 +7,7 @@ from typing import Any
 import grimp
 import pytest
 
-from tau_lint.architecture import ArchitectureContract, Break, Model, breaks, load
+from tau_dev.architecture import ArchitectureContract, Break, Model, breaks, load
 
 REGISTRY: dict[str, Any] = {
     "layers": {
