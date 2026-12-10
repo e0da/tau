@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import os
 import shlex
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from tau.adapters.config import config
@@ -16,6 +16,7 @@ def app_token(run: Callable[..., Any] = subprocess.run) -> str | None:
     argv = shlex.split(str(config.get("pr.review_token_command") or ""))
     if not argv:
         return None
-    argv[0] = os.path.expanduser(argv[0])
+    if argv[0].startswith("~"):
+        argv[0] = str(Path(argv[0]).expanduser())
     out = str(run(argv, text=True, capture_output=True, check=True).stdout).strip()
     return out or None
