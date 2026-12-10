@@ -18,7 +18,7 @@ makes_stale:
   - tep-0004
 glossary:
   - term: Grammar
-    definition: "The one closed set of layouts, names, layers, test kinds, languages and constructs every repo in a chain is held to. What it doesn't admit fails the check; making room is a deliberate change in tau that then holds everywhere."
+    definition: "The set of layouts, names, layers, test kinds, languages and roots a repo's code is held to: tau's, merged with each overlay's extensions and overrides down the chain. Code that doesn't fit the merged grammar fails the check. An item marked locked can't be overridden."
   - term: Root
     definition: "A top-level entry of a repo, admitted by the roots registry. A root holds data or configuration, never code that runs. An overlay adds one with a reason."
   - term: Language entry
@@ -29,11 +29,11 @@ glossary:
 
 ## Summary
 
-tau defines one **grammar**: a restricted set of layouts, names, layers, test kinds and allowed constructs. It applies to every repo in a chain and every language in it (Python, Elixir, CUE). The grammar is **closed by default**: whatever it doesn't admit fails the check. To make room for something that doesn't fit, you change the grammar on purpose, by a TEP or an amendment, and the change then holds everywhere. A lesson settled once becomes a rule and a check in the grammar, not prose in one repo. From any file, the grammar says where a thing goes, what it is called, and how to extend the system.
+tau defines a **grammar**: layouts, names, layers, test kinds, languages and roots. It applies to every repo in a chain and every language in it (Python, Elixir, CUE). The grammar is **extensible**. An overlay defines its own terms, and extends or overrides any part of the grammar in its own namespace, so tau never carries an overlay's words. The check exists for assurance, not control: it proves the merged grammar is well defined, and that each repo's code conforms to the grammar in force there. Code the merged grammar doesn't describe fails, so making room for it means extending the grammar on purpose, where the extension can be seen and checked. The one restriction is a **lock**: tau, or an overlay beneath, can mark an item as not overridable. From any file, the grammar says where a thing goes, what it is called, and how to extend the system.
 
 ## Its parts
 
-The grammar is the union of registries that already exist or are proposed. This TEP binds them into one grammar and one check, and makes each one closed:
+The grammar is the union of registries that already exist or are proposed. This TEP binds them into one grammar and one check, and makes every part of it extensible:
 
 | Part | Owner | Registry |
 | --- | --- | --- |
@@ -47,7 +47,12 @@ The grammar is the union of registries that already exist or are proposed. This 
 
 **Languages.** A language enters the grammar as a registry entry that says how its workspace roots map to the six layers and the test kinds. Python maps to `py/<package>/<layer>/`. An Elixir workspace maps its layers in its own tree (TEP-0009's (#318) `ex/`). CUE is data, so it lives under `schemas/` and has no layers. A source file whose extension belongs to no language entry, or that sits outside its language's workspace, fails the check.
 
-**Extending the grammar.** An overlay contributes entries to the open registries (terms, ports, programs, roots, actions, guidance) under its namespace, through its registration. It can't add a layer, a test kind or a language. Those are grammar changes, made in tau, and so they apply to every repo.
+**Extending the grammar.** An overlay contributes to any part of the grammar through its registration, in its own namespace: terms, layers, test kinds, languages, roots, ports, programs, actions and guidance.
+- **Extensions** add entries. Code in that overlay, and in overlays above it, is then judged against them.
+- **Overrides** replace an item from beneath, by naming it with a reason (TEP-0002's declared override).
+- **Locks** are the one restriction. tau or an overlay may mark an item as locked, and an override of a locked item is refused with exit 4, naming both sources. tau locks only what TEP-0002 already marks as constraints, plus one rule from #321: a root holds no code that runs, so there is no `scripts/`.
+
+An extension holds only from the overlay that makes it upward. tau's own grammar and checks never change because an overlay exists (OI4).
 
 
 ## Consequence: overlays share the layout
@@ -75,6 +80,7 @@ There is no new plug-in point. An overlay plugs in only through its TEP-0002 reg
 | `ports`, `programs` (architecture) | ports and the drivers that implement them, and its own programs and their commands, under its namespace |
 | `roots` (architecture) | data roots, each with a reason and its file globs |
 | terms (vocabulary) | its own terms and retired words |
+| layers, test kinds, languages (grammar) | its own entries, or overrides of unlocked ones, with a reason |
 | actions, drivers, topics, config (TEP-0002) | unchanged |
 | guidance (rules, skills; #302) | rules and skills, merged across the chain |
 
@@ -112,12 +118,12 @@ None of the patterns below is new. What this TEP adds is how it combines them, a
 | Microkernel or plugin architecture; NixOS modules and overlays are the closest fit | A small core that plug-ins extend through declared points, merged in a defined order. |
 | Ubiquitous language (DDD), with ports and adapters | Names come from one vocabulary, and the hexagon's layers are fixed (TEP-0003, TEP-0004). |
 | The task-runner pattern (`cargo xtask`, Mix tasks) | Commands are code in the project's own language, run through one runner. Here that runner is `tau`, and there is no `scripts/`. |
-| The KEP and PEP process | The grammar changes only through a TEP (TEP-0000). |
+| The KEP and PEP process | tau's own grammar changes only through a TEP (TEP-0000). An overlay changes its grammar through its own registration. |
 
 Where we depart, and why:
 
 - **One grammar above the languages.** Fitness functions and task runners are set up per language. Here one model generates every language's rules, so a lesson settled once holds in each language.
-- **Closed by default.** A paved road can be left. Here leaving it fails the check, so anything off the road has to be added to the grammar on purpose.
+- **The check gives assurance, not permission.** A paved road can be left, and nobody can see where. Here a repo may extend or override the grammar, but it does so through its registration, so every departure is named, checked to be well defined, and visible in the merged grammar.
 - **The base resolves the graph.** In NixOS, a configuration chooses and evaluates its own modules and overlays. Here tau discovers what is installed and orders it, so no overlay wraps or instantiates another (TEP-0002, REQ-1).
 - **No forks in the graph.** NixOS allows any set of modules and overlays and settles conflicts by priority. Here the chain is a line, a deliberate simplification: each slot has one ordered answer, so there's no priority system to learn.
 
@@ -125,9 +131,9 @@ Where we depart, and why:
 
 - **D1** Home: a new TEP, because the grammar spans TEP-0003, TEP-0004 and TEP-0007 (#288), and the overlay layout is only one consequence of it. Rejected: amending TEP-0004 alone, which would leave names and test kinds outside the one check. TEP-0002 keeps pin, register and sync, and gains one line pointing here.
 - **D2** Commands are registered: an action under `tau`, or a program in the open `programs` registry (TEP-0004 REQ-6), which an overlay extends under its own namespace just as tau does. The check governs every command; it bans none. Rejected: banning overlay console scripts, since overlays have real uses for commands of their own; and unregistered console scripts, since each would be an entrypoint outside the model.
-- **D3** Roots are a closed registry. Each data root lists its file globs, and the check refuses executable files in it. Rejected: a fixed list, which would force tau to know overlay data trees (ADR-0001 rule 1); an open list, which lets `scripts/` back in; and a rule that a root "holds no code" with no globs, which no check could enforce.
+- **D3** Roots are a registry. Each root lists its file globs, and an overlay adds its own roots or overrides one with a reason. The lock that a root holds no code that runs is tau's. Rejected: a fixed list, which would force tau to know overlay data trees (ADR-0001 rule 1); and an unregistered tree, which no check could judge.
 - **D4** The checker moves from `tau_dev` into `tau`. Rejected: overlays installing tau's dev package, which isn't part of the export surface.
-- **D5** Closed by default: each grammar registry an overlay can't extend (layers, test kinds, languages) is a constraint. The rest are registries with an entry schema. Nothing is open-ended.
+- **D5** The grammar is extensible, and the only restriction is a lock. Every part of it is an extensible registry with an entry schema, and an overlay extends or overrides it in its own namespace. Locks reuse TEP-0002's constraints. Rejected: a grammar closed to overlays, where only tau could add a layer, a test kind or a language. That would push an overlay's words and needs into tau, and would control overlays rather than give assurance.
 - **D6** `tau architecture check` builds no general engine. Where an existing enforcer judges a rule, the check uses it: imports go through TEP-0004's custom import-linter contract type, which reads the model directly so no config file is generated (TEP-0004 D4); Elixir uses boundary and Credo; schemas use `cue vet`. The rest are small checks in `tau`, each one a pure function over the model and the file tree: layout from `paths`, `roots` and their globs, language extensions, tool-file commands, console scripts, names, and guidance budgets. Every result comes back in one report format. Rejected: one custom engine that re-implements the import and lint enforcers.
 - **D7** Overlays are discovered through standard Python entry points (the `tau.overlay` group) and ordered with a plain topological sort. pluggy comes in only if hooks are ever needed (TEP-0002 has none). Rejected: a custom discovery mechanism.
 - **D8** Lanes, roles and skills use standard portable formats: `AGENTS.md`, the open Agent Skills format, and CUE data. The source names no harness, and each harness gets a generated adapter: a Claude Code plugin, Codex and Antigravity. The three harnesses share `AGENTS.md` and Agent Skills, but differ in how they include files, how they scope rules to paths, and their context budgets. So the source keeps an `AGENTS.md` core with no imports, and each adapter does what its harness needs. Claude Code's keeps `@path` imports and `paths:` rules. Antigravity's rewrites imports into its own include syntax and turns a path rule into a model-decided rule. Codex has no includes, so its adapter inlines imported files and turns a path rule into a nested `AGENTS.md`. This is coordinated with #302's multi-harness spike. Rejected: writing guidance in one harness's own format.
