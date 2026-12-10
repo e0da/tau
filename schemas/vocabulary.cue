@@ -63,7 +63,7 @@ vocabulary: #Vocabulary & {
 		log: {
 			definition: "An append-only, time-ordered sequence of records of one kind. Every log exports as JSONL."
 			source: ["Kreps, The Log (2013)"]
-			never: [{pattern: "\\brun log\\b", use: "trigger run log, or the unit's own run log"}]
+			never: [{pattern: "(?<!trigger )(?<!gate )\\brun logs?\\b", use: "trigger run log or gate run log"}]
 		}
 		id: {
 			definition: "A TypeID: <prefix>_<UUIDv7>. The prefix is the full noun of what the id names, registered in schemas/vocabulary.cue."

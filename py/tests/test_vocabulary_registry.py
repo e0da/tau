@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -45,4 +47,27 @@ def test_an_overlay_vets_or_is_refused_as_its_fixture_says(fixture: Path) -> Non
         assert proc.returncode == 0, proc.stderr
     else:
         assert proc.returncode != 0, f"{fixture.name} vetted, but must be refused"
-        assert expected.removeprefix("refuses: ") in proc.stderr, proc.stderr
+        error = expected.removeprefix("refuses: ")
+        assert expected.startswith("refuses: ") and error.strip(), f"{fixture.name}: no error named"
+        assert error in proc.stderr, proc.stderr
+
+
+def test_no_never_pattern_forbids_a_registered_term_or_its_own_replacement() -> None:
+    exported = subprocess.run(
+        ["cue", "export", str(REGISTRY), "-e", "vocabulary", "--out", "json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    vocabulary = json.loads(exported)
+    entries = [*vocabulary["primitives"].values(), *vocabulary["terms"].values()]
+    rules = [rule for entry in entries for rule in entry.get("never", [])]
+    allowed = [*vocabulary["terms"], *(rule["use"] for rule in rules)]
+
+    hits = [
+        (rule["pattern"], text)
+        for rule in rules
+        for text in allowed
+        if re.search(rule["pattern"], text, re.IGNORECASE)
+    ]
+    assert hits == []
