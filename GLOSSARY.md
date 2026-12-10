@@ -37,12 +37,12 @@ Create only the layer directories a package actually uses (a pure library omits 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Layer** | One of the hexagonal code layers. Never a pull request (see Stacked PR), a repo or a config level. |
-| **`domain/`** | Pure, data-forward business logic with zero framework or raw IO imports and no exception swallowing. |
-| **`contracts/`** | Versioned schemas, public types, ports, error types, and protocol definitions. |
-| **`adapters/`** | Outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers) isolated behind import-fencing rules. |
-| **`app/`** | Transport-agnostic, library-first action layer composing `adapters/` and `domain/` into `[<namespace>.]<resource>.<verb>` actions. Zero CLI/HTTP/UI formatting or `input()`/`print()`. |
-| **`entrypoints/`** | Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to `app/` actions, render output, and translate `contracts/` errors to exit codes or statuses. Forbidden from importing `adapters/`. |
+| **Layer** | One of TEP-0004's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level. |
+| **`contracts/`** | The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau. |
+| **`domain/`** | The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`. |
+| **`app/`** | The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`. |
+| **`adapters/`** | The `adapters` layer, the hexagon's driven adapters: how tau calls out. One folder per port and one driver file each, `adapters/<port>/<driver>.py`. A driver imports `contracts` and the libraries it owns, and decides nothing. |
+| **`entrypoints/`** | The `entrypoints` layer, the hexagon's driving adapters: how the outside calls in (CLI, harness hooks, git hooks, control socket, HTTP, MCP). Each parses input, calls the composition root's bound actions, renders output and maps errors to exit codes. It imports `composition` and `contracts`. |
 | **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
 | **Port** | A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema. |
 | **Driver** | One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |

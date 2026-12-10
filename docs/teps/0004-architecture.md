@@ -85,9 +85,9 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 | `contracts/` | Ports (Protocols), boundary types generated from CUE, error kinds, the Context accessors | nothing in tau |
 | `domain/` | Pure, synchronous logic over contract types | `contracts` |
 | `app/` | Actions, `<ns>.<resource>.<verb>`. Each takes the ports it needs as keyword-only parameters | `domain`, `contracts` |
-| `adapters/` | Drivers, `adapters/<port>/<driver>.py`. A driver translates between its technology and contract types, and decides nothing | `contracts`, and only the libraries it owns |
+| `adapters/` | Driven adapters, how tau calls out: one folder per port and one driver file each, `adapters/<port>/<driver>.py`. A driver translates between its technology and contract types, and decides nothing | `contracts`, and only the libraries it owns |
 | `composition/` | The composition root: one provider per port, and the generated bound actions | `app`, `adapters`, `domain`, `contracts` |
-| `entrypoints/` | Inbound surfaces: CLI, harness hooks, control socket, HTTP, MCP. Parse, call, render, map errors to exit codes | `composition`, `contracts` |
+| `entrypoints/` | Driving adapters, how the outside calls in: CLI, harness hooks, control socket, HTTP, MCP. Parse, call, render, map errors to exit codes | `composition`, `contracts` |
 
 What changes from ADR-0003:
 

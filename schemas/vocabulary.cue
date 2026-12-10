@@ -178,39 +178,39 @@ vocabulary: #Vocabulary & {
 	}
 	terms: {
 		"Layer": {
-			definition: "One of the hexagonal code layers. Never a pull request (see Stacked PR), a repo or a config level."
-			source: ["adr-0003", "tep-0004"]
+			definition: "One of TEP-0004's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level."
+			source: ["tep-0004"]
 			never: [{pattern: "\\bconfig layers?\\b", use: "config level"}, {pattern: "\\bmax_layer_lines\\b", use: "max_pr_lines"}]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
-		"domain/": {
-			definition: "Pure, data-forward business logic with zero framework or raw IO imports and no exception swallowing."
-			source: ["adr-0003"]
-			head:  "domain"
-			group: "Architecture (hexagonal)"
-		}
 		"contracts/": {
-			definition: "Versioned schemas, public types, ports, error types, and protocol definitions."
-			source: ["adr-0003"]
+			definition: "The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
-		"adapters/": {
-			definition: "Outbound IO (filesystem, network, OS, env vars, external APIs, third-party libraries, serializers) isolated behind import-fencing rules."
-			source: ["adr-0003"]
+		"domain/": {
+			definition: "The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"app/": {
-			definition: "Transport-agnostic, library-first action layer composing `adapters/` and `domain/` into `[<namespace>.]<resource>.<verb>` actions. Zero CLI/HTTP/UI formatting or `input()`/`print()`."
-			source: ["adr-0003"]
+			definition: "The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`."
+			source: ["tep-0004"]
+			head:  "domain"
+			group: "Architecture (hexagonal)"
+		}
+		"adapters/": {
+			definition: "The `adapters` layer, the hexagon's driven adapters: how tau calls out. One folder per port and one driver file each, `adapters/<port>/<driver>.py`. A driver imports `contracts` and the libraries it owns, and decides nothing."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"entrypoints/": {
-			definition: "Thin, declarative inbound surfaces (CLI, harness hooks, git hooks, TUI, HTTP, MCP, control socket) that map input to `app/` actions, render output, and translate `contracts/` errors to exit codes or statuses. Forbidden from importing `adapters/`."
-			source: ["adr-0003"]
+			definition: "The `entrypoints` layer, the hexagon's driving adapters: how the outside calls in (CLI, harness hooks, git hooks, control socket, HTTP, MCP). Each parses input, calls the composition root's bound actions, renders output and maps errors to exit codes. It imports `composition` and `contracts`."
+			source: ["tep-0004"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
