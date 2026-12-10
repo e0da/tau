@@ -78,7 +78,8 @@ class BusContract:
             assert await take(bus, "alpha", 1, on_messages=handled.append) == (sent,)
             assert handled == [(sent,)]
             assert await take(bus, "beta", 1) == (sent,)
-            assert await bus.fetch("alpha", timeout=TIMEOUT_S) == ()
+            assert await bus.fetch("alpha", timeout=TIMEOUT_S, on_messages=handled.append) == ()
+            assert handled == [(sent,)]
 
         self._check(check)
 
@@ -124,12 +125,14 @@ class BusContract:
         async def check(bus: Bus) -> None:
             await bus.subscribe("alpha", "t.a")
             await bus.subscribe("alpha", "t.b")
+            await bus.subscribe("beta", "t.a")
             await bus.unsubscribe("alpha", "t.a")
             await bus.unsubscribe("alpha", "t.never")
             dropped, fence = envelope("t.a"), envelope("t.b")
             await bus.publish(dropped)
             await bus.publish(fence)
             assert await take(bus, "alpha", 1) == (fence,)
+            assert await take(bus, "beta", 1) == (dropped,)
 
         self._check(check)
 
@@ -231,6 +234,7 @@ class BusContract:
             value, later = await bus.state_get("k")
             assert (value, later > revision) == (b"two", True)
             assert await bus.state_get("j") == (None, 0)
+            assert not await bus.state_put("j", b"ahead", later + 1)
             assert await bus.state_put("j", b"other key", 0)
             assert (await bus.state_get("k"))[0] == b"two"
             assert (await bus.state_get("j"))[0] == b"other key"
