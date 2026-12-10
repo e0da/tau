@@ -31,7 +31,7 @@ package schemas
 	_single: {for lib, owners in _owners {(lib): len(owners) & 1}}
 
 	programs: [#Identifier]: {
-		entrypoint: =~"^tau\\.entrypoints\\.[a-z_]+:[a-z_]+$"
+		entrypoint: =~"^[a-z_][a-z0-9_]*\\.entrypoints\\.[a-z_]+:[a-z_]+$"
 		kind:       "script" | "tool" | "service"
 	}
 }
@@ -49,11 +49,11 @@ architecture: #Architecture & {
 	ports: {
 		process: {drivers: subprocess: {owns: ["subprocess"]}, default: *"subprocess" | _}
 		env: {ambient: true, drivers: os: {owns: ["os"]}, default: *"os" | _}
-		config: {ambient: true, drivers: file: {owns: ["tomllib"], uses: ["env"]}, default: *"file" | _}
+		config: {ambient: true, drivers: file: {uses: ["env"]}, default: *"file" | _}
 		telemetry: {ambient: true, drivers: jsonl: {}, default: *"jsonl" | _}
 		bus: {drivers: nats: {owns: ["nats"]}, default: *"nats" | _}
 		terminal: {drivers: rex: {uses: ["process"]}, default: *"rex" | _}
-		browser: {drivers: cdp: {owns: ["httpx", "websockets"]}, default: *"cdp" | _}
+		browser: {drivers: cdp: {owns: ["httpx", "websockets"], uses: ["process"]}, default: *"cdp" | _}
 		chatgpt: {drivers: web: {uses: ["browser"]}, default: *"web" | _}
 		bundle: {drivers: fs: {}, default: *"fs" | _}
 		docs: {drivers: fs: {uses: ["process"]}, default: *"fs" | _}
@@ -66,6 +66,7 @@ architecture: #Architecture & {
 		}
 		build: {drivers: uv: {uses: ["process"]}, default: *"uv" | _}
 		templates: {drivers: package: {owns: ["importlib"]}, default: *"package" | _}
+		registry: {drivers: cue: {uses: ["process"]}, default: *"cue" | _}
 	}
 
 	programs: {

@@ -69,9 +69,7 @@
             "ambient": true,
             "drivers": {
                 "file": {
-                    "owns": [
-                        "tomllib"
-                    ],
+                    "owns": [],
                     "uses": [
                         "env"
                     ]
@@ -121,7 +119,9 @@
                         "httpx",
                         "websockets"
                     ],
-                    "uses": []
+                    "uses": [
+                        "process"
+                    ]
                 }
             },
             "default": "cdp"
@@ -231,6 +231,18 @@
                 }
             },
             "default": "package"
+        },
+        "registry": {
+            "ambient": false,
+            "drivers": {
+                "cue": {
+                    "owns": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "cue"
         }
     },
     "programs": {

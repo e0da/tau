@@ -122,20 +122,23 @@ The current adapters, mapped onto ports. Each port and driver name is a TEP-0003
 | :--- | :--- | :--- |
 | `bus_nats` | `bus/nats` | `nats` |
 | `terminal_rex` | `terminal/rex` | — (the `rex` binary, through `subprocess`, shared below) |
-| `cdp` | `browser/cdp` | `httpx`, `websockets` |
+| `cdp` | `browser/cdp` (uses the `process` port, to launch Chrome) | `httpx`, `websockets` |
 | `chatgpt_cdp`, `chatgpt_parse` | `chatgpt/web` (uses the `browser` port) | — |
 | `chatgpt_bundle` | `bundle/fs` | — |
 | `env` | `env/os` | `os` |
-| `config` | `config/file` (uses the `env` port) | `tomllib` |
+| `config` | `config/file` (uses the `env` port) | — |
 | `docs_fs` | `docs/fs` | — |
 | `gh_pr`, `gh_telemetry` | `forge/gh` | — |
 | `git_release` | `git/cli` | — |
 | `mail_fs` | `mail_store/fs` | — |
 | `mail_claude`, `mail_antigravity` | `harness/claude`, `harness/antigravity` | — |
 | `release_build` | `build/uv` | — |
-| `templates` | `templates/package` | `importlib.resources` |
+| `templates` | `templates/package` | `importlib` |
+| `vocabulary` | `registry/cue` (runs `cue export`) | — |
 | `telemetry` | `telemetry/jsonl` (ambient, through the Context) | — |
 | `control_socket` | moves to `entrypoints/control_socket.py` | `asyncio` streams |
+
+A driver owns only a library that does IO. A parser such as `json` or `tomllib` has no owner: `build/uv` reads `pyproject.toml` with `tomllib` as `config/file` reads config. An owned library is a top-level module, because the import graph sees no deeper.
 
 `subprocess` is used by several drivers, each running a different binary. It is owned by one small driver of a `process` port, which the others receive from bootstrap. So "each library has exactly one owner" holds without an exception.
 
