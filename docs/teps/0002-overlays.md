@@ -110,6 +110,10 @@ The model comes from CUE, where all three are checkable today:
 
 Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum. tau's own `#DocFrontMatter: #TEP | #ADR | #OtherDoc` shows the shape: the disjunction stays closed, the shared `kind` enum becomes a registry, and an overlay gives its own kind a schema by narrowing `#OtherDoc` (`if kind == "<its-kind>" {…}`). Checked in CUE: an overlay's kind validates against its own fields, tau's kinds are unaffected, and an unregistered kind is refused.
 
+### Guarantees at any level
+
+Any repo in the chain may declare a guarantee, the base included, and no overlay above it may override it. A repo may also promote a policy it inherited to a guarantee for the overlays above it. The merge refuses an override of a guarantee, naming the repo that declared it.
+
 ### Ownership
 
 A guarantee or a registry entry leaves its assurance with the repo that declared it, because no overlay above it can change it. A policy override, or a replaced driver, moves that assurance to the overlay that made it (TEP-0001 OV1).
