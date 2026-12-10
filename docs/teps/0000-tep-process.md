@@ -1,0 +1,152 @@
+---
+id: tep-0000
+kind: tep
+status: draft
+title: The TEP Process
+applies_to: repo
+depends_on:
+  - adr-0000
+  - standard-formats
+glossary:
+  - term: TEP
+    definition: Tau Enhancement Proposal. An idea for changing how tau works, filed early, that collects evidence until it is decided.
+  - term: Sighting
+    definition: One dated, linked observation of the problem a TEP addresses or of the value it would add.
+  - term: Routing ladder
+    definition: The five levels a piece of feedback can land on (nit, issue comment, issue, TEP, ADR); use the lowest that holds it.
+  - term: Level
+    definition: One step of the routing ladder. Distinct from a rung, which is one step of TEP-0001's evidence ladder.
+  - term: Rung
+    definition: One step of TEP-0001's evidence ladder (type, lint, model, test, mutation, integration, judged). The routing ladder's steps are levels, not rungs.
+makes_stale:
+  - workflow-pr-review
+  - workflow-git-and-github
+---
+
+# TEP-0000: The TEP Process
+
+## Summary
+
+A **TEP** (Tau Enhancement Proposal) is the place to put an idea for changing tau without getting sidetracked by it. The bar to file is low: a TEP can say "here's an idea" and nothing more. An ADR says "here's what we're doing, because this is expensive to undo or violate"; a TEP comes before that, and most never become one.
+
+A TEP is markdown with YAML front matter, validated by `#TEP` in `schemas/doc-frontmatter.cue`. It collects **sightings** over time, and those are its statistics. It is promoted only through a **check that fails first**, and it must pass the **minimalism test**. Every later TEP cites this one. The name follows PEP, KEP and BIP, and avoids "RFC" so a TEP number never reads as an IETF RFC.
+
+## Filing: the low bar
+
+File a TEP when an idea would change how tau works (its code, process, tooling or agents) and you don't want to decide it now. Write the front matter, a title, and one paragraph saying what the idea is. That's enough. Leave it as `draft`.
+
+Don't file a TEP for a single bug, a small fix or a nit: use a lower level (below).
+
+## The routing ladder
+
+Feedback goes on the **lowest level that holds it**, and climbs only when evidence says it should.
+
+| Level | Holds | Format |
+| :--- | :--- | :--- |
+| 1. Nit | A non-blocking note on a PR. | A harvestable review note, as tau issue #61 defines. Dropped if nobody harvests it. |
+| 2. Comment on an existing issue | Another sighting of a known problem. | A comment with the date and a link. |
+| 3. New issue | One concrete problem with a fix in sight. | #61's format: *Observed Behavior & Reproduction*, *Expected Behavior*, *Hill-Climb Target*. |
+| 4. TEP | An idea that changes how tau works, or a problem that needs evidence before anyone decides. | This document's schema. |
+| 5. ADR | A decision that is expensive to undo or violate. | ADR-0000. |
+
+Climb a level when the lower one can't hold it any more: repeated sightings of an issue with no single fix make a TEP; an accepted TEP whose decision would be costly to reverse makes an ADR. Don't skip levels to look thorough.
+
+Levels link both ways: an issue cites the TEP it supports, and the TEP lists that issue as a sighting.
+
+## Front matter
+
+`#TEP` narrows the shared doc fields:
+
+| Field | Required | Meaning |
+| :--- | :--- | :--- |
+| `id` | yes | `tep-NNNN`. |
+| `kind` | yes | `tep`. |
+| `status` | yes | See the lifecycle. |
+| `title` | yes | A short name. |
+| `applies_to`, `depends_on`, `supersedes`, `evidence` | no | As for every governed doc. `depends_on` cites `tep-0000` and anything the TEP builds on. |
+| `sightings` | no | A list of `{date, ref, note?}`: each time the problem or the value was observed. |
+| `check` | while `accepted` | The test or command that failed before the change and gates after it. |
+| `superseded_by` | when `superseded` | The TEP or ADR that replaced it. |
+| `glossary` | no | `{term, definition}` entries the TEP adds or changes. |
+| `makes_stale` | no | Doc ids the TEP makes stale once accepted. |
+
+A reconcile pass collects `glossary` into the glossary and fixes or removes the `makes_stale` docs. If two reconcile passes find neither field used by any TEP, delete both from `#TEP`.
+
+A TEP superseded after acceptance keeps its `check`; one superseded as a draft never had one, so the schema requires `check` only while `accepted`.
+
+Keep the front matter queryable: ISO dates (`YYYY-MM-DD`), one type per field, lists for anything that repeats. Front matter exports to JSON, so DuckDB can query every TEP at once:
+
+```sh
+for f in docs/teps/*.md; do yq --front-matter=extract -o=json -I=0 . "$f"; done > /tmp/teps.jsonl
+duckdb -c "
+  SELECT id, status, title,
+         len(coalesce(sightings, [])) AS sightings,
+         list_min([s.date FOR s IN sightings]) AS first_seen,
+         list_max([s.date FOR s IN sightings]) AS last_seen
+  FROM read_json_auto('/tmp/teps.jsonl', union_by_name = true)
+  ORDER BY sightings DESC, id"
+```
+
+## Lifecycle
+
+```text
+draft ──> proposed ──> accepted ──> superseded
+  │          │
+  └──────────┴──> rejected | withdrawn
+```
+
+| Status | Means | To enter it |
+| :--- | :--- | :--- |
+| `draft` | Filed. Collecting sightings. | File it. |
+| `proposed` | Asking for a decision. | The text says what changes and passes the minimalism test. |
+| `accepted` | Decided; work may start. | `check` is named, and a run of it **fails** on `main` (link the red run in `evidence`). The work is done when the same check passes in a gate (link the green run). |
+| `rejected` | Decided against. | A line saying why. |
+| `withdrawn` | The author dropped it. | — |
+| `superseded` | Replaced. | `superseded_by` names the replacement. |
+
+A `rejected` TEP can come back to `draft` when new sightings arrive. A draft nobody touches is simply not now; it needs no status of its own.
+
+## Evidence and statistics
+
+Evidence accumulates in the TEP itself, so the idea and its record travel together.
+
+- **Sightings** are appended, never edited: one entry per observation, with a date and a link (PR, issue, CI run, review note). A sighting from a lower level is linked, not copied.
+- **Measurements** (timings, counts, rates) go in the body's Motivation, each with the command that produced it, so anyone can re-run it. Sightings say a problem was seen again; measurements say how big it is.
+- **Statistics are derived, not stored**: the count of sightings, the first and last dates, and the rate between them come from the list. A stored count would drift.
+- **`evidence`** holds the proof of each promotion: the red run, the green run, the PR, any benchmark.
+
+## Promotion through a check that fails first
+
+A TEP is promoted past `proposed` only by naming a check (a test, lint, schema or gate) and showing it fail on `main`. The same check passing in a gate shows the work is done. A TEP whose effect can't be checked is not accepted: rewrite it until it can be, or reject it. This is tau's red-green rule (see `workflow-model-to-ship`) applied to process.
+
+## The minimalism test
+
+Every piece of process must earn its place. A TEP passes only if it answers yes to all three:
+
+1. **Value:** does it name an observed failure, a sighting, or a measured cost it removes?
+2. **No added steps:** does it leave routine work with no extra step, or remove at least as many steps as it adds?
+3. **Removable:** does it say what to delete if its check never catches anything?
+
+A TEP that adds a step to everyday work without paying for it fails the test, however good the idea.
+
+## Numbering
+
+- TEPs live in `docs/teps/NNNN-slug.md`, four digits, with id `tep-NNNN`.
+- The next number is the highest in use plus one. Numbers are never reused, even for a rejected or withdrawn TEP.
+- `tep-0000` is this process. Changing the process is a new TEP that supersedes it, or an edit to this one while it is `draft`.
+- An overlay files TEPs of the same kind in its own repo and numbers them there. How names stay distinct across an overlay chain is the overlay TEP's to define.
+
+## TEPs and ADRs
+
+A TEP is an idea under evidence; an ADR is a decision. They link both ways through `depends_on`:
+
+- An accepted TEP whose decision is expensive to reverse produces an ADR. The ADR's `depends_on` names the TEP. The TEP stays the record of the evidence; the ADR is the short record of the decision.
+- An ADR never needs a TEP: a decision made directly is recorded directly.
+- A TEP that reverses an ADR becomes, once accepted, an ADR that supersedes the old one.
+
+## Rationale
+
+- **A low bar** keeps ideas out of the critical path: filing costs a paragraph, so nobody stops their work to argue one.
+- **Sightings in the doc** turn "I think this keeps happening" into a count anyone can read, without a separate tracker.
+- **A failing check first** keeps the process honest: a TEP that can't fail can't be shown to work.
+- **The minimalism test** stops the proposal channel from becoming the place process grows unchecked.
