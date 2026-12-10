@@ -1,15 +1,16 @@
 """A repository held as a list of commits, oldest first, with HEAD at the last (TEP-0004).
 
 Each commit follows the one before it, or the commit tagged `on`, so a history can branch and a
-change can be replayed onto a moved base. Its id is its position, as 40 hex digits. A patch id
-compares whole files, so it is stricter than git's, which compares only the changed hunks.
+change can be replayed onto a moved base. Its id is its position, as 40 hex digits. A commit whose
+tag is in `unfetched` is held only by `origin` until it is fetched. A patch id compares whole
+files, so it is stricter than git's, which compares only the changed hunks.
 """
 
 from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 
 from tau.contracts.git import Commit, GitError
@@ -36,6 +37,7 @@ class Committed:
 @dataclass(frozen=True)
 class FakeGit:
     history: tuple[Committed, ...]
+    unfetched: set[str] = field(default_factory=set[str])
 
     def _tagged(self, name: str) -> int:
         found = [i for i, c in enumerate(self.history) if name in c.tags]
@@ -48,6 +50,13 @@ class FakeGit:
         return self._tagged(on) if on is not None else (index - 1 if index else None)
 
     def _resolve(self, revision: str) -> int:
+        at = self._find(revision)
+        if self.unfetched & set(self.history[at].tags):
+            raise GitError(f"unknown revision {revision}")
+        return at
+
+    def _find(self, revision: str) -> int:
+        """The commit `revision` names, whether or not it has been fetched."""
         name, _, back = revision.partition("~")
         ids = {f"{i:040x}": i for i in range(len(self.history))}
         if name == "HEAD":
@@ -98,8 +107,11 @@ class FakeGit:
         return True
 
     def fetch(self, revision: str) -> None:
-        if not self.has_commit(revision):
-            raise GitError(f"origin has no commit {revision}")
+        try:
+            at = self._find(revision)
+        except GitError as error:
+            raise GitError(f"origin has no commit {revision}") from error
+        self.unfetched.difference_update(self.history[at].tags)
 
     def merge_base(self, one: str, other: str) -> str:
         common = set(self._ancestors(self._resolve(one)))

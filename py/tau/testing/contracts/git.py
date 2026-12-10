@@ -1,7 +1,11 @@
 """The git port's contract (TEP-0004): every driver and `FakeGit` pass the same checks.
 
-Subclass `GitContract` as `Test<Driver>Git` with `open(history)`: a git port on a repository
-holding `history`, oldest first, with HEAD at its last commit (see `Committed`).
+Subclass `GitContract` as `Test<Driver>Git` with:
+
+- `open(history, unfetched=...)`: a git port on a repository holding `history`, oldest first, with
+  HEAD at its last commit (see `Committed`). The commits tagged in `unfetched` are held only by
+  its `origin`; none of them is an ancestor of HEAD or of another commit.
+- `commit_id(tag)`: the id of the commit `tag` names in the repository last opened.
 """
 
 from __future__ import annotations
@@ -32,7 +36,10 @@ RESTACK = (
 
 
 class GitContract:
-    def open(self, history: Sequence[Committed]) -> Git:
+    def open(self, history: Sequence[Committed], unfetched: frozenset[str] = frozenset()) -> Git:
+        raise NotImplementedError
+
+    def commit_id(self, tag: str) -> str:
         raise NotImplementedError
 
     def test_tags_are_those_matching_the_pattern_in_name_order(self) -> None:
@@ -124,3 +131,35 @@ class GitContract:
         except GitError:
             return
         raise AssertionError("fetched a commit nobody has")
+
+    def test_fetch_brings_a_commit_only_origin_holds(self) -> None:
+        history = [
+            Committed("base", tags=("base",)),
+            Committed("side", files={"side.txt": "side\n"}, tags=("side",)),
+            Committed("main", on="base"),
+        ]
+        git = self.open(history, unfetched=frozenset({"side"}))
+        side = self.commit_id("side")
+        assert not git.has_commit(side)
+        git.fetch(side)
+        assert git.has_commit(side)
+        assert git.patch_id(f"{side}~1", side) == git.patch_id("base", side) != ""
+
+    def test_log_follows_heads_own_line_of_history(self) -> None:
+        git = self.open(
+            [Committed("base", tags=("base",)), Committed("side"), Committed("main", on="base")]
+        )
+        assert [c.subject for c in git.log(".", since=None)] == ["main", "base"]
+
+    def test_log_on_a_file_path(self) -> None:
+        git = self.open([Committed("a", files={"a.txt": "a"}), Committed("b")])
+        assert [c.subject for c in git.log("a.txt", since=None)] == ["a"]
+
+    def test_an_empty_repository_has_no_head(self) -> None:
+        git = self.open([])
+        assert not git.has_commit("HEAD")
+        try:
+            git.log(".", since=None)
+        except GitError:
+            return
+        raise AssertionError("an empty repository has a log")

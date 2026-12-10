@@ -18,7 +18,8 @@ class CliGit:
     def _git(self, *args: str, stdin: bytes = b"") -> Exit:
         done = self._process.run(["git", *args], cwd=self._at, stdin=stdin)
         if done.status != 0:
-            raise GitError(f"git {args[0]} exited {done.status}: {done.err.strip()}")
+            stderr = done.stderr.decode(errors="replace").strip()
+            raise GitError(f"git {args[0]} exited {done.status}: {stderr}")
         return done
 
     def tags(self, pattern: str) -> tuple[str, ...]:
