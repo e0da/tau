@@ -65,9 +65,11 @@ def _entered(node: Function) -> bool:
             )
 
 
-def _dotted(root: str, folder: str) -> str:
-    """The module path of a folder under the package: `tau` and `app` give `tau.app`."""
-    return ".".join((root, *PurePosixPath(folder).parts))
+def _module(root: str, path: str) -> str:
+    """The module path of a file or folder under the package: `app` gives `tau.app`, and both
+    `composition/__init__.py` and `composition` give `tau.composition`."""
+    parts = PurePosixPath(path).with_suffix("").parts
+    return ".".join((root, *(parts[:-1] if parts[-1] == "__init__" else parts)))
 
 
 def _providers(package: Path, ports: Iterable[str], file: str) -> dict[str, bool]:
@@ -161,11 +163,13 @@ def _target(node: ast.expr, bindings: dict[str, _Binding]) -> str | None:
             return None
 
 
-def _actions(package: Path, ports: Iterable[str], actions: str) -> list[_Action]:
+def _actions(package: Path, ports: Iterable[str], actions: str, port_path: str) -> list[_Action]:
     root = package.name
-    protocols = {f"{root}.contracts.{port}.{camel(port)}": port for port in ports}
+    protocols = {
+        f"{_module(root, port_path.format(port=port))}.{camel(port)}": port for port in ports
+    }
     found: list[_Action] = []
-    base = _dotted(package.name, actions)
+    base = _module(package.name, actions)
     for module, tree in _modules(package, actions):
         bindings = _bindings(base, module, tree)
         for node in tree.body:
@@ -285,10 +289,10 @@ def render(package: Path, *, ports: Iterable[str], paths: Mapping[str, str]) -> 
     architecture model's `paths`."""
     root = package.name
     folder = paths["actions"]
-    app = _dotted(root, folder)
+    app = _module(root, folder)
     providers = _providers(package, ports, paths["providers"])
-    composition = _dotted(root, str(PurePosixPath(paths["providers"]).parent))
-    actions = _actions(package, ports, folder)
+    composition = _module(root, paths["providers"])
+    actions = _actions(package, ports, folder, paths["port"])
     uses_async = any(isinstance(a.node, ast.AsyncFunctionDef) for a in actions)
     names: dict[str, str] = {"asyncio": "asyncio"} if uses_async else {}
     statements = {f"import {app}.{a.module} as {_alias(a.module)}" for a in actions}

@@ -13,6 +13,7 @@ import pytest
 from tau_dev.composition import render
 
 PATHS = {
+    "port": "contracts/{port}.py",
     "actions": "app",
     "providers": "composition/__init__.py",
     "bound": "composition/actions.py",
@@ -252,14 +253,23 @@ def test_a_dotted_import_binds_its_first_name(tmp_path: Path) -> None:
 
 def test_the_folders_are_read_from_the_models_paths(tmp_path: Path) -> None:
     """A rename in the model moves where actions and providers are read, and what is imported."""
-    renamed = {"actions": "usecases", "providers": "wiring/__init__.py", "bound": "wiring/bound.py"}
+    renamed = {
+        "port": "ports/{port}.py",
+        "actions": "usecases",
+        "providers": "wiring/providers.py",
+        "bound": "wiring/bound.py",
+    }
     package = tmp_path / "x"
-    files = {"wiring/__init__.py": PROVIDERS}
-    files |= {name.replace("app/", "usecases/", 1): text for name, text in APP.items()}
+    files = {"wiring/providers.py": PROVIDERS.replace("x.contracts.", "x.ports.")}
+    files |= {
+        name.replace("app/", "usecases/", 1): text.replace("x.contracts.", "x.ports.")
+        for name, text in APP.items()
+    }
     for name, text in files.items():
         (package / name).parent.mkdir(parents=True, exist_ok=True)
         (package / name).write_text(text, encoding="utf-8")
     text = render(package, ports=("bus", "terminal"), paths=renamed)
-    assert "from x import wiring as composition" in text
+    assert "from x.wiring import providers as composition" in text
+    assert "composition.terminal()" in text
     assert "import x.usecases.bus.message as bus_message" in text
     assert "x.app" not in text
