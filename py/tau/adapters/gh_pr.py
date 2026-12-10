@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import shlex
 import subprocess
 from collections.abc import Callable
 from typing import cast
 
-from tau.adapters.config import config, subprocess_env
+from tau.adapters.config import subprocess_env
+from tau.adapters.gh_app import app_token
 from tau.contracts.pr import PRPayload, Review
 
 NOT_IN_STACK_EXIT = 2
@@ -136,15 +136,11 @@ class SubprocessGh:
 
     def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
         """Approve as the review App, with a token from `pr.review_token_command`."""
-        command = str(config.get("pr.review_token_command") or "")
-        if not command:
-            print("ERROR: pr.review_token_command is not set; cannot approve as the review App.")
-            return 1
-        token = self._run(
-            shlex.split(command), text=True, capture_output=True, check=True
-        ).stdout.strip()
-        if not token:
-            print("ERROR: pr.review_token_command printed no token; refusing to approve.")
+        token = app_token(self._run)
+        if token is None:
+            print(
+                "ERROR: pr.review_token_command is unset or printed no token; refusing to approve."
+            )
             return 1
         res = self._run(
             [

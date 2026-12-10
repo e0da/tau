@@ -231,6 +231,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `revision` | `bus` | `revisions` |
 | `trigger_run` | `bus` | `trigger_runs` |
 | `ci` | — | `cis` |
+| `check_run` | `ci` | `check_runs` |
 | `mail` | — | `mails` |
 | `hook` | `mail` | `hooks` |
 | `hook_decision` | `mail` | `hook_decisions` |
