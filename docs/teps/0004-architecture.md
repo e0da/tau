@@ -47,7 +47,7 @@ makes_stale:
 
 ## Summary
 
-This TEP models the code tau needs before it is built, so each new module has a place already. It is meant to be revisited as the code grows. It fixes six layers and who may import whom, puts all driver selection in one **composition root**, gives each port and driver a derived path, and records all of it in a CUE **architecture registry**. One import-linter contract type reads the registry and replaces today's nine hand-written contracts. Overlays extend the registry the way TEP-0002 extends any registry: they add ports, drivers and programs. The layers are a constraint, and no overlay can change them.
+This TEP models the code tau needs before it is built, so each new module has a place already. It is meant to be revisited as the code grows. It fixes six layers and who may import whom, puts all driver selection in one **composition root**, gives each port and driver a derived path, and records all of it in a CUE **architecture registry**. One import-linter contract type reads the registry and replaces today's nine hand-written contracts. Overlays extend the registry the way TEP-0002 extends any registry: they add ports, drivers and programs. The layers are a guarantee, and no overlay can change them.
 
 It carries out TEP-0001's conformance guarantee C4 ("layering, fences, naming and patterns hold"), and it uses TEP-0003's derivation for every name.
 
@@ -174,7 +174,7 @@ _single: {for lib, o in _owners {(lib): len(o) & 1}} // AI3
 programs: [#Identifier]: {entrypoint: string, kind: "script" | "tool" | "service"}
 ```
 
-tau's entries set each port's default as a CUE default, `default: *"nats" | _`, so an overlay replaces tau's driver by registering its own and naming it, which TEP-0002 calls a default override. This was run with CUE v0.18.0 (`cue vet -c`), with `env/os`, `config/file` and `bus/nats` as entries. The base vets. An overlay adding a port vets, and so does one that adds a `bus` driver and makes it the default. Each seeded bug below is refused, AI1 and AI3 also as standalone fixtures, so the invariant refuses them and not only a list conflict with the base. `schemas:export` writes the registry to `schemas/generated/architecture.json` for the tools.
+tau's entries set each port's default as a CUE default, `default: *"nats" | _`, so an overlay replaces tau's driver by registering its own and naming it, which TEP-0002 calls a policy override. This was run with CUE v0.18.0 (`cue vet -c`), with `env/os`, `config/file` and `bus/nats` as entries. The base vets. An overlay adding a port vets, and so does one that adds a `bus` driver and makes it the default. Each seeded bug below is refused, AI1 and AI3 also as standalone fixtures, so the invariant refuses them and not only a list conflict with the base. `schemas:export` writes the registry to `schemas/generated/architecture.json` for the tools.
 
 ## The check
 

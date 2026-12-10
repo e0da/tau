@@ -43,6 +43,7 @@ glossary:
   - term: Namespace
     definition: "A folder grouping two or more coupled resources, or resources whose nouns would collide (chatgpt.conversation, bus.inbox). One level only: app/<namespace>/<resource>.py. Never called a 'domain'. Claimed by exactly one repo in an overlay chain, for its actions, topics, CloudEvent types and config keys."
 makes_stale:
+  - tep-0001
   - adr-0001
   - tep-0000
   - workflow-git-and-github
@@ -104,7 +105,7 @@ The model comes from CUE, where all three are checkable today:
 #Kinds: [string]: {governed: bool}
 #Kinds: adr: {governed: true}
 // A policy: a default an inner ring may replace, with a declared reason.
-#Policy: {stack_tool: *"gh-stack" | string, max_layer_lines: *300 | int & <=400}
+#Policy: {stack_tool: *"gh-stack" | string, max_layer_lines: *300 | int}
 ```
 
 Unification can't add a member to a closed disjunction. So wherever an overlay should be able to add something (a doc kind, a record type, a flag), the base must leave a registry, not an enum. tau's own `#DocFrontMatter: #TEP | #ADR | #OtherDoc` shows the shape: the disjunction stays closed, the shared `kind` enum becomes a registry, and an overlay gives its own kind a schema by narrowing `#OtherDoc` (`if kind == "<its-kind>" {…}`). Checked in CUE: an overlay's kind validates against its own fields, tau's kinds are unaffected, and an unregistered kind is refused.
@@ -142,7 +143,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 
 | Extension point | What an overlay does | Mechanism | Kinds |
 | --- | --- | --- | --- |
-| **Actions** | Adds `<namespace>.<resource>.<verb>` actions. The CLI derives `tau <namespace> <resource> <verb>` from them (API standard), so an overlay needs no binary. A new registered verb meets tau's bar ("names a real-world transition CRUD would hide") and goes in the overlay's glossary | Register | Registry; tau's verbs and the exit-code table are constraints |
+| **Actions** | Adds `<namespace>.<resource>.<verb>` actions. The CLI derives `tau <namespace> <resource> <verb>` from them (API standard), so an overlay needs no binary. A new registered verb meets tau's bar ("names a real-world transition CRUD would hide") and goes in the overlay's glossary | Register | Registry; tau's verbs and the exit-code table are guarantees |
 | **Drivers** | Implements a tau port with its own driver, and runs tau's contract suite for that port against it (TEP-0001 OV2) | Pin, register | Registry; replacing tau's driver is a policy override |
 | **Schemas** | Unifies its own `.cue` files with `.tau/*.cue`: narrows tau's shapes and adds registry entries | Pin, sync | Guarantee, registry |
 | **Lint configuration** | Extends tau's ruff configuration (`extend = ".tau/ruff.toml"`), instantiates tau's import-linter contract *types* for its own root package, and adds ast-grep rules from `.tau/` | Sync; import-linter loads contract types by dotted path, no file needed | Policy; a change either way is an override with a reason |
@@ -150,7 +151,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 | **Docs and rules** | Adds its own governed docs; overrides a tau rule by its id with `overrides:` and a reason; resolves `depends_on` across the chain against the synced docs index | Sync, check | Policy or guarantee per rule; registry (its own docs) |
 | **Agent harness** | Contributes skills, agents, rules, hooks and settings from its `harness/` directory | Sync (top overlay) | Registry by name; a same name needs a declared override |
 | **Topics** | Claims a namespace for topics and CloudEvent types, with a payload schema per topic | Register | Registry; reserved topics (`member.*`, `label.*`, `state.*`) and `tau.*` types are guarantees |
-| **Config and flags** | Adds config keys and flags, sets tau's defaults, and contributes config layers | Register, sync | Policy or guarantee (values), registry (keys, flags) |
+| **Config and flags** | Adds config keys and flags, sets tau's policies, and contributes config layers | Register, sync | Policy or guarantee (values), registry (keys, flags) |
 
 ### Doc ids across a chain
 
@@ -255,8 +256,8 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 The governed docs this TEP makes stale are listed in `makes_stale`. These other files change with it too:
 
 - `GLOSSARY.md`: the `glossary` entries in this TEP's front matter. **Overlay** and **Namespace** replace their current rows; the rest are new, in Repository & Delivery. If PR #135 has merged, **Overlay** replaces its **Overlay** row; if not, it replaces the **Private overlay** row on `main`.
-- `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a constraint-or-default marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
-- `lefthook.yml` `no-commit-main`: a gate stage reading a delivery default.
+- `schemas/doc-frontmatter.cue`: `#DocFrontMatter: #TEP | #ADR | #OtherDoc` stays a closed disjunction, but the `kind` enum in `_docFields` becomes a registry, so `#OtherDoc` admits an overlay's registered kinds and the overlay narrows `#OtherDoc` for its own fields. Also `overrides`, a guarantee-or-policy marker, and the qualified-id grammar for `depends_on`, `supersedes`, `makes_stale` and `overrides`.
+- `lefthook.yml` `no-commit-main`: a gate stage reading a delivery policy.
 - `py/pyproject.toml`: import-linter contracts become contract types, and the exported files move under `py/tau/export/`.
 - `py/tau/entrypoints/cli.py`: hand-written dispatch, closed to overlays.
 - Docstrings naming `tau-gov`: `py/tau/adapters/templates.py:1`, `py/tau/templates/__init__.py:1`, `py/tests/test_homebrew.py:1`.
@@ -291,7 +292,7 @@ What changes in each governed doc:
 Each was checked against its documentation on 2026-12-09; CUE's behavior was also run with CUE v0.18.0.
 
 - CUE: [the logic of CUE](https://cuelang.org/docs/concept/the-logic-of-cue/) (defaults; a concrete value is final), [modules](https://cuelang.org/docs/reference/modules/) (fetched from OCI registries only, which is why the base ships `.cue` files in its package instead).
-- Kustomize: [glossary, base and overlay](https://kubectl.docs.kubernetes.io/references/kustomize/glossary/): "A base has no knowledge of the overlays that refer to it." Kustomize lets an overlay patch any field; this TEP allows only declared overrides of defaults.
+- Kustomize: [glossary, base and overlay](https://kubectl.docs.kubernetes.io/references/kustomize/glossary/): "A base has no knowledge of the overlays that refer to it." Kustomize lets an overlay patch any field; this TEP allows only declared overrides of policies.
 - Python: [entry points specification](https://packaging.python.org/en/latest/specifications/entry-points/): on a duplicate name, "the consumer decides". Here the consumer refuses it.
 - pytest and pluggy: [writing plugins](https://docs.pytest.org/en/stable/how-to/writing_plugins.html), [pluggy](https://pluggy.readthedocs.io/en/stable/). Considered and not used: call order follows registration, not chain order.
 - Ruff: [`extend`](https://docs.astral.sh/ruff/settings/#extend) takes "A path to a local `pyproject.toml` or `ruff.toml` file", which is why sync writes `.tau/`.
