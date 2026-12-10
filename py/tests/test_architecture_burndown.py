@@ -55,6 +55,9 @@ def _checkout(path: Path, tree: dict[str, str], *, tools: bool = True) -> Path:
         shutil.copytree(
             TOOLS, path / "py" / TOOLS.name, ignore=shutil.ignore_patterns("__pycache__")
         )
+        rules = path / "py/tau/domain/architecture.py"
+        rules.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(TOOLS.parent / "tau/domain/architecture.py", rules)
     (path / "schemas/generated/architecture.json").write_text(json.dumps(REGISTRY))
     for name, text in {**TREE, **tree}.items():
         (path / "py/tau" / name).parent.mkdir(parents=True, exist_ok=True)
