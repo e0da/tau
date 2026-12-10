@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -93,10 +94,25 @@ def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     glossary_sub.add_parser("render", help="Render GLOSSARY.md from schemas/vocabulary.cue")
 
 
+def _add_architecture_parser(parser: argparse.ArgumentParser) -> None:
+    architecture = parser.add_subparsers(dest="architecture_action", required=True).add_parser(
+        "check", help="Count contract breaks and layout problems; fail on any"
+    )
+    architecture.add_argument("--head", type=Path, help="the checkout to judge (default: this one)")
+    architecture.add_argument("--base", type=Path, help="a checkout to compare against")
+    architecture.add_argument(
+        "--report", action="store_true", help="print the counts and never fail on them"
+    )
+    architecture.add_argument("--measure", type=Path, help=argparse.SUPPRESS)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
     sub = parser.add_subparsers(dest="command", required=True)
     _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
+    _add_architecture_parser(
+        sub.add_parser("architecture", help="Judge a checkout against the grammar (TEP-0010)")
+    )
     ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
     telemetry = (
         ci_parser.add_subparsers(dest="ci_resource", required=True)
@@ -300,10 +316,29 @@ def _cmd_git_hook_run(args: argparse.Namespace) -> int:
     return result.status
 
 
+def _cmd_architecture(args: argparse.Namespace) -> int:
+    root = (args.measure or args.head or actions.repo_get()).resolve()
+    base = (args.base.resolve(), sys.executable) if args.base else None
+    found = actions.architecture_check(root, "tau", base=base)
+    if found is None:
+        raise SystemExit(f"{root} has no architecture registry")
+    if args.measure is not None:
+        print(json.dumps({"contract": found.head.contract, "layout": found.head.layout}))
+        return 0
+    print(found.table, *found.warnings, sep="\n")
+    return 0 if args.report or found.head.clean else 1
+
+
+_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "architecture": _cmd_architecture,
+    "docs": lambda args: _cmd_docs(str(args.action), actions.repo_get()),
+}
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    if args.command == "docs":
-        raise SystemExit(_cmd_docs(str(args.action), actions.repo_get()))
+    if (command := _COMMANDS.get(str(args.command))) is not None:
+        raise SystemExit(command(args))
     if args.command == "ci" and args.ci_action == "list":
         print(
             render_summary_table(

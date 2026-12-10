@@ -280,3 +280,32 @@ class Counts:
     @property
     def clean(self) -> bool:
         return self.contract == 0 and self.layout == 0
+
+
+NAMES = {"contract": "Contract breaks", "layout": "Layout problems"}
+
+
+def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
+    """A Markdown table of both counts against the base, and a warning for each that rose."""
+    rows = [
+        "### TEP-0004 burn-down",
+        "",
+        "Counts only: the check gates once both counts reach zero.",
+        "",
+        "| Count | This change | Base | Change |",
+        "| --- | ---: | ---: | ---: |",
+    ]
+    warnings: list[str] = []
+    for field, name in NAMES.items():
+        now = getattr(head, field)
+        if base is None:
+            rows.append(f"| {name} | {now} | not measured |  |")
+            continue
+        then = getattr(base, field)
+        change = f"{now - then:+d}" if now != then else "0"
+        rows.append(f"| {name} | {now} | {then} | {change} |")
+        if now > then:
+            warnings.append(
+                f"::warning title=TEP-0004 burn-down::{name.lower()} rose from {then} to {now}"
+            )
+    return "\n".join(rows) + "\n", warnings
