@@ -12,12 +12,12 @@ from tau.adapters.mutation_runner import (
 from tau.contracts.mutation import MutationOptions, MutationReport
 
 
-def check_pragmas(target_dir: Path) -> list[str]:
+def check(target_dir: Path) -> list[str]:
     """Validate that no bare `# pragma: no mutate` exists under target_dir."""
     return check_bare_pragmas_in_dir(target_dir)
 
 
-def show_recorded_mutant(results_path: Path, target: str) -> dict[str, Any] | None:
+def get(results_path: Path, target: str) -> dict[str, Any] | None:
     """Look up a recorded mutant (killed or survived) without re-running the suite."""
     return find_recorded_mutant(results_path, target)
 

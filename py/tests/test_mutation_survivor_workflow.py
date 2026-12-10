@@ -82,10 +82,8 @@ def test_survivors_jsonl_emits_d094_references(tmp_path: Path) -> None:
 
 
 def test_check_pragmas_and_show_recorded_killed_and_survived(tmp_path: Path) -> None:
-    from tau.app.mutation import check_pragmas, show_recorded_mutant
-
     (tmp_path / "bad.py").write_text("x = 1  # pragma: no mutate\n", encoding="utf-8")
-    errs = check_pragmas(tmp_path)
+    errs = mutation.check(tmp_path)
     assert len(errs) == 1 and "bad.py:1" in errs[0]
 
     (tmp_path / "bad.py").unlink()
@@ -110,7 +108,7 @@ def test_check_pragmas_and_show_recorded_killed_and_survived(tmp_path: Path) -> 
         sys.modules.pop("subject", None)
         sys.modules.pop("test_subject", None)
 
-    rec = show_recorded_mutant(tmp_path / "mut-last-run.json", "subject:2")
+    rec = mutation.get(tmp_path / "mut-last-run.json", "subject:2")
     assert rec is not None
     assert rec["status"] == "killed"
     assert len(rec["killing_tests"]) == 1

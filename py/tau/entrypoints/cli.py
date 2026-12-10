@@ -194,7 +194,7 @@ def _cmd_mut_show(root: Path, cache_path: Path | None, mutant: str) -> int:
         if cache_path is not None
         else root / ".tau-cache" / "mut-last-run.json"
     )
-    rec = mutation.show_recorded_mutant(results_path, mutant)
+    rec = mutation.get(results_path, mutant)
     if rec is None:
         print(f"ERROR: mutant not found in {results_path}: {mutant}", file=sys.stderr)
         return 1
@@ -218,7 +218,7 @@ def _cmd_mut(root: Path, args: argparse.Namespace) -> int:
     from tau.contracts.mutation import MutationOptions
 
     if args.action == "check-pragmas":
-        errors = mutation.check_pragmas(root / str(args.target))
+        errors = mutation.check(root / str(args.target))
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1 if errors else 0
