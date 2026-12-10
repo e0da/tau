@@ -248,8 +248,8 @@ def _arguments(action: _Action) -> list[ast.arg]:
     return [a for a in every if a]
 
 
-def _imported(action: _Action) -> Iterator[_Binding]:
-    """How actions.py binds each name the bound action's signature refers to."""
+def _imported(action: _Action) -> Iterator[tuple[str, _Binding]]:
+    """Each name the bound action's signature refers to, and how actions.py binds it."""
     args = action.node.args
     kept = [a for a in _arguments(action) if a.arg not in action.ports]
     defaults = dict(zip((a.arg for a in args.kwonlyargs), args.kw_defaults, strict=True))
@@ -264,7 +264,7 @@ def _imported(action: _Action) -> Iterator[_Binding]:
             if not isinstance(e, ast.Name):
                 continue
             if e.id in action.bindings:
-                yield action.bindings[e.id]
+                yield e.id, action.bindings[e.id]
             elif not hasattr(builtins, e.id):
                 raise ValueError(f"{action.name} refers to {e.id}, which its module does not bind")
 
@@ -293,8 +293,8 @@ def render(package: Path, *, ports: Iterable[str]) -> str:
             local = arg.arg not in action.ports or providers.get(action.ports[arg.arg])
             if local and arg.arg in used:
                 raise ValueError(f"{action.name}'s parameter {arg.arg} would shadow {arg.arg}")
-        for binding in _imported(action):
-            _bind(names, binding.statement.split()[-1], binding.target)
+        for name, binding in _imported(action):
+            _bind(names, name, binding.target)
             statements.add(binding.statement)
     blocks = [
         f"def {_alias(a.module)}_{a.node.name}({', '.join(_signature(a)[0])})"

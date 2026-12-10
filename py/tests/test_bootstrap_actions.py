@@ -230,3 +230,12 @@ def test_the_committed_bound_actions_are_current() -> None:
     assert (package / "bootstrap" / "actions.py").read_text(encoding="utf-8") == render(
         package, ports=ports
     )
+
+
+def test_a_dotted_import_binds_its_first_name(tmp_path: Path) -> None:
+    app = {
+        "app/p.py": "import os.path\ndef run(path: os.PathLike[str]) -> None: ...\n",
+        "app/q.py": "from x.contracts.q import os\ndef run(value: os) -> None: ...\n",
+    }
+    with pytest.raises(ValueError, match="os is bound to both"):
+        render(_package(tmp_path, app), ports=("bus", "terminal"))
