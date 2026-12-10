@@ -20,6 +20,7 @@ from uuid import uuid4
 
 import pytest
 
+from tau.adapters.config import repo_neutral_env
 from tau.contracts.mutation import (
     OPERATOR_VERSION,
     CacheEntry,
@@ -48,12 +49,10 @@ class CompiledMutant:
     target_fn: Callable[..., Any]
 
 
-_GIT_CLEAN = ("env", "-u", "GIT_DIR", "-u", "GIT_WORK_TREE", "-u", "GIT_INDEX_FILE", "git")
-
-
 def _git_show_file(root: Path, base_ref: str, rel_path: str) -> str | None:
     proc = subprocess.run(
-        [*_GIT_CLEAN, "-C", str(root), "show", f"{base_ref}:{rel_path}"],
+        ["git", "-C", str(root), "show", f"{base_ref}:{rel_path}"],
+        env=repo_neutral_env(),
         capture_output=True,
         text=True,
         check=False,
@@ -78,7 +77,8 @@ def plan_diff_scope(
 ) -> tuple[bool, dict[str, set[str] | None], set[str]]:
     """Return (run_all, file_to_units, extra_modules) for a git diff vs base_ref."""
     proc = subprocess.run(
-        [*_GIT_CLEAN, "-C", str(root), "diff", "--name-only", base_ref],
+        ["git", "-C", str(root), "diff", "--name-only", base_ref],
+        env=repo_neutral_env(),
         capture_output=True,
         text=True,
         check=True,
@@ -134,6 +134,7 @@ def _git_tree_id(root: Path | None) -> str:
         return "unknown"
     proc = subprocess.run(
         ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"],
+        env=repo_neutral_env(),
         capture_output=True,
         text=True,
         check=False,

@@ -170,6 +170,15 @@ def subprocess_env(overrides: Mapping[str, str] | None = None) -> dict[str, str]
     return base
 
 
+def repo_neutral_env(overrides: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Child env without any inherited GIT_* variable.
+
+    A git hook exports GIT_DIR and GIT_INDEX_FILE. Any git a child runs, including tests in
+    another tree, would otherwise read and write the hook's repository.
+    """
+    return {k: v for k, v in subprocess_env(overrides).items() if not k.startswith("GIT_")}
+
+
 _SHARED_STORE = ConfigStore(*_build_layers(lazy_file=True))
 config: TauConfig = TauConfig(_SHARED_STORE)
 
