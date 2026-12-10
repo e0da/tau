@@ -9,7 +9,7 @@ depends_on:
   - tep-0004
 occurrences:
   - date: 2026-12-10
-    ref: https://github.com/e0da/tau/blob/main/docs/teps/0006-minimal-dependency-zone.md
+    ref: https://github.com/e0da/tau/pull/269
     note: "An agent wanted a scripts/ directory for low-level commands. Asking why raised the question of whether tau needs a mode that runs with no installed dependencies."
 ---
 
