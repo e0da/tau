@@ -120,14 +120,7 @@ def _add_architecture_parser(parser: argparse.ArgumentParser) -> None:
     architecture.add_argument("--measure", type=Path, help=argparse.SUPPRESS)
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
-    sub = parser.add_subparsers(dest="command", required=True)
-    _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
-    _add_architecture_parser(
-        sub.add_parser("architecture", help="Judge a checkout against the grammar (TEP-0010)")
-    )
-    ci_parser = sub.add_parser("ci", help="Inspect CI telemetry")
+def _add_ci_parser(ci_parser: argparse.ArgumentParser) -> None:
     ci_sub = ci_parser.add_subparsers(dest="ci_resource", required=True)
     ci_sub.add_parser("run", help="Run this repo's CI: tau's checks, or an overlay's")
     telemetry = ci_sub.add_parser("telemetry", help="The JSONL events CI runs emit").add_subparsers(
@@ -139,6 +132,69 @@ def build_parser() -> argparse.ArgumentParser:
     create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
+    check_run = ci_sub.add_parser(
+        "check-run", help="GitHub check runs, posted and read as the review App"
+    ).add_subparsers(dest="ci_action", required=True)
+    post = check_run.add_parser("create", help="Post a completed check run on a commit")
+    post.add_argument("--repo", required=True)
+    post.add_argument("--sha", required=True)
+    post.add_argument("--name", required=True)
+    post.add_argument("--conclusion", required=True, choices=("success", "failure"))
+    post.add_argument("--summary-file", type=Path, default=None)
+    fresh = check_run.add_parser("check", help="Fail unless the latest check run is fresh")
+    fresh.add_argument("--repo", required=True)
+    fresh.add_argument("--ref", default="main")
+    fresh.add_argument("--name", required=True)
+    fresh.add_argument("--max-age-hours", type=float, required=True)
+
+
+def _cmd_ci(args: argparse.Namespace) -> int:
+    if args.ci_resource == "run":
+        return actions.ci_run()
+    if args.ci_resource == "check-run":
+        return _cmd_check_run(args)
+    return _cmd_telemetry(args)
+
+
+def _cmd_check_run(args: argparse.Namespace) -> int:
+    if args.ci_action == "create":
+        return actions.ci_check_run_create(
+            repo=str(args.repo),
+            sha=str(args.sha),
+            name=str(args.name),
+            conclusion=str(args.conclusion),
+            summary_file=args.summary_file,
+        )
+    return actions.ci_check_run_check(
+        repo=str(args.repo),
+        ref=str(args.ref),
+        name=str(args.name),
+        max_age_hours=float(args.max_age_hours),
+    )
+
+
+def _cmd_telemetry(args: argparse.Namespace) -> int:
+    if args.ci_action == "list":
+        print(
+            render_summary_table(
+                list(actions.ci_telemetry_list(repo=str(args.repo), limit=int(args.limit)))
+            )
+        )
+        return 0
+    root = actions.repo_get()
+    out = actions.ci_telemetry_create(root, start_ms=int(args.start_ms), output=str(args.output))
+    print(f"emitted {out.relative_to(root)}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
+    sub = parser.add_subparsers(dest="command", required=True)
+    _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
+    _add_architecture_parser(
+        sub.add_parser("architecture", help="Judge a checkout against the grammar (TEP-0010)")
+    )
+    _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -476,22 +532,8 @@ def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if (command := _COMMANDS.get(str(args.command))) is not None:
         raise SystemExit(command(args))
-    if args.command == "ci" and args.ci_resource == "run":
-        raise SystemExit(actions.ci_run())
-    if args.command == "ci" and args.ci_action == "list":
-        print(
-            render_summary_table(
-                list(actions.ci_telemetry_list(repo=str(args.repo), limit=int(args.limit)))
-            )
-        )
-        raise SystemExit(0)
-    if args.command == "ci" and args.ci_action == "create":
-        root = actions.repo_get()
-        out = actions.ci_telemetry_create(
-            root, start_ms=int(args.start_ms), output=str(args.output)
-        )
-        print(f"emitted {out.relative_to(root)}")
-        raise SystemExit(0)
+    if args.command == "ci":
+        raise SystemExit(_cmd_ci(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
     if args.command in ("mail", "bus", "repo", "overlay"):
