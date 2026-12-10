@@ -196,7 +196,7 @@ A relation links a dependent record to what it depends on. It is snake_case, pre
 | :--- | :--- | :--- |
 | App module | `app/<ns>/<x>.py` for a child resource; `app/<x>/__init__.py` for a top-level one | `app/bus/subscription.py` |
 | Action | `[<ns>.]<x>.<v>` | `bus.subscription.create` |
-| CLI | `tau [<ns>] <x> <v>` | `tau bus subscription create` |
+| CLI | `tau [<ns>] <x> <v>`, a snake_case noun in kebab-case (`git_hook` → `git-hook`) | `tau bus subscription create` |
 | TypeID prefix | `<x>`, snake_case if two words | `subscription_01jf…` |
 | CUE definition | `#<X>`, PascalCase | `#Subscription` |
 | CloudEvent type | `tau.[<ns>.]<x>.<e>` | `tau.bus.subscription.created` |

@@ -6,6 +6,7 @@ import importlib
 import inspect
 import pkgutil
 import re
+import subprocess
 from pathlib import Path
 
 import tau
@@ -107,3 +108,35 @@ def test_public_app_functions_are_registered_verbs() -> None:
             for v in sorted(PREDATING_NON_VERBS - violations)
         )
     )
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_FOLDERS = frozenset({".config", ".github", ".vscode", "docs", "schemas"})
+
+
+def _tracked(*args: str) -> list[str]:
+    out = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), *args], capture_output=True, text=True, check=True
+    ).stdout
+    return out.splitlines()
+
+
+def _workspaces() -> frozenset[str]:
+    """The workspaces AGENTS.md names in its "runtime-native workspaces (...)" bullet."""
+    text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    listed = re.search(r"runtime-native workspaces \(([^)]*)\)", text)
+    assert listed, "AGENTS.md no longer names its workspaces"
+    return frozenset(re.findall(r"`([\w.-]+)/`", listed.group(1)))
+
+
+def test_no_tracked_file_is_executable() -> None:
+    """Programs are entrypoints in [project.scripts], never loose executables."""
+    executables = [
+        line.split("\t", 1)[1] for line in _tracked("ls-files", "-s") if line.startswith("100755")
+    ]
+    assert executables == []
+
+
+def test_top_level_directories_are_workspaces_or_repo_folders() -> None:
+    directories = {path.split("/", 1)[0] for path in _tracked("ls-files") if "/" in path}
+    assert directories - _workspaces() - REPO_FOLDERS == set()
