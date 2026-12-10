@@ -40,7 +40,7 @@ The first case is a host that runs private CI. It must never sleep, must restart
 Before this TEP was written, a spike ran the design against the real host (macOS 26, ansible-core 2.22 installed with uv, community.general 14.1.0):
 
 - Granular roles `never_sleep`, `autorestart` and `wake_on_lan`; an aggregate role `server` whose only content is its dependencies on them; an inventory group `server` holding the host; one throwaway launchd user agent.
-- `ansible-playbook --check --diff` (the plan) ran without administrator rights and showed exactly the three power keys that differed, as a before and after diff.
+- `ansible-playbook --check --diff` (the plan) ran without administrator rights and showed exactly the three power keys that differed, as a before and after diff. After a person ran the privileged apply, the plan showed 0 changes.
 - The launchd agent applied, re-planned with 0 changes, was removed, and re-planned with 0 changes. Nothing else on the host was touched.
 
 macOS gaps it found, and how each is handled:
@@ -49,7 +49,7 @@ macOS gaps it found, and how each is handled:
 2. **`community.general.launchd` isn't idempotent for an interval agent.** The agent is "stopped" between runs, so `state: started` reports a change every time. A read-only `launchctl print` probe, then `launchctl bootstrap` or `bootout` only when needed, is idempotent.
 3. **The same module fails in check mode** on a plist an earlier task in the plan would create. The probe pattern avoids it.
 4. **`--check` exits 0 on drift.** `tau host check` reads the run's result and fails when any task would change.
-5. **Role names must use underscores** (`never_sleep`), and ansible-core on Python 3.14 prints a deprecation warning from `cryptography` on each run.
+5. **Role names must use underscores** (`never_sleep`). ansible-core's ssh-agent module imports `cryptography`'s DSA primitives, which prints a deprecation warning on every run. The overlay silences only that warning, by message, base class and module (`PYTHONWARNINGS` can't name `cryptography`'s own class, because it is parsed before site-packages load), and removes the filter when ansible-core stops importing DSA.
 
 ## Requirements
 
