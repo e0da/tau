@@ -17,6 +17,9 @@ occurrences:
   - date: 2026-12-06
     ref: docs/retros/0005-flat-py-tau-and-release-build-retro.md
     note: Vacuous Z3 proofs passed until review; models had no non-vacuity owner.
+  - date: 2026-12-09
+    ref: an overlay's content-keyed commit and push gate (measured downstream)
+    note: "Keying every check (lint, typecheck, lock and each test module) by the hashes of its input closure made a push after a hooked commit run nothing, and a one-package change run 20 of 50 checks. A full mutation run on a loaded 16-core machine was dominated by system time and waiting, not test CPU: 669 s wall for 61 s of CPU in one suite run, and system time above user time in mutation runs."
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/136
     note: The gh fake returned its own view_pr dict and the real adapter cast gh JSON, so a base-SHA bug passed every test.
@@ -26,9 +29,6 @@ occurrences:
   - date: 2026-12-10
     ref: tep-0002 branch, local docs-only commit (lefthook summary)
     note: A docs-only commit's pre-commit repo-check took 480 s; gitleaks took 0.65 s. Also before the temp-root fix; a pre-fix data point, not a baseline.
-  - date: 2026-12-09
-    ref: an overlay's content-keyed commit and push gate (measured downstream)
-    note: "Keying every check (lint, typecheck, lock and each test module) by the hashes of its input closure made a push after a hooked commit run nothing, and a one-package change run 20 of 50 checks. A full mutation run on a loaded 16-core machine was dominated by system time and waiting, not test CPU: 669 s wall for 61 s of CPU in one suite run, and system time above user time in mutation runs."
 check: py/tests/test_architecture.py::test_every_fake_has_a_contract_suite
 glossary:
   - term: Guarantee
@@ -46,9 +46,9 @@ glossary:
   - term: Telemetry store
     definition: Immutable JSONL files of run records and verdict records, partitioned by kind, date and host, synced by copy to a store the owner controls, and queried with one DuckDB glob.
   - term: Run record
-    definition: "One line per tier run: tree, stages, wall time per stage, load, budget values in force, result and deferred work."
+    definition: "One line per tier run: tree, stages, wall time per stage, load, budget values in force, each check with its cache key and whether it ran, reused a cached result or was deferred, result and deferred work."
   - term: Closure
-    definition: "Every input that can change a check's verdict, each hashed: the static half (the files its imports reach and the files its code names) known before it runs, together with the dynamic half (the files a test or mutant actually read or executed) and the external inputs it declares."
+    definition: "Every input that can change a check's verdict, each hashed: the union of the static half, known before the check runs (its tool and runtime pins, its config files, the platform, the files its imports reach, the files and globs its code names), and the dynamic half, recorded the last time it ran (the files a test or mutant read or executed), together with the external inputs it declares."
   - term: Cache key
     definition: The hash of a check's name, target and closure. A cached verdict is reused while its cache key is unchanged, for every check, not only tests and mutants.
   - term: Contract suite
@@ -124,7 +124,7 @@ The lesson of problem 2 sets the order of this TEP's rollout: **measure, fix the
 - **REQ-10** No coverage-percentage gate. Test adequacy is "every mutant of a changed function is killed"; coverage stays only as the tool that tracks which files each test touches.
 - **REQ-11** T2 takes at most 5 minutes at the 90th percentile; T4 at most 60 minutes.
 - **REQ-12** Every time limit is a parameter, chosen and tunable; REQ-2 and REQ-11 give starting values, not fixed constants.
-- **REQ-13** Every tier adapts to the machine's load, not only records it: parallel workers are the cores the load leaves free, and every test process has a temp root of its own.
+- **REQ-13** Every tier adapts its concurrency to the machine's load, not only records it, and parallel runs share no per-process state.
 
 ## The evidence ladder
 
@@ -148,17 +148,17 @@ This extends tau's corrective-action ladder (type/schema → gate/lint → test 
 
 | Tier | Where | Budget | Runs |
 | --- | --- | --- | --- |
-| **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo; rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
-| **T2 change** | CI on each PR head; in a repo with no CI, the pre-push hook | `t2.p90_s` (median today 140 s) | Everything T1 runs, again, because CI is the trust boundary; the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the verdict-record gate |
+| **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo, skipping each check that has a passing result-cache entry for its key (K3); rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
+| **T2 change** | CI on each PR head; in a repo with no CI, the pre-push hook | `t2.p90_s` (median today 140 s) | Everything T1 runs: CI reruns it, because CI is the trust boundary and has no local result cache; a pre-push hook accepts T1's passing entries (K3) and runs only the checks without one. Then the full suite; the real halves of the contract suites the change touches; anything T1 deferred; the verdict-record gate |
 | **T3 merge** | GitHub's ruleset requires a current approving review, green checks and resolved threads, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
 | **T4 nightly** | One machine | `t4.hard_s` | Full mutation; every real half; smoke end to end; flake reruns; the selection audit; agent evals |
 | **T5 release** | `release.yml` | As today | Check, build, attestation, smoke |
 
 Tier rules:
 
-- **K1. Record only what ran.** A tier's run record lists what it established, and nothing more.
+- **K1. Record only what ran.** A tier's run record lists what it established, and nothing more. Each check appears with its cache key and how it was established: run, reused from the result cache, or deferred.
 - **K2. Defer, never skip silently.** Work a change selects that won't fit a tier's budget is recorded as *deferred to tier N*. Tier N refuses a tree whose deferred work has no record. Example: a pytest or Python pin bump invalidates every mutation result, so T1 defers full mutation to T4.
-- **K3. Trust needs a rerun or a record.** A tier that accepts the tier below *without rerunning it* checks for a record of that work on the exact inputs, and runs the work itself if there is none. The record is either the tier's run record for the exact tree, or a result-cache entry whose cache key covers the check's whole closure. The cache entry is finer: it holds across `commit -a`, retries and worktrees, where a tree-level record doesn't, and a push after a hooked commit then runs nothing. A tier that reruns the cheap checks, as tau's CI does, needs no record. Hooks that are off look the same as hooks that pass, which is why the rule exists.
+- **K3. Trust needs a rerun or a record.** A tier that accepts the tier below *without rerunning it* checks for a record of that work on the exact inputs, and runs the work itself if there is none. The record is either the tier's run record for the exact tree, or a passing result-cache entry whose closure hashes were computed from the exact content being committed or pushed. Where the content a check ran on and that content differ in one of its inputs, the tier refuses rather than reuse. The cache entry is finer than a tree-level record: it holds across `commit -a`, retries and worktrees, so a push after a hooked commit reruns none of the checks T1 already passed. A tier that reruns the cheap checks, as tau's CI does, needs no record. Hooks that are off look the same as hooks that pass, which is why the rule exists.
 - **K4. Budget is a check.** Every run records wall time per stage, the 1-minute load average, the core count, and the budget values in force. A T1 run over `t1.hard_s`, or a median over `t1.median_s` across `window_days`, is a miss naming its slowest stage; likewise for the other tiers' parameters.
 
 ### Budgets are parameters
@@ -182,18 +182,19 @@ Every limit in this TEP is a named parameter with a starting value. Retuning one
 
 ## When to select, and how
 
-Selection is conditional. Build it only when a tier's measured stage doesn't fit its budget. Today tau's whole suite takes 6.8 s (with a private `--basetemp`), so **T1 runs the whole suite and selects nothing.** The trigger to build test selection: the T1 test stage's median over `window_days` exceeds `select.trigger_s` (starting at 30 s, half of `t1.median_s`).
+Selection is conditional. Build it only when a tier's measured stage doesn't fit its budget. Today tau's whole suite takes 6.8 s (with a private `--basetemp`), so **T1 runs the whole suite and selects nothing.** Skipping is not selection: a check whose key has a passing entry is skipped at every tier from the start, whether it is lint or one test module, because its key covers every input. Selection chooses individual tests by their dynamic closures, inside a check that runs. The trigger to build test selection: the T1 test stage's median over `window_days` exceeds `select.trigger_s` (starting at 30 s, half of `t1.median_s`).
 
 Mutation is selected from the start, because its cost is mutants × tests: T1 mutates only the **changed functions**. Google reports changed-line mutation cutting the median mutants per change from 820 to 7, with 82% of the surfaced mutants that developers rated judged productive (Petrović et al., 2021).
 
-**The cache key** covers every check: lint, typecheck, the lock check, each test and each mutant. Selection is triggered for tests by `select.trigger_s`, but skipping a check whose closure is unchanged needs no trigger. It costs a hash, and it keeps a docs-only change from running the type checker.
+**The cache key** covers every check: lint, typecheck, the lock check, each test module, each test and each mutant. It is the hash of the check's name, its target and its closure. It costs a hash, and it keeps a docs-only change from running the type checker.
 
-- **The closure has two halves.** The *static* half is known before anything runs: the files a check's imports reach, and the files its code names by literal path. It decides which checks a change touches, and it over-approximates, so where the derivation is unsure it takes more, never less. The *dynamic* half is recorded while a test or mutant runs, and narrows the static half for them. A check with no dynamic half (lint, typecheck) is keyed by its static half alone.
+- **The closure is the union of two halves.** The *static* half is known before the check runs: the pins of its tool and runtime (REQ-5), its config files, the platform, the gate's own code, the files its imports reach, and the files its code names. The *dynamic* half is what a test or mutant read or executed the last time it ran. The key covers both, so a file read through a computed path is caught by the dynamic half once it has been read. A check with no dynamic half (lint, typecheck, lock) is keyed by its static half alone.
+- **The static half over-approximates.** A glob or directory in a check's inputs (the files a linter matches, `docs/**/*.md`) is hashed as its listing together with each file's content, so a new matching file changes the key. Where the derivation is unsure, it widens: a non-literal path widens to the directory it is built from, and to the whole repo when there is none. A dynamic import (`importlib`, `__import__`) widens to the package it names, and to the whole repo when the name is computed. A check whose static half can't be derived is never skipped. Environment variables a check reads are declared inputs, as for tests.
 - A test's dynamic closure is the **set of files** it read or executed, plus the external inputs it declares, each one hashed. It works at file granularity, as Ekstazi does, which is safe for any code change under deterministic tests whose inputs are all tracked (Gligoric, 2015, §3.2.4).
 - Record files without line tracing. Use `sys.monitoring` `PY_START` events, returning `DISABLE` after the first hit per code object, for Python files. Use an audit hook on `open` for data, config and golden files. Declared markers cover environment and external tools. The cost is one event per function the first time it runs.
 - **External inputs are declared or always run.** A test that opens a socket or starts a subprocess declares the input (`@pytest.mark.uses("nats-server")`), mapped to its pin. A guard fails an undeclared one during the selected run. A test with an undeclared input is never skipped. Ekstazi is unsafe when tests access the network; declaring the input is how this design stays safe.
 - **One key, four jobs.** A cached verdict is reused while every hash in its closure is unchanged. That one rule covers skipping unchanged checks, test selection, mutation reuse (a kill holds while the killing test's closure is unchanged) and pinned judged verdicts. A change whose selection is "everything" (a `conftest.py`, the pytest pin) is deferred by K2.
-- **Soundness check.** A differential test: for generated edits to a toy program of functions, tests, fixtures and data files, a reused or selected verdict equals a from-scratch run's verdict, survivors included.
+- **Soundness check.** A differential test: for generated edits to a toy program of functions, tests, fixtures, data files, config files and tool pins, including a new file matching a glob and a read through a computed path, every skipped, reused or selected verdict equals a from-scratch run's verdict, for static-only checks as well as tests, survivors included.
 - **A flaky test is a safety bug.** Selection assumes deterministic tests. T4 reruns tests to find flakes, and a flaky test is a miss.
 
 ## The guarantee catalog
@@ -249,7 +250,7 @@ Conformance is the class of guarantees that the code and docs keep the architect
 
 | Id | Guarantee | Owner |
 | --- | --- | --- |
-| C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (run records, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
+| C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (run records, result-cache entries, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
 | C2 | Language types at a boundary are generated from the exported JSON Schema, not written by hand, so the fake, the real adapter and every runtime share one definition | Rung 1, plus a freshness check (rung 2): regenerating them produces no diff |
 | C3 | Generated types keep the schema's strictness | Rung 4: each schema has conformance fixtures (`schemas/conformance/`) with valid documents and one refusal per constraint, run against every generated binding |
 | C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0004 (planned) |
@@ -270,7 +271,7 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 ## The audit loop
 
 - At T4, every result that contradicts a result an earlier tier recorded, reused or skipped is a **miss**, attributed to that result's owner. The kinds are an unsafe selection, a contract gap, a type gap, a flaky test, and a budget overrun.
-- **Every T4 failure and surviving mutant names the tier and cache key that passed it.** The nightly run looks up the earlier record for the same check: a result cache hit on that key is an unsafe selection; a check that no earlier tier ran was deferred (K2) or never selected; a mutant an earlier tier tested and saw killed is a flaky test or a changed closure. Filing survivors without that attribution doesn't count as the audit.
+- **Every T4 failure and surviving mutant names the tier and cache key that passed it.** The nightly run looks up the earlier run records for the same check, which carry its key and how it was established (K1): a reused result on that key is an unsafe selection; a check that no earlier tier ran was deferred (K2) or never selected; a mutant an earlier tier tested and saw killed is a flaky test or a changed closure. Filing survivors without that attribution doesn't count as the audit.
 - Misses and non-blocking review notes are filed in #61's harvestable format and triaged in batches. A miss's fix lands at the owner it names, red-green: a failing test of the selector, the type, the contract or the fixture, then the fix.
 - A reviewer's finding that a lower rung could have caught is a miss for that rung (G25). The fix pushes the rule down: a type, a lint, a test.
 
@@ -278,8 +279,8 @@ TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and
 
 Three records, kept minimal:
 
-1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, result and deferred work. It enforces K2, K3 and K4. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
-2. **Result cache.** Per check, test or mutant: the cache key, the closure hashes and the verdict. It's local to a machine and never synced. For K3 it is the record of the work it keys, and the differential test (G26) keeps it honest.
+1. **Run record.** One JSONL line per tier run, with tier, tree, stage, wall time per stage, load, cores, each check with its cache key and how it was established (K1), result and deferred work. It enforces K2 and K4, and K3 together with the result cache. Because it is synced, it is what the T4 audit reads to attribute a miss. Its CUE schema extends `schemas/ci-telemetry.cue`, and `tau ci stats` reads it.
+2. **Result cache.** Per check, test or mutant: the cache key, the closure hashes and the verdict. It's local to a machine and never synced. For K3 it is the record of the work it keys, and the differential test (G26) keeps it honest. Its schema is `#ResultEntry` in `schemas/assurance.cue`.
 3. **Verdict record.** Kept only for judged and audited results outside pull requests: entailment verdicts, and misses a later tier found. A verdict record is a node in model-0005's causal graph. It `rests_on` the hashes of what it judged, so a changed input breaks it, and breakage propagates as that model proves.
 
 Every one of them has a CUE schema (C1).
@@ -314,24 +315,25 @@ This is a CI pipeline, so model-to-ship's Level 2 applies. A model of selection,
 
 - **MI1 No unchecked merge.** Every result a change invalidates is re-established at T3 or earlier, or is in the declared T4-only set. Seeded bug: T1 drops over-budget work without deferring it.
 - **MI2 Reuse is sound.** A reused verdict equals a from-scratch verdict on the same tree. Seeded bug: a closure that misses a fixture file.
-- **MI3 Audit attribution.** Every T4 contradiction maps to exactly one earlier result. Seeded bug: a run record without its tree.
+- **MI3 Audit attribution.** Every T4 contradiction maps to exactly one earlier result. Seeded bug: a run record without its tree, or a reused check without its cache key.
 - **MI4 Deferral terminates.** Deferral only moves to a later tier, so every deferred item has a tier that must run it.
 
 ## Rollout
 
 Ordered by dependency. Each step is red-green, and each is measured against the run record from step 2.
 
-1. **Fix the environment, then measure** (REQ-13). Give each test run its own `--basetemp`, unique per process, because parallel mutation workers would wipe a shared one. Size parallel workers to the cores the load leaves free. Remove the bloated shared root at a quiet moment. Profile again, at load.
+1. **Fix the environment, then measure** (REQ-13). Give each test run its own `--basetemp`, unique per process, because parallel mutation workers would wipe a shared one. Size parallel workers to the cores the load leaves free, and never fewer than one. Remove the bloated shared root at a quiet moment. Profile again, at load.
 2. **Run records** (K4) with load, `schemas/assurance.cue` with the starting budget values, the local telemetry layout and the budget query, and the T1 budget check. Syncing to the owner's store follows; it is a copy.
 3. **Exact tool pins** (REQ-5), with `mise use`.
 4. **The model** (MI1 to MI4).
-5. **CUE for boundary shapes** (C1 to C3): port payloads first, then verdict records, run records and front matter. Generated bindings and conformance fixtures.
-6. **The contract-suite rule** (G6), `gh` and the bus first. The bus scenarios move to the fake.
-7. **Function-scoped mutation with closure-key reuse** at T1, and the full run at T4.
-8. **T4 nightly:** real halves, flake reruns, the audit, filing misses. Then drop the coverage-percentage gate (REQ-10), once function-scoped mutation (step 7) owns adequacy.
-9. **The refinement check** (G14) and the "enforced by" check (G18).
-10. **The overlay assurance rules** (OV1 to OV5), once TEP-0002 lands.
-11. **Test selection**, only if K4's trigger fires.
+5. **The result cache** (K3): every check keyed by its static closure, skipped on a passing entry at T1 and at a pre-push T2, with the differential test (G26) for static-only checks first.
+6. **CUE for boundary shapes** (C1 to C3): port payloads first, then verdict records, run records, result-cache entries and front matter. Generated bindings and conformance fixtures.
+7. **The contract-suite rule** (G6), `gh` and the bus first. The bus scenarios move to the fake.
+8. **Function-scoped mutation with closure-key reuse** at T1, and the full run at T4.
+9. **T4 nightly:** real halves, flake reruns, the audit, filing misses. Then drop the coverage-percentage gate (REQ-10), once function-scoped mutation (step 8) owns adequacy.
+10. **The refinement check** (G14) and the "enforced by" check (G18).
+11. **The overlay assurance rules** (OV1 to OV5), once TEP-0002 lands.
+12. **Test selection**, only if K4's trigger fires.
 
 ## Minimalism test
 
