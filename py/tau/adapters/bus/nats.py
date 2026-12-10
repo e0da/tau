@@ -51,8 +51,8 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from tau.contracts.bus import BusError
-from tau.domain.bus import Envelope, subject_matches, validate_retention
+from tau.contracts.bus import BusError, Envelope
+from tau.domain.bus import subject_matches, validate_retention
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0

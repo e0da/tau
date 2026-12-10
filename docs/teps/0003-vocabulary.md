@@ -215,7 +215,7 @@ A namespace is the parent resource (AIP-122), one level deep: a child resource h
 
 **C8. No abbreviations in derived names.** Write `message`, not `msg`, and `revision`, not `rev`. Initialisms that are standards in their own right are allowed, and the registry lists them: ADR, TEP, CAS, CI, JSONL, KV, PR, URL.
 
-**C9. The standard's word, unless it clashes with a primitive.** When it does, the primitive wins, and the standard's word stays inside the adapter that speaks it, as NATS's *subject* and *stream* stay in `adapters/bus_nats.py`.
+**C9. The standard's word, unless it clashes with a primitive.** When it does, the primitive wins, and the standard's word stays inside the adapter that speaks it, as NATS's *subject* and *stream* stay in `adapters/bus/nats.py`.
 
 **C10. A kind is a field value, not a head noun.** Kinds of one record go in its `kind` field: a miss record's kind is `unsafe_selection`, `contract_gap` or `flaky_test`. The record's name ends in its primitive; its kinds needn't.
 

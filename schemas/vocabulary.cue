@@ -88,7 +88,7 @@ vocabulary: #Vocabulary & {
 		subject: {
 			definition: "What a record or verdict is about."
 			source: ["RDF triple subject"]
-			never: [{pattern: "\\bNATS subjects?\\b", use: "the NATS sense stays inside adapters/bus_nats.py (C9); elsewhere say topic"}]
+			never: [{pattern: "\\bNATS subjects?\\b", use: "the NATS sense stays inside adapters/bus/nats.py (C9); elsewhere say topic"}]
 		}
 		verdict: {
 			definition: "The outcome of judging a subject: one value from a closed set that belongs to the kind of judging. Always qualified by that kind: review verdict, test verdict, entailment verdict."
@@ -166,7 +166,7 @@ vocabulary: #Vocabulary & {
 		"API model": {}
 		"Vocabulary": {}
 		"Runtime": {}
-		"Bus participants": {intro: "The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus_nats`."}
+		"Bus participants": {intro: "The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus.nats`."}
 		"Bus messages": {}
 		"Bus tracked state": {}
 		"Bus reactions": {}

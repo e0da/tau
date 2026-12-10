@@ -19,10 +19,9 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from typeid import TypeID
 
 from tau.adapters import env
-from tau.adapters.bus_nats import NatsBus, connect
+from tau.adapters.bus.nats import NatsBus, connect
 from tau.app import bus
-from tau.contracts.bus import BusError
-from tau.domain.bus import Envelope
+from tau.contracts.bus import BusError, Envelope
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "bus.feature"))

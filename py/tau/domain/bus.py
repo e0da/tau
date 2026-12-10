@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import cast
 from uuid import UUID
@@ -14,7 +13,8 @@ from typeid import TypeID
 from typeid.codecs import base32
 from typeid.errors import TypeIDException
 
-ENVELOPE_VERSION = 1
+from tau.contracts.bus import Envelope
+
 MAX_HOPS = 4
 
 MEMBER_PREFIX = "member"
@@ -67,45 +67,6 @@ def _is_uuid(text: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-@dataclass(frozen=True, slots=True)
-class Envelope:
-    """One message as it travels: id, topic, publisher member, time, hops, body."""
-
-    id: str
-    topic: str
-    publisher: str
-    sent_at: datetime
-    hops: int
-    body: str
-
-    def encode(self) -> bytes:
-        return json.dumps(
-            {
-                "v": ENVELOPE_VERSION,
-                "id": self.id,
-                "topic": self.topic,
-                "publisher": self.publisher,
-                "sent_at": self.sent_at.isoformat(),
-                "hops": self.hops,
-                "body": self.body,
-            }
-        ).encode()
-
-    @classmethod
-    def decode(cls, raw: bytes) -> Envelope:
-        data = json.loads(raw)
-        if data.get("v") != ENVELOPE_VERSION:
-            raise ValueError(f"unsupported envelope version: {data.get('v')!r}")
-        return cls(
-            id=str(data["id"]),
-            topic=str(data["topic"]),
-            publisher=str(data["publisher"]),
-            sent_at=datetime.fromisoformat(str(data["sent_at"])),
-            hops=int(data["hops"]),
-            body=str(data["body"]),
-        )
 
 
 def take_once(seen: frozenset[str], message_id: str) -> tuple[bool, frozenset[str]]:

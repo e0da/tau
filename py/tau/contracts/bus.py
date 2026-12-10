@@ -1,7 +1,100 @@
-"""Typed contract for the bus: its errors."""
+"""The bus port (TEP-0004): its Protocol, the envelope every message travels in, its errors."""
 
 from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+ENVELOPE_VERSION = 1
 
 
 class BusError(Exception):
     """A bus action that cannot be done as asked; its message names what and why."""
+
+
+@dataclass(frozen=True, slots=True)
+class Envelope:
+    """One message as it travels: id, topic, publisher member, time, hops, body."""
+
+    id: str
+    topic: str
+    publisher: str
+    sent_at: datetime
+    hops: int
+    body: str
+
+    def encode(self) -> bytes:
+        return json.dumps(
+            {
+                "v": ENVELOPE_VERSION,
+                "id": self.id,
+                "topic": self.topic,
+                "publisher": self.publisher,
+                "sent_at": self.sent_at.isoformat(),
+                "hops": self.hops,
+                "body": self.body,
+            }
+        ).encode()
+
+    @classmethod
+    def decode(cls, raw: bytes) -> Envelope:
+        data = json.loads(raw)
+        if data.get("v") != ENVELOPE_VERSION:
+            raise ValueError(f"unsupported envelope version: {data.get('v')!r}")
+        return cls(
+            id=str(data["id"]),
+            topic=str(data["topic"]),
+            publisher=str(data["publisher"]),
+            sent_at=datetime.fromisoformat(str(data["sent_at"])),
+            hops=int(data["hops"]),
+            body=str(data["body"]),
+        )
+
+
+class Bus(Protocol):
+    """Topics, members' durable subscriptions, labels and tracked state, across machines."""
+
+    async def publish(self, env: Envelope) -> None: ...
+
+    async def subscribe(self, member: str, topic: str) -> None: ...
+
+    async def unsubscribe(self, member: str, topic: str) -> None: ...
+
+    async def subscriptions(self, member: str) -> tuple[str, ...]:
+        """The topic patterns the member subscribes to."""
+        ...
+
+    async def subscribers(self, topic: str) -> tuple[str, ...]:
+        """The members with a subscription whose pattern matches the topic."""
+        ...
+
+    async def waiting(self, member: str) -> int:
+        """Messages ready to fetch, or delivered and awaiting redelivery."""
+        ...
+
+    async def fetch(
+        self,
+        member: str,
+        *,
+        timeout: float,
+        on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
+    ) -> tuple[Envelope, ...]:
+        """Every message waiting for the member, each taken at most once (model-0007)."""
+        ...
+
+    async def claim_label(self, label: str, member: str) -> str | None:
+        """Claim a label; return the member already holding it, if any."""
+        ...
+
+    async def release_labels(self, member: str) -> None: ...
+
+    async def state_get(self, key: str) -> tuple[bytes | None, int]:
+        """The key's value and revision; `None` and 0 when unset."""
+        ...
+
+    async def state_put(self, key: str, value: bytes, revision: int) -> bool:
+        """Compare-and-set: False when the key moved past `revision`."""
+        ...

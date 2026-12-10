@@ -111,11 +111,11 @@ ignore_imports = ["tau.adapters.config -> tau.adapters.env"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
-name = "tau forbids nats outside tau.adapters.bus_nats"
+name = "tau forbids nats outside tau.adapters.bus.nats"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["nats"]
-ignore_imports = ["tau.adapters.bus_nats -> nats"]
+ignore_imports = ["tau.adapters.bus.nats -> nats"]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]

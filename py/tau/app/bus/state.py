@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from tau.adapters.bus_nats import NatsBus, run_with
+from tau.adapters.bus.nats import NatsBus, run_with
 from tau.app.bus import connection
 from tau.contracts.bus import BusError
 from tau.domain.bus import Json, canonical_json, merge_patch, new_envelope, state_changed

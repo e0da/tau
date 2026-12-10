@@ -6,9 +6,9 @@ import asyncio
 import time
 from collections.abc import Callable
 
-from tau.adapters.bus_nats import NatsBus, run_with
+from tau.adapters.bus.nats import NatsBus, run_with
 from tau.app.bus import connection
-from tau.domain.bus import Envelope
+from tau.contracts.bus import Envelope
 
 
 def drain(
