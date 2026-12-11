@@ -7,6 +7,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from tau.domain.pr_state import Check
+
 MARKER = "<!-- tau:bookkeeping -->"
 TITLE = "### Bookkeeping\n\n_Machine-written by CI; edited in place. Write intent in the PR body._"
 
@@ -39,3 +41,17 @@ def stack_section(number: int, stack: Sequence[int]) -> str:
         return "### Stack\n\nNot stacked."
     chain = " → ".join(f"**#{n}** (this PR)" if n == number else f"#{n}" for n in stack)
     return f"### Stack\n\nBottom first: {chain}"
+
+
+def checks_section(checks: Sequence[Check]) -> str:
+    """The Checks section: the latest run of each check at the head, failures first."""
+    if not checks:
+        return "### Checks\n\nNo checks reported on this head."
+    order = {"fail": 0, "pending": 1, "pass": 2, "skipped": 3}
+    counts = {s: sum(c.state == s for c in checks) for s in order}
+    summary = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
+    rows = [
+        f"| {f'[{c.name}]({c.link})' if c.link else c.name} | {c.state} |"
+        for c in sorted(checks, key=lambda c: (order[c.state], c.name))
+    ]
+    return "\n".join(["### Checks", "", summary, "", "| Check | Result |", "| --- | --- |", *rows])

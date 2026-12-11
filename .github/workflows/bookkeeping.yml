@@ -1,0 +1,36 @@
+name: PR bookkeeping
+
+# Rebuilds a PR's bookkeeping comment once its checks finish, so the Checks section shows final
+# results. Runs the default branch's code with the base repository's token, never the PR's code.
+on:
+  workflow_run:
+    workflows: [CI, CodeQL]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: bookkeeping-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  bookkeep:
+    name: Update the bookkeeping comment
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.pull_requests[0].number
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Rebuild the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: mise run pr:bookkeeping -- "$PR"

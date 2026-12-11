@@ -5,15 +5,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from tau.contracts.pr import Pulls, Thread
-from tau.domain.bookkeeping import is_bookkeeping, stack_section, with_section
-from tau.domain.pr_state import stack_of
+from tau.domain.bookkeeping import checks_section, is_bookkeeping, stack_section, with_section
+from tau.domain.pr_state import checks, stack_of
 
 
 def update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Thread) -> None:
     """Rebuild the PR's bookkeeping comment: the sections tau reads from the forge, plus the
     `given` sections other jobs measured, keeping any section not rebuilt this time. The comment
     is created the first time and edited in place after that."""
-    sections = {"stack": stack_section(pr_number, stack_of(pr_number, pulls.open_prs())), **given}
+    rollup = pulls.view_pr(pr_number).get("statusCheckRollup")
+    sections = {
+        "stack": stack_section(pr_number, stack_of(pr_number, pulls.open_prs())),
+        "checks": checks_section(checks(rollup)),
+        **given,
+    }
     found = next((c for c in thread.comments(pr_number) if is_bookkeeping(c.body)), None)
     body = found.body if found else None
     for name, text in sorted(sections.items()):
