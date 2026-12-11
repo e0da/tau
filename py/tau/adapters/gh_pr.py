@@ -8,11 +8,28 @@ from collections.abc import Callable
 from typing import cast
 
 from tau.adapters.config import subprocess_env
-from tau.contracts.pr import Comment, PRPayload, PRRef
+from tau.contracts.pr import Comment, PRCheck, PRContextError, PRPayload, PRRef
 
 NOT_IN_STACK_EXIT = 2
 _ISSUES = "repos/{owner}/{repo}/issues"
 _LIST_OPEN = ("gh", "pr", "list", "--state", "open", "--limit", "1000")
+_CONTEXT_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number title state isInMergeQueue reviewDecision body
+      reviews(first: 100) { pageInfo { hasNextPage }
+        nodes { author { login } createdAt state body } }
+      reviewThreads(first: 100) { pageInfo { hasNextPage }
+        nodes { isResolved isOutdated path line
+          comments(first: 100) { pageInfo { hasNextPage }
+            nodes { author { login } createdAt body } } } }
+      comments(first: 100) { pageInfo { hasNextPage }
+        nodes { author { login } createdAt body } }
+    }
+  }
+}
+"""
 
 
 def _gh_env() -> dict[str, str]:
@@ -173,3 +190,39 @@ class SubprocessGh:
             for r in rows
             if not r.get("isCrossRepository")
         ]
+
+    def pr_context_graphql(self, repo: str, pr_number: int) -> PRPayload:
+        owner, name = repo.split("/", 1)
+        result = self._run(
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                f"query={_CONTEXT_QUERY}",
+                "-F",
+                f"owner={owner}",
+                "-F",
+                f"name={name}",
+                "-F",
+                f"number={pr_number}",
+            ],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=True,
+        )
+        return cast(PRPayload, json.loads(result.stdout))
+
+    def pr_checks(self, repo: str, pr_number: int) -> list[PRCheck]:
+        result = self._run(
+            ["gh", "pr", "checks", str(pr_number), "-R", repo, "--json", "name,bucket,link"],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=False,
+        )
+        if not result.stdout.strip():
+            raise PRContextError(f"pr-context: gh pr checks gave nothing: {result.stderr.strip()}")
+        rows = cast(list[dict[str, object]], json.loads(result.stdout))
+        return [PRCheck(str(r["name"]), str(r["bucket"]), str(r["link"])) for r in rows]

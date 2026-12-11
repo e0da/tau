@@ -7,10 +7,12 @@ import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
+from tau.contracts.pr import PRContextError
 from tau.domain.ci_stats import render_summary_table
 
 
@@ -124,17 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
-    pr_parser = sub.add_parser("pr", help="Guarded pull request operations")
-    pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
-    merge_parser = pr_sub.add_parser(
-        "merge",
-        help="Merge a stack whose every layer is approved, green and ready",
-    )
-    merge_parser.add_argument("pr_number", type=int)
-    pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
-        "pr_number", type=int
-    )
-    _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
+    _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
@@ -336,6 +328,20 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 }
 
 
+def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
+    pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
+    merge_parser = pr_sub.add_parser(
+        "merge",
+        help="Merge a stack whose every layer is approved, green and ready",
+    )
+    merge_parser.add_argument("pr_number", type=int)
+    pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
+        "pr_number", type=int
+    )
+    _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
+    _add_context_parser(pr_sub.add_parser("context", help="Unfiltered pull request review context"))
+
+
 def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="bookkeeping_action", required=True)
     update = sub.add_parser("update", help="Rebuild the PR's bookkeeping comment")
@@ -352,6 +358,69 @@ def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
     render.add_argument("--diff", type=Path, required=True)
     render.add_argument("--base", type=Path, default=None)
     render.add_argument("--run-url", default="")
+
+
+def _add_context_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="context_action", required=True)
+    get_parser = sub.add_parser("get", help="Print a PR's whole review state, unfiltered")
+    get_parser.add_argument(
+        "target",
+        nargs="*",
+        metavar="OWNER/REPO NUMBER",
+        help="Repository and pull request number",
+    )
+    get_parser.add_argument(
+        "--from-json",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="Render a saved GraphQL response without calling GitHub",
+    )
+
+
+def _load_context_json(path: Path) -> dict[str, object]:
+    if not path.is_file():
+        raise ValueError(f"--from-json file not found: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError("--from-json file must contain a JSON object")
+    return cast(dict[str, object], payload)
+
+
+def _parse_pr_target(target: list[str]) -> tuple[str, int]:
+    match target:
+        case [repo, raw_number]:
+            try:
+                return repo, int(raw_number)
+            except ValueError as err:
+                raise ValueError(f"PR number must be an integer, got {raw_number!r}") from err
+        case _:
+            raise ValueError("expected OWNER/REPO NUMBER or --from-json FILE")
+
+
+def _cmd_pr_context(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    target = [str(item) for item in args.target]
+    from_json: Path | None = args.from_json
+    try:
+        if from_json is not None:
+            if target:
+                raise ValueError("pass either OWNER/REPO NUMBER or --from-json FILE, not both")
+            out = actions.pr_context_render(_load_context_json(from_json))
+        else:
+            repo, pr_number = _parse_pr_target(target)
+            out = actions.pr_context_get(
+                repo, pr_number, review_context=composition.review_context()
+            )
+    except (ValueError, json.JSONDecodeError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    except PRContextError as err:
+        print(str(err), file=sys.stderr)
+        return 1
+    sys.stdout.write(out)
+    return 0
 
 
 def _cmd_bookkeeping(args: argparse.Namespace) -> int:
@@ -380,11 +449,13 @@ def _cmd_bookkeeping(args: argparse.Namespace) -> int:
 
 
 def _cmd_pr(args: argparse.Namespace) -> int:
-    if args.pr_action == "merge":
-        return actions.pr_merge(int(args.pr_number))
-    if args.pr_action == "ready":
-        return actions.pr_ready(int(args.pr_number))
-    return _cmd_bookkeeping(args)
+    handlers: dict[str, Callable[[argparse.Namespace], int]] = {
+        "merge": lambda a: actions.pr_merge(int(a.pr_number)),
+        "ready": lambda a: actions.pr_ready(int(a.pr_number)),
+        "context": _cmd_pr_context,
+        "bookkeeping": _cmd_bookkeeping,
+    }
+    return handlers[str(args.pr_action)](args)
 
 
 def main(argv: list[str] | None = None) -> None:

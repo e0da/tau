@@ -931,6 +931,7 @@ vocabulary: #Vocabulary & {
 		session: {parent: "chatgpt"}
 		pr: {}
 		bookkeeping: {parent: "pr", plural: "bookkeeping"}
+		context: {parent: "pr"}
 		trace: {}
 		architecture: {}
 	}
