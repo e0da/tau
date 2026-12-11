@@ -13,10 +13,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Repo Checks
+  ci:
+    uses: ./.github/workflows/tau-ci.yml
+
+  coverage:
+    name: Coverage Bookkeeping
+    needs: ci
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: write # the bookkeeping comment
     steps:
@@ -38,50 +44,21 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-
 
-      - name: Record start timestamp
-        id: timer
-        run: echo "start_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
-
-      - name: Scan for secrets
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            mise exec -- gitleaks git --log-opts="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}" --no-banner
-          else
-            mise exec -- gitleaks git --no-banner
-          fi
-
-      - name: Run repo checks
-        run: mise run check
-
       - name: Update the PR's bookkeeping comment with coverage
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          uv --directory py run coverage json -o "$RUNNER_TEMP/coverage.json"
+          gh run download "$RUN_ID" -n "coverage-$RUN_ID" -D "$RUNNER_TEMP"
           git diff -U0 "$BASE_SHA...HEAD" > "$RUNNER_TEMP/pr.diff"
           uv --directory py run tau pr bookkeeping render \
             --coverage "$RUNNER_TEMP/coverage.json" \
             --diff "$RUNNER_TEMP/pr.diff" \
             --run-url "$RUN_URL" > "$RUNNER_TEMP/coverage.section"
           mise run pr:bookkeeping -- "$PR" --section "coverage=$RUNNER_TEMP/coverage.section"
-
-      - name: Emit CI telemetry JSONL
-        if: always() && steps.timer.outcome == 'success'
-        env:
-          JOB_STATUS: ${{ job.status }}
-        run: mise exec -- uv --directory py run tau ci telemetry create --start-ms "${{ steps.timer.outputs.start_ms }}"
-
-      - name: Upload CI telemetry artifact
-        if: always() && steps.timer.outcome == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ci-telemetry-${{ github.job }}-${{ github.run_id }}
-          path: .tau-cache/ci-telemetry.jsonl
-          retention-days: 90
 
   burndown:
     # TEP-0004 rollout: report only. Keep it out of the required checks until both counts reach zero.
