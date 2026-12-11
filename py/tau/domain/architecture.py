@@ -5,7 +5,8 @@ graph can't see: the layout. Each reads only what it is given (TEP-0010, "One ch
 """
 
 import ast
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import dataclasses
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -309,3 +310,59 @@ def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
                 f"::warning title=TEP-0004 burn-down::{name.lower()} rose from {then} to {now}"
             )
     return "\n".join(rows) + "\n", warnings
+
+
+@dataclass(frozen=True)
+class Contribution:
+    """One repo's part of the architecture model, in chain order (TEP-0010 rollout step 3).
+
+    `registry` holds the entries it adds to each part of the model (`ports`, `programs`, `layers`,
+    `roots`, `paths`, ...), every part a registry of named entries. `overrides` names each entry
+    of a repo beneath that it replaces, with a reason, by `<part>.<name>`.
+    `locks` names its own entries that no repo above may override.
+    """
+
+    namespace: str
+    registry: Mapping[str, Mapping[str, Any]]
+    overrides: Mapping[str, str] = dataclasses.field(default_factory=dict[str, str])
+    locks: frozenset[str] = frozenset()
+
+
+class ChainConflict(ValueError):
+    """Two repos in a chain contribute one entry without a declared override, or one overrides a
+    locked entry. It names both."""
+
+
+def _check_overrides(
+    repo: Contribution, provided: set[str], owner: Mapping[str, str], locked: Mapping[str, str]
+) -> None:
+    for at, reason in sorted(repo.overrides.items()):
+        if not reason.strip():
+            raise ChainConflict(f"{repo.namespace} overrides {at} without a reason")
+        if at not in owner:
+            raise ChainConflict(f"{repo.namespace} overrides {at}, which nothing beneath has")
+        if at not in provided:
+            raise ChainConflict(f"{repo.namespace} overrides {at} but gives no entry for it")
+        if at in locked:
+            raise ChainConflict(f"{repo.namespace} overrides {at}, locked by {locked[at]}")
+    for at in sorted(provided):
+        if at in owner and at not in repo.overrides:
+            raise ChainConflict(f"{at} is contributed by {owner[at]} and {repo.namespace}")
+
+
+def merge(chain: Sequence[Contribution]) -> dict[str, dict[str, Any]]:
+    """The model in force at the top of `chain`, base first. Every part is a registry of named
+    entries: each repo adds entries, replaces one beneath only by a declared override with a
+    reason, and can never replace a locked one. Anything else is refused, naming both repos."""
+    merged: dict[str, dict[str, Any]] = {}
+    owner: dict[str, str] = {}
+    locked: dict[str, str] = {}
+    for repo in chain:
+        entries = [(k, n, e) for k, part in repo.registry.items() for n, e in part.items()]
+        _check_overrides(repo, {f"{k}.{n}" for k, n, _ in entries}, owner, locked)
+        for key, name, entry in entries:
+            merged.setdefault(key, {})[name] = entry
+            owner[f"{key}.{name}"] = repo.namespace
+        for at in repo.locks:
+            locked.setdefault(at, repo.namespace)
+    return {key: dict(sorted(part.items())) for key, part in sorted(merged.items())}
