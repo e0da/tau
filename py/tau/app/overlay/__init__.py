@@ -26,7 +26,10 @@ def sync(*, check: bool = False, store: OverlayPort | None = None) -> int:
         print(f"ERROR: {err}", file=sys.stderr)
         return CONFLICT_EXIT
     if overlay.generated() != text and check:
-        print("ERROR: the generated config differs from the chain; run `tau overlay sync`.")
+        print(
+            "ERROR: the generated config differs from the chain; run `tau overlay sync`.",
+            file=sys.stderr,
+        )
         return 1
     if overlay.generated() != text:
         overlay.write_generated(text)

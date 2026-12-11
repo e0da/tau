@@ -101,3 +101,14 @@ def test_a_declaration_that_is_not_a_reason_is_refused() -> None:
         parse_contribution("ov", tomllib.loads('[overrides]\n"bus.url" = 3\n'))
     with pytest.raises(OverlayConflict, match="table"):
         parse_contribution("ov", {"overrides": "bus.url"})
+
+
+def test_sync_check_writes_drift_error_to_stderr(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo, target = overlay(tmp_path)
+    store = FsOverlay(repo, target)
+    assert sync(check=True, store=store) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "generated config differs" in captured.err
