@@ -8,18 +8,20 @@ import pytest
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr.bookkeeping import update
 from tau.contracts.pr import Comment, PRRef
-from tau.domain.bookkeeping import MARKER, stack_section, with_section
+from tau.domain.bookkeeping import MARKER, checks_section, stack_section, with_section
+from tau.domain.pr_state import Check
 
 
 class Pulls:
     def __init__(self, prs: list[PRRef]) -> None:
         self.prs = prs
+        self.rollup: list[dict[str, object]] = []
 
     def open_prs(self) -> list[PRRef]:
         return self.prs
 
     def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {}
+        return {"statusCheckRollup": self.rollup}
 
 
 ALONE = Pulls([PRRef(7, "main", "b7")])
@@ -104,3 +106,25 @@ def test_a_malformed_section_is_refused_cleanly(
         main(["pr", "bookkeeping", "update", "7", "--section", section])
     assert exit_.value.code == 2
     assert "must be NAME=FILE" in capsys.readouterr().err
+
+
+def test_the_checks_section_lists_failures_first_with_links() -> None:
+    text = checks_section(
+        [Check("b", "pass", "u"), Check("a", "fail", ""), Check("c", "pending", "")]
+    )
+    assert "1 fail, 1 pending, 1 pass" in text
+    assert (
+        text.index("| a | fail |") < text.index("| c | pending |") < text.index("| [b](u) | pass |")
+    )
+
+
+def test_no_checks_says_so() -> None:
+    assert checks_section([]).endswith("No checks reported on this head.")
+
+
+def test_update_writes_the_checks_section_from_the_forge() -> None:
+    pulls = Pulls([PRRef(7, "main", "b7")])
+    pulls.rollup = [{"name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]
+    forge = Thread([])
+    update(7, {}, pulls=pulls, thread=forge)
+    assert "| ci | fail |" in forge.store[1]
