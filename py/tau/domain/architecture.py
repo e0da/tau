@@ -5,7 +5,8 @@ graph can't see: the layout. Each reads only what it is given (TEP-0010, "One ch
 """
 
 import ast
-from collections.abc import Callable, Iterable, Iterator, Mapping
+import dataclasses
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -309,3 +310,57 @@ def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
                 f"::warning title=TEP-0004 burn-down::{name.lower()} rose from {then} to {now}"
             )
     return "\n".join(rows) + "\n", warnings
+
+
+@dataclass(frozen=True)
+class Contribution:
+    """One repo's part of the architecture model, in chain order (TEP-0010 rollout step 3).
+
+    `registry` holds the entries it adds to the open registries (`ports`, `programs`, `layers`,
+    `roots`). `overrides` names each entry of a repo beneath that it replaces, with a reason, by
+    `<registry>.<name>`. `locks` names its own entries that no repo above may override.
+    """
+
+    namespace: str
+    registry: Mapping[str, Mapping[str, Any]]
+    overrides: Mapping[str, str] = dataclasses.field(default_factory=dict[str, str])
+    locks: frozenset[str] = frozenset()
+
+
+class ChainConflict(ValueError):
+    """Two repos in a chain contribute one entry without a declared override, or one overrides a
+    locked entry. It names both."""
+
+
+OPEN = ("ports", "programs", "layers", "roots")
+
+
+def _admit(
+    repo: Contribution, at: str, owner: Mapping[str, str], locked: Mapping[str, str]
+) -> None:
+    if at in owner and at not in repo.overrides:
+        raise ChainConflict(f"{at} is contributed by {owner[at]} and {repo.namespace}")
+    if at in locked:
+        raise ChainConflict(f"{repo.namespace} overrides {at}, locked by {locked[at]}")
+
+
+def merge(chain: Sequence[Contribution]) -> dict[str, Any]:
+    """The model in force at the top of `chain`, base first: every repo's entries, each declared
+    override in place of what it replaces, refused on a clash or an override of a lock."""
+    merged: dict[str, dict[str, Any]] = {name: {} for name in OPEN}
+    owner: dict[str, str] = {}
+    locked: dict[str, str] = {}
+    rest: dict[str, Any] = {}
+    for repo in chain:
+        rest |= {k: v for k, v in repo.registry.items() if k not in OPEN and k not in rest}
+        entries = [(k, n, e) for k in OPEN for n, e in repo.registry.get(k, {}).items()]
+        for key, name, entry in entries:
+            _admit(repo, f"{key}.{name}", owner, locked)
+            merged[key][name] = entry
+            owner[f"{key}.{name}"] = repo.namespace
+        if missing := sorted(set(repo.overrides) - set(owner)):
+            raise ChainConflict(
+                f"{repo.namespace} overrides {missing[0]}, which nothing beneath has"
+            )
+        locked |= dict.fromkeys(repo.locks, repo.namespace)
+    return {**rest, **{key: dict(sorted(entries.items())) for key, entries in merged.items()}}
