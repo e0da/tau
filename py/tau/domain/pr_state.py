@@ -198,18 +198,67 @@ class WipStatus:
         )
 
 
+def _stack_edges(
+    prs: Sequence[PRRef],
+) -> tuple[dict[int, int], dict[int, list[int]], dict[int, set[int]]]:
+    by_head: dict[str, list[int]] = {}
+    for p in prs:
+        by_head.setdefault(p.head, []).append(p.number)
+    parents: dict[int, int] = {}
+    children: dict[int, list[int]] = {}
+    neighbors: dict[int, set[int]] = {p.number: set() for p in prs}
+    for p in prs:
+        heads = by_head.get(p.base, [])
+        if len(heads) == 1 and heads[0] != p.number:
+            parent = heads[0]
+            parents[p.number] = parent
+            children.setdefault(parent, []).append(p.number)
+            neighbors[parent].add(p.number)
+            neighbors[p.number].add(parent)
+    return parents, children, neighbors
+
+
+def _component(start: int, neighbors: Mapping[int, set[int]]) -> set[int]:
+    comp: set[int] = set()
+    stack = [start]
+    while stack:
+        cur = stack.pop()
+        if cur not in comp:
+            comp.add(cur)
+            stack.extend(neighbors[cur] - comp)
+    return comp
+
+
+def _order_component(
+    members: set[int], children: Mapping[int, list[int]], parents: Mapping[int, int]
+) -> tuple[int, ...]:
+    ordered: list[int] = []
+    visited: set[int] = set()
+    queue = sorted(n for n in members if parents.get(n) not in members)
+    while queue:
+        node = queue.pop(0)
+        visited.add(node)
+        ordered.append(node)
+        for child in sorted(children.get(node, ())):
+            if child in members and child not in visited:
+                queue.append(child)
+    ordered.extend(sorted(members - visited))
+    return tuple(ordered)
+
+
 def wip_units(prs: Sequence[PRRef]) -> tuple[WipUnit, ...]:
-    """Group open PRs into review units so each `gh stack` counts once."""
+    """Partition open PRs into connected review units so each stack (including forks) counts 1."""
     by_num = {p.number: p for p in prs}
+    parents, children, neighbors = _stack_edges(prs)
     seen: set[int] = set()
     units: list[WipUnit] = []
-    for pr in sorted(prs, key=lambda p: p.number):
-        if pr.number in seen:
+    for num in sorted(by_num):
+        if num in seen:
             continue
-        chain = tuple(stack_of(pr.number, prs))
-        seen.update(chain)
-        waiting = any(not by_num[n].draft for n in chain if n in by_num)
-        units.append(WipUnit(chain, waiting))
+        comp = _component(num, neighbors)
+        seen.update(comp)
+        ordered = _order_component(comp, children, parents)
+        units.append(WipUnit(ordered, any(not by_num[n].draft for n in ordered)))
     units.sort(key=lambda u: u.prs)
     return tuple(units)
 

@@ -154,6 +154,26 @@ def test_wip_units_and_gh_driver_flags() -> None:
     assert status.draft_only == 1
     assert not status.capped
 
+    forked = [
+        PRRef(1, "main", "b1", draft=False),
+        PRRef(2, "b1", "b2", draft=True),
+        PRRef(3, "b1", "b3", draft=True),
+    ]
+    fork_status = wip_status(forked, cap=4)
+    assert fork_status.units == (WipUnit((1, 2, 3), waiting=True),)
+    assert fork_status.waiting == 1
+    assert fork_status.total == 1
+
+    cycle_status = wip_status([PRRef(2, "a", "b", draft=True), PRRef(1, "b", "a", draft=True)])
+    assert cycle_status.units == (WipUnit((1, 2), waiting=False),)
+
+    non_mono = [
+        PRRef(10, "main", "a", draft=False),
+        PRRef(2, "a", "b", draft=False),
+        PRRef(5, "b", "c", draft=False),
+    ]
+    assert wip_status(non_mono).units == (WipUnit((10, 2, 5), waiting=True),)
+
     seen: list[list[str]] = []
 
     def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
