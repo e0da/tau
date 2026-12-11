@@ -5,6 +5,7 @@ hidden markers, so one writer replaces its own section and leaves the rest alone
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 MARKER = "<!-- tau:bookkeeping -->"
 TITLE = "### Bookkeeping\n\n_Machine-written by CI; edited in place. Write intent in the PR body._"
@@ -30,3 +31,11 @@ def with_section(body: str | None, name: str, text: str) -> str:
     start, end = _fence(name)
     found[name] = f"{start}\n{text.strip()}\n{end}"
     return "\n\n".join([MARKER, TITLE, *(found[n] for n in sorted(found))]) + "\n"
+
+
+def stack_section(number: int, stack: Sequence[int]) -> str:
+    """The Stack section: this PR's place in its stack, bottom first."""
+    if len(stack) == 1:
+        return "### Stack\n\nNot stacked."
+    chain = " → ".join(f"**#{n}** (this PR)" if n == number else f"#{n}" for n in stack)
+    return f"### Stack\n\nBottom first: {chain}"

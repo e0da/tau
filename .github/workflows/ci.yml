@@ -112,5 +112,5 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
-          section="$(grep -v '^::' "$RUNNER_TEMP/architecture.md")"
-          mise run pr:bookkeeping -- "$PR" architecture <<< "$section"
+          grep -v '^::' "$RUNNER_TEMP/architecture.md" > "$RUNNER_TEMP/architecture.section"
+          mise run pr:bookkeeping -- "$PR" --section "architecture=$RUNNER_TEMP/architecture.section"

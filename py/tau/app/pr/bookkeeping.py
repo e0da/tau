@@ -1,16 +1,24 @@
-"""`pr.bookkeeping.update`: set one section of a PR's bookkeeping comment, creating it once."""
+"""`pr.bookkeeping.update`: write a PR's bookkeeping comment, the one writer of every section."""
 
 from __future__ import annotations
 
-from tau.contracts.pr import Thread
-from tau.domain.bookkeeping import is_bookkeeping, with_section
+from collections.abc import Mapping
+
+from tau.contracts.pr import Pulls, Thread
+from tau.domain.bookkeeping import is_bookkeeping, stack_section, with_section
+from tau.domain.pr_state import stack_of
 
 
-def update(pr_number: int, section: str, text: str, *, thread: Thread) -> None:
-    """Replace `section` of the PR's bookkeeping comment with `text`, leaving the other sections
-    as they are. The comment is created the first time and edited in place after that."""
+def update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Thread) -> None:
+    """Rebuild the PR's bookkeeping comment: the sections tau reads from the forge, plus the
+    `given` sections other jobs measured, keeping any section not rebuilt this time. The comment
+    is created the first time and edited in place after that."""
+    sections = {"stack": stack_section(pr_number, stack_of(pr_number, pulls.open_prs())), **given}
     found = next((c for c in thread.comments(pr_number) if is_bookkeeping(c.body)), None)
+    body = found.body if found else None
+    for name, text in sorted(sections.items()):
+        body = with_section(body, name, text)
     if found is None:
-        thread.add_comment(pr_number, with_section(None, section, text))
+        thread.add_comment(pr_number, str(body))
     else:
-        thread.edit_comment(found.id, with_section(found.body, section, text))
+        thread.edit_comment(found.id, str(body))

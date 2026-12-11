@@ -20,7 +20,7 @@ from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
-from tau.contracts.pr import Thread
+from tau.contracts.pr import Pulls, Thread
 from tau.contracts.process import Process
 from tau.contracts.source_tree import SourceTree
 from tau.contracts.terminal import Terminal
@@ -51,6 +51,10 @@ def bus() -> AbstractAsyncContextManager[Bus]:
 
 def process() -> Process:
     return SubprocessProcess(subprocess_env)
+
+
+def pulls() -> Pulls:
+    return SubprocessGh()
 
 
 def thread() -> Thread:

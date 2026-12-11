@@ -27,6 +27,7 @@ import tau.app.release.formula as release_formula
 import tau.app.repo as repo
 import tau.app.repo.git_hook as repo_git_hook
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
 from tau import composition
@@ -45,6 +46,7 @@ from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.pr import Forge
+from tau.contracts.pr import Pulls
 from tau.contracts.pr import Thread
 from tau.domain.ci_stats import JobSummary
 
@@ -217,8 +219,8 @@ def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
 
 
-def pr_bookkeeping_update(pr_number: int, section: str, text: str, *, thread: Thread) -> None:
-    return pr_bookkeeping.update(pr_number, section, text, thread=thread)
+def pr_bookkeeping_update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Thread) -> None:
+    return pr_bookkeeping.update(pr_number, given, pulls=pulls, thread=thread)
 
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:

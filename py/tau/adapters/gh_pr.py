@@ -8,10 +8,11 @@ from collections.abc import Callable
 from typing import cast
 
 from tau.adapters.config import subprocess_env
-from tau.contracts.pr import Comment, PRPayload
+from tau.contracts.pr import Comment, PRPayload, PRRef
 
 NOT_IN_STACK_EXIT = 2
 _ISSUES = "repos/{owner}/{repo}/issues"
+_LIST_OPEN = ("gh", "pr", "list", "--state", "open", "--limit", "1000")
 
 
 def _gh_env() -> dict[str, str]:
@@ -157,3 +158,17 @@ class SubprocessGh:
             env=_gh_env(),
             check=True,
         )
+
+    def open_prs(self) -> list[PRRef]:
+        result = self._run(
+            [*_LIST_OPEN, "--json", "number,baseRefName,headRefName"],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=True,
+        )
+        rows = cast(list[dict[str, object]], json.loads(result.stdout))
+        return [
+            PRRef(int(cast(int, r["number"])), str(r["baseRefName"]), str(r["headRefName"]))
+            for r in rows
+        ]

@@ -73,7 +73,7 @@ description = "Squash-merge a PR stack whose every layer is approved, green and 
 run = "uv --directory py run tau pr merge"
 
 [tasks."pr:bookkeeping"]
-description = "Set one section of a PR's bookkeeping comment from stdin: <pr> <section>"
+description = "Rebuild a PR's bookkeeping comment: <pr> [--section NAME=FILE]..."
 run = "uv --directory py run tau pr bookkeeping update"
 
 [tasks."pr:ready"]
