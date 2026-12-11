@@ -47,6 +47,7 @@ from nats.js.errors import (
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
+    NoKeysError,
     NotFoundError,
     ServiceUnavailableError,
 )
@@ -758,7 +759,7 @@ class NatsBus:
         labels = await self._bucket("bus_labels")
         try:
             keys = await labels.keys()
-        except NotFoundError:
+        except (NoKeysError, NotFoundError):
             return
         for key in keys:
             if (await labels.get(key)).value == member.encode():
