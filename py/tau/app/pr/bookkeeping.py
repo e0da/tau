@@ -64,6 +64,9 @@ def _select_tests(tests_dir: Path, stem: str) -> list[str]:
     return sorted(str(p) for p in tests_dir.glob("test_domain*.py"))
 
 
+_PYTEST_NO_TESTS = 5
+
+
 def _run_module_mutants(
     src_path: Path,
     lines: frozenset[int] | None,
@@ -77,13 +80,15 @@ def _run_module_mutants(
     original = src_path.read_text()
     mutants = find_mutants(original, mod_name, lines=lines)
     tests = _select_tests(tests_dir, src_path.stem)
+    if not tests:
+        return 0, len(mutants), [Survivor(m.module, m.line, m.description) for m in mutants]
     target = tmp / "tau" / "domain" / src_path.name
     killed = 0
     survivors: list[Survivor] = []
     for mutant in mutants:
         target.write_text(mutant.source)
         argv = [python, "-B", "-m", "pytest", "-x", "-q", "--no-cov", "-o", "addopts=", *tests]
-        if process.run(argv, cwd=tmp).status != 0:
+        if process.run(argv, cwd=tmp).status not in (0, _PYTEST_NO_TESTS):
             killed += 1
         else:
             survivors.append(Survivor(mutant.module, mutant.line, mutant.description))
@@ -109,7 +114,11 @@ def run(
     killed = total = 0
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str).resolve()
-        shutil.copytree(root / "py" / "tau", tmp / "tau")
+        shutil.copytree(
+            root / "py" / "tau",
+            tmp / "tau",
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
         for rel in mod_paths:
             src_path = root / rel
             if not src_path.is_file():

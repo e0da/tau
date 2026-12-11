@@ -427,3 +427,66 @@ def test_mutation_run_executes_mutants_without_editing_source_tree(
     assert mod.read_text() == original
     assert len(proc.calls) == 1
     assert "-B" in proc.calls[0][0]
+
+
+def test_mutation_run_ignores_pycache_and_counts_exit_5_or_no_tests_as_survivors(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def is_one(x: int) -> bool:\n    return x == 1\n")
+    stale_pyc = mod.parent / "__pycache__" / "tiny.cpython-314.pyc"
+    stale_pyc.parent.mkdir()
+    stale_pyc.write_bytes(b"stale")
+    (root / "py" / "tests").mkdir(parents=True)
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    class ExitFiveProcess:
+        def __init__(self) -> None:
+            self.saw_pyc = False
+            self.calls = 0
+
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            self.calls += 1
+            if cwd is not None and any(cwd.rglob("*.pyc")):
+                self.saw_pyc = True
+            return Exit(tuple(argv), 5, b"", b"")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    # No test files at all -> must survive without calling pytest
+    proc_empty = ExitFiveProcess()
+    empty_report = run_mutation(root, diff, process=proc_empty)
+    assert empty_report.killed == 0
+    assert empty_report.total == 1
+    assert len(empty_report.survivors) == 1
+    assert proc_empty.calls == 0
+
+    # Test file exists, pytest exits 5 (NO_TESTS_COLLECTED) -> survives, and no .pyc copied into tmp
+    (root / "py" / "tests" / "test_tiny.py").write_text("from tau.domain.tiny import is_one\n")
+    proc_five = ExitFiveProcess()
+    five_report = run_mutation(root, diff, process=proc_five)
+    assert five_report.killed == 0
+    assert five_report.total == 1
+    assert len(five_report.survivors) == 1
+    assert proc_five.calls == 1
+    assert not proc_five.saw_pyc
