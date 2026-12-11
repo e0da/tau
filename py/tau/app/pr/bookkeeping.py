@@ -18,6 +18,7 @@ from tau.domain.bookkeeping import (
     is_bookkeeping,
     mutation_section,
     records_section,
+    review_section,
     stack_section,
     with_section,
 )
@@ -29,7 +30,7 @@ from tau.domain.mutation import (
     find_mutants,
     parse_mutation_report,
 )
-from tau.domain.pr_state import checks, records, stack_of
+from tau.domain.pr_state import agent_review, checks, records, stack_of
 
 
 def render(
@@ -147,8 +148,10 @@ def update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Th
         "stack": stack_section(pr_number, stack_of(pr_number, pulls.open_prs())),
         "checks": checks_section(checks(pr.get("statusCheckRollup"))),
         "records": records_section(records(pr.get("files"))),
-        **given,
     }
+    if (rev := agent_review(pr.get("reviews"), pr.get("headRefOid"))) is not None:
+        sections["review"] = review_section(rev)
+    sections.update(given)
     found = next((c for c in thread.comments(pr_number) if is_bookkeeping(c.body)), None)
     body = found.body if found else None
     for name, text in sorted(sections.items()):

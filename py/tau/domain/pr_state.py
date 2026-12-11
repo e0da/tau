@@ -19,6 +19,13 @@ _SCOPED_NUMBERED = re.compile(r"^(?P<kind>[a-z][a-z0-9]*)-(?P<num>\d+(?:\.\d+)?)
 _SCOPED_PROVISIONAL = re.compile(r"^(?P<kind>[a-z][a-z0-9]*)-new-[a-z0-9][a-z0-9-]*$")
 _BARE_NUMBERED = re.compile(r"^(?P<num>\d+(?:\.\d+)?)(?:-.*)?$")
 _BARE_PROVISIONAL = re.compile(r"^new-[a-z0-9][a-z0-9-]*$")
+_REVIEWER_LINE = re.compile(r"^Reviewer:\s*(\S+)", re.M)
+_VERDICTS: Mapping[str, str] = {
+    "APPROVED": "approved",
+    "CHANGES_REQUESTED": "changes requested",
+    "COMMENTED": "commented",
+    "DISMISSED": "dismissed",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +45,18 @@ class Record:
     path: str
     change: str
     provisional: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class AgentReview:
+    """The review GitHub App's latest round, verdict, and reviewed head commit."""
+
+    round: int
+    verdict: str
+    reviewer: str
+    reviewed_head: str
+    current_head: str
+    head_moved: bool
 
 
 def stack_of(number: int, prs: Sequence[PRRef]) -> list[int]:
@@ -150,3 +169,39 @@ def records(files: object) -> list[Record]:
         if record := _parse_record(path, change):
             found.append(record)
     return sorted(found, key=lambda r: (not r.provisional, r.id, r.path))
+
+
+def _review_login(raw: dict[str, object]) -> str:
+    author = raw.get("author")
+    return (
+        str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
+    )
+
+
+def _is_review_app(login: str) -> bool:
+    return login.endswith(("[bot]", "-review"))
+
+
+def agent_review(reviews: object, head_sha: object) -> AgentReview | None:
+    """Latest review from the review GitHub App (bot login + `Reviewer:` line), or None."""
+    items = cast(list[object], reviews) if isinstance(reviews, list) else []
+    matched: list[tuple[str, str, dict[str, object]]] = []
+    for raw in (cast(dict[str, object], i) for i in items if isinstance(i, dict)):
+        if not _is_review_app(_review_login(raw)):
+            continue
+        body = str(raw.get("body") or "")
+        if m := _REVIEWER_LINE.search(body):
+            matched.append((str(raw.get("submittedAt") or ""), m.group(1), raw))
+    if not matched:
+        return None
+    matched.sort(key=lambda entry: entry[0])
+    _, reviewer, latest = matched[-1]
+    state = str(latest.get("state") or "").upper()
+    verdict = _VERDICTS.get(state, state.lower() or "commented")
+    commit = latest.get("commit")
+    reviewed_head = (
+        str(cast(dict[str, object], commit).get("oid") or "") if isinstance(commit, dict) else ""
+    )
+    current_head = str(head_sha or "")
+    moved = bool(current_head and reviewed_head and current_head != reviewed_head)
+    return AgentReview(len(matched), verdict, reviewer, reviewed_head, current_head, moved)
