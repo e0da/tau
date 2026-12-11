@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import cast
 
+from tau.domain.pr_state import latest_runs
+
 PROTECTED_BASE = "main"
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 
@@ -11,23 +13,6 @@ _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 def _check_key(check: dict[str, object]) -> tuple[str, str]:
     name = str(check.get("name") or check.get("context") or "unnamed check")
     return str(check.get("workflowName") or ""), name
-
-
-def _recency(check: dict[str, object]) -> str:
-    """Sort key for runs of one check; a run that hasn't started yet is the newest."""
-    stamp = str(check.get("startedAt") or check.get("createdAt") or "")
-    return stamp or "~"
-
-
-def _latest_runs(checks: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Keep only the newest run of each check, so a superseded run never decides."""
-    latest: dict[tuple[str, str], dict[str, object]] = {}
-    for check in checks:
-        key = _check_key(check)
-        current = latest.get(key)
-        if current is None or _recency(check) >= _recency(current):
-            latest[key] = check
-    return list(latest.values())
 
 
 def _check_error(check: dict[str, object]) -> tuple[str | None, bool]:
@@ -47,14 +32,12 @@ def _check_error(check: dict[str, object]) -> tuple[str | None, bool]:
 
 
 def _check_errors(payload: dict[str, object]) -> list[str]:
-    raw = payload.get("statusCheckRollup")
-    items = cast(list[object], raw) if isinstance(raw, list) else []
-    checks = [cast(dict[str, object], item) for item in items if isinstance(item, dict)]
+    checks = latest_runs(payload.get("statusCheckRollup"))
     if not checks:
         return ["CI checks: no CI checks reported on this head."]
     errors: list[str] = []
     ran_ok = False
-    for check in _latest_runs(checks):
+    for check in checks:
         err, ok = _check_error(check)
         if err is not None:
             errors.append(err)

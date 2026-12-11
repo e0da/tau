@@ -338,9 +338,15 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 
 def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="bookkeeping_action", required=True)
-    update = sub.add_parser("update", help="Set one section of the bookkeeping comment from stdin")
+    update = sub.add_parser("update", help="Rebuild the PR's bookkeeping comment")
     update.add_argument("pr_number", type=int)
-    update.add_argument("section")
+    update.add_argument(
+        "--section",
+        action="append",
+        default=[],
+        metavar="NAME=FILE",
+        help="A section another job measured, read from FILE",
+    )
 
 
 def _cmd_pr(args: argparse.Namespace) -> int:
@@ -350,9 +356,17 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         return actions.pr_ready(int(args.pr_number))
     from tau import composition
 
-    text = sys.stdin.read()
+    given: dict[str, str] = {}
+    for item in args.section:
+        name, _, file = str(item).partition("=")
+        if not name or not file or not Path(file).is_file():
+            print(
+                f"error: --section {item!r} must be NAME=FILE with a readable file", file=sys.stderr
+            )
+            return 2
+        given[name] = Path(file).read_text()
     actions.pr_bookkeeping_update(
-        int(args.pr_number), str(args.section), text, thread=composition.thread()
+        int(args.pr_number), given, pulls=composition.pulls(), thread=composition.thread()
     )
     return 0
 
