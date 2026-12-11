@@ -22,6 +22,7 @@ import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
+import tau.app.pr.context as pr_context
 import tau.app.release as release
 import tau.app.release.formula as release_formula
 import tau.app.repo as repo
@@ -46,7 +47,10 @@ from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.pr import Forge
+from tau.contracts.pr import PRCheck
+from tau.contracts.pr import PRPayload
 from tau.contracts.pr import Pulls
+from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import Thread
 from tau.domain.ci_stats import JobSummary
 
@@ -225,6 +229,14 @@ def pr_bookkeeping_render(coverage_file: Path, diff_file: Path, *, base_file: Pa
 
 def pr_bookkeeping_update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Thread) -> None:
     return pr_bookkeeping.update(pr_number, given, pulls=pulls, thread=thread)
+
+
+def pr_context_get(repo: str, pr_number: int, *, review_context: ReviewContext) -> str:
+    return pr_context.get(repo, pr_number, review_context=review_context)
+
+
+def pr_context_render(payload: PRPayload, checks: Sequence[PRCheck] | None = None) -> str:
+    return pr_context.render(payload, checks)
 
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:
