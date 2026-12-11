@@ -316,9 +316,10 @@ def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
 class Contribution:
     """One repo's part of the architecture model, in chain order (TEP-0010 rollout step 3).
 
-    `registry` holds the entries it adds to the open registries (`ports`, `programs`, `layers`,
-    `roots`). `overrides` names each entry of a repo beneath that it replaces, with a reason, by
-    `<registry>.<name>`. `locks` names its own entries that no repo above may override.
+    `registry` holds the entries it adds to each part of the model (`ports`, `programs`, `layers`,
+    `roots`, `paths`, ...), every part a registry of named entries. `overrides` names each entry
+    of a repo beneath that it replaces, with a reason, by `<part>.<name>`.
+    `locks` names its own entries that no repo above may override.
     """
 
     namespace: str
@@ -332,35 +333,36 @@ class ChainConflict(ValueError):
     locked entry. It names both."""
 
 
-OPEN = ("ports", "programs", "layers", "roots")
-
-
-def _admit(
-    repo: Contribution, at: str, owner: Mapping[str, str], locked: Mapping[str, str]
+def _check_overrides(
+    repo: Contribution, provided: set[str], owner: Mapping[str, str], locked: Mapping[str, str]
 ) -> None:
-    if at in owner and at not in repo.overrides:
-        raise ChainConflict(f"{at} is contributed by {owner[at]} and {repo.namespace}")
-    if at in locked:
-        raise ChainConflict(f"{repo.namespace} overrides {at}, locked by {locked[at]}")
+    for at, reason in sorted(repo.overrides.items()):
+        if not reason.strip():
+            raise ChainConflict(f"{repo.namespace} overrides {at} without a reason")
+        if at not in owner:
+            raise ChainConflict(f"{repo.namespace} overrides {at}, which nothing beneath has")
+        if at not in provided:
+            raise ChainConflict(f"{repo.namespace} overrides {at} but gives no entry for it")
+        if at in locked:
+            raise ChainConflict(f"{repo.namespace} overrides {at}, locked by {locked[at]}")
+    for at in sorted(provided):
+        if at in owner and at not in repo.overrides:
+            raise ChainConflict(f"{at} is contributed by {owner[at]} and {repo.namespace}")
 
 
-def merge(chain: Sequence[Contribution]) -> dict[str, Any]:
-    """The model in force at the top of `chain`, base first: every repo's entries, each declared
-    override in place of what it replaces, refused on a clash or an override of a lock."""
-    merged: dict[str, dict[str, Any]] = {name: {} for name in OPEN}
+def merge(chain: Sequence[Contribution]) -> dict[str, dict[str, Any]]:
+    """The model in force at the top of `chain`, base first. Every part is a registry of named
+    entries: each repo adds entries, replaces one beneath only by a declared override with a
+    reason, and can never replace a locked one. Anything else is refused, naming both repos."""
+    merged: dict[str, dict[str, Any]] = {}
     owner: dict[str, str] = {}
     locked: dict[str, str] = {}
-    rest: dict[str, Any] = {}
     for repo in chain:
-        rest |= {k: v for k, v in repo.registry.items() if k not in OPEN and k not in rest}
-        entries = [(k, n, e) for k in OPEN for n, e in repo.registry.get(k, {}).items()]
+        entries = [(k, n, e) for k, part in repo.registry.items() for n, e in part.items()]
+        _check_overrides(repo, {f"{k}.{n}" for k, n, _ in entries}, owner, locked)
         for key, name, entry in entries:
-            _admit(repo, f"{key}.{name}", owner, locked)
-            merged[key][name] = entry
+            merged.setdefault(key, {})[name] = entry
             owner[f"{key}.{name}"] = repo.namespace
-        if missing := sorted(set(repo.overrides) - set(owner)):
-            raise ChainConflict(
-                f"{repo.namespace} overrides {missing[0]}, which nothing beneath has"
-            )
-        locked |= dict.fromkeys(repo.locks, repo.namespace)
-    return {**rest, **{key: dict(sorted(entries.items())) for key, entries in merged.items()}}
+        for at in repo.locks:
+            locked.setdefault(at, repo.namespace)
+    return {key: dict(sorted(part.items())) for key, part in sorted(merged.items())}
