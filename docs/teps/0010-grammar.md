@@ -153,12 +153,15 @@ Every record a repo keeps (TEPs, ADRs, and any record kind an overlay registers,
 
 ### Numbering inside one repo
 
-Two open branches can each take the next number, and then collide when both merge. The number is therefore allocated at merge, not when the branch is created:
+Two open branches that each take the next number collide when both merge. So **a record's number is the number of the pull request that adds it**, as Rust RFCs are numbered. A PR number is unique in its repo from the moment the PR is opened, anyone can read it, and nothing changes at merge. The sequence has gaps; ids filed before this amendment keep their numbers.
 
-- A new record is filed with a provisional id, `<kind>-new-<slug>`.
-- When the PR merges, the merge step assigns the next free number and rewrites the references to it in the same commit.
+| Case | Form | Example |
+| --- | --- | --- |
+| One record of a kind in a PR | `<kind>-<pr>` | `tep-0342` |
+| Several records of one kind in a PR | `<kind>-<pr>.<k>`, with `k` counting from 1 in the order the PR adds them | `r-0342.1`, `r-0342.2` |
+| Written before any PR exists, such as in a local session | `<kind>-new-<slug>` | `r-new-fix-collisions` |
 
-`docs:check` refuses a provisional id on the default branch, and refuses two records with one number.
+A provisional id is replaced, and every reference to it rewritten, in one edit on the branch once its PR exists, before review. It is never replaced at merge. `docs:check` refuses a provisional id on the default branch, and refuses two records with one id.
 
 ### The check
 
@@ -180,10 +183,11 @@ Two open branches can each take the next number, and then collide when both merg
 - **D8** Lanes, roles and skills use standard portable formats: `AGENTS.md`, the open Agent Skills format, and CUE data. The source names no harness, and each harness gets a generated adapter: a Claude Code plugin, Codex and Antigravity. The three harnesses share `AGENTS.md` and Agent Skills, but differ in how they include files, how they scope rules to paths, and their context budgets. So the source keeps an `AGENTS.md` core with no imports, and each adapter does what its harness needs. Claude Code's keeps `@path` imports and `paths:` rules. Antigravity's rewrites imports into its own include syntax and turns a path rule into a model-decided rule. Codex has no includes, so its adapter inlines imported files and turns a path rule into a nested `AGENTS.md`. This is coordinated with #302's multi-harness spike. Rejected: writing guidance in one harness's own format.
 - **D9** A registered action is a plain CLI subcommand, registered through an entry point. There is no custom command framework.
 - **D10** Where a standard name exists, the vocabulary uses it: event router, event processing, and CloudEvents attribute names as that spec spells them. A name is invented only for something that is truly ours (TEP-0003).
-- **D11** Record ids are scoped by namespace: bare within the owning repo, qualified across repos. Numbers are allocated at merge.
+- **D11** Record ids are scoped by namespace: bare within the owning repo, qualified across repos. A record's number is the number of the PR that adds it. The first version of this decision allocated numbers at merge and was withdrawn: a review found it can't pass the merge gate, because a squash merge can't rewrite files, renumbering on the branch dismisses the approval while another PR can still merge, and renumbering after merge puts a provisional id on the protected branch.
   - Rejected: a repo prefix inside the number (`<repo>-tep-0001`), as TEP-0002 D4 already rejected; it breaks the `tep-NNNN` form and has to change if a repo is renamed.
   - Rejected: number ranges per repo, which the base would have to hand out, naming its overlays.
   - Rejected: random suffixes on every id (`tep-01jf…`), which a person can't read or say aloud.
+  - Rejected: taking the next number on the branch and refusing duplicates on main. The second PR to merge must renumber by hand, which already failed several times (#335).
 
 ## Open question
 
