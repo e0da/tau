@@ -8,20 +8,27 @@ import pytest
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr.bookkeeping import update
 from tau.contracts.pr import Comment, PRRef
-from tau.domain.bookkeeping import MARKER, checks_section, stack_section, with_section
-from tau.domain.pr_state import Check
+from tau.domain.bookkeeping import (
+    MARKER,
+    checks_section,
+    records_section,
+    stack_section,
+    with_section,
+)
+from tau.domain.pr_state import Check, Record
 
 
 class Pulls:
     def __init__(self, prs: list[PRRef]) -> None:
         self.prs = prs
         self.rollup: list[dict[str, object]] = []
+        self.files: list[dict[str, object]] = []
 
     def open_prs(self) -> list[PRRef]:
         return self.prs
 
     def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {"statusCheckRollup": self.rollup}
+        return {"statusCheckRollup": self.rollup, "files": self.files}
 
 
 ALONE = Pulls([PRRef(7, "main", "b7")])
@@ -128,3 +135,95 @@ def test_update_writes_the_checks_section_from_the_forge() -> None:
     forge = Thread([])
     update(7, {}, pulls=pulls, thread=forge)
     assert "| ci | fail |" in forge.store[1]
+
+
+def test_sections_follow_canonical_order_with_unknowns_alphabetical_after() -> None:
+    body: str | None = None
+    for name in (
+        "zeta",
+        "review",
+        "records",
+        "alpha",
+        "coverage",
+        "mutation",
+        "architecture",
+        "checks",
+        "stack",
+    ):
+        body = with_section(body, name, name)
+    assert body is not None
+    positions = [
+        body.index(f"tau:section {name}")
+        for name in (
+            "stack",
+            "checks",
+            "architecture",
+            "mutation",
+            "coverage",
+            "records",
+            "review",
+            "alpha",
+            "zeta",
+        )
+    ]
+    assert positions == sorted(positions)
+
+
+def test_records_section_lists_ids_and_flags_provisional_first() -> None:
+    text = records_section(
+        [
+            Record("tep-0347", "docs/teps/0347-pr-state.md", "modified", False),
+            Record("r-new-collisions", "docs/records/r-new-collisions.md", "added", True),
+        ]
+    )
+    assert "### Records" in text
+    assert "`r-new-collisions`" in text
+    assert "needs number before review" in text
+    assert "`tep-0347`" in text
+    assert text.index("r-new-collisions") < text.index("tep-0347")
+
+
+def test_no_records_says_so() -> None:
+    assert records_section([]).endswith("No records changed.")
+
+
+def test_update_writes_the_records_section_from_the_forge_in_order() -> None:
+    pulls = Pulls([PRRef(7, "main", "b7")])
+    pulls.files = [{"path": "docs/teps/0347-pr-state.md", "changeType": "ADDED"}]
+    forge = Thread([])
+    update(7, {"architecture": "arch"}, pulls=pulls, thread=forge)
+    body = forge.store[1]
+    assert "`tep-0347`" in body
+    assert (
+        body.index("tau:section stack")
+        < body.index("tau:section checks")
+        < body.index("tau:section architecture")
+        < body.index("tau:section records")
+    )
+
+
+def test_the_gh_driver_requests_changed_files_in_view_pr() -> None:
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        seen.append(argv)
+        if argv[:3] == ["gh", "pr", "view"]:
+            return subprocess.CompletedProcess(
+                argv, 0, json.dumps({"files": [{"path": "docs/teps/0010-grammar.md"}]}), ""
+            )
+        graphql: dict[str, object] = {
+            "data": {
+                "repository": {
+                    "pullRequest": {
+                        "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []}
+                    }
+                }
+            }
+        }
+        return subprocess.CompletedProcess(argv, 0, json.dumps(graphql), "")
+
+    payload = SubprocessGh(run).view_pr(7)
+    view_args = seen[0]
+    fields = view_args[view_args.index("--json") + 1].split(",")
+    assert "files" in fields
+    assert payload["files"] == [{"path": "docs/teps/0010-grammar.md"}]

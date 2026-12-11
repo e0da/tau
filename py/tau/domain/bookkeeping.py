@@ -5,12 +5,21 @@ hidden markers, so one writer replaces its own section and leaves the rest alone
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
-from tau.domain.pr_state import Check
+from tau.domain.pr_state import Check, Record
 
 MARKER = "<!-- tau:bookkeeping -->"
 TITLE = "### Bookkeeping\n\n_Machine-written by CI; edited in place. Write intent in the PR body._"
+SECTION_ORDER: Mapping[str, int] = {
+    "stack": 10,
+    "checks": 20,
+    "architecture": 30,
+    "mutation": 40,
+    "coverage": 50,
+    "records": 60,
+    "review": 70,
+}
 
 
 def _fence(name: str) -> tuple[str, str]:
@@ -23,7 +32,7 @@ def is_bookkeeping(body: str) -> bool:
 
 def with_section(body: str | None, name: str, text: str) -> str:
     """The bookkeeping comment with section `name` set to `text`: replaced where it was, or added
-    at the end, sections sorted by name. A new comment when `body` is None."""
+    in canonical section order (unknown sections after, sorted by name)."""
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
         raise ValueError(f"section name {name!r} must be a lowercase identifier")
     if MARKER in text or re.search(r"<!-- /?tau:section\b", text):
@@ -32,7 +41,8 @@ def with_section(body: str | None, name: str, text: str) -> str:
     found = {m.group(1): m.group(0) for m in re.finditer(pattern, body or "", re.S)}
     start, end = _fence(name)
     found[name] = f"{start}\n{text.strip()}\n{end}"
-    return "\n\n".join([MARKER, TITLE, *(found[n] for n in sorted(found))]) + "\n"
+    ordered = sorted(found, key=lambda n: (n not in SECTION_ORDER, SECTION_ORDER.get(n, 0), n))
+    return "\n\n".join([MARKER, TITLE, *(found[n] for n in ordered)]) + "\n"
 
 
 def stack_section(number: int, stack: Sequence[int]) -> str:
@@ -55,3 +65,18 @@ def checks_section(checks: Sequence[Check]) -> str:
         for c in sorted(checks, key=lambda c: (order[c.state], c.name))
     ]
     return "\n".join(["### Checks", "", summary, "", "| Check | Result |", "| --- | --- |", *rows])
+
+
+def records_section(records: Sequence[Record]) -> str:
+    """The Records section: TEPs, ADRs and planning records changed by the PR."""
+    if not records:
+        return "### Records\n\nNo records changed."
+    rows = [
+        (
+            f"| `{r.id}`"
+            f"{' (provisional: needs number before review)' if r.provisional else ''} "
+            f"| {r.change} | `{r.path}` |"
+        )
+        for r in sorted(records, key=lambda r: (not r.provisional, r.id, r.path))
+    ]
+    return "\n".join(["### Records", "", "| Record | Change | Path |", "| --- | --- |", *rows])
