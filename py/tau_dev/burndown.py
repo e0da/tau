@@ -1,7 +1,7 @@
 """TEP-0004's burn-down: the contract and layout counts of one checkout, against its base.
 
-Report only (TEP-0004, "Rollout"): it never fails a build. The checks become required when both
-counts reach zero. Until then CI prints the counts on every pull request and warns when one rises.
+`architecture:check` fails on any count. With `--report` it only prints the counts, which CI does
+until both reach zero (TEP-0004, "Rollout"), warning on every pull request when one rises.
 """
 
 import argparse
@@ -67,7 +67,7 @@ def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
     rows = [
         "### TEP-0004 burn-down",
         "",
-        "Report only: the checks become required when both counts reach zero.",
+        "Counts only: the check gates once both counts reach zero.",
         "",
         "| Count | This change | Base | Change |",
         "| --- | ---: | ---: | ---: |",

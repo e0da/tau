@@ -1,4 +1,4 @@
 package schemas
 
-// refuses: architecture.ports.templates.drivers.package.owns.1: invalid value "importlib.resources"
-architecture: ports: templates: drivers: package: owns: ["importlib", "importlib.resources"]
+// refuses: architecture.ports.template.drivers.package.owns.1: invalid value "importlib.resources"
+architecture: ports: template: drivers: package: owns: ["importlib", "importlib.resources"]
