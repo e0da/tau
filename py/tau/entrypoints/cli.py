@@ -356,10 +356,15 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         return actions.pr_ready(int(args.pr_number))
     from tau import composition
 
-    given = {
-        name: Path(file).read_text()
-        for name, _, file in (str(item).partition("=") for item in args.section)
-    }
+    given: dict[str, str] = {}
+    for item in args.section:
+        name, _, file = str(item).partition("=")
+        if not name or not file or not Path(file).is_file():
+            print(
+                f"error: --section {item!r} must be NAME=FILE with a readable file", file=sys.stderr
+            )
+            return 2
+        given[name] = Path(file).read_text()
     actions.pr_bookkeeping_update(
         int(args.pr_number), given, pulls=composition.pulls(), thread=composition.thread()
     )

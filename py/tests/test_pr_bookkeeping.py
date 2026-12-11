@@ -90,3 +90,17 @@ def test_the_stack_section_is_read_from_branches() -> None:
 
 def test_a_pr_on_main_alone_is_not_stacked() -> None:
     assert stack_section(7, [7]).endswith("Not stacked.")
+
+
+@pytest.mark.parametrize(
+    "section", ["architecture", "architecture=", "=f", "architecture=/no/such"]
+)
+def test_a_malformed_section_is_refused_cleanly(
+    section: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tau.entrypoints.cli import main
+
+    with pytest.raises(SystemExit) as exit_:
+        main(["pr", "bookkeeping", "update", "7", "--section", section])
+    assert exit_.value.code == 2
+    assert "must be NAME=FILE" in capsys.readouterr().err

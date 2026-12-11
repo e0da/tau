@@ -23,23 +23,28 @@ class Check:
 
 def stack_of(number: int, prs: Sequence[PRRef]) -> list[int]:
     """The PRs stacked with `number`, bottom first: each one's base is the head of the one below.
-    Read from branches alone, so it needs no stack tool."""
-    by_head = {p.head: p for p in prs}
+    Read from branches alone, so it needs no stack tool. A step is taken only when exactly one PR
+    continues the chain, and no PR is visited twice, so a fork or a cycle ends the stack."""
+    by_head: dict[str, list[PRRef]] = {}
     by_base: dict[str, list[PRRef]] = {}
     for p in prs:
+        by_head.setdefault(p.head, []).append(p)
         by_base.setdefault(p.base, []).append(p)
-    this = next(p for p in prs if p.number == number)
-    below: list[int] = []
-    at = this
-    while (under := by_head.get(at.base)) is not None and under.number not in below:
-        below.insert(0, under.number)
-        at = under
-    above: list[int] = []
-    at = this
-    while len(ups := by_base.get(at.head, [])) == 1 and ups[0].number not in above:
-        above.append(ups[0].number)
-        at = ups[0]
-    return [*below, number, *above]
+    this = next((p for p in prs if p.number == number), None)
+    if this is None:
+        return [number]
+    seen = {number}
+
+    def walk(at: PRRef, step: dict[str, list[PRRef]], key: str) -> list[int]:
+        found: list[int] = []
+        while len(nxt := step.get(getattr(at, key), [])) == 1 and nxt[0].number not in seen:
+            at = nxt[0]
+            seen.add(at.number)
+            found.append(at.number)
+        return found
+
+    below = walk(this, by_head, "base")
+    return [*reversed(below), number, *walk(this, by_base, "head")]
 
 
 def _key(check: dict[str, object]) -> tuple[str, str]:

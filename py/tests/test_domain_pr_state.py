@@ -36,3 +36,14 @@ def test_checks_keep_the_latest_run_of_each() -> None:
         Check("lint", "pending", ""),
         Check("opt", "skipped", ""),
     ]
+
+
+def test_cycles_and_shared_heads_end_the_stack_without_repeats() -> None:
+    assert stack_of(1, [PRRef(1, "b", "a"), PRRef(2, "a", "b")]) == [2, 1]
+    assert stack_of(1, [PRRef(1, "a", "a")]) == [1]
+    two_on_main = [PRRef(1, "main", "feat"), PRRef(2, "x", "main"), PRRef(3, "y", "main")]
+    assert stack_of(1, two_on_main) == [1]
+
+
+def test_a_pr_missing_from_the_open_list_stands_alone() -> None:
+    assert stack_of(99, []) == [99]

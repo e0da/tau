@@ -161,7 +161,7 @@ class SubprocessGh:
 
     def open_prs(self) -> list[PRRef]:
         result = self._run(
-            [*_LIST_OPEN, "--json", "number,baseRefName,headRefName"],
+            [*_LIST_OPEN, "--json", "number,baseRefName,headRefName,isCrossRepository"],
             text=True,
             capture_output=True,
             env=_gh_env(),
@@ -171,4 +171,5 @@ class SubprocessGh:
         return [
             PRRef(int(cast(int, r["number"])), str(r["baseRefName"]), str(r["headRefName"]))
             for r in rows
+            if not r.get("isCrossRepository")
         ]
