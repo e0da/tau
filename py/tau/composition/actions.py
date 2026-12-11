@@ -14,6 +14,7 @@ import tau.app.bus.subscription as bus_subscription
 import tau.app.chatgpt.bundle as chatgpt_bundle
 import tau.app.chatgpt.conversation as chatgpt_conversation
 import tau.app.chatgpt.session as chatgpt_session
+import tau.app.ci as ci
 import tau.app.ci.telemetry as ci_telemetry
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
@@ -33,6 +34,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from pathlib import Path
 from tau import composition
+from tau.adapters.ci_stage import run_stage
 from tau.app.architecture import Check
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.docs import DocsResult
@@ -54,6 +56,7 @@ from tau.contracts.pr import PRPayload
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import Thread
+from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 
 
@@ -173,6 +176,10 @@ def chatgpt_session_login(session: SessionConfig | None = None) -> bool:
     return chatgpt_session.login(session)
 
 
+def ci_run(*, kind: RepoKind | None = None, start: Path | None = None, runner: Callable[[tuple[str, ...]], int] = run_stage) -> int:
+    return ci.run(kind=kind, start=start, runner=runner)
+
+
 def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl') -> Path:
     return ci_telemetry.create(root, start_ms=start_ms, output=output)
 
@@ -217,8 +224,8 @@ def mail_hook_run(agent: str, harness: str, raw: str, *, root: Path | None = Non
     return mail_hook.run(agent, harness, raw, root=root)
 
 
-def overlay_sync(*, check: bool = False, store: OverlayPort | None = None) -> int:
-    return overlay.sync(check=check, store=store)
+def overlay_sync(*, check: bool = False, validate: bool = False, store: OverlayPort | None = None) -> int:
+    return overlay.sync(check=check, validate=validate, store=store)
 
 
 def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
