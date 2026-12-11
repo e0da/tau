@@ -157,6 +157,68 @@ def _parse_record(path: str, change: str) -> Record | None:
             return None
 
 
+DEFAULT_WIP_CAP = 4
+
+
+@dataclass(frozen=True, slots=True)
+class WipUnit:
+    """One review unit: either a standalone PR or a stacked chain of open PRs."""
+
+    prs: tuple[int, ...]
+    waiting: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WipStatus:
+    """Open PR units for one repo judged against the configured WIP cap."""
+
+    units: tuple[WipUnit, ...]
+    cap: int
+
+    @property
+    def total(self) -> int:
+        return len(self.units)
+
+    @property
+    def waiting(self) -> int:
+        return sum(1 for u in self.units if u.waiting)
+
+    @property
+    def draft_only(self) -> int:
+        return self.total - self.waiting
+
+    @property
+    def capped(self) -> bool:
+        return self.waiting >= self.cap
+
+    def message(self, action: str) -> str:
+        return (
+            f"WIP cap reached: {self.waiting}/{self.cap} PR unit(s) waiting on human review; "
+            f"refusing {action}. Land or close open PRs first."
+        )
+
+
+def wip_units(prs: Sequence[PRRef]) -> tuple[WipUnit, ...]:
+    """Group open PRs into review units so each `gh stack` counts once."""
+    by_num = {p.number: p for p in prs}
+    seen: set[int] = set()
+    units: list[WipUnit] = []
+    for pr in sorted(prs, key=lambda p: p.number):
+        if pr.number in seen:
+            continue
+        chain = tuple(stack_of(pr.number, prs))
+        seen.update(chain)
+        waiting = any(not by_num[n].draft for n in chain if n in by_num)
+        units.append(WipUnit(chain, waiting))
+    units.sort(key=lambda u: u.prs)
+    return tuple(units)
+
+
+def wip_status(prs: Sequence[PRRef], *, cap: int = DEFAULT_WIP_CAP) -> WipStatus:
+    """Evaluate open PR units against `cap` (default 4)."""
+    return WipStatus(wip_units(prs), cap)
+
+
 def records(files: object) -> list[Record]:
     """TEPs, ADRs and planning records changed in `files`, provisional ids first."""
     items = cast(list[object], files) if isinstance(files, list) else []

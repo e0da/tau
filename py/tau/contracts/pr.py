@@ -10,11 +10,16 @@ PRPayload = dict[str, object]
 
 @dataclass(frozen=True, slots=True)
 class PRRef:
-    """An open pull request's number and the branches it joins."""
+    """An open pull request's number, branches it joins, and draft state."""
 
     number: int
     base: str
     head: str
+    draft: bool = False
+
+
+class WipCapError(Exception):
+    """Refused because open PR units waiting on human review reached the configured WIP cap."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +37,24 @@ class Forge(Protocol):
     def stack_prs(self, pr_number: int) -> list[int]: ...
     def mark_ready(self, pr_number: int) -> int: ...
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int: ...
+
+
+@dataclass(frozen=True, slots=True)
+class NewPR:
+    """Fields for opening a pull request through tau."""
+
+    title: str
+    body: str = ""
+    base: str = ""
+    draft: bool = False
+
+
+class PRCreator(Protocol):
+    """Port for opening a pull request on the forge."""
+
+    def create_pr(
+        self, *, title: str, body: str = "", base: str = "", draft: bool = False
+    ) -> int: ...
 
 
 class Thread(Protocol):

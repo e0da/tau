@@ -32,9 +32,9 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
 )
 
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
-
 _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("review_token_command", "TAU_PR_REVIEW_TOKEN_COMMAND"),
+    ("wip_cap", "TAU_PR_WIP_CAP"),
 )
 
 MANAGED_ENV_KEYS: tuple[str, ...] = (
@@ -143,7 +143,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "max_msgs": 100_000,
         },
         "rex": {"block": ""},
-        "pr": {"review_token_command": ""},
+        "pr": {"review_token_command": "", "wip_cap": 4},
     }
 
 

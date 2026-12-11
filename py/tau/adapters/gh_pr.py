@@ -57,9 +57,16 @@ class SubprocessGh:
     """Default Forge backed by the `gh` CLI."""
 
     def __init__(
-        self, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+        self,
+        run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+        *,
+        repo: str | None = None,
     ) -> None:
         self._run = run
+        self._repo = repo
+
+    def _repo_args(self) -> list[str]:
+        return ["-R", self._repo] if self._repo else []
 
     def view_pr(self, pr_number: int) -> PRPayload:
         fields = (
@@ -178,7 +185,12 @@ class SubprocessGh:
 
     def open_prs(self) -> list[PRRef]:
         result = self._run(
-            [*_LIST_OPEN, "--json", "number,baseRefName,headRefName,isCrossRepository"],
+            [
+                *_LIST_OPEN,
+                *self._repo_args(),
+                "--json",
+                "number,baseRefName,headRefName,isCrossRepository,isDraft",
+            ],
             text=True,
             capture_output=True,
             env=_gh_env(),
@@ -186,7 +198,12 @@ class SubprocessGh:
         )
         rows = cast(list[dict[str, object]], json.loads(result.stdout))
         return [
-            PRRef(int(cast(int, r["number"])), str(r["baseRefName"]), str(r["headRefName"]))
+            PRRef(
+                int(cast(int, r["number"])),
+                str(r["baseRefName"]),
+                str(r["headRefName"]),
+                draft=bool(r.get("isDraft")),
+            )
             for r in rows
             if not r.get("isCrossRepository")
         ]
@@ -226,3 +243,11 @@ class SubprocessGh:
             raise PRContextError(f"pr-context: gh pr checks gave nothing: {result.stderr.strip()}")
         rows = cast(list[dict[str, object]], json.loads(result.stdout))
         return [PRCheck(str(r["name"]), str(r["bucket"]), str(r["link"])) for r in rows]
+
+    def create_pr(self, *, title: str, body: str = "", base: str = "", draft: bool = False) -> int:
+        argv = ["gh", "pr", "create", *self._repo_args(), "--title", title, "--body", body]
+        if base:
+            argv.extend(["--base", base])
+        if draft:
+            argv.append("--draft")
+        return self._run(argv, env=_gh_env(), check=False).returncode
