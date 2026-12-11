@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "e0da/tau flat Python monorepo tools and libraries"
 requires-python = ">=3.12"
 dependencies = [
+    "grimp>=3.20",
     "httpx>=0.29.0",
     "nats-py>=2.17",
     "typeid-python>=0.3.7",

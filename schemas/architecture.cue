@@ -90,6 +90,8 @@ architecture: #Architecture & {
 		build: {drivers: uv: {uses: ["process"]}, default: *"uv" | _}
 		template: {formerly: ["templates"], drivers: package: {owns: ["importlib"], data: ["templates"]}, default: *"package" | _}
 		schema_engine: {formerly: ["registry"], drivers: cue: {uses: ["process"]}, default: *"cue" | _}
+		source_tree: {drivers: fs: {}, default: *"fs" | _}
+		import_graph: {drivers: grimp: {owns: ["grimp"]}, default: *"grimp" | _}
 	}
 
 	programs: {

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 
+import tau.app.architecture as architecture
 import tau.app.bus.inbox as bus_inbox
 import tau.app.bus.member as bus_member
 import tau.app.bus.message as bus_message
@@ -28,6 +29,7 @@ from collections.abc import Callable
 from collections.abc import Sequence
 from pathlib import Path
 from tau import composition
+from tau.app.architecture import Check
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.docs import DocsResult
 from tau.contracts.bus import Envelope
@@ -43,6 +45,10 @@ from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.pr import Forge
 from tau.domain.ci_stats import JobSummary
+
+
+def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | None = None) -> Check | None:
+    return architecture.check(root, package, base=base, source_tree=composition.source_tree(), import_graph=composition.import_graph(), process=composition.process())
 
 
 def bus_inbox_drain(member: str, *, wait_s: float = 0.5, on_messages: Callable[[tuple[Envelope, ...]], None] | None = None) -> tuple[Envelope, ...]:

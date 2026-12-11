@@ -116,7 +116,7 @@ run = "uv --directory py run lint-imports"
 
 [tasks."architecture:check"]
 description = "Check TEP-0004's contract and layout counts; fails on any, unless --report"
-run = "uv --directory py run python -m tau_dev.burndown"
+run = "uv --directory py run tau architecture check"
 
 [tasks."model:check"]
 description = "Run executable Z3 formal model checks"
