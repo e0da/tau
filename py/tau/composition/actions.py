@@ -20,6 +20,7 @@ import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
+import tau.app.overlay as overlay
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
 import tau.app.pr.context as pr_context
@@ -46,6 +47,7 @@ from tau.contracts.git_hook import SitePort
 from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
+from tau.contracts.overlay import OverlayPort
 from tau.contracts.pr import Forge
 from tau.contracts.pr import PRCheck
 from tau.contracts.pr import PRPayload
@@ -213,6 +215,10 @@ def mail_watch(agent: str, *, timeout_s: float, root: Path | None = None, poll_s
 
 def mail_hook_run(agent: str, harness: str, raw: str, *, root: Path | None = None) -> str:
     return mail_hook.run(agent, harness, raw, root=root)
+
+
+def overlay_sync(*, check: bool = False, store: OverlayPort | None = None) -> int:
+    return overlay.sync(check=check, store=store)
 
 
 def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:

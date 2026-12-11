@@ -162,6 +162,25 @@ def load_config(*overrides: ConfigMap, config_file: Path | None = None) -> TauCo
     return TauConfig(ConfigStore(*_build_layers(*overrides, config_file=config_file)))
 
 
+GUARANTEES: dict[str, str] = {}
+"""Config keys tau guarantees, each with its reason: no overlay may set them. None yet."""
+
+
+def default_keys() -> frozenset[str]:
+    """Every dotted key tau defines, the registry an overlay's contribution is checked against."""
+
+    def walk(table: ConfigMap, prefix: str) -> set[str]:
+        keys: set[str] = set()
+        for key, value in table.items():
+            if isinstance(value, Mapping):
+                keys |= walk(cast(ConfigMap, value), f"{prefix}{key}.")
+            else:
+                keys.add(f"{prefix}{key}")
+        return keys
+
+    return frozenset(walk(_default_layer(), ""))
+
+
 def subprocess_env(overrides: Mapping[str, str] | None = None) -> dict[str, str]:
     """Build a child-process env dict from parent env plus explicit overrides."""
     base = snapshot()
