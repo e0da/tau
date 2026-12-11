@@ -15,6 +15,7 @@ import tau.app.chatgpt.bundle as chatgpt_bundle
 import tau.app.chatgpt.conversation as chatgpt_conversation
 import tau.app.chatgpt.session as chatgpt_session
 import tau.app.ci as ci
+import tau.app.ci.check_run as ci_check_run
 import tau.app.ci.telemetry as ci_telemetry
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
@@ -37,6 +38,7 @@ from tau import composition
 from tau.adapters.ci_stage import run_stage
 from tau.app.architecture import Check
 from tau.app.chatgpt.conversation import MatchSelector
+from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
 from tau.contracts.bus import Envelope
 from tau.contracts.chatgpt import ConversationSummary
@@ -178,6 +180,14 @@ def chatgpt_session_login(session: SessionConfig | None = None) -> bool:
 
 def ci_run(*, kind: RepoKind | None = None, start: Path | None = None, runner: Callable[[tuple[str, ...]], int] = run_stage) -> int:
     return ci.run(kind=kind, start=start, runner=runner)
+
+
+def ci_check_run_check(*, repo: str, ref: str, name: str, max_age_hours: float, ports: Ports | None = None) -> int:
+    return ci_check_run.check(repo=repo, ref=ref, name=name, max_age_hours=max_age_hours, ports=ports)
+
+
+def ci_check_run_create(*, repo: str, sha: str, name: str, conclusion: str, summary_file: Path | None = None, ports: Ports | None = None) -> int:
+    return ci_check_run.create(repo=repo, sha=sha, name=name, conclusion=conclusion, summary_file=summary_file, ports=ports)
 
 
 def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl') -> Path:

@@ -130,7 +130,7 @@ def render_config(merged: Mapping[str, object], reasons: Mapping[str, str]) -> s
         table, _, leaf = key.rpartition(".")
         lines = tables.setdefault(table, [])
         if key in reasons:
-            lines.append(f"# override of tau's default: {' '.join(reasons[key].split())}")
+            lines.append(f"# override: {' '.join(reasons[key].split())}")
         lines.append(f"{leaf} = {_toml_value(merged[key])}")
     ordered = sorted(tables.items(), key=lambda item: item[0] != "")
     blocks = ["\n".join(([f"[{table}]"] if table else []) + lines) for table, lines in ordered]

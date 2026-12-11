@@ -9,10 +9,10 @@ from pathlib import Path
 from tau.adapters.ci_stage import run_stage
 from tau.adapters.overlay_fs import FsOverlay
 from tau.app import repo
-from tau.app.ci import telemetry
+from tau.app.ci import check_run, telemetry
 from tau.domain.ci_plan import RepoKind, plan
 
-__all__ = ["run", "telemetry"]
+__all__ = ["check_run", "run", "telemetry"]
 
 NOT_FOUND_EXIT = 5
 

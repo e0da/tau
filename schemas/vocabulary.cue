@@ -915,6 +915,7 @@ vocabulary: #Vocabulary & {
 		trigger_run: {parent: "bus"}
 		ci: {}
 		telemetry: {parent: "ci", plural: "telemetry"}
+		check_run: {parent: "ci"}
 		docs: {plural: "docs"}
 		index: {parent: "docs", plural: "indexes"}
 		glossary: {parent: "docs", plural: "glossaries"}
