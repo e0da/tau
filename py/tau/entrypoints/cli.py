@@ -349,10 +349,11 @@ def _cmd_pr(args: argparse.Namespace) -> int:
     if args.pr_action == "ready":
         return actions.pr_ready(int(args.pr_number))
     from tau import composition
-    from tau.app.pr import bookkeeping
 
     text = sys.stdin.read()
-    bookkeeping.update(int(args.pr_number), str(args.section), text, thread=composition.thread())
+    actions.pr_bookkeeping_update(
+        int(args.pr_number), str(args.section), text, thread=composition.thread()
+    )
     return 0
 
 
