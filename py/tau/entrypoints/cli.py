@@ -98,7 +98,6 @@ def _add_architecture_parser(parser: argparse.ArgumentParser) -> None:
     architecture = parser.add_subparsers(dest="architecture_action", required=True).add_parser(
         "check", help="Count contract breaks and layout problems; fail on any"
     )
-    architecture.add_argument("--head", type=Path, help="the checkout to judge (default: this one)")
     architecture.add_argument("--base", type=Path, help="a checkout to compare against")
     architecture.add_argument(
         "--report", action="store_true", help="print the counts and never fail on them"
@@ -317,7 +316,7 @@ def _cmd_git_hook_run(args: argparse.Namespace) -> int:
 
 
 def _cmd_architecture(args: argparse.Namespace) -> int:
-    root = (args.measure or args.head or actions.repo_get()).resolve()
+    root = (args.measure or actions.repo_get()).resolve()
     base = (args.base.resolve(), sys.executable) if args.base else None
     found = actions.architecture_check(root, "tau", base=base)
     if found is None:

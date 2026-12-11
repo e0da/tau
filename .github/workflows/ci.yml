@@ -97,6 +97,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
         run: |
+          set -o pipefail
           if [ "$EVENT" = pull_request ]; then set -- --base "$RUNNER_TEMP/base"; fi
           mise run architecture:check -- --report "$@" | tee "$RUNNER_TEMP/architecture.md"
           grep -v '^::' "$RUNNER_TEMP/architecture.md" >> "$GITHUB_STEP_SUMMARY"
