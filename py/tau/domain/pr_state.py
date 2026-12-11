@@ -3,13 +3,22 @@ review. Pure: built from what the forge reports, shared by bookkeeping and the P
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
 from tau.contracts.pr import PRRef
 
 _OK = frozenset({"SUCCESS", "NEUTRAL"})
+_RECORD_FOLDER_KINDS: Mapping[str, str] = {"teps": "tep", "adrs": "adr"}
+_NON_RECORD_FOLDERS = frozenset(
+    {"models", "principles", "retros", "specs", "standards", "workflows"}
+)
+_SCOPED_NUMBERED = re.compile(r"^(?P<kind>[a-z][a-z0-9]*)-(?P<num>\d+(?:\.\d+)?)(?:-.*)?$")
+_SCOPED_PROVISIONAL = re.compile(r"^(?P<kind>[a-z][a-z0-9]*)-new-[a-z0-9][a-z0-9-]*$")
+_BARE_NUMBERED = re.compile(r"^(?P<num>\d+(?:\.\d+)?)(?:-.*)?$")
+_BARE_PROVISIONAL = re.compile(r"^new-[a-z0-9][a-z0-9-]*$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +28,16 @@ class Check:
     name: str
     state: str
     link: str
+
+
+@dataclass(frozen=True, slots=True)
+class Record:
+    """One TEP, ADR, or planning record changed by a pull request."""
+
+    id: str
+    path: str
+    change: str
+    provisional: bool = False
 
 
 def stack_of(number: int, prs: Sequence[PRRef]) -> list[int]:
@@ -87,3 +106,47 @@ def checks(rollup: object) -> list[Check]:
         ),
         key=lambda c: c.name,
     )
+
+
+def _scoped_record_id(stem: str) -> tuple[str, bool] | None:
+    if m := _SCOPED_NUMBERED.fullmatch(stem):
+        return f"{m['kind']}-{m['num']}", False
+    if _SCOPED_PROVISIONAL.fullmatch(stem):
+        return stem, True
+    return None
+
+
+def _bare_record_id(kind: str, stem: str) -> tuple[str, bool] | None:
+    if m := _BARE_NUMBERED.fullmatch(stem):
+        return f"{kind}-{m['num']}", False
+    if _BARE_PROVISIONAL.fullmatch(stem):
+        return f"{kind}-{stem}", True
+    return None
+
+
+def _parse_record(path: str, change: str) -> Record | None:
+    match path.split("/"):
+        case ["docs", folder, filename] if folder not in _NON_RECORD_FOLDERS and filename.endswith(
+            ".md"
+        ):
+            stem = filename.removesuffix(".md")
+            parsed = _scoped_record_id(stem)
+            if parsed is None and (kind := _RECORD_FOLDER_KINDS.get(folder)):
+                parsed = _bare_record_id(kind, stem)
+            return Record(parsed[0], path, change, parsed[1]) if parsed else None
+        case _:
+            return None
+
+
+def records(files: object) -> list[Record]:
+    """TEPs, ADRs and planning records changed in `files`, provisional ids first."""
+    items = cast(list[object], files) if isinstance(files, list) else []
+    found: list[Record] = []
+    for raw in (cast(dict[str, object], i) for i in items if isinstance(i, dict)):
+        path = raw.get("path")
+        if not isinstance(path, str):
+            continue
+        change = str(raw.get("changeType") or "changed").lower()
+        if record := _parse_record(path, change):
+            found.append(record)
+    return sorted(found, key=lambda r: (not r.provisional, r.id, r.path))
