@@ -219,6 +219,10 @@ def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
 
 
+def pr_bookkeeping_render(coverage_file: Path, diff_file: Path, *, base_file: Path | None = None, run_url: str = '') -> str:
+    return pr_bookkeeping.render(coverage_file, diff_file, base_file=base_file, run_url=run_url)
+
+
 def pr_bookkeeping_update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Thread) -> None:
     return pr_bookkeeping.update(pr_number, given, pulls=pulls, thread=thread)
 

@@ -7,10 +7,13 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 
+from tau.domain.coverage import CoverageReport
 from tau.domain.pr_state import Check, Record
 
 MARKER = "<!-- tau:bookkeeping -->"
 TITLE = "### Bookkeeping\n\n_Machine-written by CI; edited in place. Write intent in the PR body._"
+_NO_CHANGE_PP = 0.05
+_PCT = 100
 SECTION_ORDER: Mapping[str, int] = {
     "stack": 10,
     "checks": 20,
@@ -80,3 +83,61 @@ def records_section(records: Sequence[Record]) -> str:
         for r in sorted(records, key=lambda r: (not r.provisional, r.id, r.path))
     ]
     return "\n".join(["### Records", "", "| Record | Change | Path |", "| --- | --- |", *rows])
+
+
+def _line_ranges(lines: Sequence[int]) -> str:
+    if not lines:
+        return "—"
+    ranges: list[str] = []
+    start = prev = lines[0]
+    for line in lines[1:]:
+        if line == prev + 1:
+            prev = line
+        else:
+            ranges.append(f"{start}-{prev}" if start != prev else str(start))
+            start = prev = line
+    ranges.append(f"{start}-{prev}" if start != prev else str(start))
+    return ", ".join(ranges)
+
+
+def _coverage_base_delta(head: float | None, base: float | None) -> str:
+    if head is None:
+        return "base not measured"
+    if base is None:
+        return f"Overall: {head:.1f}% (base not measured)"
+    delta = head - base
+    if abs(delta) < _NO_CHANGE_PP:
+        return f"Overall: {head:.1f}% (base {base:.1f}%, no change)"
+    return f"Overall: {head:.1f}% (base {base:.1f}%, {delta:+.1f} pp)"
+
+
+def coverage_section(report: CoverageReport, *, run_url: str = "") -> str:
+    """The Coverage section: covered/total on changed lines per file, plus uncovered lines."""
+    parts: list[str] = []
+    if report.files:
+        covered = sum(f.covered for f in report.files)
+        total = sum(f.total for f in report.files)
+        parts.append(f"Changed lines: {covered}/{total} ({covered / total * _PCT:.1f}%)")
+    else:
+        parts.append("No executable lines changed")
+    parts.append(_coverage_base_delta(report.head_percent, report.base_percent))
+    if run_url:
+        parts.append(f"[CI run]({run_url})")
+    summary = " · ".join(parts)
+    if not report.files:
+        return f"### Coverage\n\n{summary}."
+    rows = [
+        f"| `{f.path}` | {f.covered}/{f.total} | {_line_ranges(f.uncovered)} |"
+        for f in sorted(report.files, key=lambda f: (not f.uncovered, f.path))
+    ]
+    return "\n".join(
+        [
+            "### Coverage",
+            "",
+            summary,
+            "",
+            "| File | Covered | Uncovered lines |",
+            "| --- | ---: | --- |",
+            *rows,
+        ]
+    )

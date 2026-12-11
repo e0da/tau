@@ -11,10 +11,12 @@ from tau.contracts.pr import Comment, PRRef
 from tau.domain.bookkeeping import (
     MARKER,
     checks_section,
+    coverage_section,
     records_section,
     stack_section,
     with_section,
 )
+from tau.domain.coverage import CoverageReport, FileCoverage
 from tau.domain.pr_state import Check, Record
 
 
@@ -227,3 +229,77 @@ def test_the_gh_driver_requests_changed_files_in_view_pr() -> None:
     fields = view_args[view_args.index("--json") + 1].split(",")
     assert "files" in fields
     assert payload["files"] == [{"path": "docs/teps/0010-grammar.md"}]
+
+
+def test_coverage_section_lists_uncovered_files_first_with_ranges_and_run_link() -> None:
+    report = CoverageReport(
+        files=(
+            FileCoverage("py/tau/domain/b.py", 4, 4, ()),
+            FileCoverage("py/tau/domain/a.py", 2, 5, (10, 11, 12, 19)),
+        ),
+        head_percent=98.2,
+        base_percent=None,
+    )
+    text = coverage_section(report, run_url="https://example.test/runs/1")
+    assert "Changed lines: 6/9 (66.7%)" in text
+    assert "base not measured" in text
+    assert "[CI run](https://example.test/runs/1)" in text
+    assert "| `py/tau/domain/a.py` | 2/5 | 10-12, 19 |" in text
+    assert "| `py/tau/domain/b.py` | 4/4 | — |" in text
+    assert text.index("py/tau/domain/a.py") < text.index("py/tau/domain/b.py")
+
+
+def test_coverage_section_shows_delta_or_no_change_against_base() -> None:
+    unchanged = CoverageReport(files=(), head_percent=98.2, base_percent=98.2)
+    text = coverage_section(unchanged)
+    assert "No executable lines changed" in text
+    assert "no change" in text
+
+    improved = CoverageReport(
+        files=(FileCoverage("py/tau/domain/a.py", 3, 3, ()),),
+        head_percent=98.5,
+        base_percent=98.0,
+    )
+    assert "+0.5 pp" in coverage_section(improved)
+
+    unmeasured = CoverageReport(files=(), head_percent=None, base_percent=None)
+    assert "base not measured" in coverage_section(unmeasured)
+
+
+def test_cli_renders_coverage_section_from_files(
+    tmp_path: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pathlib import Path
+
+    from tau.entrypoints.cli import main
+
+    base_dir = Path(str(tmp_path))
+    cov_path = base_dir / "cov.json"
+    diff_path = base_dir / "pr.diff"
+    cov_path.write_text(
+        json.dumps(
+            {
+                "files": {"tau/domain/a.py": {"executed_lines": [1], "missing_lines": [2]}},
+                "totals": {"percent_covered": 50.0},
+            }
+        )
+    )
+    diff_path.write_text("+++ b/py/tau/domain/a.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+    with pytest.raises(SystemExit) as exit_:
+        main(
+            [
+                "pr",
+                "bookkeeping",
+                "render",
+                "--coverage",
+                str(cov_path),
+                "--diff",
+                str(diff_path),
+                "--run-url",
+                "https://example.test/runs/9",
+            ]
+        )
+    assert exit_.value.code == 0
+    out = capsys.readouterr().out
+    assert "| `py/tau/domain/a.py` | 1/2 | 2 |" in out
+    assert "[CI run](https://example.test/runs/9)" in out

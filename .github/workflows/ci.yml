@@ -16,6 +16,9 @@ jobs:
   check:
     name: Repo Checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # the bookkeeping comment
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,6 +52,22 @@ jobs:
 
       - name: Run repo checks
         run: mise run check
+
+      - name: Update the PR's bookkeeping comment with coverage
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          uv --directory py run coverage json -o "$RUNNER_TEMP/coverage.json"
+          git diff -U0 "$BASE_SHA...HEAD" > "$RUNNER_TEMP/pr.diff"
+          uv --directory py run tau pr bookkeeping render \
+            --coverage "$RUNNER_TEMP/coverage.json" \
+            --diff "$RUNNER_TEMP/pr.diff" \
+            --run-url "$RUN_URL" > "$RUNNER_TEMP/coverage.section"
+          mise run pr:bookkeeping -- "$PR" --section "coverage=$RUNNER_TEMP/coverage.section"
 
       - name: Emit CI telemetry JSONL
         if: always() && steps.timer.outcome == 'success'

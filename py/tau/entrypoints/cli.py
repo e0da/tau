@@ -347,13 +347,21 @@ def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
         metavar="NAME=FILE",
         help="A section another job measured, read from FILE",
     )
+    render = sub.add_parser("render", help="Render one measured bookkeeping section")
+    render.add_argument("--coverage", type=Path, required=True)
+    render.add_argument("--diff", type=Path, required=True)
+    render.add_argument("--base", type=Path, default=None)
+    render.add_argument("--run-url", default="")
 
 
-def _cmd_pr(args: argparse.Namespace) -> int:
-    if args.pr_action == "merge":
-        return actions.pr_merge(int(args.pr_number))
-    if args.pr_action == "ready":
-        return actions.pr_ready(int(args.pr_number))
+def _cmd_bookkeeping(args: argparse.Namespace) -> int:
+    if args.bookkeeping_action == "render":
+        print(
+            actions.pr_bookkeeping_render(
+                args.coverage, args.diff, base_file=args.base, run_url=str(args.run_url)
+            )
+        )
+        return 0
     from tau import composition
 
     given: dict[str, str] = {}
@@ -369,6 +377,14 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         int(args.pr_number), given, pulls=composition.pulls(), thread=composition.thread()
     )
     return 0
+
+
+def _cmd_pr(args: argparse.Namespace) -> int:
+    if args.pr_action == "merge":
+        return actions.pr_merge(int(args.pr_number))
+    if args.pr_action == "ready":
+        return actions.pr_ready(int(args.pr_number))
+    return _cmd_bookkeeping(args)
 
 
 def main(argv: list[str] | None = None) -> None:
