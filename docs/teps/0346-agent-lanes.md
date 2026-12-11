@@ -1,5 +1,5 @@
 ---
-id: tep-new-lanes
+id: tep-0346
 kind: tep
 status: draft
 title: Agent Lanes and Their Lifecycle
@@ -25,7 +25,7 @@ glossary:
     definition: "Anything a lane owns that outlives a command: a clone, a worktree, a branch, a pane, a pull request, and overlay-registered kinds such as a database clone or a browser profile. Every resource has exactly one owning lane or is reported as orphaned."
 ---
 
-# TEP-new-lanes: Agent Lanes and Their Lifecycle
+# TEP-0346: Agent Lanes and Their Lifecycle
 
 ## Summary
 
