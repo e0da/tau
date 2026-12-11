@@ -148,7 +148,7 @@ Every record a repo keeps (TEPs, ADRs, and any record kind an overlay registers,
 
 ### References
 
-- A qualified id points down the chain or to the repo itself, never up or sideways (TEP-0002 D4). A repo beneath can't know the repos above it.
+- A qualified id points down the chain, never up or sideways (TEP-0002 D4). A repo beneath can't know the repos above it.
 - `docs:check` resolves each qualified id against the owning repo's synced docs index at the pinned commit. An id that names a repo above or beside, or a record missing at the pin, fails.
 
 ### Numbering inside one repo
@@ -163,7 +163,7 @@ Two open branches can each take the next number, and then collide when both merg
 ### The check
 
 `tau architecture check` adds four rules to the "names" family:
-- a record file's id is bare and uses a kind registered in its repo's namespace;
+- a record file's id is bare and uses a kind in the merged grammar's record-kind registry, registered by its repo or any repo beneath it;
 - every qualified reference resolves as described under References;
 - no two records in a repo share an id;
 - no provisional id remains on the default branch.
