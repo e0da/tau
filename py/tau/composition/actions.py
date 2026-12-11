@@ -21,6 +21,7 @@ import tau.app.docs.index as docs_index
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
 import tau.app.pr as pr
+import tau.app.pr.bookkeeping as pr_bookkeeping
 import tau.app.release as release
 import tau.app.release.formula as release_formula
 import tau.app.repo as repo
@@ -44,6 +45,7 @@ from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.pr import Forge
+from tau.contracts.pr import Thread
 from tau.domain.ci_stats import JobSummary
 
 
@@ -213,6 +215,10 @@ def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
 
 def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
+
+
+def pr_bookkeeping_update(pr_number: int, section: str, text: str, *, thread: Thread) -> None:
+    return pr_bookkeeping.update(pr_number, section, text, thread=thread)
 
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:

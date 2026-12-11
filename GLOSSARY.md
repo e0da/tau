@@ -244,6 +244,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `bundle` | `chatgpt` | `bundles` |
 | `session` | `chatgpt` | `sessions` |
 | `pr` | — | `prs` |
+| `bookkeeping` | `pr` | `bookkeeping` |
 | `trace` | — | `traces` |
 | `architecture` | — | `architectures` |
 

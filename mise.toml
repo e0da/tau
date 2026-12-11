@@ -72,6 +72,10 @@ run = "actionlint"
 description = "Squash-merge a PR stack whose every layer is approved, green and ready"
 run = "uv --directory py run tau pr merge"
 
+[tasks."pr:bookkeeping"]
+description = "Set one section of a PR's bookkeeping comment from stdin: <pr> <section>"
+run = "uv --directory py run tau pr bookkeeping update"
+
 [tasks."pr:ready"]
 description = "Mark a PR ready for review once it is approved and green"
 run = "uv --directory py run tau pr ready"
