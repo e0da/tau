@@ -8,6 +8,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from tau.domain.coverage import CoverageReport
+from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import Check, Record
 
 MARKER = "<!-- tau:bookkeeping -->"
@@ -137,6 +138,54 @@ def coverage_section(report: CoverageReport, *, run_url: str = "") -> str:
             summary,
             "",
             "| File | Covered | Uncovered lines |",
+            "| --- | ---: | --- |",
+            *rows,
+        ]
+    )
+
+
+def _mutation_base_delta(report: MutationReport) -> str:
+    if report.base_killed is None or report.base_total is None:
+        return "base not measured"
+    head_rate = (report.killed / report.total * _PCT) if report.total else float(_PCT)
+    base_rate = (
+        (report.base_killed / report.base_total * _PCT) if report.base_total else float(_PCT)
+    )
+    delta = head_rate - base_rate
+    if abs(delta) < _NO_CHANGE_PP:
+        return f"base {base_rate:.1f}%, no change"
+    return f"base {base_rate:.1f}%, {delta:+.1f} pp"
+
+
+def mutation_section(report: MutationReport, *, run_url: str = "") -> str:
+    """The Mutation section: killed/total on changed domain modules, listing any survivors."""
+    parts: list[str] = []
+    if not report.modules:
+        parts.append("No domain modules changed")
+    elif report.total == 0:
+        parts.append(f"0 mutants in {len(report.modules)} changed module(s)")
+    else:
+        pct = report.killed / report.total * _PCT
+        parts.append(f"Killed: {report.killed}/{report.total} ({pct:.1f}%)")
+    parts.append(_mutation_base_delta(report))
+    if run_url:
+        parts.append(f"[CI run]({run_url})")
+    summary = " · ".join(parts)
+    if not report.modules or report.total == 0:
+        return f"### Mutation\n\n{summary}."
+    if not report.survivors:
+        return f"### Mutation\n\n{summary}.\n\nNo survivors."
+    rows = [
+        f"| `{s.module}` | {s.line} | {s.mutant} |"
+        for s in sorted(report.survivors, key=lambda s: (s.module, s.line, s.mutant))
+    ]
+    return "\n".join(
+        [
+            "### Mutation",
+            "",
+            summary,
+            "",
+            "| Module | Line | Mutant |",
             "| --- | ---: | --- |",
             *rows,
         ]

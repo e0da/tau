@@ -76,6 +76,10 @@ run = "uv --directory py run tau pr merge"
 description = "Rebuild a PR's bookkeeping comment: <pr> [--section NAME=FILE]..."
 run = "uv --directory py run tau pr bookkeeping update"
 
+[tasks.mutate]
+description = "Run changed-module mutation testing on tau.domain: --diff FILE [--out FILE]"
+run = "uv --directory py run tau pr bookkeeping run"
+
 [tasks."pr:ready"]
 description = "Mark a PR ready for review once it is approved and green"
 run = "uv --directory py run tau pr ready"

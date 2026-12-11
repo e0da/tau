@@ -424,10 +424,50 @@ def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
         help="A section another job measured, read from FILE",
     )
     render = sub.add_parser("render", help="Render one measured bookkeeping section")
-    render.add_argument("--coverage", type=Path, required=True)
-    render.add_argument("--diff", type=Path, required=True)
+    render.add_argument("--coverage", type=Path, default=None)
+    render.add_argument("--diff", type=Path, default=None)
+    render.add_argument("--mutation", type=Path, default=None)
     render.add_argument("--base", type=Path, default=None)
     render.add_argument("--run-url", default="")
+    run_p = sub.add_parser("run", help="Run mutation testing on changed domain modules")
+    run_p.add_argument("--diff", type=Path, required=True)
+    run_p.add_argument("--out", type=Path, default=None)
+
+
+def _cmd_bookkeeping_run(args: argparse.Namespace) -> int:
+    report = actions.pr_bookkeeping_run(actions.repo_get(), args.diff, python=sys.executable)
+    payload = json.dumps(
+        {
+            "modules": list(report.modules),
+            "killed": report.killed,
+            "total": report.total,
+            "survivors": [
+                {"module": s.module, "line": s.line, "mutant": s.mutant} for s in report.survivors
+            ],
+        }
+    )
+    if args.out is not None:
+        args.out.write_text(payload)
+    else:
+        print(payload)
+    return 0
+
+
+def _cmd_bookkeeping_render(args: argparse.Namespace) -> int:
+    try:
+        print(
+            actions.pr_bookkeeping_render(
+                coverage_file=args.coverage,
+                diff_file=args.diff,
+                mutation_file=args.mutation,
+                base_file=args.base,
+                run_url=str(args.run_url),
+            )
+        )
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def _add_context_parser(parser: argparse.ArgumentParser) -> None:
@@ -495,12 +535,9 @@ def _cmd_pr_context(args: argparse.Namespace) -> int:
 
 def _cmd_bookkeeping(args: argparse.Namespace) -> int:
     if args.bookkeeping_action == "render":
-        print(
-            actions.pr_bookkeeping_render(
-                args.coverage, args.diff, base_file=args.base, run_url=str(args.run_url)
-            )
-        )
-        return 0
+        return _cmd_bookkeeping_render(args)
+    if args.bookkeeping_action == "run":
+        return _cmd_bookkeeping_run(args)
     from tau import composition
 
     given: dict[str, str] = {}
