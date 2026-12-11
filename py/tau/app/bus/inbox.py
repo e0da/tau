@@ -16,7 +16,7 @@ async def drain(
     on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
     bus: Bus,
 ) -> tuple[Envelope, ...]:
-    """Take every message delivered to the member, each at most once (model-0007)."""
+    """Take pending messages for the member (at-least-once; handlers must be idempotent)."""
     return await bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages)
 
 

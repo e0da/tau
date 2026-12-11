@@ -315,8 +315,135 @@ def test_b1_cas_expired_lease_reclaim_wins_once_and_dead_heartbeat_does_not_fail
                 taken = await nb.fetch(member, timeout=0.3, on_messages=lambda _m: None)
             finally:
                 nb._heartbeat = orig_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
-            return sorted([r1, r2]), taken
+            return sorted([r1[0], r2[0]]), taken
 
     outcomes, taken = asyncio.run(scenario())
     assert outcomes.count("claimed") == 1
     assert [e.body for e in taken] == ["hb-ok"]
+
+
+def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
+    leaf: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Stalled heartbeat + late handler completion must not overwrite a reclaimed lease."""
+    import threading
+
+    from tau.adapters.bus import nats as bus_nats
+
+    del leaf
+    monkeypatch.setattr(bus_nats, "_LEASE_S", 0.2)
+    member, topic, msg_id = str(TypeID("member")), "room.hb_cas", new_message_id()
+    key = f"{member}.{msg_id}"
+    ev1_in, ev1_go, ev2_in, ev2_go = (threading.Event() for _ in range(4))
+    second_bodies: list[str] = []
+
+    def first_handler(_msgs: tuple[Envelope, ...]) -> None:
+        ev1_in.set()
+        ev1_go.wait(timeout=5.0)
+
+    def second_handler(msgs: tuple[Envelope, ...]) -> None:
+        second_bodies.extend(m.body for m in msgs)
+        ev2_in.set()
+        ev2_go.wait(timeout=5.0)
+
+    async def scenario() -> tuple[bool, bytes, bytes]:
+        hb_unblock, hb_stopped = asyncio.Event(), asyncio.Event()
+        async with (
+            connect(composition.bus_settings()) as nb1,
+            connect(composition.bus_settings()) as nb2,
+        ):
+            seen = await nb1._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
+            await nb1.subscribe(member, topic, ack_wait=0.25)
+            await nb1.publish(
+                Envelope(msg_id, topic, member, datetime.now(tz=UTC), 0, "stall-reclaim")
+            )
+            await _wait_until(lambda: _gte(nb1.waiting(member), 1))
+            orig_hb = nb1._heartbeat  # pyright: ignore[reportPrivateUsage]
+
+            async def stalled_hb(*args: object) -> None:
+                await hb_unblock.wait()
+                await orig_hb(*args)  # type: ignore[arg-type]
+                hb_stopped.set()
+
+            nb1._heartbeat = stalled_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                t1 = asyncio.create_task(nb1.fetch(member, timeout=0.3, on_messages=first_handler))
+                await asyncio.to_thread(ev1_in.wait, 5.0)
+                await asyncio.sleep(0.35)
+                t2 = asyncio.create_task(nb2.fetch(member, timeout=0.5, on_messages=second_handler))
+                await asyncio.to_thread(ev2_in.wait, 5.0)
+                hb_unblock.set()
+                await asyncio.wait_for(hb_stopped.wait(), timeout=2.0)
+                ev1_go.set()
+                first_taken = await t1
+                assert first_taken == ()
+                val_after_first = (await seen.get(key)).value or b""
+                ev2_go.set()
+                await t2
+            finally:
+                nb1._heartbeat = orig_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            return hb_stopped.is_set(), val_after_first, (await seen.get(key)).value or b""
+
+    stopped, val_after_first, final_val = asyncio.run(scenario())
+    assert second_bodies == ["stall-reclaim"]
+    assert stopped and val_after_first.startswith(b"claimed:") and val_after_first.endswith(b":1")
+    assert final_val == b"acked"
+
+
+def test_b1_commit_and_rollback_cas_do_not_overwrite_reclaimed_lease(leaf: str) -> None:
+    """Commit CAS and rollback CAS both refuse to overwrite a lease reclaimed by another drainer."""
+    del leaf
+    member = str(TypeID("member"))
+    topic = "room.cas_commit_rb"
+
+    async def scenario() -> tuple[tuple[Envelope, ...], bytes, bytes]:
+        async with connect(composition.bus_settings()) as nb:
+            seen = await nb._bucket("bus_seen")  # pyright: ignore[reportPrivateUsage]
+            await nb.subscribe(member, topic, ack_wait=0.5)
+
+            async def noop_hb(*_args: object) -> None:
+                await asyncio.sleep(10.0)
+
+            orig_hb = nb._heartbeat  # pyright: ignore[reportPrivateUsage]
+            nb._heartbeat = noop_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+            try:
+                # 1. Commit CAS: lease reclaimed while handler runs (heartbeat never fires).
+                m1 = new_message_id()
+                k1 = f"{member}.{m1}"
+                await nb.publish(Envelope(m1, topic, member, datetime.now(tz=UTC), 0, "c1"))
+                await _wait_until(lambda: _gte(nb.waiting(member), 1))
+                loop = asyncio.get_running_loop()
+
+                def reclaim_during_commit(_msgs: tuple[Envelope, ...]) -> None:
+                    fut = asyncio.run_coroutine_threadsafe(
+                        seen.put(k1, b"claimed:9999999999.000:1"), loop
+                    )
+                    fut.result(timeout=2.0)
+
+                taken1 = await nb.fetch(member, timeout=0.3, on_messages=reclaim_during_commit)
+                val1 = (await seen.get(k1)).value or b""
+
+                # 2. Rollback CAS: lease reclaimed before handler raises.
+                m2 = new_message_id()
+                k2 = f"{member}.{m2}"
+                await nb.publish(Envelope(m2, topic, member, datetime.now(tz=UTC), 0, "c2"))
+                await _wait_until(lambda: _gte(nb.waiting(member), 1))
+
+                def reclaim_then_raise(_msgs: tuple[Envelope, ...]) -> None:
+                    fut = asyncio.run_coroutine_threadsafe(
+                        seen.put(k2, b"claimed:9999999999.000:1"), loop
+                    )
+                    fut.result(timeout=2.0)
+                    raise RuntimeError("handler boom")
+
+                with pytest.raises(RuntimeError, match="handler boom"):
+                    await nb.fetch(member, timeout=0.3, on_messages=reclaim_then_raise)
+                val2 = (await seen.get(k2)).value or b""
+                return taken1, val1, val2
+            finally:
+                nb._heartbeat = orig_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
+
+    taken1, val1, val2 = asyncio.run(scenario())
+    assert taken1 == ()
+    assert val1 == b"claimed:9999999999.000:1"
+    assert val2 == b"claimed:9999999999.000:1"
