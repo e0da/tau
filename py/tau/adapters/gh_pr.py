@@ -8,9 +8,10 @@ from collections.abc import Callable
 from typing import cast
 
 from tau.adapters.config import subprocess_env
-from tau.contracts.pr import PRPayload
+from tau.contracts.pr import Comment, PRPayload
 
 NOT_IN_STACK_EXIT = 2
+_ISSUES = "repos/{owner}/{repo}/issues"
 
 
 def _gh_env() -> dict[str, str]:
@@ -121,3 +122,39 @@ class SubprocessGh:
             check=False,
         )
         return res.returncode
+
+    def comments(self, pr_number: int) -> list[Comment]:
+        result = self._run(
+            [
+                "gh",
+                "api",
+                "--paginate",
+                f"{_ISSUES}/{pr_number}/comments",
+                "--jq",
+                ".[] | {id, body}",
+            ],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=True,
+        )
+        rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+        return [Comment(int(row["id"]), str(row["body"])) for row in rows]
+
+    def add_comment(self, pr_number: int, body: str) -> None:
+        self._run(
+            ["gh", "api", f"{_ISSUES}/{pr_number}/comments", "-f", f"body={body}"],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=True,
+        )
+
+    def edit_comment(self, comment_id: int, body: str) -> None:
+        self._run(
+            ["gh", "api", "-X", "PATCH", f"{_ISSUES}/comments/{comment_id}", "-f", f"body={body}"],
+            text=True,
+            capture_output=True,
+            env=_gh_env(),
+            check=True,
+        )

@@ -930,6 +930,7 @@ vocabulary: #Vocabulary & {
 		bundle: {parent: "chatgpt"}
 		session: {parent: "chatgpt"}
 		pr: {}
+		bookkeeping: {parent: "pr", plural: "bookkeeping"}
 		trace: {}
 		architecture: {}
 	}

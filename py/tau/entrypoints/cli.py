@@ -131,8 +131,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Merge a stack whose every layer is approved, green and ready",
     )
     merge_parser.add_argument("pr_number", type=int)
-    ready_parser = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
-    ready_parser.add_argument("pr_number", type=int)
+    pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
+        "pr_number", type=int
+    )
+    _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
@@ -334,6 +336,26 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 }
 
 
+def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="bookkeeping_action", required=True)
+    update = sub.add_parser("update", help="Set one section of the bookkeeping comment from stdin")
+    update.add_argument("pr_number", type=int)
+    update.add_argument("section")
+
+
+def _cmd_pr(args: argparse.Namespace) -> int:
+    if args.pr_action == "merge":
+        return actions.pr_merge(int(args.pr_number))
+    if args.pr_action == "ready":
+        return actions.pr_ready(int(args.pr_number))
+    from tau import composition
+    from tau.app.pr import bookkeeping
+
+    text = sys.stdin.read()
+    bookkeeping.update(int(args.pr_number), str(args.section), text, thread=composition.thread())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if (command := _COMMANDS.get(str(args.command))) is not None:
@@ -352,10 +374,8 @@ def main(argv: list[str] | None = None) -> None:
         )
         print(f"emitted {out.relative_to(root)}")
         raise SystemExit(0)
-    if args.command == "pr" and args.pr_action == "merge":
-        raise SystemExit(actions.pr_merge(int(args.pr_number)))
-    if args.command == "pr" and args.pr_action == "ready":
-        raise SystemExit(actions.pr_ready(int(args.pr_number)))
+    if args.command == "pr":
+        raise SystemExit(_cmd_pr(args))
     if args.command in ("mail", "bus", "repo"):
         handlers = {"mail": _cmd_mail, "bus": _cmd_bus, "repo": _cmd_git_hook_run}
         raise SystemExit(handlers[args.command](args))

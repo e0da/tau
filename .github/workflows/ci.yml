@@ -68,6 +68,9 @@ jobs:
     # TEP-0004 rollout: report only. Keep it out of the required checks until both counts reach zero.
     name: TEP-0004 burn-down
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # the bookkeeping comment
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,3 +104,13 @@ jobs:
           if [ "$EVENT" = pull_request ]; then set -- --base "$RUNNER_TEMP/base"; fi
           mise run architecture:check -- --report "$@" | tee "$RUNNER_TEMP/architecture.md"
           grep -v '^::' "$RUNNER_TEMP/architecture.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Update the PR's bookkeeping comment
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          section="$(grep -v '^::' "$RUNNER_TEMP/architecture.md")"
+          mise run pr:bookkeeping -- "$PR" architecture <<< "$section"
