@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import json
+import subprocess
+
 import pytest
 
+from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr.bookkeeping import update
 from tau.contracts.pr import Comment
 from tau.domain.bookkeeping import MARKER, with_section
@@ -43,3 +47,21 @@ def test_a_section_is_replaced_in_place_and_others_kept() -> None:
 def test_a_section_name_must_be_an_identifier() -> None:
     with pytest.raises(ValueError, match="lowercase identifier"):
         with_section(None, "Bad Name", "x")
+
+
+@pytest.mark.parametrize(
+    "text", ["a\n<!-- /tau:section x -->\nb", f"{MARKER}\nb", "<!-- tau:section y -->"]
+)
+def test_section_text_holding_a_marker_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="holds a bookkeeping marker"):
+        with_section(None, "x", text)
+
+
+def test_the_gh_driver_reads_comments_across_pretty_printed_pages() -> None:
+    pages = [[{"id": 1, "body": "a"}], [{"id": 2, "body": "b\nc"}]]
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        assert "--slurp" in argv
+        return subprocess.CompletedProcess(argv, 0, json.dumps(pages, indent=2), "")
+
+    assert [(c.id, c.body) for c in SubprocessGh(run).comments(7)] == [(1, "a"), (2, "b\nc")]

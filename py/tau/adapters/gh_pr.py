@@ -129,17 +129,16 @@ class SubprocessGh:
                 "gh",
                 "api",
                 "--paginate",
+                "--slurp",
                 f"{_ISSUES}/{pr_number}/comments",
-                "--jq",
-                ".[] | {id, body}",
             ],
             text=True,
             capture_output=True,
             env=_gh_env(),
             check=True,
         )
-        rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-        return [Comment(int(row["id"]), str(row["body"])) for row in rows]
+        pages = cast(list[list[dict[str, object]]], json.loads(result.stdout))
+        return [Comment(int(cast(int, c["id"])), str(c["body"])) for page in pages for c in page]
 
     def add_comment(self, pr_number: int, body: str) -> None:
         self._run(

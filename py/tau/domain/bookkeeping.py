@@ -23,6 +23,8 @@ def with_section(body: str | None, name: str, text: str) -> str:
     at the end, sections sorted by name. A new comment when `body` is None."""
     if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
         raise ValueError(f"section name {name!r} must be a lowercase identifier")
+    if MARKER in text or re.search(r"<!-- /?tau:section\b", text):
+        raise ValueError(f"section {name} text holds a bookkeeping marker")
     pattern = r"<!-- tau:section ([a-z][a-z0-9_-]*) -->\n.*?\n<!-- /tau:section \1 -->"
     found = {m.group(1): m.group(0) for m in re.finditer(pattern, body or "", re.S)}
     start, end = _fence(name)
