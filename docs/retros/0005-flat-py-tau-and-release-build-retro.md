@@ -10,8 +10,8 @@ depends_on:
   - model-0003-chatgpt-export
   - spec-release-build
   - spec-chatgpt-export
-  - workflow-model-to-ship
-  - workflow-pr-review
+  - guide-model-to-ship
+  - guide-pr-review
 ---
 
 # Retro 0005: Flat `py/tau/`, Executable Model+BDD Chain & `release:build`
@@ -26,11 +26,11 @@ depends_on:
 | Planned dual-layout `py/packages/` + editable-dep Homebrew workarounds instead of eliminating `py/packages/` | `repo` | Promoted **No half-measures** into `AGENTS.md` Hard Guardrails; deleted `py/packages/` and `[tool.uv.workspace]`; folded `tau-core` & `tau-gov` into flat `py/tau/`, renamed CLI to `tau`, and synced `GLOSSARY.md` (#43–#44) |
 | Skipped formal mathematical modeling and BDD specs, then initially faked BDD as prose `**Given**/**When**/**Then**` Markdown strings | `repo` | Added `pytest-bdd` (`uv add --dev pytest-bdd`), real executable Gherkin `.feature` files (`docs/specs/*.feature`), Z3 proofs for all 3 models (`test_*_model.py`), non-orphan `.feature` check in `test_chatgpt_bdd.py`, wired `model:check` into `mise run check`, and enforced executable `evidence:` paths (`test_*_model.py` for models, `.feature` + `model-*` `depends_on` for specs) in `tau.domain.docs.validate_graph` (#43–#45) |
 | Left `tau-gov ci emit` in `.github/workflows/ci.yml` after renaming CLI to `tau` | `repo` | Caught by post-submit `gh pr checks --watch`; updated `.github/workflows/ci.yml` to `tau ci emit` (#44) |
-| Marked PRs Ready for Review and offered merge with empty PR bodies from `gh stack submit --auto` and stale pre-amend reviews | `repo` | Updated `docs/workflows/pr-review.md` (must inspect live PR body, all comments, and diff changes since last review; stamp `headRefOid`); added executable `tau pr merge` and `tau pr ready` (`mise run pr:ready`) checking non-empty/non-null PR body, fresh `headRefOid`, unambiguous `PASS` verdict, and green CI via `tau.adapters.env` (#43–#44) |
+| Marked PRs Ready for Review and offered merge with empty PR bodies from `gh stack submit --auto` and stale pre-amend reviews | `repo` | Updated `docs/guides/pr-review.md` (must inspect live PR body, all comments, and diff changes since last review; stamp `headRefOid`); added executable `tau pr merge` and `tau pr ready` (`mise run pr:ready`) checking non-empty/non-null PR body, fresh `headRefOid`, unambiguous `PASS` verdict, and green CI via `tau.adapters.env` (#43–#44) |
 | Wrote vacuous `P ∧ ¬P` Z3 proofs, misaligned BDD fixture (omitted claimed branch/attachment), and greedy `_VERDICT_RE` (`[^\n]*`) on first draft | `repo` | Caught by Cold Independent Two-Axis Review and fixed downstack before merge (#43–#44); codified mandatory `UNSAT` + seeded-bug `SAT` counterexample rule in `docs/standards/testing-and-ci.md` |
 | Flat `py/tau/` fold left `os` imported directly in `gh_telemetry.py`, leaked `httpx`/`websockets` into `chatgpt_export.py`, and let adapters import `tau.adapters.env` directly instead of consuming typed `Config` | `py` | Added `tau.adapters.config` (`load_config`, `subprocess_env`), migrated `cdp.py`, `gh_pr.py`, and `gh_telemetry.py` off `tau.adapters.env`, wrapped `httpx`/`websockets` errors in `cdp.py`, and enforced **6 `import-linter` contracts** including the two-wall env boundary (`os → tau.adapters.env → tau.adapters.config`), sole `cdp` network driver, and `entrypoints` independence |
 | Read truncated `transcript.jsonl` instead of `transcript_full.jsonl` when auditing prior session requirements | `repo` | Extracted and audited 100% of all 5 past `tau` transcripts (`tau-bootstrap`, `tau-chatgpt-export-v1`, `homebrew-tap`, `markdownlint-md025`, `aihero-pstack`); persisted the complete prioritized recovery queue below |
-| Layered fixups into top-of-stack PR #47 instead of amending unmerged downstack layers (#43–#44) in place | `repo` | Added **Fix downstack, never paper over** rule to `docs/workflows/git-and-github.md` (`#43`) and rebuilt Stack #46 cleanly so every layer is correct on its first commit with zero top-of-stack fixup churn |
+| Layered fixups into top-of-stack PR #47 instead of amending unmerged downstack layers (#43–#44) in place | `repo` | Added **Fix downstack, never paper over** rule to `docs/guides/git-and-github.md` (`#43`) and rebuilt Stack #46 cleanly so every layer is correct on its first commit with zero top-of-stack fixup churn |
 
 ## Prioritized Corrective-Action Queue for Subsequent Sessions
 

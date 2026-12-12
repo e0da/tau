@@ -6,7 +6,7 @@ title: Formal Model of the Causal Graph, Breakage Propagation, and Pinned Proven
 applies_to: repo
 depends_on:
   - adr-0003
-  - workflow-model-to-ship
+  - guide-model-to-ship
 evidence:
   - py/tests/test_causal_graph_model.py
 ---

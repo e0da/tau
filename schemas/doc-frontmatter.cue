@@ -19,7 +19,7 @@ _docFields: {
 	id: =~"^[a-z0-9]+(-[a-z0-9]+)*$"
 
 	// Document category in the causal graph.
-	kind: "adr" | "spec" | "model" | "standard" | "workflow" | "principle" | "retro" | "tep"
+	kind: "adr" | "spec" | "model" | "standard" | "guide" | "principle" | "retro" | "tep"
 
 	// Lifecycle state.
 	status: "draft" | "proposed" | "accepted" | "shelved" | "active" | "deprecated" | "superseded" | "rejected" | "withdrawn"

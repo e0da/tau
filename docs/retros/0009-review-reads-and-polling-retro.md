@@ -5,8 +5,8 @@ status: active
 title: Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync
 applies_to: cross-runtime
 depends_on:
-  - workflow-pr-review
-  - workflow-git-and-github
+  - guide-pr-review
+  - guide-git-and-github
 ---
 
 # Retro 0009: Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync

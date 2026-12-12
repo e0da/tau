@@ -7,7 +7,7 @@ applies_to: repo
 depends_on:
   - adr-0003
   - standard-api-and-entrypoints
-  - workflow-model-to-ship
+  - guide-model-to-ship
 ---
 
 # Retro 0007: Resource-Oriented API (`app/`), Declarative Entrypoints & Corrective Actions

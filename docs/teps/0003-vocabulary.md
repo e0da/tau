@@ -102,7 +102,7 @@ makes_stale:
   - standard-testing-and-ci
   - standard-api-and-entrypoints
   - standard-formats
-  - workflow-pr-review
+  - guide-pr-review
   - adr-0002
   - model-0004-config-precedence
   - model-0006-agent-mail

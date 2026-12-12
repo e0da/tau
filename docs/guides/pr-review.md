@@ -1,11 +1,11 @@
 ---
-id: workflow-pr-review
-kind: workflow
+id: guide-pr-review
+kind: guide
 status: active
 title: AI-Driven Pull Request Review Standard
 applies_to: repo
 depends_on:
-  - workflow-git-and-github
+  - guide-git-and-github
   - standard-defensive-code
   - standard-testing-and-ci
 ---
