@@ -82,6 +82,8 @@ architecture: #Architecture & {
 		doc_store: {formerly: ["docs"], drivers: fs: {uses: ["process"]}, default: *"fs" | _}
 		forge: {drivers: gh: {uses: ["process"]}, default: *"gh" | _}
 		git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
+		quota_source: {drivers: local: {}, default: *"local" | _}
+		usage_store: {drivers: jsonl: {owns: ["fcntl"]}, default: *"jsonl" | _}
 		mail_store: {drivers: fs: {}, default: *"fs" | _}
 		harness: {
 			drivers: {claude: {}, antigravity: {}}

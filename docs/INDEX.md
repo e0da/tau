@@ -25,6 +25,7 @@
 | `model-0005-causal-graph` | `model` | `active` | [Formal Model of the Causal Graph, Breakage Propagation, and Pinned Provenance](models/0005-causal-graph.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom](models/0006-agent-mail.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `guide-model-to-ship`, `model-0006-agent-mail` |
+| `model-0008-usage` | `model` | `active` | [Plan Usage Window Model](models/0008-usage.md) | `guide-model-to-ship` |
 | `model-0008-waits` | `model` | `active` | [Formal Model of Operational Waits](models/0008-waits.md) | `guide-model-to-ship`, `tep-0001`, `tep-0346` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
@@ -41,6 +42,7 @@
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
+| `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-0004`, `model-0008-usage` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |

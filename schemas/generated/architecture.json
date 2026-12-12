@@ -219,6 +219,30 @@
             },
             "default": "cli"
         },
+        "quota_source": {
+            "ambient": false,
+            "drivers": {
+                "local": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
+                }
+            },
+            "default": "local"
+        },
+        "usage_store": {
+            "ambient": false,
+            "drivers": {
+                "jsonl": {
+                    "owns": [
+                        "fcntl"
+                    ],
+                    "data": [],
+                    "uses": []
+                }
+            },
+            "default": "jsonl"
+        },
         "mail_store": {
             "ambient": false,
             "drivers": {

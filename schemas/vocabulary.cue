@@ -910,6 +910,9 @@ vocabulary: #Vocabulary & {
 		watch: {kind: "standard", semantics: "Block until something is waiting or changed, or a timeout (NotYet). Level-triggered."}
 		run: {kind: "standard", semantics: "Execute a unit of work once (a trigger, a hook, a git hook command)."}
 		export: {kind: "standard", semantics: "Write a resource or log to a durable external format. Logs export as JSONL, oldest first, through the shared log query; follow keeps streaming new entries."}
+		sample: {kind: "registered", semantics: "Record a point-in-time observation from an external source."}
+		project: {kind: "registered", semantics: "Estimate future values from recorded observations without writing."}
+		status: {kind: "registered", semantics: "Report the latest known state without writing."}
 		plan: {kind: "registered", semantics: "Compute a deterministic, side-effect-free plan or diff before applying changes."}
 		render: {kind: "registered", semantics: "Produce formatted bytes, text or artifacts from typed inputs (pure or template-backed)."}
 		sync: {kind: "registered", semantics: "Reconcile a target with its source idempotently; --check reports drift without writing."}
@@ -939,6 +942,7 @@ vocabulary: #Vocabulary & {
 		docs: {plural: "docs"}
 		index: {parent: "docs", plural: "indexes"}
 		glossary: {parent: "docs", plural: "glossaries"}
+		usage: {plural: "usage"}
 		mail: {}
 		hook: {parent: "mail"}
 		hook_decision: {parent: "mail"}

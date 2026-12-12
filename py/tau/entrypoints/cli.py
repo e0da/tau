@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -13,6 +14,7 @@ from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
+from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
 
 
@@ -194,6 +196,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_architecture_parser(
         sub.add_parser("architecture", help="Judge a checkout against the grammar (TEP-0010)")
     )
+    usage_parser = sub.add_parser("usage", help="Read and project local plan utilization")
+    usage_sub = usage_parser.add_subparsers(dest="usage_action", required=True)
+    for action_name, action_help in (
+        ("sample", "Read local harness quotas and append active readings"),
+        ("project", "Project burn and exhaustion from recorded readings"),
+        ("status", "Show the latest active recorded readings"),
+    ):
+        usage_cmd = usage_sub.add_parser(action_name, help=action_help)
+        usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
@@ -641,12 +652,71 @@ def _cmd_pr(args: argparse.Namespace) -> int:
     return handlers[str(args.pr_action)](args)
 
 
+def _usage_fields(reading: Reading) -> dict[str, object]:
+    return {
+        "window": reading.window,
+        "observed_at": reading.observed_at.isoformat(),
+        "resets_at": reading.resets_at.isoformat(),
+        "used_percent": reading.used_percent,
+    }
+
+
+def _print_usage_text(report: dict[Harness, list[dict[str, object]]]) -> None:
+    for harness, readings in report.items():
+        if not readings:
+            print(f"{harness}: unavailable")
+            continue
+        for item in readings:
+            parts = [f"{harness} {item['window']}: {item['used_percent']}%"]
+            burn = item.get("burn_percent_per_hour")
+            projected = item.get("projected_percent_at_reset")
+            exhaustion = item.get("hours_to_exhaustion")
+            if isinstance(burn, (int, float)):
+                parts.append(f"burn {burn:.1f}%/h")
+            if isinstance(projected, (int, float)):
+                parts.append(f"projected {projected:.1f}%")
+            if isinstance(exhaustion, (int, float)):
+                parts.append(f"exhaustion {exhaustion:.2f}h")
+            print(", ".join(parts))
+
+
+def _cmd_usage(args: argparse.Namespace) -> int:
+    as_of = datetime.now(tz=UTC)
+    report: dict[Harness, list[dict[str, object]]] = {harness: [] for harness in Harness}
+    if args.usage_action == "project":
+        for item in actions.usage_project(as_of):
+            report[item.reading.harness].append(
+                {
+                    **_usage_fields(item.reading),
+                    "burn_percent_per_hour": item.burn_percent_per_hour,
+                    "projected_percent_at_reset": item.projected_percent_at_reset,
+                    "hours_to_exhaustion": item.hours_to_exhaustion,
+                }
+            )
+    else:
+        read = actions.usage_sample if args.usage_action == "sample" else actions.usage_status
+        for reading in read(as_of):
+            report[reading.harness].append(_usage_fields(reading))
+    if args.as_json:
+        print(
+            json.dumps(
+                {harness: readings or "unavailable" for harness, readings in report.items()},
+                indent=2,
+            )
+        )
+    else:
+        _print_usage_text(report)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if (command := _COMMANDS.get(str(args.command))) is not None:
         raise SystemExit(command(args))
     if args.command == "ci":
         raise SystemExit(_cmd_ci(args))
+    if args.command == "usage":
+        raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
     if args.command in ("mail", "bus", "repo", "overlay"):

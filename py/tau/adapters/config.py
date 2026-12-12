@@ -200,3 +200,8 @@ config: TauConfig = TauConfig(_SHARED_STORE)
 def reload_config(*, config_file: Path | None = None) -> None:
     """Reload backing layers of the shared contextual config and notify subscribers."""
     _SHARED_STORE.replace_layers(*_build_layers(config_file=config_file))
+
+
+def codex_home() -> Path:
+    configured = get_env("CODEX_HOME")
+    return Path(configured).expanduser() if configured else Path.home() / ".codex"

@@ -32,9 +32,11 @@ import tau.app.release as release
 import tau.app.release.formula as release_formula
 import tau.app.repo as repo
 import tau.app.repo.git_hook as repo_git_hook
+import tau.app.usage as usage
 from collections.abc import Callable
 from collections.abc import Mapping
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 from tau import composition
 from tau.adapters.ci_stage import run_stage
@@ -63,6 +65,8 @@ from tau.contracts.pr import PRPayload
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import Thread
+from tau.contracts.usage import Projection
+from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.mutation import MutationReport
@@ -304,3 +308,15 @@ def repo_get(start: Path | None = None) -> Path:
 
 def repo_git_hook_run(name: str, argv: Sequence[str], *, command: CommandPort | None = None, site: SitePort | None = None) -> GitHookRun:
     return repo_git_hook.run(name, argv, command=command, site=site)
+
+
+def usage_project(as_of: datetime) -> tuple[Projection, ...]:
+    return usage.project(as_of, usage_store=composition.usage_store())
+
+
+def usage_sample(as_of: datetime) -> tuple[Reading, ...]:
+    return usage.sample(as_of, quota_source=composition.quota_source(), usage_store=composition.usage_store())
+
+
+def usage_status(as_of: datetime) -> tuple[Reading, ...]:
+    return usage.status(as_of, usage_store=composition.usage_store())
