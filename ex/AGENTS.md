@@ -14,11 +14,12 @@ Managed by `mise` → `erlang` + `elixir` → `mix`. Commit `ex/mix.lock` for re
 ## Modeling & Style Conventions
 
 - Use Elixir's stdlib `JSON` module (Elixir 1.18+) for JSON interchange unless a streaming/custom decoder is measured as needed.
-- Enforce strict formatting (`mix format --check-formatted`), compiler warnings as errors (`mix compile --warnings-as-errors`), and static analysis (`mix credo --strict`).
+- Enforce strict formatting (`mix format --check-formatted`), compiler warnings + hexagonal boundaries (`:boundary` via `mix compile --warnings-as-errors`), static analysis (`mix credo --strict`), and `>=90%` test coverage (`mix test --cover`).
 
 ## Commands (from repo root)
 
 - Format: `mise run fmt`
 - Lint: `mise run lint`
 - Typecheck / compile: `mise run typecheck`
-- Tests (`ExUnit`): `mise run test`
+- Boundary check (`boundary`): `mise run boundaries`
+- Tests (`ExUnit` + `>=90%` coverage): `mise run test`

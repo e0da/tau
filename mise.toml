@@ -114,12 +114,17 @@ description = "Verify Python lockfile matches pyproject.toml"
 run = "uv --directory py lock --check"
 env = { UV_FROZEN = "0" }
 
+[tasks."ex:deps"]
+description = "Ensure Elixir workspace dependencies are fetched"
+run = "cd ex && mix deps.get"
+
 [tasks.fmt]
 description = "Format all active workspaces"
 run = ["uv --directory py run ruff format .", "cd ex && mix format"]
 
 [tasks.lint]
 description = "Lint and check formatting across active workspaces"
+depends = ["ex:deps"]
 run = [
   "uv --directory py run ruff format --check .",
   "uv --directory py run ruff check .",
@@ -129,11 +134,13 @@ run = [
 
 [tasks.typecheck]
 description = "Run strict static type checking across active workspaces"
+depends = ["ex:deps"]
 run = ["uv --directory py run basedpyright", "cd ex && mix compile --warnings-as-errors"]
 
 [tasks.boundaries]
 description = "Verify hexagonal import boundaries across active workspaces"
-run = "uv --directory py run lint-imports"
+depends = ["ex:deps"]
+run = ["uv --directory py run lint-imports", "cd ex && mix compile --warnings-as-errors"]
 
 [tasks."architecture:check"]
 description = "Check TEP-0004's contract and layout counts; fails on any, unless --report"
@@ -145,9 +152,10 @@ run = "uv --directory py run pytest -k model"
 
 [tasks.test]
 description = "Run tests across active workspaces with >=90% domain branch coverage"
+depends = ["ex:deps"]
 run = [
   "uv --directory py run pytest -n auto --cov=tau.domain --cov-branch --cov-fail-under=90",
-  "cd ex && mix test",
+  "cd ex && mix test --cover",
 ]
 
 [tasks.secrets]
