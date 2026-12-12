@@ -1,8 +1,9 @@
 defmodule Tau.Adapters.Journal.Postgres do
   @moduledoc """
   PostgreSQL adapter for the `tau` durable journal (`#403`), enforcing Row-Level Security
-  (RLS) visibility isolation, idempotent capture, atomic transactional outbox + `pg_notify`,
-  and pinned verdict integrity directly in Postgres.
+  (RLS) visibility isolation on records and verdicts, idempotent capture under concurrency,
+  atomic transactional outbox + `pg_notify`, monotonic persisted checkpoints, and pinned
+  verdict integrity directly in Postgres.
   """
 
   alias Tau.Contracts.Journal, as: Contract
@@ -21,7 +22,8 @@ defmodule Tau.Adapters.Journal.Postgres do
       observed_at TEXT NOT NULL,
       delivery_id TEXT,
       payload JSONB NOT NULL,
-      UNIQUE (visibility, repo, kind, external_id, content_hash)
+      CONSTRAINT journal_records_logical_key
+        UNIQUE (visibility, repo, kind, external_id, content_hash)
     )
     """,
     "ALTER TABLE journal_records ENABLE ROW LEVEL SECURITY",
@@ -44,12 +46,31 @@ defmodule Tau.Adapters.Journal.Postgres do
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS journal_checkpoints (
+      visibility TEXT PRIMARY KEY,
+      journal_seq BIGINT NOT NULL CHECK (journal_seq >= 0),
+      committed_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS journal_verdicts (
       verdict_id TEXT PRIMARY KEY,
+      visibility TEXT NOT NULL,
       validator_revision TEXT NOT NULL,
       pinned_subjects JSONB NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
+    """,
+    "ALTER TABLE journal_verdicts ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE journal_verdicts FORCE ROW LEVEL SECURITY",
+    "DROP POLICY IF EXISTS tau_verdicts_visibility_policy ON journal_verdicts",
+    """
+    CREATE POLICY tau_verdicts_visibility_policy ON journal_verdicts
+      USING (
+        current_setting('tau.visibilities', true) = '*'
+        OR visibility = ANY(string_to_array(COALESCE(current_setting('tau.visibilities', true), ''), ','))
+      )
+      WITH CHECK (true)
     """
   ]
 
@@ -63,8 +84,8 @@ defmodule Tau.Adapters.Journal.Postgres do
   end
 
   @doc """
-  Captures a canonical journal record atomically with a `:pending` outbox entry and
-  `pg_notify('tau_journal_outbox', seq)`.
+  Captures a canonical journal record atomically with a `:pending` outbox entry,
+  monotonic persisted checkpoint, and `pg_notify('tau_journal_outbox', seq)`.
   """
   @spec capture(Postgrex.conn(), map()) ::
           {:ok, :captured, pos_integer()}
@@ -85,9 +106,7 @@ defmodule Tau.Adapters.Journal.Postgres do
   def query(conn, allowed_visibilities) when is_list(allowed_visibilities) do
     {:ok, rows} =
       Postgrex.transaction(conn, fn tx ->
-        Postgrex.query!(tx, "SELECT set_config('tau.visibilities', $1, true)", [
-          Enum.join(allowed_visibilities, ",")
-        ])
+        set_visibilities!(tx, allowed_visibilities)
 
         %{rows: rows} =
           Postgrex.query!(
@@ -105,6 +124,21 @@ defmodule Tau.Adapters.Journal.Postgres do
       end)
 
     rows
+  end
+
+  @doc """
+  Returns the persisted monotonic checkpoint `journal_seq` for `visibility` (`0` if none).
+  """
+  @spec checkpoint(Postgrex.conn(), String.t()) :: non_neg_integer()
+  def checkpoint(conn, visibility) when is_binary(visibility) do
+    case Postgrex.query!(
+           conn,
+           "SELECT journal_seq FROM journal_checkpoints WHERE visibility = $1",
+           [visibility]
+         ) do
+      %{rows: [[seq]]} -> seq
+      %{rows: []} -> 0
+    end
   end
 
   @doc """
@@ -142,23 +176,60 @@ defmodule Tau.Adapters.Journal.Postgres do
   end
 
   @doc """
-  Records a verdict pinning existing `{subject, content_hash}` records along with
-  `validator_revision`.
+  Records a visibility-scoped verdict pinning existing `{subject, content_hash}` records
+  along with `validator_revision`.
   """
-  @spec pin_verdict(Postgrex.conn(), String.t(), String.t(), [{map(), String.t()}]) ::
-          :ok | {:error, :missing_pinned_subject}
-  def pin_verdict(conn, verdict_id, validator_revision, pinned_subjects)
+  @spec pin_verdict(Postgrex.conn(), String.t(), String.t(), String.t(), [{map(), String.t()}]) ::
+          :ok | {:error, :invalid_visibility | :missing_pinned_subject}
+  def pin_verdict(conn, verdict_id, visibility, validator_revision, pinned_subjects)
       when is_binary(verdict_id) and verdict_id != "" and is_binary(validator_revision) and
              validator_revision != "" and is_list(pinned_subjects) and pinned_subjects != [] do
-    case Postgrex.transaction(conn, fn tx ->
-           do_pin_verdict(tx, verdict_id, validator_revision, pinned_subjects)
-         end) do
-      {:ok, :ok} -> :ok
+    with true <- Contract.valid_visibility?(visibility),
+         {:ok, :ok} <-
+           Postgrex.transaction(conn, fn tx ->
+             do_pin_verdict(tx, verdict_id, visibility, validator_revision, pinned_subjects)
+           end) do
+      :ok
+    else
+      false -> {:error, :invalid_visibility}
       {:error, :missing_pinned_subject} -> {:error, :missing_pinned_subject}
     end
   end
 
-  defp do_pin_verdict(tx, verdict_id, validator_revision, pinned_subjects) do
+  @doc """
+  Returns verdicts visible to `allowed_visibilities`, enforced by Postgres RLS.
+  """
+  @spec verdicts(Postgrex.conn(), [String.t()]) :: [map()]
+  def verdicts(conn, allowed_visibilities) when is_list(allowed_visibilities) do
+    {:ok, rows} =
+      Postgrex.transaction(conn, fn tx ->
+        set_visibilities!(tx, allowed_visibilities)
+
+        %{rows: rows} =
+          Postgrex.query!(
+            tx,
+            """
+            SELECT verdict_id, visibility, validator_revision, pinned_subjects::text
+            FROM journal_verdicts
+            ORDER BY verdict_id ASC
+            """,
+            []
+          )
+
+        Enum.map(rows, fn [id, vis, rev, pins_json] ->
+          %{
+            verdict_id: id,
+            visibility: vis,
+            validator_revision: rev,
+            pinned_subjects: JSON.decode!(pins_json)
+          }
+        end)
+      end)
+
+    rows
+  end
+
+  defp do_pin_verdict(tx, verdict_id, visibility, validator_revision, pinned_subjects) do
     Postgrex.query!(tx, "SELECT set_config('tau.visibilities', '*', true)", [])
 
     if all_pinned_exist?(tx, pinned_subjects) do
@@ -167,10 +238,10 @@ defmodule Tau.Adapters.Journal.Postgres do
       Postgrex.query!(
         tx,
         """
-        INSERT INTO journal_verdicts (verdict_id, validator_revision, pinned_subjects)
-        VALUES ($1, $2, $3::text::jsonb)
+        INSERT INTO journal_verdicts (verdict_id, visibility, validator_revision, pinned_subjects)
+        VALUES ($1, $2, $3, $4::text::jsonb)
         """,
-        [verdict_id, validator_revision, encoded]
+        [verdict_id, visibility, validator_revision, encoded]
       )
 
       :ok
@@ -179,64 +250,15 @@ defmodule Tau.Adapters.Journal.Postgres do
     end
   end
 
-  @doc """
-  Returns all recorded verdicts ordered by `verdict_id`.
-  """
-  @spec verdicts(Postgrex.conn()) :: [map()]
-  def verdicts(conn) do
-    %{rows: rows} =
-      Postgrex.query!(
-        conn,
-        """
-        SELECT verdict_id, validator_revision, pinned_subjects::text
-        FROM journal_verdicts
-        ORDER BY verdict_id ASC
-        """,
-        []
-      )
-
-    Enum.map(rows, fn [id, rev, pins_json] ->
-      %{
-        verdict_id: id,
-        validator_revision: rev,
-        pinned_subjects: JSON.decode!(pins_json)
-      }
-    end)
-  end
-
   defp capture_in_tx(conn, record) do
     subject = record["subject"]
 
     case Postgrex.transaction(conn, fn tx ->
            Postgrex.query!(tx, "SELECT set_config('tau.visibilities', '*', true)", [])
-           do_capture(tx, record, subject)
+           insert_record_and_outbox(tx, record, subject)
          end) do
       {:ok, result} -> result
       {:error, :duplicate_record_id} -> {:error, :duplicate_record_id}
-    end
-  end
-
-  defp do_capture(tx, record, subject) do
-    %{rows: existing} =
-      Postgrex.query!(
-        tx,
-        """
-        SELECT journal_seq FROM journal_records
-        WHERE visibility = $1 AND repo = $2 AND kind = $3 AND external_id = $4 AND content_hash = $5
-        """,
-        [
-          subject["visibility"],
-          subject["repo"],
-          subject["kind"],
-          subject["external_id"],
-          record["content_hash"]
-        ]
-      )
-
-    if existing != [] do
-      {:ok, :duplicate}
-    else
-      insert_record_and_outbox(tx, record, subject)
     end
   end
 
@@ -261,24 +283,49 @@ defmodule Tau.Adapters.Journal.Postgres do
              (record_id, visibility, repo, kind, external_id, content_hash,
               source_updated_at, observed_at, delivery_id, payload)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::jsonb)
+           ON CONFLICT ON CONSTRAINT journal_records_logical_key DO NOTHING
            RETURNING journal_seq
            """,
            params
          ) do
       {:ok, %{rows: [[seq]]}} ->
-        Postgrex.query!(
-          tx,
-          "INSERT INTO journal_outbox (journal_seq, status) VALUES ($1, 'pending')",
-          [seq]
-        )
-
-        Postgrex.query!(tx, "SELECT pg_notify('tau_journal_outbox', $1)", [Integer.to_string(seq)])
-
+        commit_outbox_and_checkpoint!(tx, seq, subject["visibility"])
         {:ok, :captured, seq}
+
+      {:ok, %{rows: []}} ->
+        {:ok, :duplicate}
 
       {:error, %Postgrex.Error{postgres: %{code: :unique_violation}}} ->
         Postgrex.rollback(tx, :duplicate_record_id)
     end
+  end
+
+  defp commit_outbox_and_checkpoint!(tx, seq, visibility) do
+    Postgrex.query!(
+      tx,
+      "INSERT INTO journal_outbox (journal_seq, status) VALUES ($1, 'pending')",
+      [seq]
+    )
+
+    Postgrex.query!(
+      tx,
+      """
+      INSERT INTO journal_checkpoints (visibility, journal_seq, committed_at)
+      VALUES ($1, $2, now())
+      ON CONFLICT (visibility) DO UPDATE
+      SET journal_seq = GREATEST(journal_checkpoints.journal_seq, EXCLUDED.journal_seq),
+          committed_at = now()
+      """,
+      [visibility, seq]
+    )
+
+    Postgrex.query!(tx, "SELECT pg_notify('tau_journal_outbox', $1)", [Integer.to_string(seq)])
+  end
+
+  defp set_visibilities!(tx, allowed_visibilities) do
+    Postgrex.query!(tx, "SELECT set_config('tau.visibilities', $1, true)", [
+      Enum.join(allowed_visibilities, ",")
+    ])
   end
 
   defp all_pinned_exist?(tx, pinned_subjects) do

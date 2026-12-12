@@ -17,16 +17,20 @@ defmodule Tau.App.Journal do
   @spec query(Postgrex.conn(), [String.t()]) :: [map()]
   defdelegate query(conn, allowed_visibilities), to: Postgres
 
+  @spec checkpoint(Postgrex.conn(), String.t()) :: non_neg_integer()
+  defdelegate checkpoint(conn, visibility), to: Postgres
+
   @spec pending_outbox(Postgrex.conn()) :: [pos_integer()]
   defdelegate pending_outbox(conn), to: Postgres
 
   @spec mark_outbox_published(Postgrex.conn(), pos_integer()) :: :ok | {:error, :not_pending}
   defdelegate mark_outbox_published(conn, seq), to: Postgres
 
-  @spec pin_verdict(Postgrex.conn(), String.t(), String.t(), [{map(), String.t()}]) ::
-          :ok | {:error, :missing_pinned_subject}
-  defdelegate pin_verdict(conn, verdict_id, validator_revision, pinned_subjects), to: Postgres
+  @spec pin_verdict(Postgrex.conn(), String.t(), String.t(), String.t(), [{map(), String.t()}]) ::
+          :ok | {:error, :invalid_visibility | :missing_pinned_subject}
+  defdelegate pin_verdict(conn, verdict_id, visibility, validator_revision, pinned_subjects),
+    to: Postgres
 
-  @spec verdicts(Postgrex.conn()) :: [map()]
-  defdelegate verdicts(conn), to: Postgres
+  @spec verdicts(Postgrex.conn(), [String.t()]) :: [map()]
+  defdelegate verdicts(conn, allowed_visibilities), to: Postgres
 end

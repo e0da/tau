@@ -13,13 +13,13 @@ defmodule Tau.Adapters.JournalPostgresTest do
 
     on_exit(fn -> PgCluster.stop!(cluster) end)
 
-    {:ok, conn: cluster.conn, fixture: fixture}
+    {:ok, conn: cluster.conn, socket_dir: cluster.socket_dir, fixture: fixture}
   end
 
   setup %{conn: conn} do
     Postgrex.query!(
       conn,
-      "TRUNCATE journal_verdicts, journal_outbox, journal_records RESTART IDENTITY",
+      "TRUNCATE journal_verdicts, journal_checkpoints, journal_outbox, journal_records RESTART IDENTITY",
       []
     )
 
@@ -45,19 +45,21 @@ defmodule Tau.Adapters.JournalPostgresTest do
     }
   end
 
-  test "idempotent capture, duplicate record_id rejection, and atomic outbox", %{
-    conn: conn,
-    fixture: fixture
-  } do
+  test "idempotent capture, monotonic checkpoint, duplicate record_id rejection, and atomic outbox",
+       %{conn: conn, fixture: fixture} do
     case_data = Enum.find(fixture["cases"], &(&1["id"] == "idempotent_capture"))
     rec = case_data["record"]
 
+    assert Journal.checkpoint(conn, "public") == 0
     assert {:ok, :captured, 1} = Journal.capture(conn, rec)
+    assert Journal.checkpoint(conn, "public") == 1
     assert {:ok, :duplicate} = Journal.capture(conn, rec)
+    assert Journal.checkpoint(conn, "public") == 1
     assert Journal.pending_outbox(conn) == [1]
 
     same_id_new_hash = Map.put(rec, "content_hash", String.duplicate("c", 64))
     assert {:error, :duplicate_record_id} = Journal.capture(conn, same_id_new_hash)
+    assert Journal.checkpoint(conn, "public") == 1
     assert {:error, :invalid_record} = Journal.capture(conn, %{"bad" => true})
 
     assert :ok = Journal.mark_outbox_published(conn, 1)
@@ -65,7 +67,28 @@ defmodule Tau.Adapters.JournalPostgresTest do
     assert {:error, :not_pending} = Journal.mark_outbox_published(conn, 1)
   end
 
-  test "Postgres RLS enforces visibility isolation on query/2", %{conn: conn, fixture: fixture} do
+  test "concurrent logical replay across two connections returns :duplicate, not :duplicate_record_id",
+       %{conn: conn, socket_dir: socket_dir} do
+    conn2 =
+      start_supervised!(
+        {Postgrex, socket_dir: socket_dir, username: "tau_app", database: "tau_test"}
+      )
+
+    rec1 = public_record(String.duplicate("a", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp81")
+    rec2 = public_record(String.duplicate("a", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp82")
+
+    t1 = Task.async(fn -> Journal.capture(conn, rec1) end)
+    t2 = Task.async(fn -> Journal.capture(conn2, rec2) end)
+    results = Enum.sort([Task.await(t1), Task.await(t2)])
+
+    assert results == [{:ok, :duplicate}, {:ok, :captured, 1}]
+    assert length(Journal.query(conn, ["public"])) == 1
+  end
+
+  test "Postgres RLS enforces visibility isolation on both records and verdicts", %{
+    conn: conn,
+    fixture: fixture
+  } do
     case_data = Enum.find(fixture["cases"], &(&1["id"] == "visibility_isolation"))
     priv = case_data["private_record"]
     pub = public_record(String.duplicate("a", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp91")
@@ -80,13 +103,19 @@ defmodule Tau.Adapters.JournalPostgresTest do
     both_rows = Journal.query(conn, ["public", "private:acme"])
     assert length(both_rows) == 2
 
-    none_rows = Journal.query(conn, [])
-    assert none_rows == []
+    assert Journal.query(conn, []) == []
+
+    # Pin a private verdict and verify a public reader cannot see it
+    priv_pin = {priv["subject"], priv["content_hash"]}
+    assert :ok = Journal.pin_verdict(conn, "verd_priv", "private:acme", "rev_1", [priv_pin])
+    assert Journal.verdicts(conn, ["public"]) == []
+
+    assert [%{verdict_id: "verd_priv", visibility: "private:acme"}] =
+             Journal.verdicts(conn, ["public", "private:acme"])
   end
 
-  test "pinned verdict integrity requires existing records and preserves validator_revision", %{
-    conn: conn
-  } do
+  test "pinned verdict integrity requires valid visibility, existing records, and preserves validator_revision",
+       %{conn: conn} do
     rec_v1 = public_record(String.duplicate("a", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp92")
     rec_v2 = public_record(String.duplicate("d", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp93")
 
@@ -95,14 +124,23 @@ defmodule Tau.Adapters.JournalPostgresTest do
     pin_v1 = {rec_v1["subject"], rec_v1["content_hash"]}
     pin_missing = {rec_v2["subject"], rec_v2["content_hash"]}
 
-    assert {:error, :missing_pinned_subject} =
-             Journal.pin_verdict(conn, "verd_missing", "rev_1", [pin_missing])
+    assert {:error, :invalid_visibility} =
+             Journal.pin_verdict(conn, "verd_bad_vis", "invalid", "rev_1", [pin_v1])
 
-    assert :ok = Journal.pin_verdict(conn, "verd_01", "rev_1", [pin_v1])
+    assert {:error, :missing_pinned_subject} =
+             Journal.pin_verdict(conn, "verd_missing", "public", "rev_1", [pin_missing])
+
+    assert :ok = Journal.pin_verdict(conn, "verd_01", "public", "rev_1", [pin_v1])
     assert {:ok, :captured, 2} = Journal.capture(conn, rec_v2)
 
-    assert [%{verdict_id: "verd_01", validator_revision: "rev_1", pinned_subjects: [pin]}] =
-             Journal.verdicts(conn)
+    assert [
+             %{
+               verdict_id: "verd_01",
+               visibility: "public",
+               validator_revision: "rev_1",
+               pinned_subjects: [pin]
+             }
+           ] = Journal.verdicts(conn, ["public"])
 
     assert pin["content_hash"] == rec_v1["content_hash"]
     assert length(Journal.query(conn, ["public"])) == 2
