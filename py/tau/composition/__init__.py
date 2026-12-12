@@ -118,7 +118,7 @@ def lane_observe(
     import socket
 
     proc = process()
-    local_host = socket.gethostname().strip().lower()
+    local_host = socket.getfqdn().strip().lower().rstrip(".")
     resolved_root = str(Path(agent_root).expanduser().resolve())
     policy = WipPolicy(agent_root=resolved_root, max_awaiting_review=pr_wip_cap())
     terminal_hosts = tuple(

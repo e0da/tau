@@ -38,7 +38,7 @@ def normalize_host_id(server: str, local_host: str) -> str:
     """Normalize a Rex server selector into a canonical host id across aliases/FQDNs."""
     cleaned = server.strip().lower()
     if cleaned in {"", "local", "localhost", "127.0.0.1", "::1"}:
-        return local_host.strip().lower().rstrip(".")
+        return socket.getfqdn(local_host).strip().lower().rstrip(".")
     host_part = cleaned.split(":", 1)[0].rstrip(".")
     try:
         return str(ipaddress.ip_address(host_part))

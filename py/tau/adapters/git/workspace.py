@@ -16,6 +16,23 @@ class CliGitWorkspace:
         self._process = process
         self._agent_root = str(Path(agent_root).expanduser().resolve())
 
+    def _check_commondir(self, gitdir: Path, raw_path: str) -> None:
+        commondir_file = gitdir / "commondir"
+        if not (commondir_file.exists() or commondir_file.is_symlink()):
+            return
+        if commondir_file.is_symlink() or not is_within_agent_root(
+            str(commondir_file.resolve()), self._agent_root
+        ):
+            raise ValueError(f"commondir for {raw_path!r} escapes {self._agent_root!r}")
+        if commondir_file.is_file():
+            target = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+            if target and not is_within_agent_root(
+                str((gitdir / target).resolve()), self._agent_root
+            ):
+                raise ValueError(
+                    f"commondir {target!r} for {raw_path!r} escapes {self._agent_root!r}"
+                )
+
     def _check_git_meta(self, resolved: Path, raw_path: str) -> None:
         git_meta = resolved / ".git"
         if not (git_meta.exists() or git_meta.is_symlink()):
@@ -26,16 +43,19 @@ class CliGitWorkspace:
             raise ValueError(
                 f"git metadata for {raw_path!r} escapes configured agent_root {self._agent_root!r}"
             )
-        if not git_meta.is_file():
-            return
-        for line in git_meta.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not line.startswith("gitdir:"):
-                continue
-            target = line.removeprefix("gitdir:").strip()
-            gitdir = (resolved / target).resolve()
-            if not is_within_agent_root(str(gitdir), self._agent_root):
-                raise ValueError(f"gitdir {target!r} for {raw_path!r} escapes {self._agent_root!r}")
-            return
+        gitdir = git_meta.resolve()
+        if git_meta.is_file():
+            for line in git_meta.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not line.startswith("gitdir:"):
+                    continue
+                target = line.removeprefix("gitdir:").strip()
+                gitdir = (resolved / target).resolve()
+                if not is_within_agent_root(str(gitdir), self._agent_root):
+                    raise ValueError(
+                        f"gitdir {target!r} for {raw_path!r} escapes {self._agent_root!r}"
+                    )
+                break
+        self._check_commondir(gitdir, raw_path)
 
     def _require_in_root(self, path: str) -> str:
         resolved = Path(path).expanduser().resolve()
