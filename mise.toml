@@ -118,13 +118,18 @@ env = { UV_FROZEN = "0" }
 description = "Ensure Elixir workspace dependencies are fetched"
 run = "cd ex && mix deps.get"
 
+[tasks."ex:compile"]
+description = "Compile Elixir workspace with warnings as errors and boundary checks"
+depends = ["ex:deps"]
+run = "cd ex && mix compile --warnings-as-errors"
+
 [tasks.fmt]
 description = "Format all active workspaces"
 run = ["uv --directory py run ruff format .", "cd ex && mix format"]
 
 [tasks.lint]
 description = "Lint and check formatting across active workspaces"
-depends = ["boundaries"]
+depends = ["ex:compile"]
 run = [
   "uv --directory py run ruff format --check .",
   "uv --directory py run ruff check .",
@@ -134,12 +139,13 @@ run = [
 
 [tasks.typecheck]
 description = "Run strict static type checking across active workspaces"
+depends = ["ex:compile"]
 run = "uv --directory py run basedpyright"
 
 [tasks.boundaries]
 description = "Verify hexagonal import boundaries across active workspaces"
-depends = ["ex:deps"]
-run = ["uv --directory py run lint-imports", "cd ex && mix compile --warnings-as-errors"]
+depends = ["ex:compile"]
+run = "uv --directory py run lint-imports"
 
 [tasks."architecture:check"]
 description = "Check TEP-0004's contract and layout counts; fails on any, unless --report"
