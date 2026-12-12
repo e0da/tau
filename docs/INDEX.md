@@ -60,3 +60,4 @@
 | `tep-0009` | `tep` | `draft` | [Reactive Event Router and Job Runners](teps/0009-event-router.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
 | `tep-0346` | `tep` | `accepted` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
+| `tep-0394` | `tep` | `draft` | [Executable Model-to-Ship Delivery](teps/0394-model-to-ship.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0005`, `tep-0007`, `tep-0010`, `adr-0003`, `guide-model-to-ship`, `guide-pr-review`, `standard-testing-and-ci` |

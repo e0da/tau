@@ -1,5 +1,5 @@
 ---
-id: tep-new-model-to-ship
+id: tep-0394
 kind: tep
 status: draft
 title: Executable Model-to-Ship Delivery
@@ -27,7 +27,7 @@ occurrences:
     note: Review of cleanup repeatedly revisited action dependencies, incomplete observations, and plan/apply races.
 ---
 
-# Executable Model-to-Ship Delivery
+# TEP-0394: Executable Model-to-Ship Delivery
 
 [Tracking issue #393](https://github.com/e0da/tau/issues/393)
 
@@ -52,11 +52,11 @@ For example, a cleanup plan must remove a worktree before deleting its checked-o
 
 | Existing owner | What differs today | Reconciliation to evaluate |
 | :--- | :--- | :--- |
-| [Model-to-Ship](guides/model-to-ship.md), [AGENTS](../AGENTS.md), [ADR-0003](adrs/0003-architecture-and-governance-invariants.md) | The guide distinguishes levels of modeling. The root rule emphasizes Z3 and BDD. ADR-0003 defines testing and architecture decisions. | Put modeling thresholds and stage order in the existing guide. Keep the root rule as an entry point. Amend an ADR if a decision changes its recorded guarantees. |
-| [Testing and CI](standards/testing-and-ci.md), [TEP-0001](teps/0001-assurance-by-composition.md), [TEP-0007](teps/0007-burn-downs-and-verification-structure.md) | The current standard describes domain-only mutation and a coverage floor. Draft assurance and verification-structure proposals describe different checks and placement. | Inventory what CI actually runs, identify the governing decision for each difference, and update the standard with the corresponding implementation. Verify model, refinement, BDD binding, and real conformance as distinct claims. |
-| [Docs validator](../py/tau/domain/docs.py), [lane spec](specs/lane.md) | The validator checks proof and feature paths and the existence of a model dependency. A spec with an unrelated model dependency can satisfy those checks. | Extend the existing graph with claim-level links to executable evidence. Keep semantic adequacy with review. Replay both a missed and a valid link before proposing a gate. |
-| [PR Review](guides/pr-review.md), [Git and GitHub](guides/git-and-github.md), [PR gates](../py/tau/app/pr/__init__.py) | [#389](https://github.com/e0da/tau/issues/389) proposes parallel review and CI feedback. [#382](https://github.com/e0da/tau/issues/382) proposes reviewer continuity. The merge wrapper executes sequential merges while stack tooling supports an atomic prefix. | Make readiness depend on current review and CI evidence. Evaluate review start timing and context continuity separately. Verify merge semantics against the active repository policy before aligning the guide and wrapper. |
-| [Overlay ownership](teps/0002-overlays.md), [Miss Routing](teps/0005-miss-routing.md), [Grammar D8](teps/0010-grammar.md) | The base defines reusable checks. Overlays own contextual policy and private evidence. Harnesses consume guidance differently. | Audit the effective overlay and harness rules privately. Record each conflict with its owning rule and executable check. Publish the shared procedure through the existing harness adapters. |
+| [Model-to-Ship](../guides/model-to-ship.md), [AGENTS](../../AGENTS.md), [ADR-0003](../adrs/0003-architecture-and-governance-invariants.md) | The guide distinguishes levels of modeling. The root rule emphasizes Z3 and BDD. ADR-0003 defines testing and architecture decisions. | Put modeling thresholds and stage order in the existing guide. Keep the root rule as an entry point. Amend an ADR if a decision changes its recorded guarantees. |
+| [Testing and CI](../standards/testing-and-ci.md), [TEP-0001](0001-assurance-by-composition.md), [TEP-0007](0007-burn-downs-and-verification-structure.md) | The current standard describes domain-only mutation and a coverage floor. Draft assurance and verification-structure proposals describe different checks and placement. | Inventory what CI actually runs, identify the governing decision for each difference, and update the standard with the corresponding implementation. Verify model, refinement, BDD binding, and real conformance as distinct claims. |
+| [Docs validator](../../py/tau/domain/docs.py), [lane spec](../specs/lane.md) | The validator checks proof and feature paths and the existence of a model dependency. A spec with an unrelated model dependency can satisfy those checks. | Extend the existing graph with claim-level links to executable evidence. Keep semantic adequacy with review. Replay both a missed and a valid link before proposing a gate. |
+| [PR Review](../guides/pr-review.md), [Git and GitHub](../guides/git-and-github.md), [PR gates](../../py/tau/app/pr/__init__.py) | [#389](https://github.com/e0da/tau/issues/389) proposes parallel review and CI feedback. [#382](https://github.com/e0da/tau/issues/382) proposes reviewer continuity. The merge wrapper executes sequential merges while stack tooling supports an atomic prefix. | Make readiness depend on current review and CI evidence. Evaluate review start timing and context continuity separately. Verify merge semantics against the active repository policy before aligning the guide and wrapper. |
+| [Overlay ownership](0002-overlays.md), [Miss Routing](0005-miss-routing.md), [Grammar D8](0010-grammar.md) | The base defines reusable checks. Overlays own contextual policy and private evidence. Harnesses consume guidance differently. | Audit the effective overlay and harness rules privately. Record each conflict with its owning rule and executable check. Publish the shared procedure through the existing harness adapters. |
 
 ## Prior art
 
