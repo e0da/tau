@@ -5,8 +5,8 @@ status: active
 title: Design-First Slicing, Stacks Merged as Units, and Questions Checked Against What Is Settled
 applies_to: cross-runtime
 depends_on:
-  - workflow-git-and-github
-  - workflow-model-to-ship
+  - guide-git-and-github
+  - guide-model-to-ship
 ---
 
 # Retro 0010: Design-First Slicing, Stacks Merged as Units, and Questions Checked Against What Is Settled

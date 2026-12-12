@@ -6,8 +6,8 @@ title: Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants
 applies_to: repo
 depends_on:
   - adr-0003
-  - workflow-model-to-ship
-  - workflow-releases-and-deprecation
+  - guide-model-to-ship
+  - guide-releases-and-deprecation
 evidence:
   - py/tests/test_release_model.py
 ---

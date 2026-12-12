@@ -195,6 +195,9 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **TEP** | Tau Enhancement Proposal: a governed design doc for a change that spans the repo. |
 | **Spec** | Behavioral specification (`docs/specs/<slug>.md`) linked to an upstream model doc and backed by an executable Gherkin `.feature` file run in `mise run test`. |
 | **Governed doc** | Markdown file under `docs/` with CUE-validated YAML front matter, indexed in `docs/INDEX.md`. |
+| **Guide** | Governed doc (`docs/guides/<slug>.md`, kind `guide`) that says how to do a recurring piece of work, step by step. "Workflow" keeps its GitHub Actions sense. |
+| **Standard** | Governed doc (`docs/standards/<slug>.md`, kind `standard`) that sets a rule code or docs must meet, and how it is checked. |
+| **Principle** | Governed doc (`docs/principles/<slug>.md`, kind `principle`) that names a reason to prefer one choice over another. Cited by name where it changed a decision. |
 | **Git hook** | A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook. |
 | **Review** | A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy. |
 | **Review verdict** | A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9). |
@@ -332,6 +335,7 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | formula bundle | Metapackage |
 | private overlay | Overlay |
 | interchange IR | Schema |
+| workflow doc | Guide |
 | review receipt | Review |
 | hill-climb | Corrective action |
 | capability matrix | Support matrix |

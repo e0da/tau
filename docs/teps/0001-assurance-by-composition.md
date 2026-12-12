@@ -9,7 +9,7 @@ depends_on:
   - adr-0003
   - model-0005-causal-graph
   - standard-testing-and-ci
-  - workflow-model-to-ship
+  - guide-model-to-ship
 occurrences:
   - date: 2026-12-06
     ref: docs/retros/0001-bootstrap-retro.md
@@ -68,8 +68,8 @@ glossary:
 makes_stale:
   - standard-testing-and-ci
   - adr-0003
-  - workflow-model-to-ship
-  - workflow-pr-review
+  - guide-model-to-ship
+  - guide-pr-review
   - standard-formats
 ---
 
@@ -366,8 +366,8 @@ What changes in each governed doc:
 
 - `standard-testing-and-ci`: its "Four Verification Tiers" become this TEP's tiers; mutation "scoped to `domain/` only" becomes changed functions everywhere; "where practical" goes; the ≥90% `domain/` coverage floor goes (REQ-10).
 - `adr-0003` §4: the 4-tier cadence, `domain/`-only mutation, and the CI telemetry line. Its "swappable sink adapter" becomes the telemetry store.
-- `workflow-model-to-ship`: stage 2 gains the refinement link; stage 4 loses the ≥90% coverage line.
-- `workflow-pr-review`: a review is a GitHub review, and findings a lower rung could catch are misses.
+- `guide-model-to-ship`: stage 2 gains the refinement link; stage 4 loses the ≥90% coverage line.
+- `guide-pr-review`: a review is a GitHub review, and findings a lower rung could catch are misses.
 - `standard-formats`: CUE owns every boundary shape, and language types are generated.
 
 ## Decisions

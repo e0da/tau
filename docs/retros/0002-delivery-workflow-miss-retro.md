@@ -5,10 +5,10 @@ status: active
 title: Delivery Workflow Miss Retrospective (Unbranched Edit on Main)
 applies_to: repo
 depends_on:
-  - workflow-model-to-ship
-  - workflow-git-and-github
-  - workflow-worktrees
-  - workflow-pr-review
+  - guide-model-to-ship
+  - guide-git-and-github
+  - guide-worktrees
+  - guide-pr-review
 ---
 
 # Retro 0002: Delivery Workflow Miss (Unbranched Edit on `main`)

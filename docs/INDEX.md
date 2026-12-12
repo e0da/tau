@@ -12,35 +12,40 @@
 | `adr-0005` | `adr` | `accepted` | [Agent Mail Listeners Poll the Mailbox Instead of Waiting on File Events](adrs/0005-agent-mail-polls.md) | `adr-0003`, `model-0006-agent-mail`, `spec-agent-mail` |
 | `adr-0006` | `adr` | `accepted` | [The Bus Runs on NATS JetStream, Hub on an Always-On Host, Leaf Node per Machine](adrs/0006-bus-on-nats.md) | `adr-0003`, `adr-0005`, `model-0007-bus` |
 | `adr-0007` | `adr` | `accepted` | [Bus Delivery, Retention, Lease, and State-Event Contract](adrs/0007-bus-delivery-contract.md) | `adr-0006`, `model-0007-bus` |
-| `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `workflow-model-to-ship` |
-| `model-0002-release-pipeline` | `model` | `active` | [Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants](models/0002-release-pipeline.md) | `adr-0003`, `workflow-model-to-ship`, `workflow-releases-and-deprecation` |
-| `model-0003-chatgpt-export` | `model` | `active` | [Formal Model of ChatGPT Export DAG Linearization and Atomic Bundles](models/0003-chatgpt-export.md) | `adr-0003`, `workflow-model-to-ship` |
-| `model-0004-config-precedence` | `model` | `active` | [Formal Model of Semantic Config Precedence, Derived Coherence, and Task Isolation](models/0004-config-precedence.md) | `adr-0003`, `workflow-model-to-ship` |
-| `model-0005-causal-graph` | `model` | `active` | [Formal Model of the Causal Graph, Breakage Propagation, and Pinned Provenance](models/0005-causal-graph.md) | `adr-0003`, `workflow-model-to-ship` |
-| `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom](models/0006-agent-mail.md) | `adr-0003`, `workflow-model-to-ship` |
-| `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `workflow-model-to-ship`, `model-0006-agent-mail` |
+| `guide-git-and-github` | `guide` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](guides/git-and-github.md) | — |
+| `guide-model-to-ship` | `guide` | `active` | [Model-to-Ship Delivery Spine](guides/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `guide-pr-review` |
+| `guide-pr-review` | `guide` | `active` | [AI-Driven Pull Request Review Standard](guides/pr-review.md) | `guide-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
+| `guide-releases-and-deprecation` | `guide` | `active` | [Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle](guides/releases-and-deprecation.md) | `adr-0001`, `adr-0003`, `guide-git-and-github` |
+| `guide-worktrees` | `guide` | `active` | [Agent Worktree Isolation and Worktrunk Lifecycle](guides/worktrees.md) | `adr-0001`, `guide-git-and-github` |
+| `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `guide-model-to-ship` |
+| `model-0002-release-pipeline` | `model` | `active` | [Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants](models/0002-release-pipeline.md) | `adr-0003`, `guide-model-to-ship`, `guide-releases-and-deprecation` |
+| `model-0003-chatgpt-export` | `model` | `active` | [Formal Model of ChatGPT Export DAG Linearization and Atomic Bundles](models/0003-chatgpt-export.md) | `adr-0003`, `guide-model-to-ship` |
+| `model-0004-config-precedence` | `model` | `active` | [Formal Model of Semantic Config Precedence, Derived Coherence, and Task Isolation](models/0004-config-precedence.md) | `adr-0003`, `guide-model-to-ship` |
+| `model-0005-causal-graph` | `model` | `active` | [Formal Model of the Causal Graph, Breakage Propagation, and Pinned Provenance](models/0005-causal-graph.md) | `adr-0003`, `guide-model-to-ship` |
+| `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom](models/0006-agent-mail.md) | `adr-0003`, `guide-model-to-ship` |
+| `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `guide-model-to-ship`, `model-0006-agent-mail` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
-| `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `workflow-model-to-ship`, `workflow-git-and-github`, `workflow-worktrees`, `workflow-pr-review` |
-| `retro-0003-chatgpt-export-flat-layout` | `retro` | `active` | [ChatGPT Export & Flat Layout Retrospective](retros/0003-chatgpt-export-and-flat-layout-retro.md) | `adr-0003`, `spec-chatgpt-export`, `workflow-model-to-ship` |
-| `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Evidence or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `workflow-git-and-github`, `workflow-pr-review`, `workflow-model-to-ship` |
-| `retro-0005-flat-py-tau-and-release-build` | `retro` | `active` | [Flat py/tau Fold, Executable Model+BDD Chain, and Release Build Retrospective](retros/0005-flat-py-tau-and-release-build-retro.md) | `adr-0003`, `model-0002-release-pipeline`, `model-0003-chatgpt-export`, `spec-release-build`, `spec-chatgpt-export`, `workflow-model-to-ship`, `workflow-pr-review` |
-| `retro-0006-semantic-config-and-async-policy` | `retro` | `active` | [Semantic Typed Config Surface, Async Policy, and Hermetic Test Gates Retrospective](retros/0006-semantic-config-and-async-policy-retro.md) | `adr-0003`, `model-0004-config-precedence`, `spec-config-surface`, `workflow-pr-review`, `workflow-worktrees` |
-| `retro-0007-api-and-entrypoints` | `retro` | `active` | [Resource-Oriented API & Declarative Entrypoints Retrospective](retros/0007-api-and-entrypoints-retro.md) | `adr-0003`, `standard-api-and-entrypoints`, `workflow-model-to-ship` |
-| `retro-0009-review-reads-and-polling` | `retro` | `active` | [Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync](retros/0009-review-reads-and-polling-retro.md) | `workflow-pr-review`, `workflow-git-and-github` |
-| `retro-0010-agent-first-slicing` | `retro` | `active` | [Design-First Slicing, Stacks Merged as Units, and Questions Checked Against What Is Settled](retros/0010-agent-first-slicing-retro.md) | `workflow-git-and-github`, `workflow-model-to-ship` |
+| `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
+| `retro-0003-chatgpt-export-flat-layout` | `retro` | `active` | [ChatGPT Export & Flat Layout Retrospective](retros/0003-chatgpt-export-and-flat-layout-retro.md) | `adr-0003`, `spec-chatgpt-export`, `guide-model-to-ship` |
+| `retro-0004-pr-handoff-gates-miss` | `retro` | `active` | [PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Evidence or Review)](retros/0004-pr-handoff-gates-miss-retro.md) | `adr-0004`, `guide-git-and-github`, `guide-pr-review`, `guide-model-to-ship` |
+| `retro-0005-flat-py-tau-and-release-build` | `retro` | `active` | [Flat py/tau Fold, Executable Model+BDD Chain, and Release Build Retrospective](retros/0005-flat-py-tau-and-release-build-retro.md) | `adr-0003`, `model-0002-release-pipeline`, `model-0003-chatgpt-export`, `spec-release-build`, `spec-chatgpt-export`, `guide-model-to-ship`, `guide-pr-review` |
+| `retro-0006-semantic-config-and-async-policy` | `retro` | `active` | [Semantic Typed Config Surface, Async Policy, and Hermetic Test Gates Retrospective](retros/0006-semantic-config-and-async-policy-retro.md) | `adr-0003`, `model-0004-config-precedence`, `spec-config-surface`, `guide-pr-review`, `guide-worktrees` |
+| `retro-0007-api-and-entrypoints` | `retro` | `active` | [Resource-Oriented API & Declarative Entrypoints Retrospective](retros/0007-api-and-entrypoints-retro.md) | `adr-0003`, `standard-api-and-entrypoints`, `guide-model-to-ship` |
+| `retro-0009-review-reads-and-polling` | `retro` | `active` | [Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync](retros/0009-review-reads-and-polling-retro.md) | `guide-pr-review`, `guide-git-and-github` |
+| `retro-0010-agent-first-slicing` | `retro` | `active` | [Design-First Slicing, Stacks Merged as Units, and Questions Checked Against What Is Settled](retros/0010-agent-first-slicing-retro.md) | `guide-git-and-github`, `guide-model-to-ship` |
 | `spec-agent-mail` | `spec` | `active` | [Agent Mail Mailbox and Listener Specification](specs/agent-mail.md) | `adr-0003`, `model-0006-agent-mail` |
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
-| `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `workflow-releases-and-deprecation` |
+| `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
 | `tep-0000` | `tep` | `draft` | [The TEP Process](teps/0000-tep-process.md) | `adr-0000`, `standard-formats` |
-| `tep-0001` | `tep` | `draft` | [Assurance by Composition](teps/0001-assurance-by-composition.md) | `tep-0000`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `workflow-model-to-ship` |
-| `tep-0002` | `tep` | `draft` | [Overlays](teps/0002-overlays.md) | `tep-0000`, `adr-0001`, `standard-api-and-entrypoints`, `workflow-releases-and-deprecation` |
+| `tep-0001` | `tep` | `draft` | [Assurance by Composition](teps/0001-assurance-by-composition.md) | `tep-0000`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `guide-model-to-ship` |
+| `tep-0002` | `tep` | `draft` | [Overlays](teps/0002-overlays.md) | `tep-0000`, `adr-0001`, `standard-api-and-entrypoints`, `guide-releases-and-deprecation` |
 | `tep-0003` | `tep` | `accepted` | [Vocabulary](teps/0003-vocabulary.md) | `tep-0000`, `tep-0001`, `tep-0002`, `standard-api-and-entrypoints` |
 | `tep-0004` | `tep` | `accepted` | [Architecture Model](teps/0004-architecture.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0003`, `adr-0003`, `standard-api-and-entrypoints` |
 | `tep-0005` | `tep` | `draft` | [Miss Routing and Repair](teps/0005-miss-routing.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0003` |
@@ -50,8 +55,3 @@
 | `tep-0009` | `tep` | `draft` | [Reactive Event Router and Job Runners](teps/0009-event-router.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
 | `tep-0346` | `tep` | `draft` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
-| `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
-| `workflow-model-to-ship` | `workflow` | `active` | [Model-to-Ship Delivery Spine](workflows/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `workflow-pr-review` |
-| `workflow-pr-review` | `workflow` | `active` | [AI-Driven Pull Request Review Standard](workflows/pr-review.md) | `workflow-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
-| `workflow-releases-and-deprecation` | `workflow` | `active` | [Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle](workflows/releases-and-deprecation.md) | `adr-0001`, `adr-0003`, `workflow-git-and-github` |
-| `workflow-worktrees` | `workflow` | `active` | [Agent Worktree Isolation and Worktrunk Lifecycle](workflows/worktrees.md) | `adr-0001`, `workflow-git-and-github` |

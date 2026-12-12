@@ -6,7 +6,7 @@ title: Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom
 applies_to: repo
 depends_on:
   - adr-0003
-  - workflow-model-to-ship
+  - guide-model-to-ship
 evidence:
   - py/tests/test_agent_mail_model.py
 ---

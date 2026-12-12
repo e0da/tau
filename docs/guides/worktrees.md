@@ -1,12 +1,12 @@
 ---
-id: workflow-worktrees
-kind: workflow
+id: guide-worktrees
+kind: guide
 status: active
 title: Agent Worktree Isolation and Worktrunk Lifecycle
 applies_to: repo
 depends_on:
   - adr-0001
-  - workflow-git-and-github
+  - guide-git-and-github
 ---
 
 # Agent Worktree Isolation & Worktrunk (`wt`)

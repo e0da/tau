@@ -732,13 +732,13 @@ vocabulary: #Vocabulary & {
 		}
 		"Deprecation": {
 			definition: "Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero."
-			source: ["workflow-releases-and-deprecation"]
+			source: ["guide-releases-and-deprecation"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"Model": {
 			definition: "Executable mathematical or state-machine representation verified before freezing a spec (Quint, Z3, explicit-state search). Never an LLM (say LLM)."
-			source: ["workflow-model-to-ship"]
+			source: ["guide-model-to-ship"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
@@ -756,13 +756,32 @@ vocabulary: #Vocabulary & {
 		}
 		"Spec": {
 			definition: "Behavioral specification (`docs/specs/<slug>.md`) linked to an upstream model doc and backed by an executable Gherkin `.feature` file run in `mise run test`."
-			source: ["workflow-model-to-ship"]
+			source: ["guide-model-to-ship"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Governed doc": {
 			definition: "Markdown file under `docs/` with CUE-validated YAML front matter, indexed in `docs/INDEX.md`."
 			source: ["standard-formats"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Guide": {
+			definition: "Governed doc (`docs/guides/<slug>.md`, kind `guide`) that says how to do a recurring piece of work, step by step. \"Workflow\" keeps its GitHub Actions sense."
+			source: ["standard-formats"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+			replaces: ["workflow doc"]
+		}
+		"Standard": {
+			definition: "Governed doc (`docs/standards/<slug>.md`, kind `standard`) that sets a rule code or docs must meet, and how it is checked."
+			source: ["standard-formats"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Principle": {
+			definition: "Governed doc (`docs/principles/<slug>.md`, kind `principle`) that names a reason to prefer one choice over another. Cited by name where it changed a decision."
+			source: ["principle-engineering"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
@@ -830,25 +849,25 @@ vocabulary: #Vocabulary & {
 		}
 		"Red-green / Green-red-green": {
 			definition: "Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`)."
-			source: ["workflow-model-to-ship"]
+			source: ["guide-model-to-ship"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Stack": {
 			definition: "Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom)."
-			source: ["workflow-git-and-github"]
+			source: ["guide-git-and-github"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Stacked PR": {
 			definition: "One pull request in a stack. Never called a layer."
-			source: ["workflow-git-and-github"]
+			source: ["guide-git-and-github"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Two-axis review": {
 			definition: "Independent PR review evaluating (1) spec/intent alignment and (2) repo standards, boundaries, and deep correctness."
-			source: ["workflow-pr-review"]
+			source: ["guide-pr-review"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}

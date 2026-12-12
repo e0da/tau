@@ -6,7 +6,7 @@ title: Formal Model of ChatGPT Export DAG Linearization and Atomic Bundles
 applies_to: py
 depends_on:
   - adr-0003
-  - workflow-model-to-ship
+  - guide-model-to-ship
 evidence:
   - py/tests/test_chatgpt_model.py
 ---

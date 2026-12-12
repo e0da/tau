@@ -6,7 +6,7 @@ title: Formal Model of Software Channel Inheritance and Context Precedence
 applies_to: repo
 depends_on:
   - adr-0003
-  - workflow-model-to-ship
+  - guide-model-to-ship
 evidence:
   - py/tests/test_channel_model.py
 ---

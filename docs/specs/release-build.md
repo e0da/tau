@@ -7,7 +7,7 @@ applies_to: repo
 depends_on:
   - adr-0003
   - model-0002-release-pipeline
-  - workflow-releases-and-deprecation
+  - guide-releases-and-deprecation
 evidence:
   - docs/specs/release-build.feature
 ---

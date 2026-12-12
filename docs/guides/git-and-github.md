@@ -1,6 +1,6 @@
 ---
-id: workflow-git-and-github
-kind: workflow
+id: guide-git-and-github
+kind: guide
 status: active
 title: Git, Conventional Commits, Stacked PRs, and GitHub Hygiene
 applies_to: repo

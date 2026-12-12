@@ -6,9 +6,9 @@ title: PR Handoff Gates Miss Retrospective (ADR-0004 Non-Draft PR Without Eviden
 applies_to: repo
 depends_on:
   - adr-0004
-  - workflow-git-and-github
-  - workflow-pr-review
-  - workflow-model-to-ship
+  - guide-git-and-github
+  - guide-pr-review
+  - guide-model-to-ship
 ---
 
 # Retro 0004: PR Handoff Gates Miss (PR #48 / ADR-0004)
@@ -17,7 +17,7 @@ depends_on:
 
 ## What Happened
 
-When opening PR #48 (`docs/adrs/0004-mcp-adoption-criteria.md`), the agent correctly used an isolated `wt` worktree off `~/src/agents/tau` and ran `mise run check`, but skipped the PR handoff gates defined in `docs/workflows/git-and-github.md` and `docs/workflows/pr-review.md`:
+When opening PR #48 (`docs/adrs/0004-mcp-adoption-criteria.md`), the agent correctly used an isolated `wt` worktree off `~/src/agents/tau` and ran `mise run check`, but skipped the PR handoff gates defined in `docs/guides/git-and-github.md` and `docs/guides/pr-review.md`:
 
 1. Opened PR #48 directly as **Ready for Review** (`gh pr create`) instead of **Draft** (`--draft` / `gh stack submit --auto`).
 2. Omitted the `.github/PULL_REQUEST_TEMPLATE.md` sections (Summary, Verification, Defenses, Principles Cited).
@@ -28,7 +28,7 @@ After the user flagged the miss, PR #48 was converted back to Draft, updated wit
 
 ## Root Cause
 
-- The agent read `docs/workflows/worktrees.md` before creating the worktree, but did **not** read `docs/workflows/git-and-github.md` or `docs/workflows/pr-review.md` before opening the PR.
+- The agent read `docs/guides/worktrees.md` before creating the worktree, but did **not** read `docs/guides/git-and-github.md` or `docs/guides/pr-review.md` before opening the PR.
 - Small, docs-only PRs create a temptation to shortcut the full Draft → Evidence → CI → Independent Review → Ready sequence unless mechanically gated.
 
 ## Misses, Landed Gates, and Queued Follow-Ups
