@@ -88,7 +88,8 @@ duckdb -c "
 ```text
 draft ──> proposed ──> accepted ──> superseded
   │          │
-  └──────────┴──> rejected | withdrawn
+  ├──────────┴──> rejected | withdrawn
+  └──> shelved ──> draft
 ```
 
 | Status | Means | To enter it |
@@ -96,11 +97,12 @@ draft ──> proposed ──> accepted ──> superseded
 | `draft` | Filed. Collecting occurrences. | File it. |
 | `proposed` | Asking for a decision. | The text says what changes and passes the minimalism test. |
 | `accepted` | Decided; work may start. | `check` is named, and a run of it **fails** on `main` (link the red run in `evidence`). The work is done when the same check passes in a gate (link the green run). |
+| `shelved` | Decided not now. Recorded so it isn't proposed again from scratch. | A line saying why, and what evidence would revive it. |
 | `rejected` | Decided against. | A line saying why. |
 | `withdrawn` | The author dropped it. | — |
 | `superseded` | Replaced. | `superseded_by` names the replacement. |
 
-A `rejected` TEP can come back to `draft` when new occurrences arrive. A draft nobody touches is simply not now; it needs no status of its own.
+A `shelved` or `rejected` TEP can come back to `draft` when new occurrences arrive. A draft nobody touches is simply not now; it needs no status of its own.
 
 ## Evidence and statistics
 

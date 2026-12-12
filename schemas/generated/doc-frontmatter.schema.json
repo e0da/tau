@@ -129,6 +129,7 @@
                         "draft",
                         "proposed",
                         "accepted",
+                        "shelved",
                         "active",
                         "deprecated",
                         "superseded",
@@ -199,6 +200,7 @@
                         "draft",
                         "proposed",
                         "accepted",
+                        "shelved",
                         "rejected",
                         "withdrawn",
                         "superseded"
@@ -259,6 +261,7 @@
                         "draft",
                         "proposed",
                         "accepted",
+                        "shelved",
                         "active",
                         "deprecated",
                         "superseded",
