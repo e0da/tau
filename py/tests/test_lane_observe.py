@@ -22,6 +22,12 @@ class InMemoryLaneStore:
     def get_lane(self, lane_id: str) -> LaneRecord | None:
         return self._lanes.get(lane_id)
 
+    def create_lane(self, record: LaneRecord) -> bool:
+        if record.lane_id in self._lanes:
+            return False
+        self._lanes[record.lane_id] = record
+        return True
+
     def put_lane(self, record: LaneRecord) -> None:
         self._lanes[record.lane_id] = record
 
@@ -129,13 +135,16 @@ def test_observe_and_adopt_and_formatters() -> None:
     # With --adopt, unambiguous pane+worktree pair is adopted and stuck harness is reported
     adopted_report = observe(store, deps, policy, adopt=True)
     assert len(adopted_report.adopted) == 1
-    assert adopted_report.adopted[0].lane_id == "adopted-tau.wt1"
+    adopted_id = adopted_report.adopted[0].lane_id
+    assert adopted_id.startswith("adopted-mac-tau.wt1-")
     assert any(d.kind == DriftKind.STUCK_HARNESS for d in adopted_report.reconcile.drifts)
 
     text = format_observe_text(adopted_report)
-    assert "adopted-tau.wt1" in text
+    assert adopted_id in text
+    assert "resources=[" in text
     assert "stuck_harness" in text
 
     parsed = json.loads(format_observe_json(adopted_report))
-    assert parsed["adopted"] == ["adopted-tau.wt1"]
+    assert parsed["adopted"] == [adopted_id]
+    assert parsed["lanes"][0]["resources"]
     assert any(d["kind"] == "stuck_harness" for d in parsed["drifts"])

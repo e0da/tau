@@ -11,6 +11,7 @@ from tau.contracts.bus import Bus
 from tau.contracts.lane import Handoff, LaneRecord, LaneState, ResourceRef, WaitReason
 
 _KEY_PREFIX = "lane."
+_INDEX_KEY = "lane._index"
 _MAX_CAS_ATTEMPTS = 8
 
 
@@ -87,24 +88,50 @@ def _decode_lane(raw: bytes) -> LaneRecord:
 
 
 class BusLaneStore:
-    """LaneStore backed solely by Bus KV (`lane.<lane-id>` keys with CAS)."""
+    """LaneStore backed solely by Bus KV (`lane.<lane-id>` + `lane._index` with CAS)."""
 
     def __init__(self, bus_factory: Callable[[], AbstractAsyncContextManager[Bus]]) -> None:
         self._bus_factory = bus_factory
 
+    async def _add_to_index(self, bus: Bus, lane_id: str) -> None:
+        for _ in range(_MAX_CAS_ATTEMPTS):
+            raw, rev = await bus.state_get(_INDEX_KEY)
+            ids: set[str] = set(json.loads(raw)) if raw is not None else set()
+            if lane_id in ids:
+                return
+            ids.add(lane_id)
+            encoded = json.dumps(sorted(ids), separators=(",", ":")).encode()
+            if await bus.state_put(_INDEX_KEY, encoded, rev) is not None:
+                return
+        raise RuntimeError(f"CAS conflict persisted updating {_INDEX_KEY}")
+
     async def _list_async(self) -> tuple[LaneRecord, ...]:
         async with self._bus_factory() as bus:
-            revisions = await bus.state_revisions_since(0)
-        latest: dict[str, bytes] = {}
-        for key, value, _rev in revisions:
-            if key.startswith(_KEY_PREFIX):
-                latest[key] = value
-        return tuple(_decode_lane(latest[k]) for k in sorted(latest))
+            raw_idx, _rev = await bus.state_get(_INDEX_KEY)
+            if raw_idx is None:
+                return ()
+            lane_ids: list[str] = json.loads(raw_idx)
+            records: list[LaneRecord] = []
+            for lid in sorted(lane_ids):
+                raw, _ = await bus.state_get(f"{_KEY_PREFIX}{lid}")
+                if raw is not None:
+                    records.append(_decode_lane(raw))
+        return tuple(records)
 
     async def _get_async(self, lane_id: str) -> LaneRecord | None:
         async with self._bus_factory() as bus:
             raw, _rev = await bus.state_get(f"{_KEY_PREFIX}{lane_id}")
         return _decode_lane(raw) if raw is not None else None
+
+    async def _create_async(self, record: LaneRecord) -> bool:
+        key = f"{_KEY_PREFIX}{record.lane_id}"
+        encoded = _encode_lane(record)
+        async with self._bus_factory() as bus:
+            new_rev = await bus.state_put(key, encoded, 0)
+            if new_rev is None:
+                return False
+            await self._add_to_index(bus, record.lane_id)
+        return True
 
     async def _put_async(self, record: LaneRecord) -> None:
         key = f"{_KEY_PREFIX}{record.lane_id}"
@@ -114,6 +141,7 @@ class BusLaneStore:
                 _raw, rev = await bus.state_get(key)
                 new_rev = await bus.state_put(key, encoded, rev)
                 if new_rev is not None:
+                    await self._add_to_index(bus, record.lane_id)
                     return
         raise RuntimeError(f"CAS conflict persisted writing {key} after {_MAX_CAS_ATTEMPTS} tries")
 
@@ -122,6 +150,9 @@ class BusLaneStore:
 
     def get_lane(self, lane_id: str) -> LaneRecord | None:
         return asyncio.run(self._get_async(lane_id))
+
+    def create_lane(self, record: LaneRecord) -> bool:
+        return asyncio.run(self._create_async(record))
 
     def put_lane(self, record: LaneRecord) -> None:
         asyncio.run(self._put_async(record))

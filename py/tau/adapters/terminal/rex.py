@@ -33,10 +33,17 @@ class RexTerminal:
 
 
 class RexTerminalHost:
-    """Fleet-wide TerminalHost backed by `rex -S <host>` (TEP-0346)."""
+    """Fleet-wide TerminalHost backed by `rex -S <server>` (TEP-0346)."""
 
-    def __init__(self, host: str, process: Process) -> None:
-        self._host = host
+    def __init__(
+        self,
+        server: str,
+        process: Process,
+        *,
+        canonical_host: str | None = None,
+    ) -> None:
+        self._server = server
+        self._host = canonical_host or server
         self._process = process
 
     @property
@@ -44,9 +51,9 @@ class RexTerminalHost:
         return self._host
 
     def _prefix(self) -> list[str]:
-        if self._host in {"", "local", "localhost"}:
+        if self._server in {"", "local", "localhost"}:
             return ["rex"]
-        return ["rex", "-S", self._host]
+        return ["rex", "-S", self._server]
 
     def list_panes(self) -> tuple[PaneInfo, ...]:
         out = self._process.run(

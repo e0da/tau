@@ -18,6 +18,10 @@ class LaneStore(Protocol):
         """Return one recorded lane, or None if absent."""
         ...
 
+    def create_lane(self, record: LaneRecord) -> bool:
+        """Conditionally create `record` only if absent (CAS revision 0). Return True if created."""
+        ...
+
     def put_lane(self, record: LaneRecord) -> None:
         """Atomically persist `record` (compare-and-set in Bus KV)."""
         ...

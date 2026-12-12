@@ -27,7 +27,7 @@ from tau.app.lane import observe as lane_observe_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
-from tau.contracts.lane import WipPolicy
+from tau.contracts.lane import ObservedPR, WipPolicy
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
@@ -112,21 +112,41 @@ def lane_observe(
     hosts: tuple[str, ...] = ("local",),
     agent_root: str = "~/src/agents",
     adopt: bool = False,
+    repo: str | None = None,
 ) -> ObserveReport:
-    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, and run `tau lane observe`."""
+    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
     import socket
 
     proc = process()
     local_host = socket.gethostname()
     resolved_root = str(Path(agent_root).expanduser().resolve())
     policy = WipPolicy(agent_root=resolved_root, max_awaiting_review=pr_wip_cap())
-    terminal_hosts = tuple(RexTerminalHost(h, proc) for h in hosts)
+    terminal_hosts = tuple(
+        RexTerminalHost(
+            h,
+            proc,
+            canonical_host=local_host if h in {"", "local", "localhost"} else h,
+        )
+        for h in hosts
+    )
     git_ws = CliGitWorkspace(proc, resolved_root)
+    repo_label = repo.split("/")[-1] if repo else Path.cwd().name
+    open_prs = tuple(
+        ObservedPR(
+            repo=repo_label,
+            number=pr.number,
+            branch=pr.head,
+            state="open",
+            awaiting_human_review=not pr.draft,
+        )
+        for pr in pulls(repo=repo).open_prs()
+    )
     store = BusLaneStore(bus)
     deps = ObserveDeps(
         hosts=terminal_hosts,
         git_workspace=git_ws,
         local_host=local_host,
         classify_screen=classify_any_screen,
+        prs=open_prs,
     )
     return lane_observe_action(store, deps, policy, adopt=adopt)

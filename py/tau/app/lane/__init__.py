@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -109,26 +110,25 @@ def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
     )
 
 
+def _owned_by_kind(recorded: tuple[LaneRecord, ...], kind: ResourceKind) -> set[tuple[str, str]]:
+    return {
+        (ref.host or lane.host, ref.id)
+        for lane in recorded
+        if lane.state != LaneState.RETIRED
+        for ref in lane.resources
+        if ref.kind == kind
+    }
+
+
 def _adopt_unowned(
     recorded: tuple[LaneRecord, ...],
     observed: ObservedWorld,
     store: LaneStore,
     policy: WipPolicy,
 ) -> tuple[LaneRecord, ...]:
-    owned_worktrees = {
-        (ref.host or lane.host, ref.id)
-        for lane in recorded
-        if lane.state != LaneState.RETIRED
-        for ref in lane.resources
-        if ref.kind == ResourceKind.WORKTREE
-    }
-    owned_panes = {
-        (ref.host or lane.host, ref.id)
-        for lane in recorded
-        if lane.state != LaneState.RETIRED
-        for ref in lane.resources
-        if ref.kind == ResourceKind.PANE
-    }
+    owned_worktrees = _owned_by_kind(recorded, ResourceKind.WORKTREE)
+    owned_panes = _owned_by_kind(recorded, ResourceKind.PANE)
+    owned_branches = _owned_by_kind(recorded, ResourceKind.BRANCH)
     panes_by_cwd: dict[tuple[str, str], list[ObservedPane]] = {}
     for pane in observed.panes:
         if (
@@ -140,23 +140,24 @@ def _adopt_unowned(
 
     adopted: list[LaneRecord] = []
     for wt in observed.worktrees:
-        if not is_within_agent_root(wt.path, policy.agent_root):
+        branch_ref = f"{wt.repo}:{wt.branch}" if wt.branch else None
+        matching = panes_by_cwd.get((wt.host, wt.path), [])
+        if (
+            not is_within_agent_root(wt.path, policy.agent_root)
+            or (wt.host, wt.path) in owned_worktrees
+            or (branch_ref is not None and (wt.host, branch_ref) in owned_branches)
+            or len(matching) != 1
+        ):
             continue
-        if (wt.host, wt.path) in owned_worktrees:
-            continue
-        matching_panes = panes_by_cwd.get((wt.host, wt.path), [])
-        if len(matching_panes) != 1:
-            continue
-        pane = matching_panes[0]
-        lane_id = f"adopted-{PurePosixPath(wt.path).name}"
+        pane = matching[0]
+        digest = hashlib.sha256(f"{wt.host}:{wt.path}".encode()).hexdigest()[:8]
+        lane_id = f"adopted-{wt.host}-{PurePosixPath(wt.path).name}-{digest}"
         resources: list[ResourceRef] = [
             ResourceRef(kind=ResourceKind.PANE, id=pane.pane_id, host=pane.host),
             ResourceRef(kind=ResourceKind.WORKTREE, id=wt.path, host=wt.host),
         ]
-        if wt.branch:
-            resources.append(
-                ResourceRef(kind=ResourceKind.BRANCH, id=f"{wt.repo}:{wt.branch}", host=wt.host)
-            )
+        if branch_ref is not None:
+            resources.append(ResourceRef(kind=ResourceKind.BRANCH, id=branch_ref, host=wt.host))
         record = LaneRecord(
             lane_id=lane_id,
             task=wt.branch or "adopted",
@@ -166,8 +167,12 @@ def _adopt_unowned(
             state=LaneState.ACTIVE,
             resources=tuple(resources),
         )
-        store.put_lane(record)
-        adopted.append(record)
+        if store.create_lane(record):
+            adopted.append(record)
+            owned_worktrees.add((wt.host, wt.path))
+            owned_panes.add((pane.host, pane.pane_id))
+            if branch_ref is not None:
+                owned_branches.add((wt.host, branch_ref))
     return tuple(adopted)
 
 

@@ -482,7 +482,11 @@ def format_observe_text(report: ObserveReport) -> str:
     if report.adopted:
         lines.append(f"Adopted: {', '.join(r.lane_id for r in report.adopted)}")
     for lane in report.lanes:
-        lines.append(f"  lane {lane.lane_id} [{lane.state}] host={lane.host} repo={lane.repo}")
+        res_list = ", ".join(f"{r.kind}:{r.id}" for r in lane.resources) or "none"
+        lines.append(
+            f"  lane {lane.lane_id} [{lane.state}] host={lane.host} repo={lane.repo} "
+            f"resources=[{res_list}]"
+        )
     for drift in report.reconcile.drifts:
         snippet = f" | {drift.screen_snippet}" if drift.screen_snippet else ""
         lines.append(f"  drift {drift.kind}: {drift.target} — {drift.detail}{snippet}")
@@ -499,6 +503,7 @@ def format_observe_json(report: ObserveReport) -> str:
                 "harness": lane.harness,
                 "host": lane.host,
                 "state": str(lane.state),
+                "resources": [{"kind": r.kind, "id": r.id, "host": r.host} for r in lane.resources],
             }
             for lane in report.lanes
         ],

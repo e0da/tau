@@ -112,7 +112,9 @@ def test_rex_terminal_host_local_and_remote() -> None:
     assert ("rex", "-S", "puck", "block", "kill", "block:2222") in proc.calls
 
     local_proc = FakeProcess({("rex", "block", "ls", "--all", "--json", "--short=false"): "[]"})
-    assert RexTerminalHost("local", local_proc).list_panes() == ()
+    local_host = RexTerminalHost("local", local_proc, canonical_host="my-mac")
+    assert local_host.host == "my-mac"
+    assert local_host.list_panes() == ()
 
 
 def test_cli_git_workspace_confined_to_agent_root(tmp_path: Path) -> None:
@@ -218,6 +220,7 @@ def test_bus_lane_store_roundtrip() -> None:
         ),
     )
     store.put_lane(rec)
+    assert store.create_lane(rec) is False
     assert store.get_lane("lane-1") == rec
     assert store.list_lanes() == (rec,)
 

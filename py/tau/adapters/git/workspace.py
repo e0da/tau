@@ -27,9 +27,11 @@ class CliGitWorkspace:
         if not base.is_dir():
             return ()
         clones = [
-            str(entry.resolve())
+            str(resolved)
             for entry in sorted(base.iterdir())
-            if entry.is_dir() and (entry / ".git").is_dir()
+            if entry.is_dir()
+            and (entry / ".git").is_dir()
+            and is_within_agent_root(str(resolved := entry.resolve()), self._agent_root)
         ]
         return tuple(clones)
 
@@ -55,11 +57,23 @@ class CliGitWorkspace:
         worktrees: list[WorktreeInfo] = []
         current_path: str | None = None
         current_branch: str | None = None
+        is_bare = False
 
         def _flush() -> None:
-            if current_path is None:
+            if current_path is None or is_bare:
                 return
             resolved = str(Path(current_path).resolve())
+            if not is_within_agent_root(resolved, self._agent_root):
+                worktrees.append(
+                    WorktreeInfo(
+                        path=resolved,
+                        repo=repo_name,
+                        branch=current_branch,
+                        clean=False,
+                        unpushed_count=0,
+                    )
+                )
+                return
             clean = self._is_clean(resolved)
             unpushed = self._unpushed_count(repo_path, current_branch) if current_branch else 0
             worktrees.append(
@@ -77,6 +91,9 @@ class CliGitWorkspace:
                 _flush()
                 current_path = line.removeprefix("worktree ").strip()
                 current_branch = None
+                is_bare = False
+            elif line.strip() == "bare":
+                is_bare = True
             elif line.startswith("branch refs/heads/"):
                 current_branch = line.removeprefix("branch refs/heads/").strip()
         _flush()
