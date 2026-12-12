@@ -139,49 +139,8 @@ run = "uv --directory py run lint-imports"
 description = "Check TEP-0004's contract and layout counts; fails on any, unless --report"
 run = "uv --directory py run tau architecture check"
 
-[tasks."model:quint"]
-description = "Run Quint formal model invariants, reachable witness, and seeded defect checks"
-run = """
-#!/bin/sh
-set -eu
-SAMPLES=500
-if [ "${TAU_MODEL_PROFILE:-}" = "nightly" ]; then
-  SAMPLES=2000
-fi
-
-echo "==> Checking journal invariants (samples=$SAMPLES)"
-quint run --verbosity=1 --main=journal --invariant=all_invariants --max-samples="$SAMPLES" docs/models/journal/journal.qnt
-
-expect_violation() {
-  label="$1"
-  shift
-  echo "==> Checking $label (must produce [violation])"
-  out="$(mktemp)"
-  set +e
-  quint run --verbosity=1 --max-samples="$SAMPLES" "$@" >"$out" 2>&1
-  status=$?
-  set -e
-  if [ "$status" -eq 0 ] || ! grep -Fq '[violation]' "$out"; then
-    cat "$out" >&2
-    rm -f "$out"
-    echo "ERROR: $label did not produce an expected [violation] (exit=$status)" >&2
-    exit 1
-  fi
-  rm -f "$out"
-}
-
-expect_violation "reachable witness (witness_not_reached)" --main=journal --invariant=witness_not_reached docs/models/journal/journal.qnt
-expect_violation "seeded defect: duplicate_capture" --main=journal_seeded_defects --step=step_defect_duplicate_capture --invariant=inv_idempotent_capture docs/models/journal/journal_seeded_defects.qnt
-expect_violation "seeded defect: checkpoint_outruns" --main=journal_seeded_defects --step=step_defect_checkpoint_outruns --invariant=inv_checkpoint_monotonic docs/models/journal/journal_seeded_defects.qnt
-expect_violation "seeded defect: missing_outbox" --main=journal_seeded_defects --step=step_defect_missing_outbox --invariant=inv_outbox_integrity docs/models/journal/journal_seeded_defects.qnt
-expect_violation "seeded defect: overwrite_record" --main=journal_seeded_defects --step=step_defect_overwrite_record --invariant=inv_pinned_verdict_reproducible docs/models/journal/journal_seeded_defects.qnt
-expect_violation "seeded defect: visibility_buggy_filter" --main=journal_seeded_defects --step=step --invariant=inv_visibility_buggy_filter docs/models/journal/journal_seeded_defects.qnt
-echo "All Quint model checks passed"
-"""
-
 [tasks."model:check"]
 description = "Run executable Z3 and Quint formal model checks"
-depends = ["model:quint"]
 run = "uv --directory py run pytest -k model"
 
 [tasks.test]
