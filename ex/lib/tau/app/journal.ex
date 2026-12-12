@@ -3,7 +3,7 @@ defmodule Tau.App.Journal do
   Transport-agnostic application context for the `tau` durable journal (`#403`).
   """
 
-  alias Tau.Adapters.Journal.Postgres
+  alias Tau.Adapters.Journal.{OutboxRelay, Postgres}
 
   @spec migrate!(Postgrex.conn()) :: :ok
   defdelegate migrate!(conn), to: Postgres
@@ -33,4 +33,10 @@ defmodule Tau.App.Journal do
 
   @spec verdicts(Postgrex.conn(), [String.t()]) :: [map()]
   defdelegate verdicts(conn, allowed_visibilities), to: Postgres
+
+  @spec relay_child_spec(keyword()) :: Supervisor.child_spec()
+  def relay_child_spec(opts), do: {OutboxRelay, opts}
+
+  @spec sweep_outbox(GenServer.server()) :: [pos_integer()]
+  defdelegate sweep_outbox(server), to: OutboxRelay, as: :sweep
 end
