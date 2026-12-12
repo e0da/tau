@@ -47,8 +47,11 @@ from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
+from tau.app.lane import ControlRequest
+from tau.app.lane import LifecycleReport
 from tau.app.lane import ObserveDeps
 from tau.app.lane import ObserveReport
+from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
 from tau.contracts.bus import Envelope
 from tau.contracts.chatgpt import ConversationSummary
@@ -239,8 +242,24 @@ def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePla
     return gate.plan(changed_files, tier=tier)
 
 
+def lane_control(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ControlRequest, *, apply: bool = False) -> LifecycleReport:
+    return lane.control(store, deps, policy, req, apply=apply)
+
+
 def lane_observe(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, adopt: bool = False) -> ObserveReport:
     return lane.observe(store, deps, policy, adopt=adopt)
+
+
+def lane_provision(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ProvisionRequest, *, apply: bool = False) -> LifecycleReport:
+    return lane.provision(store, deps, policy, req, apply=apply)
+
+
+def lane_recycle(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, lane_id: str, apply: bool = False) -> LifecycleReport:
+    return lane.recycle(store, deps, policy, lane_id=lane_id, apply=apply)
+
+
+def lane_retire(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, lane_id: str, hand_off_to: str | None = None, apply: bool = False) -> LifecycleReport:
+    return lane.retire(store, deps, policy, lane_id=lane_id, hand_off_to=hand_off_to, apply=apply)
 
 
 def lane_tidy(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, apply: bool = False) -> TidyReport:

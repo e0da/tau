@@ -14,7 +14,7 @@ from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
-from tau.adapters.harness import classify_any_screen
+from tau.adapters.harness import ALL_HARNESSES, classify_any_screen
 from tau.adapters.import_graph.grimp import GrimpImportGraph
 from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.process.subprocess import SubprocessProcess
@@ -22,8 +22,19 @@ from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
-from tau.app.lane import ObserveDeps, ObserveReport, TidyReport
+from tau.app.lane import (
+    ControlRequest,
+    LifecycleReport,
+    ObserveDeps,
+    ObserveReport,
+    ProvisionRequest,
+    TidyReport,
+)
+from tau.app.lane import control as lane_control_action
 from tau.app.lane import observe as lane_observe_action
+from tau.app.lane import provision as lane_provision_action
+from tau.app.lane import recycle as lane_recycle_action
+from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
@@ -183,6 +194,7 @@ def _lane_context(
         local_host=local_host,
         classify_screen=classify_any_screen,
         prs=tuple(open_prs_list),
+        harnesses=ALL_HARNESSES,
     )
     return store, deps, policy
 
@@ -209,3 +221,82 @@ def lane_tidy(
     """Wire lane ports and run `tau lane tidy` (dry-run by default; executes with `apply=True`)."""
     store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=repo)
     return lane_tidy_action(store, deps, policy, apply=apply)
+
+
+def _resolve_forge_repo(agent_root: str, repo_name: str) -> str:
+    if "/" in repo_name:
+        return repo_name
+    clone_dir = Path(agent_root).expanduser().resolve() / repo_name
+    if not clone_dir.is_dir():
+        raise ValueError(f"cannot resolve forge repo for {repo_name!r}: {clone_dir} not found")
+    res = process().run(
+        ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+        cwd=clone_dir,
+    )
+    resolved = res.stdout.decode().strip() if res.status == 0 else ""
+    if "/" not in resolved:
+        raise ValueError(
+            f"cannot resolve GitHub repo (owner/repo) for {repo_name!r} in {clone_dir}"
+        )
+    return resolved
+
+
+def lane_provision(
+    req: ProvisionRequest,
+    *,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    apply: bool = False,
+) -> LifecycleReport:
+    """Wire lane ports and run `tau lane provision`."""
+    forge_repo = _resolve_forge_repo(agent_root, req.repo)
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=forge_repo)
+    return lane_provision_action(store, deps, policy, req, apply=apply)
+
+
+def lane_retire(
+    *,
+    lane_id: str,
+    hand_off_to: str | None = None,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    apply: bool = False,
+) -> LifecycleReport:
+    """Wire lane ports and run `tau lane retire`."""
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root)
+    return lane_retire_action(
+        store, deps, policy, lane_id=lane_id, hand_off_to=hand_off_to, apply=apply
+    )
+
+
+def lane_recycle(
+    *,
+    lane_id: str,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    apply: bool = False,
+) -> LifecycleReport:
+    """Wire lane ports and run `tau lane recycle`."""
+    store = BusLaneStore(bus)
+    existing = store.get_lane(lane_id)
+    if existing is None:
+        raise ValueError(f"lane not found: {lane_id!r}")
+    forge_repo = _resolve_forge_repo(agent_root, existing.repo)
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=forge_repo)
+    return lane_recycle_action(store, deps, policy, lane_id=lane_id, apply=apply)
+
+
+def lane_control(
+    *,
+    lane_id: str,
+    mode: str,
+    text: str | None = None,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    apply: bool = False,
+) -> LifecycleReport:
+    """Wire lane ports and run `tau lane control`."""
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root)
+    return lane_control_action(
+        store, deps, policy, ControlRequest(lane_id=lane_id, mode=mode, text=text), apply=apply
+    )

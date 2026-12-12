@@ -328,11 +328,11 @@ def _lane_open_and_unpushed(
         host = ref.host or lane.host
         if ref.kind == ResourceKind.BRANCH:
             br = branches.get((host, ref.id))
-            if br is not None and br.unpushed_count > 0:
+            if br is None or br.unpushed_count > 0:
                 unpushed.append(ref.id)
         elif ref.kind == ResourceKind.WORKTREE:
             wt = worktrees.get((host, ref.id))
-            if wt is not None and wt.unpushed_count > 0:
+            if wt is None or wt.unpushed_count > 0:
                 unpushed.append(ref.id)
     return open_prs, tuple(unpushed)
 

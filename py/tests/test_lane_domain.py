@@ -239,8 +239,10 @@ def test_multihost_branch_safety_and_unobserved_retire_guard() -> None:
     with pytest.raises(RetireRefusedError):
         plan_retire(lane_a, obs, POLICY)
 
-    # Unobserved branch on host-a must not be scheduled for deletion on retire
-    plan_unobserved = plan_retire(lane_a, ObservedWorld(), POLICY)
+    # Unobserved branch on host-a requires --hand-off-to and is not scheduled for deletion
+    with pytest.raises(RetireRefusedError):
+        plan_retire(lane_a, ObservedWorld(), POLICY)
+    plan_unobserved = plan_retire(lane_a, ObservedWorld(), POLICY, hand_off_to="alice")
     assert all(a.kind != ActionKind.DELETE_BRANCH for a in plan_unobserved)
 
 
