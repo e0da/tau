@@ -47,6 +47,7 @@
 | `tep-0007` | `tep` | `draft` | [Burn-Downs and Derived Verification Structure](teps/0007-burn-downs-and-verification-structure.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0008` | `tep` | `draft` | [Hosts as Desired State](teps/0008-hosts-as-desired-state.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0007` |
 | `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
+| `tep-0346` | `tep` | `draft` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
 | `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
 | `workflow-model-to-ship` | `workflow` | `active` | [Model-to-Ship Delivery Spine](workflows/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `workflow-pr-review` |
 | `workflow-pr-review` | `workflow` | `active` | [AI-Driven Pull Request Review Standard](workflows/pr-review.md) | `workflow-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
