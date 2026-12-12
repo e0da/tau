@@ -11,7 +11,7 @@ import pytest
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.repo.issue_label import apply, plan
-from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate
+from tau.contracts.forge import Forge, IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
 from tau.entrypoints.cli import main
 
 _FIXTURE = (
@@ -19,7 +19,7 @@ _FIXTURE = (
 )
 
 
-class _Forge:
+class _Forge(Forge):
     def __init__(self, labels: tuple[IssueLabel, ...]) -> None:
         self.labels = labels
 
@@ -38,6 +38,15 @@ class _Forge:
         self.labels = tuple(
             change.after if label == change.before else label for label in self.labels
         )
+
+    def create_issue(self, repository: str, title: str, body: str, label: str) -> IssueSnapshot:
+        raise AssertionError("Catalog planning must never create issues.")
+
+    def view_issue(self, repository: str, number: int) -> IssueSnapshot:
+        raise AssertionError("Catalog planning must never read issues.")
+
+    def add_issue_label(self, repository: str, number: int, label: str) -> tuple[str, ...]:
+        raise AssertionError("Catalog provisioning must never change issue labels.")
 
 
 def test_plan_matches_the_catalog_witness() -> None:

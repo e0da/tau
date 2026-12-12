@@ -54,6 +54,12 @@ Run `tau repo issue-label plan owner/repo` to compare the versioned [label decla
 
 Save the plan with `tau repo issue-label plan owner/repo > label-plan.json`. Review it, then run `tau repo issue-label apply label-plan.json`. Apply checks the saved plan against the declared and live labels before any writes. If GitHub rejects a write, earlier changes can remain in place. Generate and review a fresh plan before retrying.
 
+## Issue filing and label reconciliation
+
+File a typed issue in its owning repository with `tau issue create owner/repo --kind adr --title "Decision title" --body-file decision.md`. The command prints the new issue URL. It writes the kind marker and the provisioned GitHub label together. Supported kinds are `adr`, `bug`, `concern`, `documentation`, `enhancement`, `initiative`, `miss`, `project`, `retro-proposal`, and `tep`.
+
+Use `tau issue sync owner/repo 42 --check` to inspect a single issue. Run it without `--check` to repair a missing kind label while preserving other labels. `triage` means the kind is missing, unknown, or conflicts with an existing kind label. `catalog_drift` means the required label needs catalog plan/apply. Legacy issues enter the backfill from their own reviewed plan.
+
 ## Releases & Tags
 
 - Release tags are single annotated, SSH-signed tags (`git tag -s <pkg>/vX.Y.Z`) protected by GitHub Tag Rulesets.
