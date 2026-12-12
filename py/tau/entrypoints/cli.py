@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from tau.app.lane import ObserveReport
 from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
@@ -207,6 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_gate_parser(sub.add_parser("gate", help="Assurance gates (TEP-0001)"))
+    _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-0346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -458,10 +460,90 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_lane_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="lane_action", required=True)
+    obs = sub.add_parser("observe", help="Observe lanes, resources, and drift (read-only)")
+    obs.add_argument("--json", dest="as_json", action="store_true")
+    obs.add_argument("--adopt", action="store_true", help="Adopt unambiguous in-root lanes once")
+    obs.add_argument(
+        "--host",
+        action="append",
+        dest="hosts",
+        help="Rex host to observe (repeatable; defaults to local)",
+    )
+    obs.add_argument("--agent-root", default="~/src/agents", help="Configured agent root path")
+
+
+def format_observe_text(report: ObserveReport) -> str:
+    lines = [
+        f"Lanes: {len(report.lanes)} | Drifts: {len(report.reconcile.drifts)} | "
+        f"Review queue: {report.reconcile.awaiting_human_review}/{report.reconcile.wip_cap}"
+    ]
+    if report.adopted:
+        lines.append(f"Adopted: {', '.join(r.lane_id for r in report.adopted)}")
+    for lane in report.lanes:
+        res_list = ", ".join(f"{r.kind}:{r.id}" for r in lane.resources) or "none"
+        lines.append(
+            f"  lane {lane.lane_id} [{lane.state}] host={lane.host} repo={lane.repo} "
+            f"resources=[{res_list}]"
+        )
+    for drift in report.reconcile.drifts:
+        snippet = f" | {drift.screen_snippet}" if drift.screen_snippet else ""
+        lines.append(f"  drift {drift.kind}: {drift.target} — {drift.detail}{snippet}")
+    return "\n".join(lines)
+
+
+def format_observe_json(report: ObserveReport) -> str:
+    payload = {
+        "lanes": [
+            {
+                "lane_id": lane.lane_id,
+                "task": lane.task,
+                "repo": lane.repo,
+                "harness": lane.harness,
+                "host": lane.host,
+                "state": str(lane.state),
+                "resources": [{"kind": r.kind, "id": r.id, "host": r.host} for r in lane.resources],
+            }
+            for lane in report.lanes
+        ],
+        "adopted": [lane.lane_id for lane in report.adopted],
+        "awaiting_human_review": report.reconcile.awaiting_human_review,
+        "wip_cap": report.reconcile.wip_cap,
+        "drifts": [
+            {
+                "kind": str(d.kind),
+                "target": d.target,
+                "detail": d.detail,
+                "lane_id": d.lane_id,
+                "unpushed_count": d.unpushed_count,
+                "clean": d.clean,
+                "screen_snippet": d.screen_snippet,
+            }
+            for d in report.reconcile.drifts
+        ],
+    }
+    return json.dumps(payload, indent=2, sort_keys=True)
+
+
+def _cmd_lane(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    hosts = tuple(args.hosts) if args.hosts else ("local",)
+    report = composition.lane_observe(
+        hosts=hosts,
+        agent_root=str(args.agent_root),
+        adopt=bool(args.adopt),
+    )
+    print(format_observe_json(report) if args.as_json else format_observe_text(report))
+    return 0
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
     "docs": lambda args: _cmd_docs(str(args.action), actions.repo_get()),
     "gate": _cmd_gate,
+    "lane": _cmd_lane,
 }
 
 

@@ -13,15 +13,21 @@ from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.git.cli import CliGit
+from tau.adapters.git.workspace import CliGitWorkspace
+from tau.adapters.harness import classify_any_screen
 from tau.adapters.import_graph.grimp import GrimpImportGraph
+from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
-from tau.adapters.terminal.rex import RexTerminal
+from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
+from tau.app.lane import ObserveDeps, ObserveReport
+from tau.app.lane import observe as lane_observe_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
+from tau.contracts.lane import ObservedPR, WipPolicy
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
@@ -99,3 +105,46 @@ def quota_source() -> QuotaSource:
 
 def usage_store() -> UsageStore:
     return JsonlUsageStore(config.get("paths.data_dir") / "usage/samples.jsonl")
+
+
+def lane_observe(
+    *,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    adopt: bool = False,
+    repo: str | None = None,
+) -> ObserveReport:
+    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
+    proc = process()
+    local_host = RexTerminalHost("local", proc).host
+    resolved_root = str(Path(agent_root).expanduser().resolve())
+    policy = WipPolicy(agent_root=resolved_root, max_awaiting_review=pr_wip_cap())
+    terminal_hosts = tuple(RexTerminalHost(h, proc) for h in hosts)
+    git_ws = CliGitWorkspace(proc, resolved_root)
+    repo_label = repo.split("/")[-1] if repo else Path.cwd().name
+    forge = pulls(repo=repo)
+    open_prs_list: list[ObservedPR] = []
+    for pr in forge.open_prs():
+        awaiting = False
+        if not pr.draft:
+            details = forge.view_pr(pr.number)
+            awaiting = str(details.get("reviewDecision", "")) != "APPROVED"
+        open_prs_list.append(
+            ObservedPR(
+                repo=repo_label,
+                number=pr.number,
+                branch=pr.head,
+                state="open",
+                awaiting_human_review=awaiting,
+            )
+        )
+    open_prs = tuple(open_prs_list)
+    store = BusLaneStore(bus)
+    deps = ObserveDeps(
+        hosts=terminal_hosts,
+        git_workspace=git_ws,
+        local_host=local_host,
+        classify_screen=classify_any_screen,
+        prs=open_prs,
+    )
+    return lane_observe_action(store, deps, policy, adopt=adopt)

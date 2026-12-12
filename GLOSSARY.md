@@ -256,6 +256,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `trace` | — | `traces` |
 | `architecture` | — | `architectures` |
 | `gate` | — | `gates` |
+| `lane` | — | `lanes` |
 
 ## Verbs
 
@@ -288,6 +289,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `publish` | Registered | Put a message on a topic. |
 | `send` | Registered | Put a message on an address that must have a holder. |
 | `drain` | Registered | Take every message waiting in an inbox, each at most once. |
+| `observe` | Registered | Read actual state, reconcile with recorded state, and report drift. |
 
 ## Event words
 
