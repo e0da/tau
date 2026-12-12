@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tau.contracts.pr import PRRef
-from tau.domain.pr_state import Check, Record, checks, records, stack_of
+from tau.domain.pr_state import AgentReview, Check, Record, agent_review, checks, records, stack_of
 
 
 def test_a_stack_is_followed_both_ways_from_branches() -> None:
@@ -78,3 +78,58 @@ def test_records_reads_teps_adrs_planning_records_and_provisional_ids() -> None:
 def test_records_handles_empty_or_malformed_file_lists() -> None:
     assert records(None) == []
     assert records(["not-a-dict", {"changeType": "ADDED"}]) == []
+
+
+def test_agent_review_picks_latest_round_verdict_and_head_movement() -> None:
+    reviews = [
+        {
+            "author": {"login": "e0da-review[bot]"},
+            "body": "Reviewer: gemini\n\nBlocking issues.",
+            "state": "CHANGES_REQUESTED",
+            "submittedAt": "2026-12-11T01:05:17Z",
+            "commit": {"oid": "0c0e999111111"},
+        },
+        {
+            "author": {"login": "e0da"},
+            "body": "Reviewer: fake-human\n\nLooks good",
+            "state": "APPROVED",
+            "submittedAt": "2026-12-11T01:06:00Z",
+            "commit": {"oid": "11b4251222222"},
+        },
+        {
+            "author": {"login": "dependabot[bot]"},
+            "body": "Automated bump",
+            "state": "COMMENTED",
+            "submittedAt": "2026-12-11T01:07:00Z",
+            "commit": {"oid": "11b4251222222"},
+        },
+        {
+            "author": {"login": "e0da-review"},
+            "body": "Reviewer: gemini\n\nApproved at `11b4251`.",
+            "state": "APPROVED",
+            "submittedAt": "2026-12-11T01:14:52Z",
+            "commit": {"oid": "11b4251222222"},
+        },
+    ]
+    assert agent_review(reviews, "11b4251222222") == AgentReview(
+        round=2,
+        verdict="approved",
+        reviewer="gemini",
+        reviewed_head="11b4251222222",
+        current_head="11b4251222222",
+        head_moved=False,
+    )
+    moved = agent_review(reviews[:1], "11b4251222222")
+    assert moved == AgentReview(
+        round=1,
+        verdict="changes requested",
+        reviewer="gemini",
+        reviewed_head="0c0e999111111",
+        current_head="11b4251222222",
+        head_moved=True,
+    )
+
+
+def test_agent_review_returns_none_when_no_review_app_reviewed() -> None:
+    assert agent_review(None, "abc") is None
+    assert agent_review(["bad", {"author": {"login": "e0da"}, "body": "LGTM"}], "abc") is None

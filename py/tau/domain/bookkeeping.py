@@ -9,12 +9,13 @@ from collections.abc import Mapping, Sequence
 
 from tau.domain.coverage import CoverageReport
 from tau.domain.mutation import MutationReport
-from tau.domain.pr_state import Check, Record
+from tau.domain.pr_state import AgentReview, Check, Record
 
 MARKER = "<!-- tau:bookkeeping -->"
 TITLE = "### Bookkeeping\n\n_Machine-written by CI; edited in place. Write intent in the PR body._"
 _NO_CHANGE_PP = 0.05
 _PCT = 100
+_SHORT_SHA = 7
 SECTION_ORDER: Mapping[str, int] = {
     "stack": 10,
     "checks": 20,
@@ -57,6 +58,10 @@ def stack_section(number: int, stack: Sequence[int]) -> str:
     return f"### Stack\n\nBottom first: {chain}"
 
 
+def _escape_check_name(name: str) -> str:
+    return name.replace("|", r"\|").replace("[", r"\[").replace("]", r"\]")
+
+
 def checks_section(checks: Sequence[Check]) -> str:
     """The Checks section: the latest run of each check at the head, failures first."""
     if not checks:
@@ -65,7 +70,8 @@ def checks_section(checks: Sequence[Check]) -> str:
     counts = {s: sum(c.state == s for c in checks) for s in order}
     summary = ", ".join(f"{n} {s}" for s, n in counts.items() if n)
     rows = [
-        f"| {f'[{c.name}]({c.link})' if c.link else c.name} | {c.state} |"
+        f"| {f'[{_escape_check_name(c.name)}]({c.link})' if c.link else _escape_check_name(c.name)}"
+        f" | {c.state} |"
         for c in sorted(checks, key=lambda c: (order[c.state], c.name))
     ]
     return "\n".join(["### Checks", "", summary, "", "| Check | Result |", "| --- | --- |", *rows])
@@ -189,4 +195,23 @@ def mutation_section(report: MutationReport, *, run_url: str = "") -> str:
             "| --- | ---: | --- |",
             *rows,
         ]
+    )
+
+
+def review_section(review: AgentReview | None) -> str:
+    """The Review section: latest agent review round, verdict, reviewed head, and drift."""
+    if review is None:
+        return "### Review\n\nNo agent review yet."
+    if not review.reviewed_head:
+        head_clause = "(head unknown)"
+    elif review.head_moved:
+        head_clause = (
+            f"at `{review.reviewed_head[:_SHORT_SHA]}` "
+            f"(head moved to `{review.current_head[:_SHORT_SHA]}`)"
+        )
+    else:
+        head_clause = f"at `{review.reviewed_head[:_SHORT_SHA]}` (head unchanged)"
+    return (
+        f"### Review\n\nRound {review.round}: **{review.verdict}** "
+        f"{head_clause} · reviewer: `{review.reviewer}`"
     )

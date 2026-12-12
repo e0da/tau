@@ -14,12 +14,13 @@ from tau.domain.bookkeeping import (
     coverage_section,
     mutation_section,
     records_section,
+    review_section,
     stack_section,
     with_section,
 )
 from tau.domain.coverage import CoverageReport, FileCoverage
 from tau.domain.mutation import MutationReport, Survivor
-from tau.domain.pr_state import Check, Record
+from tau.domain.pr_state import AgentReview, Check, Record
 
 
 class Pulls:
@@ -27,12 +28,19 @@ class Pulls:
         self.prs = prs
         self.rollup: list[dict[str, object]] = []
         self.files: list[dict[str, object]] = []
+        self.reviews: list[dict[str, object]] = []
+        self.head_sha: str = ""
 
     def open_prs(self) -> list[PRRef]:
         return self.prs
 
     def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {"statusCheckRollup": self.rollup, "files": self.files}
+        return {
+            "statusCheckRollup": self.rollup,
+            "files": self.files,
+            "reviews": self.reviews,
+            "headRefOid": self.head_sha,
+        }
 
 
 ALONE = Pulls([PRRef(7, "main", "b7")])
@@ -127,6 +135,14 @@ def test_the_checks_section_lists_failures_first_with_links() -> None:
     assert (
         text.index("| a | fail |") < text.index("| c | pending |") < text.index("| [b](u) | pass |")
     )
+
+
+def test_checks_section_escapes_markdown_brackets_and_pipes() -> None:
+    text = checks_section(
+        [Check("matrix [a | b]", "pass", "https://u"), Check("x | y", "fail", "")]
+    )
+    assert r"| [matrix \[a \| b\]](https://u) | pass |" in text
+    assert r"| x \| y | fail |" in text
 
 
 def test_no_checks_says_so() -> None:
@@ -490,3 +506,42 @@ def test_mutation_run_ignores_pycache_and_counts_exit_5_or_no_tests_as_survivors
     assert len(five_report.survivors) == 1
     assert proc_five.calls == 1
     assert not proc_five.saw_pyc
+
+
+def test_review_section_shows_round_verdict_head_and_movement() -> None:
+    same = review_section(
+        AgentReview(2, "approved", "gemini", "11b4251999", "11b4251999", head_moved=False)
+    )
+    assert "Round 2: **approved** at `11b4251` (head unchanged) · reviewer: `gemini`" in same
+
+    moved = review_section(
+        AgentReview(1, "changes requested", "gemini", "0c0e999111", "11b4251999", head_moved=True)
+    )
+    assert "Round 1: **changes requested** at `0c0e999` (head moved to `11b4251`)" in moved
+
+    unknown = review_section(AgentReview(1, "commented", "gemini", "", "11b4251999", False))
+    assert "(head unknown)" in unknown
+    assert review_section(None).endswith("No agent review yet.")
+
+
+def test_update_writes_review_section_only_when_review_app_present() -> None:
+    pulls = Pulls([PRRef(7, "main", "b7")])
+    forge = Thread([])
+    update(7, {}, pulls=pulls, thread=forge)
+    assert "tau:section review" not in forge.store[1]
+
+    pulls.head_sha = "11b4251999"
+    pulls.reviews = [
+        {
+            "author": {"login": "e0da-review"},
+            "body": "Reviewer: gemini\n\nApproved.",
+            "state": "APPROVED",
+            "submittedAt": "2026-12-11T01:14:52Z",
+            "commit": {"oid": "11b4251999"},
+        }
+    ]
+    update(7, {}, pulls=pulls, thread=forge)
+    body = forge.store[1]
+    assert "tau:section review" in body
+    assert "Round 1: **approved** at `11b4251` (head unchanged)" in body
+    assert body.index("tau:section records") < body.index("tau:section review")
