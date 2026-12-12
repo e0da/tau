@@ -85,7 +85,7 @@ description = "Mark a PR ready for review once it is approved and green"
 run = "uv --directory py run tau pr ready"
 
 [tasks."pr:sync"]
-description = "Carry the review App's approval to every stack layer a restack left unchanged"
+description = "Carry the review App's approval to every stacked branch a restack left unchanged"
 run = "uv --directory py run tau pr sync"
 
 [tasks."release:plan"]

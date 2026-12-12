@@ -860,8 +860,9 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Stacked PR": {
-			definition: "One pull request in a stack. Never called a layer."
-			source: ["guide-git-and-github"]
+			definition: "One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-0004)."
+			source: ["guide-git-and-github", "gh stack", "Graphite"]
+			never: [{pattern: "\\b(stack|downstack|upstack) layers?\\b", use: "branch"}]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}

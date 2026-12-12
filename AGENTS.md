@@ -12,7 +12,7 @@
 - **No half-measures:** This is a single-user monorepo—refactor all callers in one stack rather than leaving transitional layouts, legacy exceptions, or compatibility shims. Version and compatibility pinning is handled by channels, feature flags, and Homebrew/tag pinning.
 - **Model-first & BDD:** Every non-trivial change follows `Model (Z3/invariants) → BDD Spec (Given/When/Then) → Red-Green Build` ([model-to-ship.md](docs/guides/model-to-ship.md)).
 - **Causal testing:** Observe the failing test before fixing (`red-green`), or pin legacy behavior and verify breakage (`green-red-green`). Test behavior at deep module boundaries, not private helpers.
-- **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/guides/worktrees.md)), plan a `gh stack` (≤200–300 logic lines/layer) before writing code ([git-and-github.md](docs/guides/git-and-github.md)), and follow [model-to-ship.md](docs/guides/model-to-ship.md) through independent review ([pr-review.md](docs/guides/pr-review.md)) and `mise run pr:merge`.
+- **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/guides/worktrees.md)), plan a `gh stack` (≤200–300 logic lines per branch) before writing code ([git-and-github.md](docs/guides/git-and-github.md)), and follow [model-to-ship.md](docs/guides/model-to-ship.md) through independent review ([pr-review.md](docs/guides/pr-review.md)) and `mise run pr:merge`.
 
 ## Zen of Tau
 

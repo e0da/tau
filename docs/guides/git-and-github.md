@@ -24,17 +24,17 @@ applies_to: repo
 
 ## Stacked PRs (`gh stack`)
 
-- Plan the stack **before writing code**: foundational/refactoring layers at the bottom, dependent behavior above. Never mix structural refactoring with new features in the same layer.
-- **Restacks keep approvals:** GitHub dismisses a stacked layer's approval when its base moves, even with the same patch. After every restack, run `mise run pr:sync <n>`. For each layer whose own change keeps the same `git patch-id --verbatim`, it re-approves the head as the review App, with a body that links the original review and states both patch-ids. It carries only the review App's approval, and never across a later change request. `pr:ready` and `pr:merge` run the same step first, so a forgotten sync costs nothing. It needs `pr.review_token_command` (env `TAU_PR_REVIEW_TOKEN_COMMAND`), a command that prints an installation token for the review App.
-- **Fix on top, never amend a reviewed layer:** When a review, test, or requirement check finds a defect in an unmerged downstack layer, fix it in a new layer on top of the stack (or a new commit on the layer, before it has been reviewed). Never amend or rewrite a layer that has a review: it would cost that review again. Restack the layers above with `gh stack rebase`, then `mise run pr:sync <n>`.
+- Plan the stack **before writing code**: foundational/refactoring branches at the bottom, dependent behavior above. Never mix structural refactoring with new features in the same branch.
+- **Restacks keep approvals:** GitHub dismisses a stacked branch's approval when its base moves, even with the same patch. After every restack, run `mise run pr:sync <n>`. For each branch whose own change keeps the same `git patch-id --verbatim`, it re-approves the head as the review App, with a body that links the original review and states both patch-ids. It carries only the review App's approval, and never across a later change request. `pr:ready` and `pr:merge` run the same step first, so a forgotten sync costs nothing. It needs `pr.review_token_command` (env `TAU_PR_REVIEW_TOKEN_COMMAND`), a command that prints an installation token for the review App.
+- **Fix on top, never amend a reviewed branch:** When a review, test, or requirement check finds a defect in an unmerged branch of a stack, fix it as a new commit on that branch or a new branch on top (before it has been reviewed, an unreviewed branch may be amended). Never amend or rewrite a branch that has a review: it would cost that review again. Never commit knowingly broken work in a lower branch and leave it for a higher one to patch. Restack the branches above with `gh stack rebase`, then `mise run pr:sync <n>`.
 - **Review and merge a stack as a unit:** Intermediate branches may be unfinished, so review judges the stack's final result, and the whole stack merges once it is reviewed and green. A restack that only rebases carries the approval (see Approval in [GLOSSARY.md](../../GLOSSARY.md)).
 - **Holding means stacking:** When work waits for something else to land, stack it on that work instead of waiting.
-- Target **≤200–300 lines of logic per layer** (excluding lockfiles, generated files, and docs).
+- Target **≤200–300 lines of logic per branch** (excluding lockfiles, generated files, and docs).
 - Use non-interactive flags when driven by agents:
 
 ```sh
-gh stack init <layer-1>          # create stack from main
-gh stack add <layer-2>           # add dependent layer on top
+gh stack init <branch-1>         # create stack from main
+gh stack add <branch-2>          # add dependent branch on top
 gh stack view --json             # inspect stack state
 gh stack submit --auto           # push all branches and open draft PRs
 gh pr edit <num> --title "..." --body-file ...

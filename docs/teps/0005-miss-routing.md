@@ -15,7 +15,7 @@ occurrences:
     note: "A non-blocking review note was dropped instead of harvested, again. The fix lived only as prose, so it recurred."
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/issues/181
-    note: "Restacked stack layers lost their approval. The rule that should have kept it was general, but it was first written down as an overlay's process note."
+    note: "Restacked stacked branches lost their approval. The rule that should have kept it was general, but it was first written down as an overlay's process note."
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/161
     note: "A gate started from a git hook leaked the hook's GIT_DIR into tests it ran. An overlay had already fixed the same class in its own code; the base had not, because the fix was never routed out."
@@ -111,7 +111,7 @@ Recent misses, sorted by the ring their fix belongs in. Most were noticed in an 
 | Miss | Noticed in | Belongs in | Check that fails first |
 | :--- | :--- | :--- | :--- |
 | A non-blocking review note was dropped instead of harvested (#61, twice) | Work overlay | **Base** | `pr:ready` refuses while a review's non-blocking notes have no linked `nit` issue |
-| Restacked stack layers lost their approval despite an unchanged patch (#181) | Base | **Base** | `pr sync` carries the review App's approval by patch-id; tested on a dismissed approval |
+| Restacked stacked branches lost their approval despite an unchanged patch (#181) | Base | **Base** | `pr sync` carries the review App's approval by patch-id; tested on a dismissed approval |
 | A gate run from a git hook leaked the hook's git env into the tests it ran (#161) | Work overlay | **Base** | The decoy-repo test: a check never acts on the repo a hook names |
 | The reviewer reran CI instead of reviewing the change | Base | **Base** | The review standard's rule 2; a brief that asks for check runs is refused |
 | A PR reached the owner before its agent review | Work overlay | **Base** | The queue lists a PR for the owner only with a non-author approval at its head |

@@ -232,11 +232,11 @@ The model changes when the code needs it to, and the change is in the open:
 
 ## Rollout
 
-On the stack above TEP-0003's rename layer:
+On the stack above TEP-0003's rename branch:
 
 1. This TEP.
 2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type, its refusal fixtures and the layout checks. They report without gating: `mise run architecture:check -- --report` counts the contract's breaks and the layout problems, and CI prints both counts on every pull request against its base, with a warning when either rises. The base is measured by its own checker and registry, so a change that renames a folder or the tools is compared with the rules the base had, not judged by the new ones. The nine contracts in `pyproject.toml` stay the gate meanwhile. Once both counts reach zero, CI drops `--report` and `architecture:check` gates, failing on any count. Red: 38 imports, plus every driver path.
-3. The `tau/composition/` package. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and conformance suites go in `tau/testing/`. Green. Split by namespace if the layer is too large to review; each split lowers the counts. The split that brings both to zero makes the checks required: the contract replaces the nine in `pyproject.toml`, the layout checks join `mise run check`, and the burn-down report is deleted.
+3. The `tau/composition/` package. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and conformance suites go in `tau/testing/`. Green. Split by namespace if the branch is too large to review; each split lowers the counts. The split that brings both to zero makes the checks required: the contract replaces the nine in `pyproject.toml`, the layout checks join `mise run check`, and the burn-down report is deleted.
 4. ADR-0003's section 1 is superseded by an ADR recording this model, per TEP-0000, because a layer change is expensive to reverse.
 
 ## Minimalism test
