@@ -21,7 +21,7 @@ defmodule Tau.Domain.Journal do
   @type t :: %__MODULE__{
           records: [map()],
           keys: MapSet.t(key()),
-          record_ids: MapSet.t(String.t()),
+          record_ids: MapSet.t({String.t(), String.t()}),
           next_seq: pos_integer(),
           checkpoint: non_neg_integer(),
           outbox: %{optional(pos_integer()) => outbox_status()},
@@ -69,13 +69,13 @@ defmodule Tau.Domain.Journal do
 
   defp capture_valid(%__MODULE__{} = state, record) do
     key = Contract.idempotency_key(record)
-    record_id = record["record_id"]
+    scoped_id = {record["subject"]["visibility"], record["record_id"]}
 
     cond do
       MapSet.member?(state.keys, key) ->
         {:ok, :duplicate, state}
 
-      MapSet.member?(state.record_ids, record_id) ->
+      MapSet.member?(state.record_ids, scoped_id) ->
         {:error, :duplicate_record_id}
 
       true ->
@@ -86,7 +86,7 @@ defmodule Tau.Domain.Journal do
           state
           | records: state.records ++ [stored],
             keys: MapSet.put(state.keys, key),
-            record_ids: MapSet.put(state.record_ids, record_id),
+            record_ids: MapSet.put(state.record_ids, scoped_id),
             next_seq: seq + 1,
             checkpoint: seq,
             outbox: Map.put(state.outbox, seq, :pending)

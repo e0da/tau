@@ -60,6 +60,10 @@ defmodule Tau.Domain.JournalTest do
 
     same_id_new_hash = public_record(String.duplicate("c", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp41")
     assert {:error, :duplicate_record_id} = Journal.capture(state1, same_id_new_hash)
+
+    # Same record_id in a different visibility is allowed (scoped per visibility)
+    priv_same_id = put_in(same_id_new_hash, ["subject", "visibility"], "private:acme")
+    assert {:ok, :captured, 2, _state2} = Journal.capture(state1, priv_same_id)
   end
 
   test "two-phase outbox relay handles crash-between-publish-and-ack with idempotent logical effect" do
