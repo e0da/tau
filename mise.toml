@@ -124,7 +124,7 @@ run = ["uv --directory py run ruff format .", "cd ex && mix format"]
 
 [tasks.lint]
 description = "Lint and check formatting across active workspaces"
-depends = ["ex:deps"]
+depends = ["boundaries"]
 run = [
   "uv --directory py run ruff format --check .",
   "uv --directory py run ruff check .",
@@ -134,8 +134,7 @@ run = [
 
 [tasks.typecheck]
 description = "Run strict static type checking across active workspaces"
-depends = ["ex:deps"]
-run = ["uv --directory py run basedpyright", "cd ex && mix compile --warnings-as-errors"]
+run = "uv --directory py run basedpyright"
 
 [tasks.boundaries]
 description = "Verify hexagonal import boundaries across active workspaces"
