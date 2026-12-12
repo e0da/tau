@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from tau.contracts.git import GitWorkspace
-from tau.contracts.harness import ScreenState
+from tau.contracts.harness import Harness, ScreenState
 from tau.contracts.lane import (
     ActionKind,
     LaneRecord,
@@ -28,12 +28,12 @@ from tau.contracts.lane import (
 from tau.contracts.lane_store import LaneStore
 from tau.contracts.resource_registry import ResourceProvider
 from tau.contracts.terminal import TerminalHost
-from tau.domain.lane import is_within_agent_root, plan_tidy, reconcile
+from tau.domain.lane import is_within_agent_root, plan_retire, plan_tidy, reconcile
 
 
 @dataclass(frozen=True, slots=True)
 class ObserveDeps:
-    """Ports and host metadata injected into `observe`."""
+    """Ports and host metadata injected into lane actions."""
 
     hosts: tuple[TerminalHost, ...]
     git_workspace: GitWorkspace
@@ -41,6 +41,7 @@ class ObserveDeps:
     classify_screen: Callable[[str], ScreenState]
     prs: tuple[ObservedPR, ...] = ()
     extra_providers: tuple[ResourceProvider, ...] = ()
+    harnesses: tuple[Harness, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,3 +310,230 @@ def tidy(
         if _apply_action(action, store, deps, state):
             applied.append(action)
     return TidyReport(actions=actions, applied=tuple(applied))
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleReport:
+    """Output of `provision`, `retire`, `recycle`, or `control` (dry-run by default)."""
+
+    verb: str
+    lane_id: str
+    steps: tuple[str, ...]
+    applied: bool = False
+    record: LaneRecord | None = None
+
+
+def _slugify(text: str) -> str:
+    cleaned = "".join(ch.lower() if ch.isalnum() else "-" for ch in text).strip("-")
+    return cleaned[:32] or "lane"
+
+
+def _find_harness(deps: ObserveDeps, kind: str) -> Harness:
+    for h in deps.harnesses:
+        if h.kind == kind:
+            return h
+    raise ValueError(f"unknown harness: {kind!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class ProvisionRequest:
+    """Parameters for provisioning a new lane."""
+
+    task: str
+    repo: str
+    harness: str
+    name: str | None = None
+
+
+def provision(
+    store: LaneStore,
+    deps: ObserveDeps,
+    policy: WipPolicy,
+    req: ProvisionRequest,
+    *,
+    apply: bool = False,
+) -> LifecycleReport:
+    """Plan or provision a new lane (worktree, branch, pane, recorded ownership; REQ-2/REQ-3)."""
+    harness_port = _find_harness(deps, req.harness)
+    if not deps.hosts:
+        raise ValueError("no terminal host configured for provision")
+    target_host = deps.hosts[0]
+    lane_id = req.name or f"{req.repo}-{_slugify(req.task)}"
+    clone_path = str(PurePosixPath(policy.agent_root) / req.repo)
+    worktree_path = str(PurePosixPath(policy.agent_root) / f"{req.repo}.{lane_id}")
+    branch = f"lane/{lane_id}"
+
+    if not is_within_agent_root(clone_path, policy.agent_root) or not is_within_agent_root(
+        worktree_path, policy.agent_root
+    ):
+        raise ValueError(f"provision path escapes configured agent_root {policy.agent_root!r}")
+
+    cmd = harness_port.build_launch_cmd(req.task, worktree_path)
+    steps = (
+        f"add_worktree: {worktree_path} (branch {branch} in {clone_path})",
+        f"open_pane: {' '.join(cmd)} on {target_host.host} (label={lane_id})",
+        f"record_lane: {lane_id} in Bus KV",
+    )
+    if not apply:
+        return LifecycleReport(verb="provision", lane_id=lane_id, steps=steps, applied=False)
+
+    deps.git_workspace.add_worktree(clone_path, worktree_path, branch)
+    pane_id = target_host.open_pane(cmd, worktree_path, lane_id)
+    record = LaneRecord(
+        lane_id=lane_id,
+        task=req.task,
+        repo=req.repo,
+        harness=req.harness,
+        host=target_host.host,
+        state=LaneState.ACTIVE,
+        resources=(
+            ResourceRef(kind=ResourceKind.PANE, id=pane_id, host=target_host.host),
+            ResourceRef(kind=ResourceKind.WORKTREE, id=worktree_path, host=deps.local_host),
+            ResourceRef(kind=ResourceKind.BRANCH, id=f"{req.repo}:{branch}", host=deps.local_host),
+        ),
+    )
+    if not store.create_lane(record):
+        target_host.close_pane(pane_id)
+        deps.git_workspace.remove_worktree(clone_path, worktree_path)
+        deps.git_workspace.delete_branch(clone_path, branch)
+        raise ValueError(f"lane {lane_id!r} already exists or resource claim conflicts")
+    return LifecycleReport(
+        verb="provision", lane_id=lane_id, steps=steps, applied=True, record=record
+    )
+
+
+def retire(
+    store: LaneStore,
+    deps: ObserveDeps,
+    policy: WipPolicy,
+    *,
+    lane_id: str,
+    hand_off_to: str | None = None,
+    apply: bool = False,
+) -> LifecycleReport:
+    """Plan or execute handoff-first retirement of `lane_id` (REQ-2, REQ-5)."""
+    lane = store.get_lane(lane_id)
+    if lane is None:
+        raise ValueError(f"lane not found: {lane_id!r}")
+    observed = _observe_world(deps, policy)
+    actions = plan_retire(lane, observed, policy, hand_off_to=hand_off_to)
+    steps = tuple(f"{a.kind}: {a.target} ({a.reason})" for a in actions)
+    if not apply:
+        return LifecycleReport(verb="retire", lane_id=lane_id, steps=steps, applied=False)
+
+    state = _ApplyState(
+        clones_by_repo={c.repo: c.path for c in observed.clones},
+        worktree_repos={wt.path: wt.repo for wt in observed.worktrees},
+        hosts_by_id={h.host: h for h in deps.hosts},
+        expected_by_lane={lane.lane_id: lane},
+    )
+    # REQ-5: write handoff FIRST; abort resource release if handoff write fails.
+    handoff_action = actions[0]
+    if not _apply_action(handoff_action, store, deps, state):
+        raise RuntimeError(f"handoff write failed for lane {lane_id!r}; no resources released")
+    for action in actions[1:]:
+        _apply_action(action, store, deps, state)
+    return LifecycleReport(
+        verb="retire",
+        lane_id=lane_id,
+        steps=steps,
+        applied=True,
+        record=store.get_lane(lane_id),
+    )
+
+
+def recycle(
+    store: LaneStore,
+    deps: ObserveDeps,
+    policy: WipPolicy,
+    *,
+    lane_id: str,
+    apply: bool = False,
+) -> LifecycleReport:
+    """Retire `lane_id` with a handoff and provision a fresh pane for the same task."""
+    lane = store.get_lane(lane_id)
+    if lane is None:
+        raise ValueError(f"lane not found: {lane_id!r}")
+    new_id = f"{lane_id}-r"
+    retire_rep = retire(store, deps, policy, lane_id=lane_id, hand_off_to=new_id, apply=apply)
+    prov_rep = provision(
+        store,
+        deps,
+        policy,
+        ProvisionRequest(task=lane.task, repo=lane.repo, harness=lane.harness, name=new_id),
+        apply=apply,
+    )
+    return LifecycleReport(
+        verb="recycle",
+        lane_id=new_id,
+        steps=(*retire_rep.steps, *prov_rep.steps),
+        applied=apply,
+        record=prov_rep.record,
+    )
+
+
+def _lane_pane_host(lane: LaneRecord, deps: ObserveDeps) -> tuple[str, TerminalHost]:
+    hosts_by_id = {h.host: h for h in deps.hosts}
+    for ref in lane.resources:
+        if ref.kind == ResourceKind.PANE:
+            host_id = ref.host or lane.host
+            if host_id in hosts_by_id:
+                return ref.id, hosts_by_id[host_id]
+    raise ValueError(f"no reachable pane found for lane {lane.lane_id!r}")
+
+
+def _resolve_control_key(
+    lane: LaneRecord, pane_id: str, host: TerminalHost, deps: ObserveDeps
+) -> str:
+    classified = deps.classify_screen(host.capture(pane_id))
+    answer = _find_harness(deps, lane.harness).prompt_answer(classified.stuck_kind or "")
+    if answer is None:
+        raise ValueError(f"no known prompt answer for screen state {classified.stuck_kind!r}")
+    return answer
+
+
+def _apply_control_mode(
+    lane: LaneRecord,
+    target: tuple[str, TerminalHost],
+    deps: ObserveDeps,
+    *,
+    mode: str,
+    text: str | None,
+    apply: bool,
+) -> tuple[str, ...]:
+    pane_id, host = target
+    if mode == "pause":
+        if apply:
+            host.send_key(pane_id, "ctrl+c")
+        return (f"send_key: ctrl+c to {pane_id} on {host.host}",)
+    if mode == "answer":
+        answer = _resolve_control_key(lane, pane_id, host, deps)
+        if apply:
+            host.send_key(pane_id, answer)
+        return (f"send_key: {answer} to {pane_id} on {host.host}",)
+    if mode == "send":
+        if not text:
+            raise ValueError("--send requires non-empty text")
+        if apply:
+            host.send(pane_id, text)
+            host.send_key(pane_id, "enter")
+        return (f"send: {text!r} + enter to {pane_id} on {host.host}",)
+    raise ValueError(f"unknown control mode: {mode!r}")
+
+
+def control(
+    store: LaneStore,
+    deps: ObserveDeps,
+    *,
+    lane_id: str,
+    mode: str,
+    text: str | None = None,
+    apply: bool = False,
+) -> LifecycleReport:
+    """Plan or send a control action (`pause`, `answer`, `send`) to `lane_id`'s pane (REQ-2)."""
+    lane = store.get_lane(lane_id)
+    if lane is None:
+        raise ValueError(f"lane not found: {lane_id!r}")
+    target = _lane_pane_host(lane, deps)
+    steps = _apply_control_mode(lane, target, deps, mode=mode, text=text, apply=apply)
+    return LifecycleReport(verb="control", lane_id=lane_id, steps=steps, applied=apply)

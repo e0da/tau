@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from tau.app.lane import ObserveReport, TidyReport
+from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
@@ -482,6 +482,41 @@ def _add_lane_parser(parser: argparse.ArgumentParser) -> None:
         help="Rex host to tidy (repeatable; defaults to local)",
     )
     tidy_p.add_argument("--agent-root", default="~/src/agents", help="Configured agent root path")
+    prov_p = sub.add_parser("provision", help="Plan or provision a new lane (dry-run by default)")
+    prov_p.add_argument("--task", required=True)
+    prov_p.add_argument("--repo", required=True)
+    prov_p.add_argument("--harness", required=True, choices=("claude", "codex", "antigravity"))
+    prov_p.add_argument("--name", default=None)
+    prov_p.add_argument("--apply", action="store_true")
+    prov_p.add_argument("--json", dest="as_json", action="store_true")
+    prov_p.add_argument("--host", action="append", dest="hosts")
+    prov_p.add_argument("--agent-root", default="~/src/agents")
+
+    ret_p = sub.add_parser("retire", help="Plan or execute handoff-first lane retirement")
+    ret_p.add_argument("lane_id")
+    ret_p.add_argument("--hand-off-to", default=None)
+    ret_p.add_argument("--apply", action="store_true")
+    ret_p.add_argument("--json", dest="as_json", action="store_true")
+    ret_p.add_argument("--host", action="append", dest="hosts")
+    ret_p.add_argument("--agent-root", default="~/src/agents")
+
+    rec_p = sub.add_parser("recycle", help="Retire a lane with handoff and provision a fresh pane")
+    rec_p.add_argument("lane_id")
+    rec_p.add_argument("--apply", action="store_true")
+    rec_p.add_argument("--json", dest="as_json", action="store_true")
+    rec_p.add_argument("--host", action="append", dest="hosts")
+    rec_p.add_argument("--agent-root", default="~/src/agents")
+
+    ctl_p = sub.add_parser("control", help="Send pause, prompt answer, or text to a lane's pane")
+    ctl_p.add_argument("lane_id")
+    ctl_mode = ctl_p.add_mutually_exclusive_group(required=True)
+    ctl_mode.add_argument("--pause", action="store_true")
+    ctl_mode.add_argument("--answer", action="store_true")
+    ctl_mode.add_argument("--send", dest="send_text", default=None)
+    ctl_p.add_argument("--apply", action="store_true")
+    ctl_p.add_argument("--json", dest="as_json", action="store_true")
+    ctl_p.add_argument("--host", action="append", dest="hosts")
+    ctl_p.add_argument("--agent-root", default="~/src/agents")
 
 
 def format_observe_text(report: ObserveReport) -> str:
@@ -566,6 +601,64 @@ def format_tidy_json(report: TidyReport, *, applied: bool) -> str:
     return json.dumps(payload, indent=2, sort_keys=True)
 
 
+def format_lifecycle_text(report: LifecycleReport) -> str:
+    mode = "Applied" if report.applied else "Dry-run plan"
+    lines = [f"{report.verb} {report.lane_id} ({mode}): {len(report.steps)} step(s)"]
+    for step in report.steps:
+        lines.append(f"  {step}")
+    return "\n".join(lines)
+
+
+def format_lifecycle_json(report: LifecycleReport) -> str:
+    payload = {
+        "verb": report.verb,
+        "lane_id": report.lane_id,
+        "applied": report.applied,
+        "steps": list(report.steps),
+    }
+    return json.dumps(payload, indent=2, sort_keys=True)
+
+
+def _cmd_lane_lifecycle(args: argparse.Namespace, hosts: tuple[str, ...]) -> LifecycleReport:
+    from tau import composition
+
+    root = str(args.agent_root)
+    do_apply = bool(args.apply)
+    if args.lane_action == "provision":
+        return composition.lane_provision(
+            ProvisionRequest(
+                task=str(args.task),
+                repo=str(args.repo),
+                harness=str(args.harness),
+                name=str(args.name) if args.name else None,
+            ),
+            hosts=hosts,
+            agent_root=root,
+            apply=do_apply,
+        )
+    if args.lane_action == "retire":
+        return composition.lane_retire(
+            lane_id=str(args.lane_id),
+            hand_off_to=str(args.hand_off_to) if args.hand_off_to else None,
+            hosts=hosts,
+            agent_root=root,
+            apply=do_apply,
+        )
+    if args.lane_action == "recycle":
+        return composition.lane_recycle(
+            lane_id=str(args.lane_id), hosts=hosts, agent_root=root, apply=do_apply
+        )
+    mode = "pause" if args.pause else ("answer" if args.answer else "send")
+    return composition.lane_control(
+        lane_id=str(args.lane_id),
+        mode=mode,
+        text=str(args.send_text) if args.send_text is not None else None,
+        hosts=hosts,
+        agent_root=root,
+        apply=do_apply,
+    )
+
+
 def _cmd_lane(args: argparse.Namespace) -> int:
     from tau import composition
 
@@ -581,6 +674,12 @@ def _cmd_lane(args: argparse.Namespace) -> int:
             format_tidy_json(tidy_report, applied=do_apply)
             if args.as_json
             else format_tidy_text(tidy_report, applied=do_apply)
+        )
+        return 0
+    if args.lane_action in {"provision", "retire", "recycle", "control"}:
+        lc_report = _cmd_lane_lifecycle(args, hosts)
+        print(
+            format_lifecycle_json(lc_report) if args.as_json else format_lifecycle_text(lc_report)
         )
         return 0
     report = composition.lane_observe(

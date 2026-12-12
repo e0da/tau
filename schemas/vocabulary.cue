@@ -927,6 +927,10 @@ vocabulary: #Vocabulary & {
 		drain: {kind: "registered", semantics: "Take every message waiting in an inbox, each at most once."}
 		observe: {kind: "registered", semantics: "Read actual state, reconcile with recorded state, and report drift."}
 		tidy: {kind: "registered", semantics: "Plan or apply safe cleanup of clean pushed orphans, merged-PR worktrees, and idle lanes."}
+		provision: {kind: "registered", semantics: "Plan or create a lane's worktree, branch, pane, and recorded ownership."}
+		retire: {kind: "registered", semantics: "Plan or execute handoff-first retirement of a lane and release of its resources."}
+		recycle: {kind: "registered", semantics: "Retire a lane with a handoff and provision a fresh pane for the same task."}
+		control: {kind: "registered", semantics: "Plan or send a control action (pause, answer prompt, or send text) to a lane's pane."}
 	}
 	resources: {
 		bus: {plural: "buses"}

@@ -291,6 +291,10 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `drain` | Registered | Take every message waiting in an inbox, each at most once. |
 | `observe` | Registered | Read actual state, reconcile with recorded state, and report drift. |
 | `tidy` | Registered | Plan or apply safe cleanup of clean pushed orphans, merged-PR worktrees, and idle lanes. |
+| `provision` | Registered | Plan or create a lane's worktree, branch, pane, and recorded ownership. |
+| `retire` | Registered | Plan or execute handoff-first retirement of a lane and release of its resources. |
+| `recycle` | Registered | Retire a lane with a handoff and provision a fresh pane for the same task. |
+| `control` | Registered | Plan or send a control action (pause, answer prompt, or send text) to a lane's pane. |
 
 ## Event words
 
