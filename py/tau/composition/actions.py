@@ -37,6 +37,7 @@ from pathlib import Path
 from tau import composition
 from tau.adapters.ci_stage import run_stage
 from tau.app.architecture import Check
+from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
@@ -126,10 +127,10 @@ def bus_state_get(key: str) -> str | None:
     return asyncio.run(go())
 
 
-def bus_state_update(publisher: str, key: str, patch: str) -> bool:
+def bus_state_update(publisher: str, key: str, patch: str, *, max_retries: int = MAX_RETRIES) -> bool:
     async def go() -> bool:
         async with composition.bus() as bus:
-            return await bus_state.update(publisher, key, patch, bus=bus)
+            return await bus_state.update(publisher, key, patch, max_retries=max_retries, bus=bus)
 
     return asyncio.run(go())
 

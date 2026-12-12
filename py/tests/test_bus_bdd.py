@@ -142,7 +142,7 @@ def _updates_racing(
     original = NatsBus.state_put
     fired: list[bool] = []
 
-    async def interleaved(self: NatsBus, key_: str, value: bytes, revision: int) -> bool:
+    async def interleaved(self: NatsBus, key_: str, value: bytes, revision: int) -> int | None:
         if not fired:
             fired.append(True)
             _, current = await self.state_get(key_)

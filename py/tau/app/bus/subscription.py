@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tau.contracts.bus import Bus
-from tau.domain.bus import new_envelope
+from tau.domain.bus import new_envelope, unwrap_state
 
 
 async def create(member: str, topic: str, *, bus: Bus) -> None:
@@ -11,7 +11,7 @@ async def create(member: str, topic: str, *, bus: Bus) -> None:
     if topic.startswith("state."):  # a late subscriber gets the current value at once
         value, _ = await bus.state_get(topic.removeprefix("state."))
         if value is not None:
-            await bus.publish(new_envelope(f"member.{member}", member, value.decode()))
+            await bus.publish(new_envelope(f"member.{member}", member, unwrap_state(value)[1]))
 
 
 async def delete(member: str, topic: str, *, bus: Bus) -> None:

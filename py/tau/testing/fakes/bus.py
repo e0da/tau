@@ -30,6 +30,8 @@ class FakeBus:
     labels: dict[str, str] = field(default_factory=dict)  # label -> member
     state: dict[str, tuple[bytes, int]] = field(default_factory=dict)
     revision: int = 0
+    writes: list[tuple[str, bytes, int]] = field(default_factory=list)
+    watermark: tuple[int, int] = (0, 0)
 
     async def publish(self, env: Envelope) -> None:
         for subscription, queue in self.pending.items():
@@ -83,9 +85,20 @@ class FakeBus:
     async def state_get(self, key: str) -> tuple[bytes | None, int]:
         return self.state.get(key, (None, 0))
 
-    async def state_put(self, key: str, value: bytes, revision: int) -> bool:
+    async def state_put(self, key: str, value: bytes, revision: int) -> int | None:
         if self.state.get(key, (b"", 0))[1] != revision:
-            return False
+            return None
         self.revision += 1
         self.state[key] = (value, self.revision)
-        return True
+        self.writes.append((key, value, self.revision))
+        return self.revision
+
+    async def state_revisions_since(self, after: int) -> tuple[tuple[str, bytes, int], ...]:
+        return tuple(w for w in self.writes if w[2] > after)
+
+    async def state_watermark_get(self) -> tuple[int, int]:
+        return self.watermark
+
+    async def state_watermark_advance(self, watermark: int, revision: int) -> None:
+        if self.watermark[1] == revision:
+            self.watermark = (watermark, revision + 1)

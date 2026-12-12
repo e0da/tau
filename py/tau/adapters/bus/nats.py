@@ -773,21 +773,76 @@ class NatsBus:
             return None, 0
         return entry.value, entry.revision or 0
 
-    async def state_put(self, key: str, value: bytes, revision: int) -> bool:
-        """Compare-and-set: False when the key moved past `revision` (re-read and retry)."""
+    async def state_put(self, key: str, value: bytes, revision: int) -> int | None:
+        """CAS put: returns the new KV revision, or None when the key moved past `revision`."""
         state = await self._bucket("bus_state", history=16)
         try:
             if revision == 0:
-                await state.create(key, value)
-            else:
-                await state.update(key, value, last=revision)
+                return int(await state.create(key, value))
+            return int(await state.update(key, value, last=revision))
         except KeyWrongLastSequenceError:
-            return False
-        return True
+            return None
 
     async def state_history(self, key: str) -> tuple[bytes, ...]:
         state = await self._bucket("bus_state", history=16)
         return tuple(e.value or b"" for e in await state.history(key))
+
+    async def state_watermark_get(self) -> tuple[int, int]:
+        """Return `(watermark_seq, kv_rev)` for the `bus_state` event-reconcile cursor."""
+        try:
+            meta = await self._bucket("bus_state_meta")
+            entry = await meta.get("watermark")
+        except (*_HUB_UNREACHABLE, KeyNotFoundError):
+            return 0, 0
+        return int((entry.value or b"0").decode()), entry.revision or 0
+
+    async def state_watermark_advance(self, watermark: int, revision: int) -> None:
+        """Advance the `bus_state` watermark monotonically under CAS."""
+        try:
+            meta = await self._bucket("bus_state_meta")
+            payload = str(watermark).encode()
+            if revision == 0:
+                await meta.create("watermark", payload)
+            else:
+                await meta.update("watermark", payload, last=revision)
+        except (*_HUB_UNREACHABLE, KeyWrongLastSequenceError):
+            return
+
+    async def state_revisions_since(self, after: int) -> tuple[tuple[str, bytes, int], ...]:
+        """Read `KV_bus_state` revisions with seq > `after` via one ordered consumer."""
+        try:
+            info = await self._hub.stream_info("KV_bus_state")
+        except (*_HUB_UNREACHABLE, NotFoundError):
+            return ()
+        target = info.state.last_seq
+        if target <= after:
+            return ()
+        start = max(after + 1, info.state.first_seq)
+        sub = await self._hub.subscribe(
+            "$KV.bus_state.>",
+            stream="KV_bus_state",
+            ordered_consumer=True,
+            config=ConsumerConfig(
+                deliver_policy=DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=start
+            ),
+        )
+        entries: list[tuple[str, bytes, int]] = []
+        try:
+            while True:
+                try:
+                    msg = await sub.next_msg(timeout=1.0)
+                except TimeoutError:
+                    break
+                seq = msg.metadata.sequence.stream
+                op = (msg.headers or {}).get("KV-Operation", "")
+                if op not in ("DEL", "PURGE"):
+                    key = msg.subject.removeprefix("$KV.bus_state.")
+                    entries.append((key, msg.data, seq))
+                if seq >= target:
+                    break
+        finally:
+            await sub.unsubscribe()
+        return tuple(entries)
 
 
 @asynccontextmanager
