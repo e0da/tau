@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude gitignored dependency and build directories from gitleaks dir scans"
+paths = [
+  '''^ex/deps/''',
+  '''^ex/_build/''',
+  '''^ex/cover/''',
+  '''^py/\.venv/''',
+]
