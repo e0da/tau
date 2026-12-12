@@ -52,6 +52,8 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 
 Run `tau repo issue-label plan owner/repo` to compare the versioned [label declaration](../../py/tau/templates/issue-labels.json) with the repository's live catalog. The JSON report lists missing labels, before-and-after metadata updates, exact matches, and unmanaged labels for review. The command reads through the configured GitHub CLI credentials. The plan covers the repository catalog. Issue assignments and historical backfill have their own workflow.
 
+Save the plan with `tau repo issue-label plan owner/repo > label-plan.json`. Review it, then run `tau repo issue-label apply label-plan.json`. Apply checks the saved plan against the declared and live labels before any writes. If GitHub rejects a write, earlier changes can remain in place. Generate and review a fresh plan before retrying.
+
 ## Releases & Tags
 
 - Release tags are single annotated, SSH-signed tags (`git tag -s <pkg>/vX.Y.Z`) protected by GitHub Tag Rulesets.

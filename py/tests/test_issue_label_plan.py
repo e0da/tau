@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
 from tau.adapters.gh_pr import SubprocessGh
-from tau.app.repo.issue_label import plan
-from tau.contracts.forge import IssueLabel, IssueLabelError
+from tau.app.repo.issue_label import apply, plan
+from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate
+from tau.entrypoints.cli import main
 
 _FIXTURE = (
     Path(__file__).resolve().parents[2] / "schemas/conformance/issue-labels/apply-catalog.json"
@@ -24,6 +26,18 @@ class _Forge:
     def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]:
         assert repository == "example/project"
         return self.labels
+
+    def create_issue_label(self, repository: str, label: IssueLabel) -> None:
+        assert repository == "example/project"
+        assert label.name not in {entry.name for entry in self.labels}
+        self.labels += (label,)
+
+    def update_issue_label(self, repository: str, change: IssueLabelUpdate) -> None:
+        assert repository == "example/project"
+        assert change.before in self.labels
+        self.labels = tuple(
+            change.after if label == change.before else label for label in self.labels
+        )
 
 
 def test_plan_matches_the_catalog_witness() -> None:
@@ -89,3 +103,103 @@ def test_bundled_declarations_match_the_closed_schema() -> None:
         timeout=30,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_saved_plan_refuses_catalog_drift() -> None:
+    label = IssueLabel("tep", "5319e7", "Proposal")
+    forge = _Forge(())
+    saved = json.loads(json.dumps(asdict(plan("example/project", (label,), forge=forge))))
+    forge.labels = (IssueLabel("nit", "c5def5", "Concurrent change"),)
+
+    with pytest.raises(IssueLabelError, match="generate a fresh plan"):
+        apply(saved, (label,), forge=forge)
+
+    assert forge.labels == (IssueLabel("nit", "c5def5", "Concurrent change"),)
+
+
+def test_apply_saved_plan_converges_to_the_catalog_witness() -> None:
+    fixture = json.loads(_FIXTURE.read_text())
+    observed = tuple(IssueLabel(**item) for item in fixture["observed"])
+    expected = tuple(IssueLabel(**item) for item in fixture["expected"])
+    declarations = tuple(label for label in expected if label.name != "nit")
+    forge = _Forge(observed)
+    original = plan("example/project", declarations, forge=forge)
+    saved = json.loads(json.dumps(asdict(original)))
+
+    assert apply(saved, declarations, forge=forge) == original
+    assert set(forge.labels) == set(expected)
+
+    fresh = plan("example/project", declarations, forge=forge)
+    assert fresh.create == ()
+    assert fresh.update == ()
+    assert apply(json.loads(json.dumps(asdict(fresh))), declarations, forge=forge) == fresh
+    with pytest.raises(IssueLabelError, match="generate a fresh plan"):
+        apply(saved, declarations, forge=forge)
+    assert set(forge.labels) == set(expected)
+
+
+def test_failed_write_leaves_a_recoverable_plan() -> None:
+    class FailingForge(_Forge):
+        def update_issue_label(self, repository: str, change: IssueLabelUpdate) -> None:
+            raise IssueLabelError("GitHub rejected the update.")
+
+    existing = IssueLabel("tep", "ffffff", "Proposal")
+    declarations = (
+        IssueLabel("adr", "1d76db", "Decision"),
+        IssueLabel("tep", "5319e7", "Proposal"),
+    )
+    forge = FailingForge((existing,))
+    saved = json.loads(json.dumps(asdict(plan("example/project", declarations, forge=forge))))
+
+    with pytest.raises(
+        IssueLabelError, match="Earlier changes may have landed; generate a fresh plan"
+    ):
+        apply(saved, declarations, forge=forge)
+
+    remaining = plan("example/project", declarations, forge=forge)
+    assert remaining.create == ()
+    assert remaining.update == (IssueLabelUpdate(existing, declarations[1]),)
+    assert remaining.unchanged == (declarations[0],)
+
+
+def test_forge_encodes_update_path_and_metadata() -> None:
+    def run(args: list[str], **_options: object) -> subprocess.CompletedProcess[str]:
+        assert args == [
+            "gh",
+            "api",
+            "--method",
+            "PATCH",
+            "repos/example/project/labels/help%20wanted",
+            "-f",
+            "new_name=Help wanted",
+            "-f",
+            "color=008672",
+            "-f",
+            "description=Review requested",
+        ]
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    before = IssueLabel("help wanted", "ffffff", "")
+    after = IssueLabel("Help wanted", "008672", "Review requested")
+    SubprocessGh(run=run).update_issue_label("example/project", IssueLabelUpdate(before, after))
+
+
+def test_cli_applies_its_saved_plan(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    label = IssueLabel("tep", "5319e7", "Proposal")
+    forge = _Forge(())
+    monkeypatch.setattr("tau.composition.forge", lambda: forge)
+    monkeypatch.setattr("tau.entrypoints.cli.issue_label_declarations", lambda: (label,))
+
+    with pytest.raises(SystemExit) as plan_exit:
+        main(["repo", "issue-label", "plan", "example/project"])
+    assert plan_exit.value.code == 0
+    saved = tmp_path / "label-plan.json"
+    saved.write_text(capsys.readouterr().out, encoding="utf-8")
+
+    with pytest.raises(SystemExit) as apply_exit:
+        main(["repo", "issue-label", "apply", str(saved)])
+    assert apply_exit.value.code == 0
+    assert forge.labels == (label,)
+    assert json.loads(capsys.readouterr().out)["create"] == [asdict(label)]

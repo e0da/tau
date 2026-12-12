@@ -5,7 +5,7 @@ from typing import Protocol
 
 
 class IssueLabelError(ValueError):
-    """An issue label catalog could not be read or interpreted."""
+    """An issue label catalog could not be planned or reconciled."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,3 +32,5 @@ class IssueLabelPlan:
 
 class Forge(Protocol):
     def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]: ...
+    def create_issue_label(self, repository: str, label: IssueLabel) -> None: ...
+    def update_issue_label(self, repository: str, change: IssueLabelUpdate) -> None: ...

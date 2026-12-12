@@ -920,6 +920,7 @@ vocabulary: #Vocabulary & {
 		project: {kind: "registered", semantics: "Estimate future values from recorded observations without writing."}
 		status: {kind: "registered", semantics: "Report the latest known state without writing."}
 		plan: {kind: "registered", semantics: "Compute a deterministic, side-effect-free plan or diff before applying changes."}
+		apply: {kind: "registered", semantics: "Execute an explicit saved plan after validating its inputs against current state."}
 		render: {kind: "registered", semantics: "Produce formatted bytes, text or artifacts from typed inputs (pure or template-backed)."}
 		sync: {kind: "registered", semantics: "Reconcile a target with its source idempotently; --check reports drift without writing."}
 		build: {kind: "registered", semantics: "Produce a distributable artifact from source."}

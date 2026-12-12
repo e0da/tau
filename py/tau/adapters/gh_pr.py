@@ -8,10 +8,11 @@ import shlex
 import subprocess
 from collections.abc import Callable
 from typing import cast
+from urllib.parse import quote
 
 from tau.adapters.config import config, subprocess_env
 from tau.adapters.issue_label import decode_label
-from tau.contracts.forge import IssueLabel, IssueLabelError
+from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRPayload, PRRef, Review
 
 NOT_IN_STACK_EXIT = 2
@@ -165,11 +166,14 @@ class SubprocessGh:
         )
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
 
-    def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]:
+    def _issue_labels_path(self, repository: str) -> str:
         if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repository) is None:
             raise IssueLabelError("Expected a GitHub repository in owner/name form.")
+        return f"repos/{repository}/labels"
+
+    def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]:
         try:
-            observed = self._api_lines(f"repos/{repository}/labels")
+            observed = self._api_lines(self._issue_labels_path(repository))
         except subprocess.CalledProcessError as err:
             raise IssueLabelError(
                 f"Cannot list issue labels for {repository}: {err.stderr.strip()}"
@@ -177,6 +181,41 @@ class SubprocessGh:
         except json.JSONDecodeError as err:
             raise IssueLabelError(f"Invalid issue label response for {repository}.") from err
         return tuple(decode_label(entry) for entry in observed)
+
+    def create_issue_label(self, repository: str, label: IssueLabel) -> None:
+        self._write_issue_label("POST", self._issue_labels_path(repository), "name", label)
+
+    def update_issue_label(self, repository: str, change: IssueLabelUpdate) -> None:
+        path = f"{self._issue_labels_path(repository)}/{quote(change.before.name, safe='')}"
+        self._write_issue_label("PATCH", path, "new_name", change.after)
+
+    def _write_issue_label(
+        self, method: str, path: str, name_field: str, label: IssueLabel
+    ) -> None:
+        try:
+            self._run(
+                [
+                    "gh",
+                    "api",
+                    "--method",
+                    method,
+                    path,
+                    "-f",
+                    f"{name_field}={label.name}",
+                    "-f",
+                    f"color={label.color}",
+                    "-f",
+                    f"description={label.description}",
+                ],
+                text=True,
+                capture_output=True,
+                env=_gh_env(),
+                check=True,
+            )
+        except subprocess.CalledProcessError as err:
+            raise IssueLabelError(
+                f"Cannot write issue label {label.name!r}: {err.stderr.strip()}"
+            ) from err
 
     def reviews(self, pr_number: int) -> list[Review]:
         dismissed: dict[int, str] = {}

@@ -353,6 +353,10 @@ def repo_git_hook_run(name: str, argv: Sequence[str], *, command: CommandPort | 
     return repo_git_hook.run(name, argv, command=command, site=site)
 
 
+def repo_issue_label_apply(saved: dict[str, object], declared: tuple[IssueLabel, ...]) -> IssueLabelPlan:
+    return repo_issue_label.apply(saved, declared, forge=composition.forge())
+
+
 def repo_issue_label_plan(repository: str, declared: tuple[IssueLabel, ...]) -> IssueLabelPlan:
     return repo_issue_label.plan(repository, declared, forge=composition.forge())
 
