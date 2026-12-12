@@ -16,20 +16,33 @@ class CliGitWorkspace:
         self._process = process
         self._agent_root = str(Path(agent_root).expanduser().resolve())
 
+    def _check_git_meta(self, resolved: Path, raw_path: str) -> None:
+        git_meta = resolved / ".git"
+        if not (git_meta.exists() or git_meta.is_symlink()):
+            return
+        if git_meta.is_symlink() or not is_within_agent_root(
+            str(git_meta.resolve()), self._agent_root
+        ):
+            raise ValueError(
+                f"git metadata for {raw_path!r} escapes configured agent_root {self._agent_root!r}"
+            )
+        if not git_meta.is_file():
+            return
+        for line in git_meta.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.startswith("gitdir:"):
+                continue
+            target = line.removeprefix("gitdir:").strip()
+            gitdir = (resolved / target).resolve()
+            if not is_within_agent_root(str(gitdir), self._agent_root):
+                raise ValueError(f"gitdir {target!r} for {raw_path!r} escapes {self._agent_root!r}")
+            return
+
     def _require_in_root(self, path: str) -> str:
-        raw = Path(path).expanduser()
-        resolved = raw.resolve()
+        resolved = Path(path).expanduser().resolve()
         resolved_str = str(resolved)
         if not is_within_agent_root(resolved_str, self._agent_root):
             raise ValueError(f"path {path!r} is outside configured agent_root {self._agent_root!r}")
-        git_meta = resolved / ".git"
-        if (git_meta.exists() or git_meta.is_symlink()) and (
-            git_meta.is_symlink()
-            or not is_within_agent_root(str(git_meta.resolve()), self._agent_root)
-        ):
-            raise ValueError(
-                f"git metadata for {path!r} escapes configured agent_root {self._agent_root!r}"
-            )
+        self._check_git_meta(resolved, path)
         return resolved_str
 
     def list_clones(self, root: str) -> tuple[str, ...]:
@@ -53,7 +66,8 @@ class CliGitWorkspace:
         return tuple(clones)
 
     def _is_clean(self, path: str) -> bool:
-        out = self._process.run(["git", "-C", path, "status", "--porcelain"]).checked()
+        safe_path = self._require_in_root(path)
+        out = self._process.run(["git", "-C", safe_path, "status", "--porcelain"]).checked()
         return out.stdout.decode().strip() == ""
 
     def _unpushed_count(self, repo: str, branch: str) -> int:

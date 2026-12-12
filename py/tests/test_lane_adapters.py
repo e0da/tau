@@ -92,12 +92,12 @@ def test_rex_terminal_host_local_and_remote() -> None:
             ): "block:2222\n",
         }
     )
-    host = RexTerminalHost("puck", proc)
-    assert host.host == "puck"
+    host = RexTerminalHost("puck", proc, canonical_host="worker.example")
+    assert host.host == "worker.example"
     panes = host.list_panes()
     assert len(panes) == 1
     assert panes[0].pane_id == "block:1111"
-    assert panes[0].host == "puck"
+    assert panes[0].host == "worker.example"
 
     assert host.capture("block:1111", lines=2) == "line2\nline3"
     host.send("block:1111", "hello")
@@ -247,7 +247,8 @@ def test_harness_classifiers_and_launch_cmds() -> None:
 
 
 def test_normalize_host_id_and_atomic_claim_conflict() -> None:
-    assert normalize_host_id("puck:7777", "my-mac") == "puck"
+    assert normalize_host_id("worker.example:7777", "my-mac") == "worker.example"
+    assert normalize_host_id("worker.example.", "my-mac") == "worker.example"
     assert normalize_host_id("192.0.2.10:7777", "my-mac") == "192.0.2.10"
     assert normalize_host_id("192.0.2.11:7777", "my-mac") == "192.0.2.11"
     assert normalize_host_id("127.0.0.1", "my-mac") == "my-mac"

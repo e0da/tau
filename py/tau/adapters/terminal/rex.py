@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import socket
 from uuid import UUID
 
 from tau.contracts.process import Process
@@ -34,15 +35,15 @@ class RexTerminal:
 
 
 def normalize_host_id(server: str, local_host: str) -> str:
-    """Normalize a Rex server selector into a distinct, stable host id."""
+    """Normalize a Rex server selector into a canonical host id across aliases/FQDNs."""
     cleaned = server.strip().lower()
     if cleaned in {"", "local", "localhost", "127.0.0.1", "::1"}:
-        return local_host.strip().lower()
-    host_part = cleaned.split(":", 1)[0]
+        return local_host.strip().lower().rstrip(".")
+    host_part = cleaned.split(":", 1)[0].rstrip(".")
     try:
         return str(ipaddress.ip_address(host_part))
     except ValueError:
-        return host_part.rstrip(".")
+        return socket.getfqdn(host_part).strip().lower().rstrip(".")
 
 
 class RexTerminalHost:

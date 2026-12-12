@@ -110,12 +110,15 @@ class SubprocessGh:
             "reviewThreads(first:100,after:$cursor){"
             "pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
         )
+        owner_val, repo_val = (
+            self._repo.split("/", 1) if self._repo and "/" in self._repo else ("{owner}", "{repo}")
+        )
         total = 0
         cursor: list[str] = []
         while True:
             result = self._run(
-                ["gh", "api", "graphql", "-f", f"query={query}", "-F", "owner={owner}"]
-                + ["-F", "repo={repo}", "-F", f"n={pr_number}"]
+                ["gh", "api", "graphql", "-f", f"query={query}", "-F", f"owner={owner_val}"]
+                + ["-F", f"repo={repo_val}", "-F", f"n={pr_number}"]
                 + [arg for c in cursor for arg in ("-f", f"cursor={c}")],
                 text=True,
                 capture_output=True,
