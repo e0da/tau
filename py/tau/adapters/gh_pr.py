@@ -33,25 +33,43 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 
+def _pr_ref_key(obj: object) -> tuple[str, str] | None:
+    if not isinstance(obj, dict):
+        return None
+    entry = cast(dict[str, object], obj)
+    ref = entry.get("ref")
+    repo = entry.get("repo")
+    full_name = cast(dict[str, object], repo).get("full_name") if isinstance(repo, dict) else None
+    if isinstance(full_name, str) and isinstance(ref, str):
+        return (full_name, ref)
+    return None
+
+
+def _walk_chain(
+    start: int,
+    by_num: dict[int, tuple[tuple[str, str], tuple[str, str]]],
+    index: dict[tuple[str, str], list[int]],
+    *,
+    key_pos: int,
+    direction: str,
+    seen: set[int],
+) -> list[int]:
+    chain: list[int] = []
+    cur = start
+    while True:
+        neighbors = [n for n in index.get(by_num[cur][key_pos], []) if n not in seen]
+        if not neighbors:
+            return chain
+        if len(neighbors) > 1:
+            raise RuntimeError(f"Ambiguous stack {direction} for PR #{cur}: {neighbors}")
+        nxt = neighbors[0]
+        seen.add(nxt)
+        chain.append(nxt)
+        cur = nxt
+
+
 def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
-
-
-def _extract_stack_pr_numbers(data: object) -> list[int]:
-    if not isinstance(data, dict):
-        return []
-    raw_prs = cast(dict[str, object], data).get("prs") or cast(dict[str, object], data).get(
-        "layers"
-    )
-    if not isinstance(raw_prs, list):
-        return []
-    numbers: list[int] = []
-    for item in cast(list[object], raw_prs):
-        if isinstance(item, dict):
-            num = cast(dict[str, object], item).get("number")
-            if isinstance(num, int):
-                numbers.append(num)
-    return numbers
 
 
 class SubprocessGh:
@@ -71,8 +89,8 @@ class SubprocessGh:
 
     def view_pr(self, pr_number: int) -> PRPayload:
         fields = (
-            "author,baseRefName,baseRefOid,commits,files,headRefOid,isDraft,reviewDecision,"
-            "reviews,statusCheckRollup"
+            "author,baseRefName,baseRefOid,commits,files,headRefOid,isDraft,mergeStateStatus,"
+            "reviewDecision,reviews,statusCheckRollup"
         )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), "--json", fields],
@@ -111,22 +129,25 @@ class SubprocessGh:
             cursor = [str(page["pageInfo"]["endCursor"])]
 
     def stack_prs(self, pr_number: int) -> list[int]:
-        res = subprocess.run(
-            ["gh", "stack", "view", str(pr_number), "--json"],
-            text=True,
-            capture_output=True,
-            env=_gh_env(),
-            check=False,
-        )
-        if res.returncode == NOT_IN_STACK_EXIT:
-            return [pr_number]
-        if res.returncode != 0:
-            raise RuntimeError(f"gh stack view {pr_number} failed (exit {res.returncode})")
-        data = json.loads(res.stdout)
-        prs = _extract_stack_pr_numbers(data)
-        if pr_number not in prs:
-            raise RuntimeError(f"gh stack view {pr_number} returned unexpected schema")
-        return prs
+        raw = self._api_lines("repos/{owner}/{repo}/pulls?state=open&per_page=100")
+        by_num: dict[int, tuple[tuple[str, str], tuple[str, str]]] = {}
+        by_head: dict[tuple[str, str], list[int]] = {}
+        by_base: dict[tuple[str, str], list[int]] = {}
+        for item in raw:
+            num = item.get("number")
+            head_key = _pr_ref_key(item.get("head"))
+            base_key = _pr_ref_key(item.get("base"))
+            if isinstance(num, int) and head_key is not None and base_key is not None:
+                by_num[num] = (head_key, base_key)
+                by_head.setdefault(head_key, []).append(num)
+                by_base.setdefault(base_key, []).append(num)
+        if pr_number not in by_num:
+            raise RuntimeError(f"PR #{pr_number} not found among open PRs")
+        seen = {pr_number}
+        down = _walk_chain(pr_number, by_num, by_head, key_pos=1, direction="parents", seen=seen)
+        down.reverse()
+        up = _walk_chain(pr_number, by_num, by_base, key_pos=0, direction="children", seen=seen)
+        return [*down, pr_number, *up]
 
     def _api_lines(self, path: str) -> list[dict[str, object]]:
         result = self._run(

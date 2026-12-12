@@ -129,6 +129,17 @@ def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id:
     )
 
 
+def merge_state_error(payload: dict[str, object], *, allow_draft_state: bool = False) -> str | None:
+    """Return an error if GitHub's `mergeStateStatus` is not CLEAN (or DRAFT when allowed)."""
+    state = str(payload.get("mergeStateStatus") or "").upper()
+    allowed = (
+        {"CLEAN", "DRAFT"} if allow_draft_state and bool(payload.get("isDraft")) else {"CLEAN"}
+    )
+    if state not in allowed:
+        return f"Merge state is {state or 'UNKNOWN'}; must be CLEAN."
+    return None
+
+
 def evaluate_pr(
     payload: dict[str, object],
     *,

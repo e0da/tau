@@ -26,6 +26,7 @@
 | `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom](models/0006-agent-mail.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `guide-model-to-ship`, `model-0006-agent-mail` |
 | `model-0008-usage` | `model` | `active` | [Plan Usage Window Model](models/0008-usage.md) | `guide-model-to-ship` |
+| `model-0008-waits` | `model` | `active` | [Formal Model of Operational Waits](models/0008-waits.md) | `guide-model-to-ship`, `tep-0001`, `tep-0346` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
