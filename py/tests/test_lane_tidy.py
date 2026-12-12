@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-from tau.adapters.harness import classify_any_screen
 from tau.app.lane import ObserveDeps, tidy
 from tau.contracts.git import BranchInfo, WorktreeInfo
+from tau.contracts.harness import ScreenState, ScreenStatus
 from tau.contracts.lane import ActionKind, LaneRecord, LaneState, WipPolicy
 from tau.contracts.terminal import PaneInfo
 from tau.entrypoints.cli import format_tidy_json, format_tidy_text
@@ -133,13 +133,15 @@ def test_tidy_dry_run_and_apply() -> None:
         hosts=(host,),
         git_workspace=git_ws,
         local_host="host-1",
-        classify_screen=classify_any_screen,
+        classify_screen=lambda _s: ScreenState(status=ScreenStatus.IDLE),
     )
 
-    # Dry run (default): plans actions, executes nothing
+    # Dry run (default): plans actions (worktree removal before branch deletion), executes nothing
     dry = tidy(store, deps, policy, apply=False)
     assert dry.applied == ()
     assert len(dry.actions) == 5
+    kinds = [a.kind for a in dry.actions]
+    assert kinds.index(ActionKind.REMOVE_WORKTREE) < kinds.index(ActionKind.DELETE_BRANCH)
     assert git_ws.deleted_branches == []
     assert git_ws.removed_worktrees == []
     assert host.closed == []

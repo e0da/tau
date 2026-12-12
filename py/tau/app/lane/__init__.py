@@ -210,12 +210,13 @@ def observe(
     return ObserveReport(lanes=recorded, observed=observed, reconcile=result, adopted=adopted)
 
 
-def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> None:
+def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> bool:
     if action.lane_id is None:
-        return
+        return False
     lane = store.get_lane(action.lane_id)
-    if lane is None:
-        return
+    if lane is None or lane.state != LaneState.IDLE or lane.waiting_on is not None:
+        return False
+    applied = False
     if action.kind == ActionKind.WRITE_HANDOFF:
         store.put_lane(
             LaneRecord(
@@ -230,6 +231,7 @@ def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> None:
                 handoff=action.handoff,
             )
         )
+        applied = True
     elif action.kind == ActionKind.RETIRE_LANE:
         store.put_lane(
             LaneRecord(
@@ -244,6 +246,8 @@ def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> None:
                 handoff=lane.handoff,
             )
         )
+        applied = True
+    return applied
 
 
 def _apply_action(
@@ -253,19 +257,24 @@ def _apply_action(
     clones_by_repo: dict[str, str],
     worktree_repos: dict[str, str],
     hosts_by_id: dict[str, TerminalHost],
-) -> None:
+) -> bool:
+    applied = False
     if action.kind == ActionKind.DELETE_BRANCH:
         repo, branch = action.target.split(":", 1)
         if repo in clones_by_repo:
             deps.git_workspace.delete_branch(clones_by_repo[repo], branch)
+            applied = True
     elif action.kind == ActionKind.REMOVE_WORKTREE:
         repo = worktree_repos.get(action.target)
         if repo is not None and repo in clones_by_repo:
             deps.git_workspace.remove_worktree(clones_by_repo[repo], action.target)
+            applied = True
     elif action.kind == ActionKind.CLOSE_PANE and action.host in hosts_by_id:
         hosts_by_id[action.host].close_pane(action.target)
+        applied = True
     elif action.kind in {ActionKind.WRITE_HANDOFF, ActionKind.RETIRE_LANE}:
-        _apply_lane_state_action(action, store)
+        applied = _apply_lane_state_action(action, store)
+    return applied
 
 
 def tidy(
@@ -287,6 +296,6 @@ def tidy(
     hosts_by_id = {h.host: h for h in deps.hosts}
     applied: list[PlanAction] = []
     for action in actions:
-        _apply_action(action, store, deps, clones_by_repo, worktree_repos, hosts_by_id)
-        applied.append(action)
+        if _apply_action(action, store, deps, clones_by_repo, worktree_repos, hosts_by_id):
+            applied.append(action)
     return TidyReport(actions=actions, applied=tuple(applied))

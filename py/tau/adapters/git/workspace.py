@@ -91,14 +91,14 @@ class CliGitWorkspace:
         out = self._process.run(["git", "-C", safe_path, "status", "--porcelain"]).checked()
         return out.stdout.decode().strip() == ""
 
-    def _unpushed_count(self, repo: str, branch: str) -> int:
+    def _unpushed_count(self, path: str, ref: str = "HEAD") -> int:
         res = self._process.run(
-            ["git", "-C", repo, "rev-list", "--count", f"{branch}", "--not", "--remotes"]
+            ["git", "-C", path, "rev-list", "--count", ref, "--not", "--remotes"]
         )
         if res.status != 0:
-            return 0
+            return 1
         raw = res.stdout.decode().strip()
-        return int(raw) if raw.isdigit() else 0
+        return int(raw) if raw.isdigit() else 1
 
     def list_worktrees(self, repo: str) -> tuple[WorktreeInfo, ...]:
         repo_path = self._require_in_root(repo)
@@ -127,7 +127,7 @@ class CliGitWorkspace:
                 )
                 return
             clean = self._is_clean(resolved)
-            unpushed = self._unpushed_count(repo_path, current_branch) if current_branch else 0
+            unpushed = self._unpushed_count(resolved, current_branch or "HEAD")
             worktrees.append(
                 WorktreeInfo(
                     path=resolved,

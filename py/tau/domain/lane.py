@@ -322,7 +322,8 @@ def _lane_open_and_unpushed(
     open_prs = tuple(
         ref.id
         for ref in lane.resources
-        if ref.kind == ResourceKind.PR and ref.id in prs and prs[ref.id].state == "open"
+        if ref.kind == ResourceKind.PR
+        and (ref.id not in prs or prs[ref.id].state not in {"merged", "closed"})
     )
     unpushed: list[str] = []
     for ref in lane.resources:
@@ -342,20 +343,7 @@ def _tidy_orphans(
     observed: ObservedWorld, owners: _OwnerMap, policy: WipPolicy
 ) -> list[PlanAction]:
     actions: list[PlanAction] = []
-    for br in observed.branches:
-        if (
-            (br.host, ResourceKind.BRANCH, br.ref_id) not in owners
-            and br.unpushed_count == 0
-            and br.clean
-        ):
-            actions.append(
-                PlanAction(
-                    kind=ActionKind.DELETE_BRANCH,
-                    target=br.ref_id,
-                    reason="clean, pushed orphaned branch",
-                    host=br.host,
-                )
-            )
+    # Remove worktrees before deleting branches so git does not reject checked-out branches.
     for wt in observed.worktrees:
         if (
             (wt.host, ResourceKind.WORKTREE, wt.path) not in owners
@@ -371,14 +359,29 @@ def _tidy_orphans(
                     host=wt.host,
                 )
             )
+    for br in observed.branches:
+        if (
+            (br.host, ResourceKind.BRANCH, br.ref_id) not in owners
+            and br.unpushed_count == 0
+            and br.clean
+        ):
+            actions.append(
+                PlanAction(
+                    kind=ActionKind.DELETE_BRANCH,
+                    target=br.ref_id,
+                    reason="clean, pushed orphaned branch",
+                    host=br.host,
+                )
+            )
     for pane in observed.panes:
         in_root = pane.cwd is not None and is_within_agent_root(pane.cwd, policy.agent_root)
-        if (pane.host, ResourceKind.PANE, pane.pane_id) not in owners and in_root:
+        is_idle = pane.screen_status in {"idle", "exited"}
+        if (pane.host, ResourceKind.PANE, pane.pane_id) not in owners and in_root and is_idle:
             actions.append(
                 PlanAction(
                     kind=ActionKind.CLOSE_PANE,
                     target=pane.pane_id,
-                    reason="orphaned pane",
+                    reason="idle orphaned pane",
                     host=pane.host,
                 )
             )
