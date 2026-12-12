@@ -1,8 +1,9 @@
 ---
-name: Bug / Miss Report
-about: Report a defect or agent-process miss for corrective action
+name: Bug report
+about: Report broken or unexpected behavior
 labels: bug
 ---
+<!-- tau:issue-kind=bug -->
 
 ## Observed Behavior & Reproduction
 

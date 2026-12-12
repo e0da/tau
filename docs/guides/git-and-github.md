@@ -56,6 +56,8 @@ Save the plan with `tau repo issue-label plan owner/repo > label-plan.json`. Rev
 
 ## Issue filing and label reconciliation
 
+On GitHub, choose the template for the issue's kind. Tau's Markdown templates request the kind label and put the same declaration on the first line as the CLI. Keep that declaration when editing the issue so label sync can recover its kind. The repository must have the declared label provisioned.
+
 File a typed issue in its owning repository with `tau issue create owner/repo --kind adr --title "Decision title" --body-file decision.md`. The command prints the new issue URL. It adds a leading kind marker and the provisioned GitHub label together. The marker occupies the first line, followed by a blank line before the issue text. Supported kinds are `adr`, `bug`, `concern`, `documentation`, `enhancement`, `initiative`, `miss`, `project`, `retro-proposal`, and `tep`.
 
 Use `tau issue sync owner/repo 42 --check` to inspect a single issue. Run it without `--check` to repair a missing kind label while preserving other labels. `triage` means the kind is missing, unknown, or conflicts with an existing kind label. `catalog_drift` means the required label needs catalog plan/apply. Legacy issues enter the backfill from their own reviewed plan.
