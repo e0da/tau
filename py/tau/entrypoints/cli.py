@@ -13,7 +13,7 @@ from typing import cast
 
 from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
-from tau.composition import actions, issue_label_declarations
+from tau.composition import actions, issue_label_declarations, issue_label_read_plan
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
@@ -37,6 +37,9 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     issue_label_plan.add_parser(
         "plan", help="Preview catalog changes without writing"
     ).add_argument("repository", help="GitHub repository in owner/name form")
+    issue_label_plan.add_parser(
+        "apply", help="Apply a saved catalog plan if it still matches"
+    ).add_argument("plan_file", type=Path, help="JSON output from issue-label plan")
 
 
 def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
@@ -415,11 +418,15 @@ def _cmd_repo(args: argparse.Namespace) -> int:
     if args.repo_resource == "git-hook":
         return _cmd_git_hook_run(args)
     try:
-        plan = actions.repo_issue_label_plan(str(args.repository), issue_label_declarations())
+        declared = issue_label_declarations()
+        if args.issue_label_action == "apply":
+            result = actions.repo_issue_label_apply(issue_label_read_plan(args.plan_file), declared)
+        else:
+            result = actions.repo_issue_label_plan(str(args.repository), declared)
     except IssueLabelError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(json.dumps(asdict(plan), indent=2))
+    print(json.dumps(asdict(result), indent=2))
     return 0
 
 

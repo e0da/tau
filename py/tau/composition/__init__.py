@@ -16,7 +16,7 @@ from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
 from tau.adapters.harness import ALL_HARNESSES, classify_any_screen
 from tau.adapters.import_graph.grimp import GrimpImportGraph
-from tau.adapters.issue_label import declarations
+from tau.adapters.issue_label import declarations, read_plan
 from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
@@ -79,6 +79,10 @@ def process() -> Process:
 
 def forge() -> Forge:
     return SubprocessGh()
+
+
+def issue_label_read_plan(path: Path) -> dict[str, object]:
+    return read_plan(path)
 
 
 def issue_label_declarations() -> tuple[IssueLabel, ...]:

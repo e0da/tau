@@ -2,6 +2,7 @@
 
 import json
 import re
+from pathlib import Path
 from typing import cast
 
 from tau.adapters.templates import load_template
@@ -27,3 +28,13 @@ def declarations() -> tuple[IssueLabel, ...]:
     if not isinstance(data, list):
         raise IssueLabelError("Expected an array of issue label declarations.")
     return tuple(decode_label(entry) for entry in cast(list[object], data))
+
+
+def read_plan(path: Path) -> dict[str, object]:
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise IssueLabelError(f"Cannot read label plan {path}: {err}") from err
+    if not isinstance(data, dict):
+        raise IssueLabelError("Expected a JSON object for the saved label plan.")
+    return cast(dict[str, object], data)

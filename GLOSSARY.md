@@ -280,6 +280,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `project` | Registered | Estimate future values from recorded observations without writing. |
 | `status` | Registered | Report the latest known state without writing. |
 | `plan` | Registered | Compute a deterministic, side-effect-free plan or diff before applying changes. |
+| `apply` | Registered | Execute an explicit saved plan after validating its inputs against current state. |
 | `render` | Registered | Produce formatted bytes, text or artifacts from typed inputs (pure or template-backed). |
 | `sync` | Registered | Reconcile a target with its source idempotently; --check reports drift without writing. |
 | `build` | Registered | Produce a distributable artifact from source. |
