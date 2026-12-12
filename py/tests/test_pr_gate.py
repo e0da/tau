@@ -39,12 +39,14 @@ def payload(
     decision: str = "APPROVED",
     draft: bool = False,
     checks: list[dict[str, object]] | None = None,
+    merge_state: str = "CLEAN",
 ) -> dict[str, object]:
     return {
         "baseRefName": "main",
         "unresolvedThreads": 0,
         "headRefOid": SHA_A,
         "isDraft": draft,
+        "mergeStateStatus": merge_state,
         "reviewDecision": decision,
         "statusCheckRollup": GREEN if checks is None else checks,
     }
@@ -114,6 +116,7 @@ class FakePR:
     is_draft: bool = True
     decision: str = "REVIEW_REQUIRED"
     green: bool = True
+    merge_state: str = "CLEAN"
     merged_sha: str | None = None
 
 
@@ -140,6 +143,7 @@ class FakeGh:
             "unresolvedThreads": 0,
             "headRefOid": pr.head_sha,
             "isDraft": pr.is_draft,
+            "mergeStateStatus": pr.merge_state,
             "reviewDecision": pr.decision,
             "statusCheckRollup": [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")],
         }
@@ -171,6 +175,39 @@ def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one
     gh = FakeGh({1: approved, 2: unapproved})
     assert ready(1, gh=gh, git=NO_GIT) == 0 and not approved.is_draft
     assert ready(2, gh=gh, git=NO_GIT) == 1 and unapproved.is_draft
+
+
+@pytest.mark.parametrize("state", ["BLOCKED", "DIRTY", "BEHIND", "UNSTABLE", "UNKNOWN", "", None])
+def test_anything_but_clean_merge_state_is_refused(state: str | None) -> None:
+    errors = evaluate_pr({**payload(), "mergeStateStatus": state}, allow_draft=True)
+    assert any("clean" in e.lower() for e in errors)
+
+
+def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upstack(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bottom = FakePR(10, is_draft=False, decision="APPROVED", merge_state="BLOCKED")
+    target = FakePR(11, is_draft=True, decision="APPROVED", merge_state="CLEAN")
+    top = FakePR(12, is_draft=True, decision="REVIEW_REQUIRED", merge_state="BLOCKED")
+    gh = FakeGh({10: bottom, 11: target, 12: top}, stack=[10, 11, 12])
+
+    assert ready(11, gh=gh, git=NO_GIT) == 1
+    assert target.is_draft
+    err = capsys.readouterr().err
+    assert "#10" in err and "BLOCKED" in err
+
+    # Once the downstack PR is CLEAN, ready succeeds even while an upstack PR is BLOCKED.
+    bottom.merge_state = "CLEAN"
+    assert ready(11, gh=gh, git=NO_GIT) == 0
+    assert not target.is_draft
+
+
+def test_ready_refuses_when_stack_lookup_fails(capsys: pytest.CaptureFixture[str]) -> None:
+    pr = FakePR(15, is_draft=True, decision="APPROVED", merge_state="CLEAN")
+    gh = FakeGh({15: pr}, fail_stack_lookup=True)
+    assert ready(15, gh=gh, git=NO_GIT) == 1
+    assert pr.is_draft
+    assert "stack lookup failed" in capsys.readouterr().err
 
 
 def test_merge_pins_each_head_and_reports_a_half_merged_stack(

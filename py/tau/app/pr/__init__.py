@@ -15,6 +15,7 @@ from tau.domain.pr_gate import (
     carried_review_body,
     carry_candidate,
     evaluate_pr,
+    merge_state_error,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 
@@ -105,10 +106,18 @@ def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
 
 
 def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
-    """Mark a PR ready once it has a current approval and green checks at its head."""
+    """Mark a PR ready once it and any downstack PRs are CLEAN with approval and green checks."""
     port = gh or SubprocessGh()
+    try:
+        prs = port.stack_prs(pr_number)
+    except (RuntimeError, json.JSONDecodeError) as err:
+        _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
+        return 1
     _carry(pr_number, port, git)
     errors = _evaluate(port.view_pr(pr_number), git, allow_draft=True)
+    for num in prs[: prs.index(pr_number)]:
+        if (err := merge_state_error(port.view_pr(num))) is not None:
+            errors.append(f"Downstack PR #{num}: {err}")
     if errors:
         _report(pr_number, errors)
         return 1
