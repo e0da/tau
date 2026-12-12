@@ -34,10 +34,14 @@ def _busy(state: State) -> bool:
     return any(author.request is Request.ACTIVE for author in state)
 
 
-def _idle_stalls(state: State, *, fresh: bool) -> frozenset[int]:
-    if not fresh or _busy(state):
+def _idle_stalls(state: State, *, fresh: bool, queue_known: bool) -> frozenset[int]:
+    if not fresh or not queue_known or _busy(state):
         return frozenset()
-    return frozenset(index for index in _edges(state) if state[index].request is not Request.QUEUED)
+    return frozenset(
+        index
+        for index in _edges(state)
+        if not state[index].approved and state[index].request is not Request.QUEUED
+    )
 
 
 def _redundant(state: State) -> frozenset[int]:
@@ -45,6 +49,8 @@ def _redundant(state: State) -> frozenset[int]:
 
 
 def _request_options(author: Author, *, lose: bool, bypass: bool) -> tuple[Author, ...]:
+    if author.declared and author.approved:
+        return (replace(author, declared=False),)
     changed_patch = (Author(),) if author.approved else ()
     if author.approved and not bypass:
         return changed_patch
@@ -62,7 +68,7 @@ def _updates(author: Author, *, busy: bool, lose: bool, bypass: bool) -> tuple[A
         case Request.QUEUED:
             return () if busy else (replace(author, request=Request.ACTIVE),)
         case Request.ACTIVE:
-            return (Author(approved=True),)
+            return (replace(author, request=Request.NONE, approved=True),)
         case Request.LOST:
             return ()
 
@@ -104,12 +110,40 @@ def _timed_out(target: Literal["peer", "external", "human"], age: int) -> bool:
             return False
 
 
+def _findings(
+    state: State,
+    *,
+    target: Literal["peer", "external", "human"],
+    age: int,
+    fresh: bool,
+    queue_known: bool,
+) -> frozenset[str]:
+    findings: set[str] = set()
+    if _idle_stalls(state, fresh=fresh, queue_known=queue_known):
+        findings.add("I1")
+    if _redundant(state):
+        findings.add("I2")
+    if _edges(state) and _timed_out(target, age):
+        findings.add("fallback")
+    return frozenset(findings)
+
+
 def test_healthy_waits_can_settle_without_structural_findings() -> None:
     graph = _explore(lose=False, bypass=False)
     assert not _unsettled(graph)
-    assert all(not _idle_stalls(state, fresh=True) for state in graph)
-    assert all(not _redundant(state) for state in graph)
+    assert all(not _idle_stalls(state, fresh=True, queue_known=True) for state in graph)
     assert any(_edges(state) and _busy(state) for state in graph)
+    unclosed = (Author(declared=True, approved=True), INITIAL[1])
+    closed = (Author(declared=False, approved=True), INITIAL[1])
+    assert unclosed in graph
+    assert _edges(unclosed) == {0}
+    assert _redundant(unclosed) == {0}
+    assert closed in graph[unclosed]
+    assert not _redundant(closed)
+    for state in graph:
+        for index in _redundant(state):
+            author = state[index]
+            assert author.declared and author.approved and author.request is Request.NONE
 
 
 def test_lost_request_is_detected_as_soon_as_reviewer_is_idle() -> None:
@@ -124,9 +158,10 @@ def test_lost_request_is_detected_as_soon_as_reviewer_is_idle() -> None:
             index for index, author in enumerate(state) if author.request is Request.LOST
         )
         assert lost
-        assert _idle_stalls(state, fresh=True) == lost
-        assert not _idle_stalls(state, fresh=False)
-    assert all(not _idle_stalls(state, fresh=True) for state in busy)
+        assert _idle_stalls(state, fresh=True, queue_known=True) == lost
+        assert not _idle_stalls(state, fresh=False, queue_known=True)
+        assert not _idle_stalls(state, fresh=True, queue_known=False)
+    assert all(not _idle_stalls(state, fresh=True, queue_known=True) for state in busy)
 
 
 def test_inference_adds_missing_edges_and_deduplicates_declarations() -> None:
@@ -147,8 +182,26 @@ def test_bypassing_readiness_opens_a_redundant_wait() -> None:
 
 
 def test_fallback_timeouts_include_the_boundary_and_exclude_human_waits() -> None:
-    assert not _timed_out("peer", 299)
-    assert _timed_out("peer", 300)
-    assert not _timed_out("external", 899)
-    assert _timed_out("external", 900)
-    assert not _timed_out("human", 901)
+    lost_idle: State = (Author(request=Request.LOST, declared=True), INITIAL[1])
+    assert _findings(lost_idle, target="peer", age=0, fresh=True, queue_known=True) == {"I1"}
+    assert _findings(lost_idle, target="peer", age=0, fresh=True, queue_known=False) == frozenset()
+    assert (
+        _findings(lost_idle, target="peer", age=299, fresh=True, queue_known=False) == frozenset()
+    )
+    assert _findings(lost_idle, target="peer", age=300, fresh=True, queue_known=False) == {
+        "fallback"
+    }
+    assert _findings(lost_idle, target="peer", age=300, fresh=True, queue_known=True) == {
+        "I1",
+        "fallback",
+    }
+    assert (
+        _findings(lost_idle, target="external", age=899, fresh=False, queue_known=False)
+        == frozenset()
+    )
+    assert _findings(lost_idle, target="external", age=900, fresh=False, queue_known=False) == {
+        "fallback"
+    }
+    assert (
+        _findings(lost_idle, target="human", age=901, fresh=False, queue_known=False) == frozenset()
+    )
