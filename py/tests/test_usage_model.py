@@ -51,6 +51,21 @@ def test_zero_burn_and_exhausted_window() -> None:
     assert gemini.hours_to_exhaustion == pytest.approx(1.0)
 
 
+def test_exact_crossing_with_non_integer_hour_interval() -> None:
+    readings = (
+        Reading(
+            Harness.CLAUDE,
+            "five_hour",
+            NOW - timedelta(minutes=13),
+            NOW + timedelta(minutes=1287),
+            0,
+        ),
+        Reading(Harness.CLAUDE, "five_hour", NOW, NOW + timedelta(minutes=1287), 1),
+    )
+    (result,) = project(readings, NOW)
+    assert result.hours_to_exhaustion == pytest.approx(21.45)
+
+
 @given(st.integers(min_value=0, max_value=99), st.integers(min_value=0, max_value=99))
 def test_exhaustion_requires_projected_usage_to_reach_limit(first: int, last: int) -> None:
     readings = (

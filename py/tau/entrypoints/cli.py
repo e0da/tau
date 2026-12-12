@@ -198,9 +198,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     usage_parser = sub.add_parser("usage", help="Read and project local plan utilization")
     usage_sub = usage_parser.add_subparsers(dest="usage_action", required=True)
-    usage_sub.add_parser("sample", help="Read local harness quotas and append active readings")
-    usage_sub.add_parser("project", help="Project burn and exhaustion from recorded readings")
-    usage_sub.add_parser("status", help="Show the latest active recorded readings")
+    for action_name, action_help in (
+        ("sample", "Read local harness quotas and append active readings"),
+        ("project", "Project burn and exhaustion from recorded readings"),
+        ("status", "Show the latest active recorded readings"),
+    ):
+        usage_cmd = usage_sub.add_parser(action_name, help=action_help)
+        usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
@@ -657,6 +661,19 @@ def _usage_fields(reading: Reading) -> dict[str, object]:
     }
 
 
+def _print_usage_text(report: dict[Harness, list[dict[str, object]]]) -> None:
+    for harness, readings in report.items():
+        if not readings:
+            print(f"{harness}: unavailable")
+            continue
+        for item in readings:
+            line = f"{harness} {item['window']}: {item['used_percent']}%"
+            projected = item.get("projected_percent_at_reset")
+            if isinstance(projected, (int, float)):
+                line += f" (projected {projected:.1f}%)"
+            print(line)
+
+
 def _cmd_usage(args: argparse.Namespace) -> int:
     as_of = datetime.now(tz=UTC)
     report: dict[Harness, list[dict[str, object]]] = {harness: [] for harness in Harness}
@@ -674,11 +691,15 @@ def _cmd_usage(args: argparse.Namespace) -> int:
         read = actions.usage_sample if args.usage_action == "sample" else actions.usage_status
         for reading in read(as_of):
             report[reading.harness].append(_usage_fields(reading))
-    print(
-        json.dumps(
-            {harness: readings or "unavailable" for harness, readings in report.items()}, indent=2
+    if args.as_json:
+        print(
+            json.dumps(
+                {harness: readings or "unavailable" for harness, readings in report.items()},
+                indent=2,
+            )
         )
-    )
+    else:
+        _print_usage_text(report)
     return 0
 
 

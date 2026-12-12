@@ -127,9 +127,7 @@ def _recent_rollouts(home: Path, as_of: datetime) -> list[tuple[float, Path]]:
 
 def _codex(home: Path, as_of: datetime) -> tuple[Reading, ...]:
     latest: tuple[Reading, ...] = ()
-    for modified, path in _recent_rollouts(home, as_of):
-        if latest and modified < latest[0].observed_at.timestamp():
-            break
+    for _, path in _recent_rollouts(home, as_of):
         for snapshot in _codex_events(path, as_of):
             if snapshot and (not latest or snapshot[0].observed_at >= latest[0].observed_at):
                 latest = snapshot

@@ -18,8 +18,9 @@ evidence:
 JSON line per active reading to `usage/samples.jsonl` under Tau's configured
 data directory. `tau usage status` reports the latest recorded active reading
 per harness and window. `tau usage project` adds estimates using that history.
-Both history commands are read-only. Output is JSON keyed by harness. A
-harness without a qualifying reading in the command's input is `"unavailable"`.
+Both history commands are read-only. By default, commands print concise
+human-readable lines; `--json` emits JSON keyed by harness. A harness without
+a qualifying reading in the command's input is `"unavailable"`.
 
 ## Sources
 

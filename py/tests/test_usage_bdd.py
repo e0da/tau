@@ -82,7 +82,7 @@ def _sources(ctx: Scenario, at: datetime, used: int) -> None:
 
 def _command(action: str, capsys: pytest.CaptureFixture[str]) -> Report:
     with pytest.raises(SystemExit) as finished:
-        main(["usage", action])
+        main(["usage", action, "--json"])
     assert finished.value.code == 0
     return cast(Report, json.loads(capsys.readouterr().out))
 
@@ -143,7 +143,14 @@ def _sample_once(ctx: Scenario, capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @then("Claude has a reading and the other harnesses are unavailable")
-def _partial(ctx: Scenario) -> None:
+def _partial(ctx: Scenario, capsys: pytest.CaptureFixture[str]) -> None:
     assert isinstance(claude := ctx.report["claude"], list)
     assert claude[0]["used_percent"] == 25
     assert ctx.report["codex"] == ctx.report["gemini"] == "unavailable"
+    with pytest.raises(SystemExit) as finished:
+        main(["usage", "status"])
+    assert finished.value.code == 0
+    text = capsys.readouterr().out
+    assert "claude five_hour: 25.0%" in text
+    assert "codex: unavailable" in text
+    assert "gemini: unavailable" in text

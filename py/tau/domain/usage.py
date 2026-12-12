@@ -35,14 +35,17 @@ def _project_window(readings: list[Reading], as_of: datetime) -> Projection:
         exhausted = 0.0 if latest.used_percent >= LIMIT else None
         return Projection(latest, None, None, exhausted)
 
-    elapsed = (latest.observed_at - baseline.observed_at) / HOUR
-    burn = max(0.0, (latest.used_percent - baseline.used_percent) / elapsed)
-    hours_left = (latest.resets_at - latest.observed_at) / HOUR
+    elapsed_td = latest.observed_at - baseline.observed_at
+    remaining_td = latest.resets_at - latest.observed_at
+    delta_used = latest.used_percent - baseline.used_percent
+    elapsed = elapsed_td / HOUR
+    burn = max(0.0, delta_used / elapsed)
+    hours_left = remaining_td / HOUR
     projected = latest.used_percent + burn * hours_left
     until_exhaustion = None
     if latest.used_percent >= LIMIT:
         until_exhaustion = 0.0
-    elif projected >= LIMIT:
+    elif delta_used > 0 and delta_used * remaining_td >= (LIMIT - latest.used_percent) * elapsed_td:
         hours_to_limit = (LIMIT - latest.used_percent) / burn
         until_exhaustion = max(0.0, hours_to_limit - (as_of - latest.observed_at) / HOUR)
     return Projection(latest, burn, projected, until_exhaustion)
