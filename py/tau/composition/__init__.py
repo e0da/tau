@@ -23,6 +23,7 @@ from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
 from tau.app.lane import (
+    ControlRequest,
     LifecycleReport,
     ObserveDeps,
     ObserveReport,
@@ -271,5 +272,7 @@ def lane_control(
     apply: bool = False,
 ) -> LifecycleReport:
     """Wire lane ports and run `tau lane control`."""
-    store, deps, _policy = _lane_context(hosts=hosts, agent_root=agent_root)
-    return lane_control_action(store, deps, lane_id=lane_id, mode=mode, text=text, apply=apply)
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root)
+    return lane_control_action(
+        store, deps, policy, ControlRequest(lane_id=lane_id, mode=mode, text=text), apply=apply
+    )

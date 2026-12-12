@@ -7,7 +7,15 @@ import json
 import pytest
 
 from tau.adapters.harness import ALL_HARNESSES, classify_any_screen
-from tau.app.lane import ObserveDeps, ProvisionRequest, control, provision, recycle, retire
+from tau.app.lane import (
+    ControlRequest,
+    ObserveDeps,
+    ProvisionRequest,
+    control,
+    provision,
+    recycle,
+    retire,
+)
 from tau.contracts.git import BranchInfo, WorktreeInfo
 from tau.contracts.lane import (
     LaneRecord,
@@ -155,10 +163,12 @@ def test_provision_control_retire_and_recycle() -> None:
     assert created.record is not None
     assert store.get_lane("l1") == created.record
 
-    # Control: pause, answer trust prompt, send text
-    control(store, deps, lane_id="l1", mode="pause", apply=True)
-    control(store, deps, lane_id="l1", mode="answer", apply=True)
-    control(store, deps, lane_id="l1", mode="send", text="status", apply=True)
+    # Control: pause, answer trust prompt, send text (enforcing in-root pane cwd)
+    control(store, deps, policy, ControlRequest(lane_id="l1", mode="pause"), apply=True)
+    control(store, deps, policy, ControlRequest(lane_id="l1", mode="answer"), apply=True)
+    control(
+        store, deps, policy, ControlRequest(lane_id="l1", mode="send", text="status"), apply=True
+    )
     assert ("block:1", "ctrl+c") in host.keys
     assert ("block:1", "enter") in host.keys
     assert ("block:1", "status") in host.sent
@@ -185,10 +195,11 @@ def test_provision_control_retire_and_recycle() -> None:
     with pytest.raises(RetireRefusedError):
         retire(store, deps_pr, policy, lane_id="l-pr", apply=True)
 
-    # Recycle retires l1 with handoff and provisions l1-r
+    # Recycle retires l1 with handoff and provisions l1-r carrying handoff forward
     recycled = recycle(store, deps, policy, lane_id="l1", apply=True)
     assert recycled.applied is True
     assert recycled.lane_id == "l1-r"
     old = store.get_lane("l1")
     assert old is not None and old.state == LaneState.RETIRED and old.handoff is not None
-    assert store.get_lane("l1-r") is not None
+    new_lane = store.get_lane("l1-r")
+    assert new_lane is not None and new_lane.handoff == old.handoff

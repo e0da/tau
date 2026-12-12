@@ -487,6 +487,9 @@ def _add_lane_parser(parser: argparse.ArgumentParser) -> None:
     prov_p.add_argument("--repo", required=True)
     prov_p.add_argument("--harness", required=True, choices=("claude", "codex", "antigravity"))
     prov_p.add_argument("--name", default=None)
+    prov_p.add_argument(
+        "--non-review", action="store_true", help="Allow work when review WIP cap is reached"
+    )
     prov_p.add_argument("--apply", action="store_true")
     prov_p.add_argument("--json", dest="as_json", action="store_true")
     prov_p.add_argument("--host", action="append", dest="hosts")
@@ -631,6 +634,7 @@ def _cmd_lane_lifecycle(args: argparse.Namespace, hosts: tuple[str, ...]) -> Lif
                 repo=str(args.repo),
                 harness=str(args.harness),
                 name=str(args.name) if args.name else None,
+                non_review=bool(args.non_review),
             ),
             hosts=hosts,
             agent_root=root,

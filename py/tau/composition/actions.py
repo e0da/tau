@@ -47,6 +47,7 @@ from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
+from tau.app.lane import ControlRequest
 from tau.app.lane import LifecycleReport
 from tau.app.lane import ObserveDeps
 from tau.app.lane import ObserveReport
@@ -241,8 +242,8 @@ def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePla
     return gate.plan(changed_files, tier=tier)
 
 
-def lane_control(store: LaneStore, deps: ObserveDeps, *, lane_id: str, mode: str, text: str | None = None, apply: bool = False) -> LifecycleReport:
-    return lane.control(store, deps, lane_id=lane_id, mode=mode, text=text, apply=apply)
+def lane_control(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ControlRequest, *, apply: bool = False) -> LifecycleReport:
+    return lane.control(store, deps, policy, req, apply=apply)
 
 
 def lane_observe(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, adopt: bool = False) -> ObserveReport:
