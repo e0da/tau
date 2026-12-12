@@ -27,6 +27,7 @@ build/
 
 # Elixir
 _build/
+cover/
 deps/
 .elixir_ls/
 .expert/

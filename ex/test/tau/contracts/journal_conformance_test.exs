@@ -49,4 +49,11 @@ defmodule Tau.Contracts.JournalConformanceTest do
 
     assert length(visible) == case_data["expect_visible_count"]
   end
+
+  test "rejects malformed non-map inputs cleanly" do
+    refute Journal.valid_visibility?(123)
+    refute Journal.valid_subject?("not-a-map")
+    refute Journal.valid_record?(nil)
+    refute Journal.visible_to?(%{}, ["public"])
+  end
 end
