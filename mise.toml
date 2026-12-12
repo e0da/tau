@@ -9,6 +9,8 @@ cue = "latest"
 gitleaks = "8.30.1"
 "github:nats-io/nats-server" = "latest"
 uv = "latest"
+"npm:@informalsystems/quint" = "latest"
+bun = "latest"
 
 [env]
 UV_FROZEN = "1"
@@ -154,3 +156,6 @@ done
 test -L CLAUDE.md || { echo "CLAUDE.md must be a symlink to AGENTS.md" >&2; exit 1; }
 echo "tau checks passed"
 """
+
+[settings.npm]
+package_manager = "bun"

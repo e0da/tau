@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "derived_from": "docs/models/journal/journal.qnt",
+  "cases": [
+    {
+      "id": "idempotent_capture",
+      "invariant": "inv_idempotent_capture",
+      "record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 1,
+        "record_id": "jrec_01h2xcejqtf2nbrexx3vqjhp41",
+        "subject": {
+          "visibility": "public",
+          "repo": "e0da/tau",
+          "kind": "issue",
+          "external_id": "403"
+        },
+        "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "source_updated_at": "2026-12-12T10:00:00Z",
+        "observed_at": "2026-12-12T10:00:01Z",
+        "delivery_id": "gh-deliv-001",
+        "payload": {
+          "title": "Build the durable knowledge and telemetry journal"
+        }
+      },
+      "expect_count_after_duplicate": 1
+    },
+    {
+      "id": "visibility_isolation",
+      "invariant": "inv_visibility_isolation",
+      "private_record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 2,
+        "record_id": "jrec_01h2xcejqtf2nbrexx3vqjhp42",
+        "subject": {
+          "visibility": "private:theta",
+          "repo": "e0da/theta",
+          "kind": "issue",
+          "external_id": "32"
+        },
+        "content_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "source_updated_at": "2026-12-12T10:01:00Z",
+        "observed_at": "2026-12-12T10:01:01Z",
+        "payload": {
+          "title": "Deploy and prove recovery of the journal on illmatic"
+        }
+      },
+      "reader_visibilities": ["public"],
+      "expect_visible_count": 0
+    }
+  ]
+}
