@@ -36,12 +36,19 @@ def test_zero_burn_and_exhausted_window() -> None:
         Reading(Harness.CLAUDE, "weekly", earlier, RESET, 30),
         Reading(Harness.CLAUDE, "weekly", NOW, RESET, 20),
         Reading(Harness.CODEX, "primary", NOW, RESET, 100),
+        Reading(Harness.CODEX, "secondary", earlier, RESET, 90),
+        Reading(Harness.CODEX, "secondary", NOW, RESET, 100),
+        Reading(Harness.GEMINI, "pro", earlier, RESET, 50),
+        Reading(Harness.GEMINI, "pro", NOW, RESET, 75),
     )
-    claude, codex = project(readings, NOW)
+    claude, codex_primary, codex_secondary, gemini = project(readings, NOW)
     assert claude.burn_percent_per_hour == 0
     assert claude.projected_percent_at_reset == 20
     assert claude.hours_to_exhaustion is None
-    assert codex.hours_to_exhaustion == 0
+    assert codex_primary.hours_to_exhaustion == 0
+    assert codex_secondary.hours_to_exhaustion == 0
+    assert gemini.projected_percent_at_reset == 100
+    assert gemini.hours_to_exhaustion == pytest.approx(1.0)
 
 
 @given(st.integers(min_value=0, max_value=99), st.integers(min_value=0, max_value=99))
