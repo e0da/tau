@@ -405,21 +405,14 @@ def provision(
     if not apply:
         return LifecycleReport(verb="provision", lane_id=lane_id, steps=steps, applied=False)
 
-    observed = _observe_world(deps, policy)
-    existing_wt = next((w for w in observed.worktrees if w.path == worktree_path), None)
-    if existing_wt is None:
-        deps.git_workspace.add_worktree(clone_path, worktree_path, branch)
-    existing_pane = next((p for p in target_host.list_panes() if p.label == lane_id), None)
-    if existing_pane is not None:
-        pane_id = existing_pane.pane_id
-    else:
-        try:
-            pane_id = target_host.open_pane(cmd, worktree_path, lane_id)
-        except Exception as err:
-            if getattr(err, "closed", True) and existing_wt is None:
-                deps.git_workspace.remove_worktree(clone_path, worktree_path)
-                deps.git_workspace.delete_branch(clone_path, branch)
-            raise
+    deps.git_workspace.add_worktree(clone_path, worktree_path, branch)
+    try:
+        pane_id = target_host.open_pane(cmd, worktree_path, lane_id)
+    except Exception as err:
+        if getattr(err, "closed", True):
+            deps.git_workspace.remove_worktree(clone_path, worktree_path)
+            deps.git_workspace.delete_branch(clone_path, branch)
+        raise
 
     record = LaneRecord(
         lane_id=lane_id,
@@ -474,23 +467,21 @@ def retire(
     if not apply:
         return LifecycleReport(verb="retire", lane_id=lane_id, steps=steps, applied=False)
 
-    # REQ-5: write handoff FIRST while retaining ownership claims during resource release.
-    with_handoff = lane
-    if not resuming:
-        handoff_action = actions[0]
-        with_handoff = LaneRecord(
-            lane_id=lane.lane_id,
-            task=lane.task,
-            repo=lane.repo,
-            harness=lane.harness,
-            host=lane.host,
-            state=lane.state,
-            resources=lane.resources,
-            waiting_on=lane.waiting_on,
-            handoff=handoff_action.handoff,
-        )
-        if not store.update_lane_if(lane, with_handoff):
-            raise RuntimeError(f"lane {lane_id!r} changed concurrently; no resources released")
+    # REQ-5: write handoff FIRST via CAS while retaining ownership claims during resource release.
+    handoff_action = actions[0]
+    with_handoff = LaneRecord(
+        lane_id=lane.lane_id,
+        task=lane.task,
+        repo=lane.repo,
+        harness=lane.harness,
+        host=lane.host,
+        state=lane.state,
+        resources=lane.resources,
+        waiting_on=lane.waiting_on,
+        handoff=handoff_action.handoff,
+    )
+    if not store.update_lane_if(lane, with_handoff):
+        raise RuntimeError(f"lane {lane_id!r} changed concurrently; no resources released")
 
     state = _ApplyState(
         clones_by_repo={c.repo: c.path for c in observed.clones},
@@ -536,7 +527,15 @@ def recycle(
         raise ValueError(f"lane not found: {lane_id!r}")
     new_id = f"{lane_id}-r"
     existing_replacement = store.get_lane(new_id)
-    if existing_replacement is not None and lane.state == LaneState.RETIRED:
+    if (
+        existing_replacement is not None
+        and lane.state == LaneState.RETIRED
+        and existing_replacement.state != LaneState.RETIRED
+        and existing_replacement.handoff is not None
+        and existing_replacement.handoff.lane_id == lane.lane_id
+        and existing_replacement.task == lane.task
+        and existing_replacement.repo == lane.repo
+    ):
         return LifecycleReport(
             verb="recycle",
             lane_id=new_id,

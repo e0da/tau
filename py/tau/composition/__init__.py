@@ -223,6 +223,25 @@ def lane_tidy(
     return lane_tidy_action(store, deps, policy, apply=apply)
 
 
+def _is_github_host(host: str, *, allow_ssh_alias: bool) -> bool:
+    if host.lower() == "github.com":
+        return True
+    if not allow_ssh_alias or not host:
+        return False
+    res = process().run(["ssh", "-G", host])
+    if res.status != 0:
+        return False
+    resolved = next(
+        (
+            line.partition(" ")[2].strip().lower()
+            for line in res.stdout.decode().splitlines()
+            if line.partition(" ")[0].lower() == "hostname"
+        ),
+        "",
+    )
+    return resolved == "github.com"
+
+
 def _resolve_forge_repo(agent_root: str, repo_name: str) -> str:
     if "/" in repo_name:
         return repo_name
@@ -232,11 +251,20 @@ def _resolve_forge_repo(agent_root: str, repo_name: str) -> str:
     res = process().run(["git", "-C", str(clone_dir), "remote", "get-url", "origin"])
     if res.status == 0:
         url = res.stdout.decode().strip().removesuffix(".git")
+        host = ""
         tail = ""
+        allow_ssh_alias = False
         if "://" in url:
-            _, _, tail = url.split("://", 1)[1].partition("/")
+            scheme, _, rest = url.partition("://")
+            netloc, _, tail = rest.partition("/")
+            host = netloc.rsplit("@", 1)[-1].split(":", 1)[0]
+            allow_ssh_alias = scheme.lower() == "ssh"
         elif ":" in url and "@" in url.split(":", 1)[0]:
-            tail = url.split(":", 1)[1]
+            user_host, _, tail = url.partition(":")
+            host = user_host.rsplit("@", 1)[-1]
+            allow_ssh_alias = True
+        if not _is_github_host(host, allow_ssh_alias=allow_ssh_alias):
+            raise ValueError(f"unsupported forge host {host!r} for {repo_name!r}")
         segments = [s for s in tail.strip("/").split("/") if s]
         min_segments = 2
         if len(segments) >= min_segments:
