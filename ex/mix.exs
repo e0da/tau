@@ -6,6 +6,7 @@ defmodule Tau.MixProject do
       app: :tau,
       version: "0.1.0",
       elixir: "~> 1.20",
+      elixirc_paths: elixirc_paths(Mix.env()),
       compilers: Mix.compilers() ++ [:boundary],
       start_permanent: Mix.env() == :prod,
       test_coverage: [summary: [threshold: 90]],
@@ -20,10 +21,14 @@ defmodule Tau.MixProject do
     ]
   end
 
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
+
   defp deps do
     [
       {:boundary, "~> 0.10", runtime: false},
-      {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:postgrex, "~> 0.20"}
     ]
   end
 end
