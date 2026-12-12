@@ -34,6 +34,8 @@ defmodule Tau.Entrypoints.Journal.Router do
     send_json(conn, 200, %{"status" => "ok"})
   end
 
+  @max_body_bytes 1_048_576
+
   post "/v1/journal/records" do
     with {:ok, allowed} <- authenticate(conn),
          {:ok, record, conn} <- read_json_body(conn),
@@ -41,6 +43,7 @@ defmodule Tau.Entrypoints.Journal.Router do
       handle_capture(conn, record)
     else
       :unauthorized -> send_json(conn, 401, %{"error" => "unauthorized"})
+      :too_large -> send_json(conn, 413, %{"error" => "payload_too_large"})
       :bad_json -> send_json(conn, 400, %{"error" => "invalid_json"})
       :forbidden -> send_json(conn, 403, %{"error" => "forbidden_visibility"})
     end
@@ -96,11 +99,18 @@ defmodule Tau.Entrypoints.Journal.Router do
   end
 
   defp read_json_body(conn) do
-    {:ok, raw, conn} = Plug.Conn.read_body(conn)
+    case Plug.Conn.read_body(conn, length: @max_body_bytes) do
+      {:ok, raw, conn} ->
+        case JSON.decode(raw) do
+          {:ok, map} when is_map(map) -> {:ok, map, conn}
+          _ -> :bad_json
+        end
 
-    case JSON.decode(raw) do
-      {:ok, map} when is_map(map) -> {:ok, map, conn}
-      _ -> :bad_json
+      {:more, _partial, _conn} ->
+        :too_large
+
+      {:error, _reason} ->
+        :bad_json
     end
   end
 

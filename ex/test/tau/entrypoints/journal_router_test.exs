@@ -97,6 +97,10 @@ defmodule Tau.Entrypoints.JournalRouterTest do
     priv =
       sample_record("private:acme", "jrec_01h2xcejqtf2nbrexx3vqjhp62", String.duplicate("b", 64))
 
+    # Oversized body -> 413
+    oversized = String.duplicate("x", 1_048_577)
+    assert request(:post, "/v1/journal/records", oversized, "public-token", opts).status == 413
+
     # Bad JSON -> 400
     assert request(:post, "/v1/journal/records", "{not-json", "public-token", opts).status == 400
 
@@ -133,19 +137,25 @@ defmodule Tau.Entrypoints.JournalRouterTest do
     assert r_priv.status == 201
     %{"status" => "captured", "journal_seq" => priv_seq} = JSON.decode!(r_priv.resp_body)
 
-    # Public reader sees only public record and checkpoint 0 for private:acme
+    # Public caller reusing a private record_id does not get 409 (no cross-visibility oracle)
+    pub_same_id = sample_record("public", priv["record_id"], String.duplicate("d", 64))
+
+    assert request(:post, "/v1/journal/records", JSON.encode!(pub_same_id), "public-token", opts).status ==
+             201
+
+    # Public reader sees only public records and checkpoint 0 for private:acme
     pub_list = request(:get, "/v1/journal/records", nil, "public-token", opts)
     assert pub_list.status == 200
-    assert length(JSON.decode!(pub_list.resp_body)["records"]) == 1
+    assert length(JSON.decode!(pub_list.resp_body)["records"]) == 2
 
     pub_cp = request(:get, "/v1/journal/checkpoint/private:acme", nil, "public-token", opts)
     assert pub_cp.status == 200
     assert JSON.decode!(pub_cp.resp_body) == %{"visibility" => "private:acme", "journal_seq" => 0}
 
-    # Private reader sees both records and private checkpoint 2
+    # Private reader sees all 3 records and private checkpoint matching priv_seq
     priv_list = request(:get, "/v1/journal/records", nil, "private-token", opts)
     assert priv_list.status == 200
-    assert length(JSON.decode!(priv_list.resp_body)["records"]) == 2
+    assert length(JSON.decode!(priv_list.resp_body)["records"]) == 3
 
     priv_cp = request(:get, "/v1/journal/checkpoint/private:acme", nil, "private-token", opts)
     assert priv_cp.status == 200

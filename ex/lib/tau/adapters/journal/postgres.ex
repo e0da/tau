@@ -12,7 +12,7 @@ defmodule Tau.Adapters.Journal.Postgres do
     """
     CREATE TABLE IF NOT EXISTS journal_records (
       journal_seq BIGSERIAL PRIMARY KEY,
-      record_id TEXT NOT NULL UNIQUE,
+      record_id TEXT NOT NULL,
       visibility TEXT NOT NULL,
       repo TEXT NOT NULL,
       kind TEXT NOT NULL,
@@ -22,6 +22,8 @@ defmodule Tau.Adapters.Journal.Postgres do
       observed_at TEXT NOT NULL,
       delivery_id TEXT,
       payload JSONB NOT NULL,
+      CONSTRAINT journal_records_visibility_record_id_key
+        UNIQUE (visibility, record_id),
       CONSTRAINT journal_records_logical_key
         UNIQUE (visibility, repo, kind, external_id, content_hash)
     )
