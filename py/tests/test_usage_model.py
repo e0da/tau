@@ -65,6 +65,19 @@ def test_exact_crossing_with_non_integer_hour_interval() -> None:
     (result,) = project(readings, NOW)
     assert result.hours_to_exhaustion == pytest.approx(21.45)
 
+    just_after_reset = (
+        Reading(
+            Harness.CLAUDE,
+            "five_hour",
+            NOW - timedelta(seconds=1),
+            NOW + timedelta(seconds=49),
+            0,
+        ),
+        Reading(Harness.CLAUDE, "five_hour", NOW, NOW + timedelta(seconds=49), 1.999999991),
+    )
+    (after,) = project(just_after_reset, NOW)
+    assert after.hours_to_exhaustion is None
+
 
 @given(st.integers(min_value=0, max_value=99), st.integers(min_value=0, max_value=99))
 def test_exhaustion_requires_projected_usage_to_reach_limit(first: int, last: int) -> None:

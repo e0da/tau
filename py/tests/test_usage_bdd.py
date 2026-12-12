@@ -122,6 +122,13 @@ def _project(capsys: pytest.CaptureFixture[str]) -> None:
         assert window["burn_percent_per_hour"] == 40
         assert window["projected_percent_at_reset"] == 110
         assert window["hours_to_exhaustion"] == pytest.approx(0.733, abs=0.005)
+    with pytest.raises(SystemExit) as finished:
+        main(["usage", "project"])
+    assert finished.value.code == 0
+    text = capsys.readouterr().out
+    assert "burn 40.0%/h" in text
+    assert "projected 110.0%" in text
+    assert "exhaustion 0.7" in text
 
 
 @then("the original observations are still in the history")

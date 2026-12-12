@@ -1,9 +1,11 @@
 from collections import defaultdict
 from datetime import datetime, timedelta
+from fractions import Fraction
 
 from tau.contracts.usage import Harness, Projection, Reading
 
 HOUR = timedelta(hours=1)
+MICROSECOND = timedelta(microseconds=1)
 LIMIT = 100
 
 
@@ -45,7 +47,10 @@ def _project_window(readings: list[Reading], as_of: datetime) -> Projection:
     until_exhaustion = None
     if latest.used_percent >= LIMIT:
         until_exhaustion = 0.0
-    elif delta_used > 0 and delta_used * remaining_td >= (LIMIT - latest.used_percent) * elapsed_td:
+    elif delta_used > 0 and (
+        Fraction(delta_used) * (remaining_td // MICROSECOND)
+        >= Fraction(LIMIT - latest.used_percent) * (elapsed_td // MICROSECOND)
+    ):
         hours_to_limit = (LIMIT - latest.used_percent) / burn
         until_exhaustion = max(0.0, hours_to_limit - (as_of - latest.observed_at) / HOUR)
     return Projection(latest, burn, projected, until_exhaustion)

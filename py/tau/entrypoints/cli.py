@@ -667,11 +667,17 @@ def _print_usage_text(report: dict[Harness, list[dict[str, object]]]) -> None:
             print(f"{harness}: unavailable")
             continue
         for item in readings:
-            line = f"{harness} {item['window']}: {item['used_percent']}%"
+            parts = [f"{harness} {item['window']}: {item['used_percent']}%"]
+            burn = item.get("burn_percent_per_hour")
             projected = item.get("projected_percent_at_reset")
+            exhaustion = item.get("hours_to_exhaustion")
+            if isinstance(burn, (int, float)):
+                parts.append(f"burn {burn:.1f}%/h")
             if isinstance(projected, (int, float)):
-                line += f" (projected {projected:.1f}%)"
-            print(line)
+                parts.append(f"projected {projected:.1f}%")
+            if isinstance(exhaustion, (int, float)):
+                parts.append(f"exhaustion {exhaustion:.2f}h")
+            print(", ".join(parts))
 
 
 def _cmd_usage(args: argparse.Namespace) -> int:
