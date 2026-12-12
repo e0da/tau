@@ -110,21 +110,26 @@ def _timed_out(target: Literal["peer", "external", "human"], age: int) -> bool:
             return False
 
 
+Target = Literal["peer", "external", "human"]
+
+
 def _findings(
     state: State,
     *,
-    target: Literal["peer", "external", "human"],
-    age: int,
+    targets: tuple[Target, Target],
+    ages: tuple[int, int],
     fresh: bool,
     queue_known: bool,
-) -> frozenset[str]:
-    findings: set[str] = set()
-    if _idle_stalls(state, fresh=fresh, queue_known=queue_known):
-        findings.add("I1")
-    if _redundant(state):
-        findings.add("I2")
-    if _edges(state) and _timed_out(target, age):
-        findings.add("fallback")
+) -> frozenset[tuple[int, str]]:
+    findings: set[tuple[int, str]] = set()
+    for index in _idle_stalls(state, fresh=fresh, queue_known=queue_known):
+        if targets[index] == "peer":
+            findings.add((index, "I1"))
+    for index in _redundant(state):
+        findings.add((index, "I2"))
+    for index in _edges(state):
+        if _timed_out(targets[index], ages[index]):
+            findings.add((index, "fallback"))
     return frozenset(findings)
 
 
@@ -183,25 +188,40 @@ def test_bypassing_readiness_opens_a_redundant_wait() -> None:
 
 def test_fallback_timeouts_include_the_boundary_and_exclude_human_waits() -> None:
     lost_idle: State = (Author(request=Request.LOST, declared=True), INITIAL[1])
-    assert _findings(lost_idle, target="peer", age=0, fresh=True, queue_known=True) == {"I1"}
-    assert _findings(lost_idle, target="peer", age=0, fresh=True, queue_known=False) == frozenset()
+    assert _findings(
+        lost_idle, targets=("peer", "peer"), ages=(0, 0), fresh=True, queue_known=True
+    ) == {(0, "I1")}
     assert (
-        _findings(lost_idle, target="peer", age=299, fresh=True, queue_known=False) == frozenset()
-    )
-    assert _findings(lost_idle, target="peer", age=300, fresh=True, queue_known=False) == {
-        "fallback"
-    }
-    assert _findings(lost_idle, target="peer", age=300, fresh=True, queue_known=True) == {
-        "I1",
-        "fallback",
-    }
-    assert (
-        _findings(lost_idle, target="external", age=899, fresh=False, queue_known=False)
+        _findings(lost_idle, targets=("peer", "peer"), ages=(0, 0), fresh=True, queue_known=False)
         == frozenset()
     )
-    assert _findings(lost_idle, target="external", age=900, fresh=False, queue_known=False) == {
-        "fallback"
-    }
     assert (
-        _findings(lost_idle, target="human", age=901, fresh=False, queue_known=False) == frozenset()
+        _findings(lost_idle, targets=("peer", "peer"), ages=(299, 0), fresh=True, queue_known=False)
+        == frozenset()
     )
+    assert _findings(
+        lost_idle, targets=("peer", "peer"), ages=(300, 0), fresh=True, queue_known=False
+    ) == {(0, "fallback")}
+    assert _findings(
+        lost_idle, targets=("peer", "peer"), ages=(300, 0), fresh=True, queue_known=True
+    ) == {(0, "I1"), (0, "fallback")}
+    assert (
+        _findings(
+            lost_idle, targets=("external", "peer"), ages=(899, 0), fresh=False, queue_known=False
+        )
+        == frozenset()
+    )
+    assert _findings(
+        lost_idle, targets=("external", "peer"), ages=(900, 0), fresh=False, queue_known=False
+    ) == {(0, "fallback")}
+    assert (
+        _findings(lost_idle, targets=("human", "peer"), ages=(901, 0), fresh=True, queue_known=True)
+        == frozenset()
+    )
+    concurrent: State = (
+        Author(request=Request.QUEUED, declared=True),
+        Author(request=Request.QUEUED, declared=True),
+    )
+    assert _findings(
+        concurrent, targets=("peer", "peer"), ages=(300, 0), fresh=True, queue_known=True
+    ) == {(0, "fallback")}
