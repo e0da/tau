@@ -243,6 +243,9 @@ def test_subprocess_gh_stack_prs_discovers_unstacked_and_stacked_prs() -> None:
         pr_entry(60, "root", "main"),
         pr_entry(61, "sib-a", "root"),
         pr_entry(62, "sib-b", "root"),
+        pr_entry(70, "dup-head", "main"),
+        pr_entry(71, "dup-head", "release"),
+        pr_entry(72, "next", "dup-head"),
     ]
 
     def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -256,6 +259,8 @@ def test_subprocess_gh_stack_prs_discovers_unstacked_and_stacked_prs() -> None:
     assert gh.stack_prs(51) == [51]
     with pytest.raises(RuntimeError, match="Ambiguous stack children"):
         gh.stack_prs(60)
+    with pytest.raises(RuntimeError, match="Ambiguous stack parents"):
+        gh.stack_prs(72)
     with pytest.raises(RuntimeError, match="not found among open PRs"):
         gh.stack_prs(376)
 

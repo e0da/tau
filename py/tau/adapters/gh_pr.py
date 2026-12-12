@@ -45,6 +45,29 @@ def _pr_ref_key(obj: object) -> tuple[str, str] | None:
     return None
 
 
+def _walk_chain(
+    start: int,
+    by_num: dict[int, tuple[tuple[str, str], tuple[str, str]]],
+    index: dict[tuple[str, str], list[int]],
+    *,
+    key_pos: int,
+    direction: str,
+    seen: set[int],
+) -> list[int]:
+    chain: list[int] = []
+    cur = start
+    while True:
+        neighbors = [n for n in index.get(by_num[cur][key_pos], []) if n not in seen]
+        if not neighbors:
+            return chain
+        if len(neighbors) > 1:
+            raise RuntimeError(f"Ambiguous stack {direction} for PR #{cur}: {neighbors}")
+        nxt = neighbors[0]
+        seen.add(nxt)
+        chain.append(nxt)
+        cur = nxt
+
+
 def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
 
@@ -108,7 +131,7 @@ class SubprocessGh:
     def stack_prs(self, pr_number: int) -> list[int]:
         raw = self._api_lines("repos/{owner}/{repo}/pulls?state=open&per_page=100")
         by_num: dict[int, tuple[tuple[str, str], tuple[str, str]]] = {}
-        by_head: dict[tuple[str, str], int] = {}
+        by_head: dict[tuple[str, str], list[int]] = {}
         by_base: dict[tuple[str, str], list[int]] = {}
         for item in raw:
             num = item.get("number")
@@ -116,30 +139,14 @@ class SubprocessGh:
             base_key = _pr_ref_key(item.get("base"))
             if isinstance(num, int) and head_key is not None and base_key is not None:
                 by_num[num] = (head_key, base_key)
-                by_head[head_key] = num
+                by_head.setdefault(head_key, []).append(num)
                 by_base.setdefault(base_key, []).append(num)
         if pr_number not in by_num:
             raise RuntimeError(f"PR #{pr_number} not found among open PRs")
-        down: list[int] = []
         seen = {pr_number}
-        cur = pr_number
-        while (parent := by_head.get(by_num[cur][1])) is not None and parent not in seen:
-            seen.add(parent)
-            down.append(parent)
-            cur = parent
+        down = _walk_chain(pr_number, by_num, by_head, key_pos=1, direction="parents", seen=seen)
         down.reverse()
-        up: list[int] = []
-        cur = pr_number
-        while True:
-            children = [c for c in by_base.get(by_num[cur][0], []) if c not in seen]
-            if not children:
-                break
-            if len(children) > 1:
-                raise RuntimeError(f"Ambiguous stack children above PR #{cur}: {children}")
-            child = children[0]
-            seen.add(child)
-            up.append(child)
-            cur = child
+        up = _walk_chain(pr_number, by_num, by_base, key_pos=0, direction="children", seen=seen)
         return [*down, pr_number, *up]
 
     def _api_lines(self, path: str) -> list[dict[str, object]]:
