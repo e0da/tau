@@ -11,6 +11,24 @@ from typing import Any, cast
 from tau.contracts.journal import CaptureResult, JournalError
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(  # type: ignore[override]
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"Redirect not allowed: {msg}", headers, fp
+        )
+
+
+_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
 class HttpJournalClient:
     """Talks to `Tau.Entrypoints.Journal.Router` over HTTP/HTTPS using stdlib `urllib`."""
 
@@ -58,25 +76,28 @@ class HttpJournalClient:
     ) -> dict[str, Any]:
         url = f"{self._base_url}{path}"
         headers: dict[str, str] = {"Accept": "application/json"}
-        if self._token:
-            headers["Authorization"] = f"Bearer {self._token}"
         data: bytes | None = None
         if body is not None:
             data = json.dumps(body).encode("utf-8")
             headers["Content-Type"] = "application/json"
 
         req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310
+        if self._token:
+            req.add_unredirected_header("Authorization", f"Bearer {self._token}")
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:  # noqa: S310
+            with _OPENER.open(req, timeout=self._timeout) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as err:
             raw_err = err.read().decode("utf-8", errors="replace")
             code = _extract_error_code(raw_err)
             raise JournalError(err.code, code, raw_err) from err
-        except urllib.error.URLError as err:
-            raise JournalError(0, "connection_error", str(err.reason)) from err
+        except (urllib.error.URLError, TimeoutError, OSError) as err:
+            raise JournalError(0, "connection_error", str(err)) from err
 
-        decoded = json.loads(raw)
+        try:
+            decoded = json.loads(raw)
+        except json.JSONDecodeError as err:
+            raise JournalError(500, "invalid_response", str(err)) from err
         if not isinstance(decoded, dict):
             raise JournalError(500, "invalid_response", "Expected JSON object")
         return cast(dict[str, Any], decoded)

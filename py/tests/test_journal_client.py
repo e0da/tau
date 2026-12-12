@@ -161,3 +161,61 @@ def test_http_journal_client_rejects_non_http_scheme() -> None:
     with pytest.raises(JournalError) as exc:
         HttpJournalClient("file:///etc/passwd")
     assert exc.value.code == "invalid_base_url"
+
+
+def test_http_journal_client_blocks_redirects_and_maps_malformed_json_and_timeouts() -> None:
+    import time
+
+    redirect_seen_auth: list[str | None] = []
+
+    class _EdgeHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            if self.path == "/v1/journal/records":
+                port = cast(ThreadingHTTPServer, self.server).server_port
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{port}/leaked")
+                self.end_headers()
+            elif self.path == "/leaked":
+                redirect_seen_auth.append(self.headers.get("Authorization"))
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"records": []}')
+            elif self.path == "/healthz":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b"{not-valid-json")
+            elif self.path.startswith("/v1/journal/checkpoint/"):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", "100")
+                self.end_headers()
+                self.wfile.write(b'{"journal_seq":')
+                self.wfile.flush()
+                time.sleep(0.3)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), _EdgeHandler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = HttpJournalClient(
+            f"http://127.0.0.1:{httpd.server_port}", "synthetic-secret-token", timeout=0.05
+        )
+        with pytest.raises(JournalError) as exc_redir:
+            client.query()
+        assert exc_redir.value.status == 302
+        assert redirect_seen_auth == []
+
+        with pytest.raises(JournalError) as exc_json:
+            client.health()
+        assert exc_json.value.code == "invalid_response"
+
+        with pytest.raises(JournalError) as exc_timeout:
+            client.checkpoint("public")
+        assert exc_timeout.value.code == "connection_error"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
