@@ -129,10 +129,13 @@ def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id:
     )
 
 
-def merge_state_error(payload: dict[str, object]) -> str | None:
-    """Return an error if GitHub's `mergeStateStatus` is not CLEAN."""
+def merge_state_error(payload: dict[str, object], *, allow_draft_state: bool = False) -> str | None:
+    """Return an error if GitHub's `mergeStateStatus` is not CLEAN (or DRAFT when allowed)."""
     state = str(payload.get("mergeStateStatus") or "").upper()
-    if state != "CLEAN":
+    allowed = (
+        {"CLEAN", "DRAFT"} if allow_draft_state and bool(payload.get("isDraft")) else {"CLEAN"}
+    )
+    if state not in allowed:
         return f"Merge state is {state or 'UNKNOWN'}; must be CLEAN."
     return None
 
@@ -169,8 +172,6 @@ def evaluate_pr(
     if not isinstance(threads, int) or threads:
         errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
     errors.extend(_check_errors(payload))
-    if (merge_err := merge_state_error(payload)) is not None:
-        errors.append(merge_err)
     if not allow_draft and bool(payload.get("isDraft")):
         errors.append("PR is still a draft; mark it ready for review before merging.")
     return errors

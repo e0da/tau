@@ -106,7 +106,7 @@ def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
 
 
 def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
-    """Mark a PR ready once it and any downstack PRs are CLEAN with approval and green checks."""
+    """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
     port = gh or SubprocessGh()
     try:
         prs = port.stack_prs(pr_number)
@@ -114,7 +114,10 @@ def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
         _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
         return 1
     _carry(pr_number, port, git)
-    errors = _evaluate(port.view_pr(pr_number), git, allow_draft=True)
+    target = port.view_pr(pr_number)
+    errors = _evaluate(target, git, allow_draft=True)
+    if (err := merge_state_error(target, allow_draft_state=True)) is not None:
+        errors.append(err)
     for num in prs[: prs.index(pr_number)]:
         if (err := merge_state_error(port.view_pr(num))) is not None:
             errors.append(f"Downstack PR #{num}: {err}")

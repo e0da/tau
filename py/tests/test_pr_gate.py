@@ -10,9 +10,10 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
+from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import merge, ready
 from tau.contracts.pr import Review
-from tau.domain.pr_gate import approved_commits, evaluate_pr
+from tau.domain.pr_gate import approved_commits, evaluate_pr, merge_state_error
 from tau.testing.fakes.git import Committed, FakeGit
 
 SHA_A = "a" * 40
@@ -179,15 +180,32 @@ def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one
 
 @pytest.mark.parametrize("state", ["BLOCKED", "DIRTY", "BEHIND", "UNSTABLE", "UNKNOWN", "", None])
 def test_anything_but_clean_merge_state_is_refused(state: str | None) -> None:
-    errors = evaluate_pr({**payload(), "mergeStateStatus": state}, allow_draft=True)
-    assert any("clean" in e.lower() for e in errors)
+    err = merge_state_error({**payload(), "mergeStateStatus": state})
+    assert err is not None and "clean" in err.lower()
+
+
+def test_draft_merge_state_allowed_only_for_draft_and_evaluate_pr_ignores_unstable() -> None:
+    assert (
+        merge_state_error(
+            {**payload(draft=True), "mergeStateStatus": "DRAFT"}, allow_draft_state=True
+        )
+        is None
+    )
+    assert (
+        merge_state_error(
+            {**payload(draft=False), "mergeStateStatus": "DRAFT"}, allow_draft_state=True
+        )
+        is not None
+    )
+    assert merge_state_error({**payload(draft=True), "mergeStateStatus": "DRAFT"}) is not None
+    assert evaluate_pr({**payload(), "mergeStateStatus": "UNSTABLE"}, allow_draft=False) == []
 
 
 def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upstack(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     bottom = FakePR(10, is_draft=False, decision="APPROVED", merge_state="BLOCKED")
-    target = FakePR(11, is_draft=True, decision="APPROVED", merge_state="CLEAN")
+    target = FakePR(11, is_draft=True, decision="APPROVED", merge_state="DRAFT")
     top = FakePR(12, is_draft=True, decision="REVIEW_REQUIRED", merge_state="BLOCKED")
     gh = FakeGh({10: bottom, 11: target, 12: top}, stack=[10, 11, 12])
 
@@ -196,10 +214,32 @@ def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upst
     err = capsys.readouterr().err
     assert "#10" in err and "BLOCKED" in err
 
-    # Once the downstack PR is CLEAN, ready succeeds even while an upstack PR is BLOCKED.
+    # Once downstack is CLEAN, ready succeeds for a DRAFT target even while upstack is BLOCKED.
     bottom.merge_state = "CLEAN"
     assert ready(11, gh=gh, git=NO_GIT) == 0
     assert not target.is_draft
+
+
+def test_subprocess_gh_stack_prs_discovers_unstacked_and_stacked_prs() -> None:
+    import json
+    import subprocess
+
+    open_prs = [
+        {"number": 10, "headRefName": "branch-1", "baseRefName": "main"},
+        {"number": 11, "headRefName": "branch-2", "baseRefName": "branch-1"},
+        {"number": 12, "headRefName": "branch-3", "baseRefName": "branch-2"},
+        {"number": 99, "headRefName": "solo", "baseRefName": "main"},
+    ]
+
+    def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(
+            args=["gh"], returncode=0, stdout=json.dumps(open_prs), stderr=""
+        )
+
+    gh = SubprocessGh(run=fake_run)
+    assert gh.stack_prs(11) == [10, 11, 12]
+    assert gh.stack_prs(99) == [99]
+    assert gh.stack_prs(376) == [376]
 
 
 def test_ready_refuses_when_stack_lookup_fails(capsys: pytest.CaptureFixture[str]) -> None:

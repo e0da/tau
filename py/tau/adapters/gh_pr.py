@@ -37,23 +37,6 @@ def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
 
 
-def _extract_stack_pr_numbers(data: object) -> list[int]:
-    if not isinstance(data, dict):
-        return []
-    raw_prs = cast(dict[str, object], data).get("prs") or cast(dict[str, object], data).get(
-        "layers"
-    )
-    if not isinstance(raw_prs, list):
-        return []
-    numbers: list[int] = []
-    for item in cast(list[object], raw_prs):
-        if isinstance(item, dict):
-            num = cast(dict[str, object], item).get("number")
-            if isinstance(num, int):
-                numbers.append(num)
-    return numbers
-
-
 class SubprocessGh:
     """Default Forge backed by the `gh` CLI."""
 
@@ -111,22 +94,58 @@ class SubprocessGh:
             cursor = [str(page["pageInfo"]["endCursor"])]
 
     def stack_prs(self, pr_number: int) -> list[int]:
-        res = subprocess.run(
-            ["gh", "stack", "view", str(pr_number), "--json"],
+        res = self._run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "open",
+                "--limit",
+                "200",
+                "--json",
+                "number,headRefName,baseRefName",
+                *self._repo_args(),
+            ],
             text=True,
             capture_output=True,
             env=_gh_env(),
             check=False,
         )
-        if res.returncode == NOT_IN_STACK_EXIT:
-            return [pr_number]
         if res.returncode != 0:
-            raise RuntimeError(f"gh stack view {pr_number} failed (exit {res.returncode})")
-        data = json.loads(res.stdout)
-        prs = _extract_stack_pr_numbers(data)
-        if pr_number not in prs:
-            raise RuntimeError(f"gh stack view {pr_number} returned unexpected schema")
-        return prs
+            raise RuntimeError(f"gh pr list failed (exit {res.returncode})")
+        raw = json.loads(res.stdout)
+        by_num: dict[int, tuple[str, str]] = {}
+        by_head: dict[str, int] = {}
+        by_base: dict[str, int] = {}
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            entry = cast(dict[str, object], item)
+            num = entry.get("number")
+            head = entry.get("headRefName")
+            base = entry.get("baseRefName")
+            if isinstance(num, int) and isinstance(head, str) and isinstance(base, str):
+                by_num[num] = (head, base)
+                by_head[head] = num
+                by_base[base] = num
+        if pr_number not in by_num:
+            return [pr_number]
+        down: list[int] = []
+        seen = {pr_number}
+        cur = pr_number
+        while (parent := by_head.get(by_num[cur][1])) is not None and parent not in seen:
+            seen.add(parent)
+            down.append(parent)
+            cur = parent
+        down.reverse()
+        up: list[int] = []
+        cur = pr_number
+        while (child := by_base.get(by_num[cur][0])) is not None and child not in seen:
+            seen.add(child)
+            up.append(child)
+            cur = child
+        return [*down, pr_number, *up]
 
     def _api_lines(self, path: str) -> list[dict[str, object]]:
         result = self._run(
