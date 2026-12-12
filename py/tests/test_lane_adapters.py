@@ -87,7 +87,13 @@ def test_rex_terminal_host_local_and_remote() -> None:
                         {
                             "block_id": "block:1111",
                             "label": "lane-1",
-                        }
+                            "flavor": "com.superlogical.terminal.shell",
+                        },
+                        {
+                            "block_id": "block:files",
+                            "label": "files",
+                            "flavor": "com.superlogical.files",
+                        },
                     ]
                 }
             ),

@@ -72,7 +72,7 @@ class RexTerminalHost:
         if res.status != 0:
             return None, None
         data = json.loads(res.stdout.decode() or "{}")
-        fg = data.get("foreground") or data.get("child")
+        fg = data.get("foreground")
         if not fg:
             return None, None
         cwd = str(fg["cwd"]) if fg.get("cwd") else None
@@ -94,7 +94,8 @@ class RexTerminalHost:
             blocks = json.loads(out.stdout.decode() or "{}").get("blocks", [])
             for item in blocks:
                 pane_id = str(item.get("block_id") or item.get("id") or "")
-                if not pane_id:
+                flavor = str(item.get("flavor") or "")
+                if not pane_id or (flavor and "terminal" not in flavor):
                     continue
                 cwd, cmd = self._inspect_process(pane_id)
                 panes.append(
