@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
 from collections.abc import Callable
 from typing import cast
 
 from tau.adapters.config import config, subprocess_env
+from tau.adapters.issue_label import decode_label
+from tau.contracts.forge import IssueLabel, IssueLabelError
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRPayload, PRRef, Review
 
 NOT_IN_STACK_EXIT = 2
@@ -161,6 +164,19 @@ class SubprocessGh:
             check=True,
         )
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+
+    def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]:
+        if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repository) is None:
+            raise IssueLabelError("Expected a GitHub repository in owner/name form.")
+        try:
+            observed = self._api_lines(f"repos/{repository}/labels")
+        except subprocess.CalledProcessError as err:
+            raise IssueLabelError(
+                f"Cannot list issue labels for {repository}: {err.stderr.strip()}"
+            ) from err
+        except json.JSONDecodeError as err:
+            raise IssueLabelError(f"Invalid issue label response for {repository}.") from err
+        return tuple(decode_label(entry) for entry in observed)
 
     def reviews(self, pr_number: int) -> list[Review]:
         dismissed: dict[int, str] = {}

@@ -6,14 +6,16 @@ import argparse
 import json
 import sys
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
-from tau.composition import actions
+from tau.composition import actions, issue_label_declarations
 from tau.contracts.bus import BusError, Envelope
+from tau.contracts.forge import IssueLabelError
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
@@ -29,6 +31,12 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     )
     git_hook_run.add_argument("name")
     git_hook_run.add_argument("argv", nargs=argparse.REMAINDER, help="-- then the command")
+
+    issue_label_parser = repo_sub.add_parser("issue-label", help="Manage repository issue labels")
+    issue_label_plan = issue_label_parser.add_subparsers(dest="issue_label_action", required=True)
+    issue_label_plan.add_parser(
+        "plan", help="Preview catalog changes without writing"
+    ).add_argument("repository", help="GitHub repository in owner/name form")
 
 
 def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
@@ -401,6 +409,18 @@ def _cmd_bus(args: argparse.Namespace) -> int:
     except BusError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
+
+
+def _cmd_repo(args: argparse.Namespace) -> int:
+    if args.repo_resource == "git-hook":
+        return _cmd_git_hook_run(args)
+    try:
+        plan = actions.repo_issue_label_plan(str(args.repository), issue_label_declarations())
+    except IssueLabelError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps(asdict(plan), indent=2))
+    return 0
 
 
 def _cmd_git_hook_run(args: argparse.Namespace) -> int:
@@ -996,7 +1016,7 @@ def main(argv: list[str] | None = None) -> None:
         handlers = {
             "mail": _cmd_mail,
             "bus": _cmd_bus,
-            "repo": _cmd_git_hook_run,
+            "repo": _cmd_repo,
             "overlay": _cmd_overlay,
         }
         raise SystemExit(handlers[args.command](args))

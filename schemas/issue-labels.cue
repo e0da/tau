@@ -30,3 +30,5 @@ package schemas
 	observed: [...#LabelDeclaration]
 	expected: [...#LabelDeclaration]
 }
+
+#IssueLabelDeclarations: [...#LabelDeclaration]
