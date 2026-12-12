@@ -6,7 +6,7 @@ defmodule Tau.MixProject do
       app: :tau,
       version: "0.1.0",
       elixir: "~> 1.20",
-      compilers: [:boundary] ++ Mix.compilers(),
+      compilers: Mix.compilers() ++ [:boundary],
       start_permanent: Mix.env() == :prod,
       test_coverage: [summary: [threshold: 90]],
       deps: deps()
