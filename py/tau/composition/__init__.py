@@ -16,6 +16,7 @@ from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
 from tau.adapters.harness import ALL_HARNESSES, classify_any_screen
 from tau.adapters.import_graph.grimp import GrimpImportGraph
+from tau.adapters.issue_label import declarations
 from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
@@ -37,6 +38,7 @@ from tau.app.lane import recycle as lane_recycle_action
 from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.contracts.bus import Bus, BusError
+from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
 from tau.contracts.lane import LaneState, ObservedPR, ResourceKind, WipPolicy
@@ -73,6 +75,14 @@ def bus() -> AbstractAsyncContextManager[Bus]:
 
 def process() -> Process:
     return SubprocessProcess(subprocess_env)
+
+
+def forge() -> Forge:
+    return SubprocessGh()
+
+
+def issue_label_declarations() -> tuple[IssueLabel, ...]:
+    return declarations()
 
 
 def pulls(*, repo: str | None = None) -> Pulls:

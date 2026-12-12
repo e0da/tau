@@ -785,6 +785,12 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
+		"GitHub issue label": {
+			definition: "Repository metadata with a name, RGB color, and description that GitHub can attach to issues for filtering."
+			source: ["GitHub Labels API", "tau#417"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
 		"Git hook": {
 			definition: "A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook."
 			source: ["git hooks", "lefthook"]
@@ -956,6 +962,7 @@ vocabulary: #Vocabulary & {
 		formula: {parent: "release"}
 		repo: {}
 		git_hook: {parent: "repo"}
+		issue_label: {parent: "repo"}
 		chatgpt: {}
 		conversation: {parent: "chatgpt"}
 		bundle: {parent: "chatgpt"}

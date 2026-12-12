@@ -48,6 +48,10 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 - **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for human spot-check or `mise run pr:merge`.
 - Verify no secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets appear in the diff before pushing. tau can't know overlay names, so an overlay may supply its own deny-list (ADR-0001 rule 3; the hook is planned).
 
+## Issue label catalog planning
+
+Run `tau repo issue-label plan owner/repo` to compare the versioned [label declaration](../../py/tau/templates/issue-labels.json) with the repository's live catalog. The JSON report lists missing labels, before-and-after metadata updates, exact matches, and unmanaged labels for review. The command reads through the configured GitHub CLI credentials. The plan covers the repository catalog. Issue assignments and historical backfill have their own workflow.
+
 ## Releases & Tags
 
 - Release tags are single annotated, SSH-signed tags (`git tag -s <pkg>/vX.Y.Z`) protected by GitHub Tag Rulesets.

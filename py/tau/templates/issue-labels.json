@@ -1,0 +1,15 @@
+[
+  {"name":"adr","color":"1d76db","description":"Architecture Decision Record"},
+  {"name":"bug","color":"d73a4a","description":"Something isn't working"},
+  {"name":"concern","color":"fbca04","description":"Ongoing risk or responsibility"},
+  {"name":"documentation","color":"0075ca","description":"Improvements or additions to documentation"},
+  {"name":"enhancement","color":"a2eeef","description":"New feature or request"},
+  {"name":"flaky","color":"fbca04","description":"Test passes or fails without a code change"},
+  {"name":"initiative","color":"0e8a16","description":"Coordinated outcome across projects"},
+  {"name":"miss","color":"b60205","description":"Observed failure that escaped an existing check or workflow"},
+  {"name":"nit","color":"c5def5","description":"Non-blocking review note, harvested for batch triage (#61)"},
+  {"name":"project","color":"0e8a16","description":"Bounded outcome with a completion condition"},
+  {"name":"promotion","color":"d4c5f9","description":"Proposal to move a miss correction to an outer ring"},
+  {"name":"retro-proposal","color":"d4c5f9","description":"Change proposed for evaluation after a retrospective"},
+  {"name":"tep","color":"5319e7","description":"Tau Enhancement Proposal"}
+]

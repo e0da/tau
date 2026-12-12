@@ -34,6 +34,7 @@ import tau.app.release as release
 import tau.app.release.formula as release_formula
 import tau.app.repo as repo
 import tau.app.repo.git_hook as repo_git_hook
+import tau.app.repo.issue_label as repo_issue_label
 import tau.app.usage as usage
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -58,6 +59,8 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.forge import IssueLabel
+from tau.contracts.forge import IssueLabelPlan
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
@@ -348,6 +351,10 @@ def repo_get(start: Path | None = None) -> Path:
 
 def repo_git_hook_run(name: str, argv: Sequence[str], *, command: CommandPort | None = None, site: SitePort | None = None) -> GitHookRun:
     return repo_git_hook.run(name, argv, command=command, site=site)
+
+
+def repo_issue_label_plan(repository: str, declared: tuple[IssueLabel, ...]) -> IssueLabelPlan:
+    return repo_issue_label.plan(repository, declared, forge=composition.forge())
 
 
 def usage_project(as_of: datetime) -> tuple[Projection, ...]:
