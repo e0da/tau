@@ -13,10 +13,11 @@ module issue_labels {
     val disposition =
       if (not(s.authorized)) "denied"
       else if (not(kinds.contains(s.kind)) or conflicting != Set()) "triage"
+      else if (not(s.catalog.contains(s.kind))) "catalog_drift"
       else "classified"
     {
       disposition: disposition,
-      catalog: if (disposition == "classified") s.catalog.union(expected) else s.catalog,
+      catalog: s.catalog,
       labels: if (disposition == "classified") s.labels.union(expected) else s.labels,
     }
   }
@@ -24,7 +25,7 @@ module issue_labels {
   action init = {
     nondet kind = kinds.union(Set("unknown")).oneOf()
     nondet existing = Set(Set(), Set("tep"), Set("adr"), Set("nit"), Set("tep", "nit")).oneOf()
-    nondet catalog = Set(Set("nit"), kinds.union(Set("nit"))).oneOf()
+    nondet catalog = Set(Set("nit"), Set("tep", "nit"), kinds.union(Set("nit"))).oneOf()
     nondet authorized = Set(true, false).oneOf()
     all {
       input' = { kind: kind, labels: existing.intersect(catalog), catalog: catalog, authorized: authorized },
@@ -47,16 +48,23 @@ module issue_labels {
     (not(kinds.contains(input.kind)) or input.labels.intersect(kinds).exclude(Set(input.kind)) != Set())) implies
     (result.disposition == "triage" and result.catalog == input.catalog and result.labels == input.labels)
   val inv_projection = (applied and input.authorized and kinds.contains(input.kind) and
-    input.labels.intersect(kinds).exclude(Set(input.kind)) == Set()) implies
+    input.labels.intersect(kinds).exclude(Set(input.kind)) == Set() and input.catalog.contains(input.kind)) implies
     (result.disposition == "classified" and result.labels.intersect(kinds) == Set(input.kind) and
       result.catalog.contains(input.kind))
   val inv_preservation = applied implies
-    (input.labels.exclude(kinds).subseteq(result.labels) and input.catalog.subseteq(result.catalog))
+    (input.labels.exclude(kinds).subseteq(result.labels) and input.catalog == result.catalog)
+  val inv_catalog_drift = (applied and input.authorized and kinds.contains(input.kind) and
+    input.labels.intersect(kinds).exclude(Set(input.kind)) == Set() and not(input.catalog.contains(input.kind))) implies
+    (result.disposition == "catalog_drift" and result.labels == input.labels)
   val inv_idempotence = applied implies
     (reconcile({ ...input, catalog: result.catalog, labels: result.labels }) == result)
 
+  val missing_catalog_label = applied and input.kind == "tep" and input.authorized and
+    input.labels == Set("nit") and not(input.catalog.contains("tep")) and
+    result.disposition == "catalog_drift" and result.labels == input.labels and result.catalog == input.catalog
+
   val repaired_tep = applied and input.kind == "tep" and input.labels == Set("nit") and
-    not(input.catalog.contains("tep")) and result.disposition == "classified" and
+    input.catalog.contains("tep") and result.disposition == "classified" and
     result.labels == Set("tep", "nit") and result.catalog.contains("tep")
 
   val denied_adr = applied and input.kind == "adr" and not(input.authorized) and

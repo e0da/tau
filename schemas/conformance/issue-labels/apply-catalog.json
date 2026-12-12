@@ -1,0 +1,11 @@
+{
+  "observed": [
+    {"name": "nit", "color": "c5def5", "description": "Review follow-up"},
+    {"name": "tep", "color": "ffffff", "description": "Proposal"}
+  ],
+  "expected": [
+    {"name": "miss", "color": "b60205", "description": "Recorded workflow failure"},
+    {"name": "nit", "color": "c5def5", "description": "Review follow-up"},
+    {"name": "tep", "color": "5319e7", "description": "Tau Enhancement Proposal"}
+  ]
+}
