@@ -343,7 +343,10 @@ _HARNESS_COMMANDS = frozenset({"claude", "codex", "agy", "antigravity"})
 def _is_harness_command(command: str | None) -> bool:
     if not command:
         return False
-    exe = PurePosixPath(command.strip().split()[0]).name.lower()
+    parts = command.strip().split()
+    if not parts:
+        return False
+    exe = PurePosixPath(parts[0]).name.lower()
     return exe in _HARNESS_COMMANDS
 
 

@@ -67,26 +67,45 @@ class RexTerminalHost:
             return ["rex"]
         return ["rex", "-S", self._server]
 
+    def _inspect_process(self, pane_id: str) -> tuple[str | None, str | None]:
+        res = self._process.run([*self._prefix(), "block", "call", "-b", pane_id, "process"])
+        if res.status != 0:
+            return None, None
+        data = json.loads(res.stdout.decode() or "{}")
+        fg = data.get("foreground") or data.get("child")
+        if not fg:
+            return None, None
+        cwd = str(fg["cwd"]) if fg.get("cwd") else None
+        cmd = str(fg["name"]) if fg.get("name") else None
+        return cwd, cmd
+
     def list_panes(self) -> tuple[PaneInfo, ...]:
-        out = self._process.run(
-            [*self._prefix(), "block", "ls", "--all", "--json", "--short=false"]
-        ).checked()
-        raw = json.loads(out.stdout.decode() or "[]")
+        sessions_out = self._process.run([*self._prefix(), "ls", "--json"]).checked()
+        sessions = json.loads(sessions_out.stdout.decode() or "{}").get("sessions", [])
         host_id = self.host
         panes: list[PaneInfo] = []
-        for item in raw:
-            pane_id = str(item.get("id") or item.get("block_id") or "")
-            if not pane_id:
+        for sess in sessions:
+            sid = str(sess.get("session_id") or "")
+            if not sid:
                 continue
-            panes.append(
-                PaneInfo(
-                    pane_id=pane_id,
-                    host=host_id,
-                    cwd=str(item["cwd"]) if item.get("cwd") else None,
-                    label=str(item["label"]) if item.get("label") else None,
-                    command=str(item["command"]) if item.get("command") else None,
+            out = self._process.run(
+                [*self._prefix(), "block", "ls", "-s", sid, "--json", "--short=false"]
+            ).checked()
+            blocks = json.loads(out.stdout.decode() or "{}").get("blocks", [])
+            for item in blocks:
+                pane_id = str(item.get("block_id") or item.get("id") or "")
+                if not pane_id:
+                    continue
+                cwd, cmd = self._inspect_process(pane_id)
+                panes.append(
+                    PaneInfo(
+                        pane_id=pane_id,
+                        host=host_id,
+                        cwd=cwd,
+                        label=str(item["label"]) if item.get("label") else None,
+                        command=cmd,
+                    )
                 )
-            )
         return tuple(panes)
 
     def capture(self, pane_id: str, lines: int = 80) -> str:
@@ -108,4 +127,4 @@ class RexTerminalHost:
         return pane_id
 
     def close_pane(self, pane_id: str) -> None:
-        self._process.run([*self._prefix(), "block", "kill", pane_id]).checked()
+        self._process.run([*self._prefix(), "block", "close", pane_id]).checked()

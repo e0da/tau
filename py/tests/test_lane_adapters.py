@@ -68,15 +68,36 @@ class FakeProcess:
 def test_rex_terminal_host_local_and_remote() -> None:
     proc = FakeProcess(
         {
-            ("rex", "-S", "puck", "block", "ls", "--all", "--json", "--short=false"): json.dumps(
-                [
-                    {
-                        "id": "block:1111",
+            ("rex", "-S", "puck", "ls", "--json"): json.dumps(
+                {"sessions": [{"session_id": "session:1", "label": "main"}]}
+            ),
+            (
+                "rex",
+                "-S",
+                "puck",
+                "block",
+                "ls",
+                "-s",
+                "session:1",
+                "--json",
+                "--short=false",
+            ): json.dumps(
+                {
+                    "blocks": [
+                        {
+                            "block_id": "block:1111",
+                            "label": "lane-1",
+                        }
+                    ]
+                }
+            ),
+            ("rex", "-S", "puck", "block", "call", "-b", "block:1111", "process"): json.dumps(
+                {
+                    "foreground": {
+                        "name": "claude",
                         "cwd": "/Users/alice/src/agents/tau",
-                        "label": "lane-1",
-                        "command": "claude",
                     }
-                ]
+                }
             ),
             ("rex", "-S", "puck", "capture", "-b", "block:1111", "--trim"): "line1\nline2\nline3\n",
             (
@@ -98,6 +119,8 @@ def test_rex_terminal_host_local_and_remote() -> None:
     assert len(panes) == 1
     assert panes[0].pane_id == "block:1111"
     assert panes[0].host == "worker.example"
+    assert panes[0].cwd == "/Users/alice/src/agents/tau"
+    assert panes[0].command == "claude"
 
     assert host.capture("block:1111", lines=2) == "line2\nline3"
     host.send("block:1111", "hello")
@@ -109,9 +132,9 @@ def test_rex_terminal_host_local_and_remote() -> None:
     assert ("rex", "-S", "puck", "send", "-b", "block:1111", "hello") in proc.calls
     assert ("rex", "-S", "puck", "send-key", "-b", "block:1111", "enter") in proc.calls
     assert ("rex", "-S", "puck", "block", "rename", "block:2222", "my-lane") in proc.calls
-    assert ("rex", "-S", "puck", "block", "kill", "block:2222") in proc.calls
+    assert ("rex", "-S", "puck", "block", "close", "block:2222") in proc.calls
 
-    local_proc = FakeProcess({("rex", "block", "ls", "--all", "--json", "--short=false"): "[]"})
+    local_proc = FakeProcess({("rex", "ls", "--json"): json.dumps({"sessions": []})})
     local_host = RexTerminalHost("local", local_proc, canonical_host="my-mac")
     assert local_host.host == "my-mac"
     assert local_host.list_panes() == ()
