@@ -1,0 +1,13 @@
+{
+  "input": {
+    "kind": "tep",
+    "labels": ["nit"],
+    "catalog": ["nit"],
+    "authorized": true
+  },
+  "expected": {
+    "labels": ["nit", "tep"],
+    "catalog": ["nit", "tep"],
+    "disposition": "classified"
+  }
+}
