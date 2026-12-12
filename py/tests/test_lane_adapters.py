@@ -94,6 +94,10 @@ def test_rex_terminal_host_local_and_remote() -> None:
                             "label": "files",
                             "flavor": "com.superlogical.files",
                         },
+                        {
+                            "block_id": "block:untyped",
+                            "label": "other",
+                        },
                     ]
                 }
             ),

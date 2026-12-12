@@ -95,7 +95,7 @@ class RexTerminalHost:
             for item in blocks:
                 pane_id = str(item.get("block_id") or item.get("id") or "")
                 flavor = str(item.get("flavor") or "")
-                if not pane_id or (flavor and "terminal" not in flavor):
+                if not pane_id or "terminal" not in flavor:
                     continue
                 cwd, cmd = self._inspect_process(pane_id)
                 panes.append(
