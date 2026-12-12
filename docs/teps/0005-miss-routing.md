@@ -75,14 +75,16 @@ Judge the software and its values separately. A check's code goes as far out as 
 
 A GitHub issue in the owning ring's repo, labelled `miss`, in #61's format plus the ring decision:
 
+- **Fingerprint**: a stable lowercase slug naming the miss class (for example, `git-hook-env-leak`), shared by the owning record and any linking records.
 - **Observed behavior**: what went wrong, with links. Quote the owner's words exactly when the ring is private; in the base, describe it generically.
 - **Expected behavior.**
 - **Stage that let it through**, and **why its check didn't fire.**
 - **Ring decision**: the three litmus answers, and where each config value lives.
 - **Corrective action**: the check, at the lowest rung of TEP-0001's ladder that would have caught it, named so it can fail first.
+- **Evidence**: `red_run` (link and timestamp of the named check failing before the fix) and `green_run` (link and timestamp of the check passing after the fix), required before the record closes (cf. TEP-0000's `evidence`).
 - **Occurrences**: appended, never edited (TEP-0000).
 
-Any other ring that saw the miss keeps at most a short record linking to it, holding only its own private context and its config values.
+Any other ring that saw the miss keeps at most a short linking record carrying the same `fingerprint` and a `canonical: <owner/repo#number>` pointer to the owning record (omitting the ring decision and corrective action), holding only its own private context and its config values.
 
 ## Composition
 
@@ -96,11 +98,11 @@ An agent working in a ring reads that ring's chain, so a fix placed further out 
 
 ## Promotion
 
-A periodic check (`miss:check`, nightly) reads every open and recently closed miss record across the chain:
+A periodic check (`miss:check`, nightly) reads every open and recently closed miss record across the repos listed in the active TEP-0002 overlay chain config (supplied locally or on a private CI host; public base CI knows no overlays and holds no private deny-lists under TEP-0002 `OI4`, so cross-ring checks and deny-list checks run per configured chain rather than in public base CI alone):
 
 - It ranks open misses by **occurrences** and by **reach**: the number of rings whose agents could repeat the miss. The top of the list is the next corrective-action work.
 - It **proposes a promotion** for a miss whose cause recurs in a ring outside its fix's reach: a new occurrence filed in, or linked from, a ring the fix can't see. The proposal is an issue labelled `promotion` in the outer ring. It never moves a rule itself. Once a person accepts it, the record opens in the outer ring, the inner record becomes a link, and the inner copy of the rule is removed.
-- It fails on a miss record with no named check, on a closed record whose check never failed first, and on a rule that appears in two rings.
+- It fails on a miss record with no named check, on a closed record whose `red_run` is missing or does not precede its `green_run`, and on a TEP-0002 rule ID (`<doc-id>#<rule>`) defined in more than one ring.
 
 ## Worked examples
 
@@ -118,21 +120,21 @@ Recent misses, sorted by the ring their fix belongs in. Most were noticed in an 
 | A recorded decision said more than the quote it cites | Work overlay | **Base** (the provenance tool) | The provenance check requires an entailment verdict on every decision |
 | A request was applied to every repo the owner has | Personal overlay | **Base** code, **personal** value | A brief touching repos outside the configured project set needs them named; the set is personal config |
 | Two agents shared one checkout and clobbered each other | Work overlay | **Base** code, **personal** value | A hook refuses an agent commit outside the configured agent roots; the roots are personal config |
-| A tool failed on one machine and was installed another way | Personal overlay | **Personal** | A doctor step fails when the toolchain manager is older than its floor |
+| A tool failed on one machine and was installed another way | Personal overlay | **Base** code, **personal** value | A doctor step fails when a toolchain manager is older than its configured floor; the floor is personal config |
 | A ticket was estimated without reading the team's guide | Work overlay | **Work** | The ticket draft check fails a body longer than the guide allows for its estimate |
-| An open PR drifted into conflicts when the main line moved | Work overlay | **Work** | A watcher starts the work repo's restack script on a conflicting PR |
+| An open PR drifted into conflicts when the main line moved | Work overlay | **Base** code, **work** value | A check fails on a `CONFLICTING` open PR against its target branch; the restack command is work config |
 
-Ten of the thirteen belong in the base. Fixed where they were noticed, each would have reached one ring.
+Twelve of the thirteen belong in the base. Fixed where they were noticed, each would have reached one ring.
 
 ## Model obligations (before building)
 
-Invariants for `miss:check`, as properties over generated chains and records:
+Invariants for `miss:check`, as properties over generated chains and records (checked per configured TEP-0002 overlay chain; cross-ring and deny-list invariants `M1`, `M3`, `M5` hold locally or in private chain CI, not in public base CI alone):
 
-- **M1** Every open miss record has exactly one owning ring, and no other ring holds a record with the same fingerprint that isn't a link.
+- **M1** Every open miss record has exactly one owning ring, and no other ring holds a record with the same `fingerprint` that lacks a `canonical` link to that owning record.
 - **M2** Promotion only moves outward: a record's ring index never increases.
-- **M3** A base record names no overlay (the deny-list check of TEP-0002).
-- **M4** A record is closed only if its check's red run precedes its green run.
-- **M5** A rule text appears in at most one ring of a chain.
+- **M3** A base record names no overlay (the deny-list check of TEP-0002, run against the chain's deny-list).
+- **M4** A record is closed only if its `evidence.red_run` precedes its `evidence.green_run`.
+- **M5** A TEP-0002 rule ID (`<doc-id>#<rule>`) is defined in at most one ring of a chain.
 
 ## Rollout
 
@@ -144,7 +146,7 @@ Invariants for `miss:check`, as properties over generated chains and records:
 
 ## Minimalism test
 
-1. **Value:** each occurrence above, and ten of thirteen worked examples, are fixes stranded in the wrong ring.
+1. **Value:** each occurrence above, and twelve of thirteen worked examples, are fixes stranded in the wrong ring.
 2. **No added steps:** filing a miss already happens. This changes where it is filed and adds three litmus answers. Duplicate rules and repeated misses go away.
 3. **Removable:** if a year passes in which `miss:check` never proposes a promotion or flags a duplicate rule, delete the check and keep the routing table as guidance.
 
