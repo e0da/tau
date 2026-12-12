@@ -223,21 +223,25 @@ def lane_tidy(
     return lane_tidy_action(store, deps, policy, apply=apply)
 
 
-def _resolve_forge_repo(agent_root: str, repo_name: str) -> str | None:
+def _resolve_forge_repo(agent_root: str, repo_name: str) -> str:
     if "/" in repo_name:
         return repo_name
     clone_dir = Path(agent_root).expanduser().resolve() / repo_name
     if not clone_dir.is_dir():
-        return None
+        raise ValueError(f"cannot resolve forge repo for {repo_name!r}: {clone_dir} not found")
     res = process().run(["git", "-C", str(clone_dir), "remote", "get-url", "origin"])
-    resolved: str | None = None
     if res.status == 0:
         url = res.stdout.decode().strip().removesuffix(".git")
-        if "github.com" in url:
-            tail = url.split("github.com", 1)[1].lstrip(":/")
-            if "/" in tail:
-                resolved = tail
-    return resolved
+        tail = ""
+        if "://" in url:
+            _, _, tail = url.split("://", 1)[1].partition("/")
+        elif ":" in url and "@" in url.split(":", 1)[0]:
+            tail = url.split(":", 1)[1]
+        segments = [s for s in tail.strip("/").split("/") if s]
+        min_segments = 2
+        if len(segments) >= min_segments:
+            return f"{segments[-2]}/{segments[-1]}"
+    raise ValueError(f"cannot resolve forge repo (owner/repo) from origin remote in {clone_dir}")
 
 
 def lane_provision(
@@ -278,7 +282,9 @@ def lane_recycle(
     """Wire lane ports and run `tau lane recycle`."""
     store = BusLaneStore(bus)
     existing = store.get_lane(lane_id)
-    forge_repo = _resolve_forge_repo(agent_root, existing.repo) if existing is not None else None
+    if existing is None:
+        raise ValueError(f"lane not found: {lane_id!r}")
+    forge_repo = _resolve_forge_repo(agent_root, existing.repo)
     store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=forge_repo)
     return lane_recycle_action(store, deps, policy, lane_id=lane_id, apply=apply)
 
