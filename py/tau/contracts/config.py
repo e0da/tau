@@ -76,10 +76,14 @@ class TauConfig:
     def get(self, path: Literal["rex.block"]) -> str: ...
     @overload
     def get(self, path: Literal["pr.review_token_command"]) -> str: ...
+    @overload
+    def get(self, path: Literal["pr.wip_cap"]) -> int: ...
     def get(self, path: str) -> object:
         raw = self._backend.get(path)
         if path in _PATH_KEYS:
             return raw.expanduser() if isinstance(raw, Path) else Path(str(raw)).expanduser()
+        if path == "pr.wip_cap":
+            return int(str(raw))
         if path == "ci.run.tier":
             val = str(raw)
             if val not in ("main", "pr"):

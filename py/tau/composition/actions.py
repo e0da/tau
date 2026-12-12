@@ -27,6 +27,7 @@ import tau.app.overlay as overlay
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
 import tau.app.pr.context as pr_context
+import tau.app.pr.wip as pr_wip
 import tau.app.release as release
 import tau.app.release.formula as release_formula
 import tau.app.repo as repo
@@ -55,7 +56,9 @@ from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.overlay import OverlayPort
 from tau.contracts.pr import Forge
+from tau.contracts.pr import NewPR
 from tau.contracts.pr import PRCheck
+from tau.contracts.pr import PRCreator
 from tau.contracts.pr import PRPayload
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
@@ -63,6 +66,8 @@ from tau.contracts.pr import Thread
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.mutation import MutationReport
+from tau.domain.pr_state import DEFAULT_WIP_CAP
+from tau.domain.pr_state import WipStatus
 
 
 def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | None = None) -> Check | None:
@@ -225,8 +230,8 @@ def mail_get(root: Path | None = None) -> MailStore:
     return mail.get(root)
 
 
-def mail_send(sender: str, recipient: str, body: str, *, root: Path | None = None) -> str:
-    return mail.send(sender, recipient, body, root=root)
+def mail_send(sender: str, recipient: str, body: str, *, root: Path | None = None, kind: str | None = None, pulls: Pulls | None = None) -> str:
+    return mail.send(sender, recipient, body, root=root, kind=kind, pulls=pulls)
 
 
 def mail_watch(agent: str, *, timeout_s: float, root: Path | None = None, poll_s: float = 2.0) -> WatchResult:
@@ -239,6 +244,10 @@ def mail_hook_run(agent: str, harness: str, raw: str, *, root: Path | None = Non
 
 def overlay_sync(*, check: bool = False, validate: bool = False, store: OverlayPort | None = None) -> int:
     return overlay.sync(check=check, validate=validate, store=store)
+
+
+def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:
+    return pr.create(spec, cap=cap, pulls=pulls, creator=creator)
 
 
 def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
@@ -267,6 +276,10 @@ def pr_context_get(repo: str, pr_number: int, *, review_context: ReviewContext) 
 
 def pr_context_render(payload: PRPayload, checks: Sequence[PRCheck] | None = None) -> str:
     return pr_context.render(payload, checks)
+
+
+def pr_wip_check(*, pulls: Pulls, cap: int = DEFAULT_WIP_CAP) -> WipStatus:
+    return pr_wip.check(pulls=pulls, cap=cap)
 
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:

@@ -133,3 +133,74 @@ def test_agent_review_picks_latest_round_verdict_and_head_movement() -> None:
 def test_agent_review_returns_none_when_no_review_app_reviewed() -> None:
     assert agent_review(None, "abc") is None
     assert agent_review(["bad", {"author": {"login": "e0da"}, "body": "LGTM"}], "abc") is None
+
+
+def test_wip_units_and_gh_driver_flags() -> None:
+    import json
+    import subprocess
+
+    from tau.adapters.gh_pr import SubprocessGh
+    from tau.domain.pr_state import WipUnit, wip_status
+
+    mixed = [
+        PRRef(1, "main", "a", draft=True),
+        PRRef(2, "a", "b", draft=False),
+        PRRef(3, "main", "c", draft=True),
+    ]
+    status = wip_status(mixed, cap=2)
+    assert status.units == (WipUnit((1, 2), waiting=True), WipUnit((3,), waiting=False))
+    assert status.total == 2
+    assert status.waiting == 1
+    assert status.draft_only == 1
+    assert not status.capped
+
+    forked = [
+        PRRef(1, "main", "b1", draft=False),
+        PRRef(2, "b1", "b2", draft=True),
+        PRRef(3, "b1", "b3", draft=True),
+    ]
+    fork_status = wip_status(forked, cap=4)
+    assert fork_status.units == (WipUnit((1, 2, 3), waiting=True),)
+    assert fork_status.waiting == 1
+    assert fork_status.total == 1
+
+    cycle_status = wip_status([PRRef(2, "a", "b", draft=True), PRRef(1, "b", "a", draft=True)])
+    assert cycle_status.units == (WipUnit((1, 2), waiting=False),)
+
+    non_mono = [
+        PRRef(10, "main", "a", draft=False),
+        PRRef(2, "a", "b", draft=False),
+        PRRef(5, "b", "c", draft=False),
+    ]
+    assert wip_status(non_mono).units == (WipUnit((10, 2, 5), waiting=True),)
+
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        seen.append(argv)
+        if argv[:3] == ["gh", "pr", "list"]:
+            return subprocess.CompletedProcess(
+                argv,
+                0,
+                json.dumps(
+                    [
+                        {
+                            "number": 5,
+                            "baseRefName": "main",
+                            "headRefName": "feat",
+                            "isCrossRepository": False,
+                            "isDraft": True,
+                        }
+                    ]
+                ),
+                "",
+            )
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    gh = SubprocessGh(run, repo="e0da/tau")
+    assert gh.open_prs() == [PRRef(5, "main", "feat", draft=True)]
+    assert "-R" in seen[0] and "e0da/tau" in seen[0]
+    assert "isDraft" in seen[0][seen[0].index("--json") + 1]
+    assert gh.create_pr(title="feat: x", body="b", base="main", draft=True) == 0
+    assert seen[1][:5] == ["gh", "pr", "create", "-R", "e0da/tau"]
+    assert "--draft" in seen[1] and "--base" in seen[1]

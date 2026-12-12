@@ -11,8 +11,10 @@ from tau.adapters.mail_antigravity import AntigravityCodec
 from tau.adapters.mail_claude import ClaudeCodec
 from tau.adapters.mail_fs import FsMailbox
 from tau.contracts.mail import Harness, MailStore, Message, WatchResult
+from tau.contracts.pr import Pulls, WipCapError
 from tau.domain.mail import hook_decision as hook_decision
 from tau.domain.mail import message_name, sender_of, silent_peers
+from tau.domain.pr_state import wip_status
 
 # A running watch beats every poll; a beat older than this means no listener is armed.
 LISTENER_FRESH = timedelta(seconds=10)
@@ -27,8 +29,22 @@ def get(root: Path | None = None) -> MailStore:
     return FsMailbox(root if root is not None else config.get("paths.data_dir") / "mail")
 
 
-def send(sender: str, recipient: str, body: str, *, root: Path | None = None) -> str:
-    """Deliver one message atomically; return its name."""
+def send(
+    sender: str,
+    recipient: str,
+    body: str,
+    *,
+    root: Path | None = None,
+    kind: str | None = None,
+    pulls: Pulls | None = None,
+) -> str:
+    """Deliver one message atomically; refuse task dispatch while repo WIP is at cap."""
+    if kind == "task":
+        if pulls is None:
+            raise ValueError("pulls port is required when dispatching a task")
+        status = wip_status(pulls.open_prs(), cap=config.get("pr.wip_cap"))
+        if status.capped:
+            raise WipCapError(status.message("dispatching a task"))
     name = message_name(datetime.now(tz=UTC), sender)
     get(root).deliver(recipient, name, body)
     return name

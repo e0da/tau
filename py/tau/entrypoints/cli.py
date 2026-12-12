@@ -12,7 +12,7 @@ from typing import cast
 from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
-from tau.contracts.pr import PRContextError
+from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.domain.ci_stats import render_summary_table
 
 
@@ -204,6 +204,8 @@ def build_parser() -> argparse.ArgumentParser:
     send_parser = mail_sub.add_parser("send", help="Send stdin as one message")
     send_parser.add_argument("--from", dest="sender", required=True)
     send_parser.add_argument("--to", dest="recipient", required=True)
+    send_parser.add_argument("--kind", default=None, help="Message kind (e.g. task)")
+    send_parser.add_argument("--repo", default=None, help="Repo to check WIP cap against")
     drain_parser = mail_sub.add_parser("drain", help="Print and file every unread message")
     drain_parser.add_argument("--agent", required=True)
     watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
@@ -290,11 +292,30 @@ def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mail_send(args: argparse.Namespace, root: Path | None) -> int:
+    from tau import composition
+
+    pulls = composition.pulls(repo=args.repo) if args.kind == "task" else None
+    try:
+        name = actions.mail_send(
+            str(args.sender),
+            str(args.recipient),
+            sys.stdin.read(),
+            root=root,
+            kind=args.kind,
+            pulls=pulls,
+        )
+    except WipCapError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    print(name)
+    return 0
+
+
 def _cmd_mail(args: argparse.Namespace) -> int:
     root: Path | None = args.root
     if args.mail_action == "send":
-        print(actions.mail_send(str(args.sender), str(args.recipient), sys.stdin.read(), root=root))
-        return 0
+        return _cmd_mail_send(args, root)
     if args.mail_action == "drain":
         for message in actions.mail_drain(str(args.agent), root=root):
             print(f"=== {message.name} from {message.sender}\n{message.body}")
@@ -408,6 +429,19 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
         "pr_number", type=int
     )
+    create_p = pr_sub.add_parser("create", help="Open a PR if open WIP units are below cap")
+    create_p.add_argument("--title", required=True)
+    create_p.add_argument("--body", default="")
+    create_p.add_argument("--base", default="")
+    create_p.add_argument("--draft", action="store_true")
+    create_p.add_argument("--repo", default=None)
+    wip_check = (
+        pr_sub.add_parser("wip", help="Open PR units waiting on human review")
+        .add_subparsers(dest="wip_action", required=True)
+        .add_parser("check", help="Count open PR units (each stack counts once) against the cap")
+    )
+    wip_check.add_argument("--repo", default=None)
+    wip_check.add_argument("--cap", type=int, default=None)
     _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
     _add_context_parser(pr_sub.add_parser("context", help="Unfiltered pull request review context"))
 
@@ -555,11 +589,49 @@ def _cmd_bookkeeping(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pr_wip(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    cap = int(args.cap) if args.cap is not None else composition.pr_wip_cap()
+    status = actions.pr_wip_check(pulls=composition.pulls(repo=args.repo), cap=cap)
+    state = "CAPPED" if status.capped else "OK"
+    print(
+        f"WIP: {status.waiting}/{status.cap} waiting on human review "
+        f"({status.draft_only} draft-only) — {state}"
+    )
+    for unit in status.units:
+        chain = " → ".join(f"#{n}" for n in unit.prs)
+        print(f"- {chain} ({'waiting' if unit.waiting else 'draft'})")
+    return 1 if status.capped else 0
+
+
+def _cmd_pr_create(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    try:
+        return actions.pr_create(
+            NewPR(
+                title=str(args.title),
+                body=str(args.body),
+                base=str(args.base),
+                draft=bool(args.draft),
+            ),
+            cap=composition.pr_wip_cap(),
+            pulls=composition.pulls(repo=args.repo),
+            creator=composition.pr_creator(repo=args.repo),
+        )
+    except WipCapError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "merge": lambda a: actions.pr_merge(int(a.pr_number)),
         "ready": lambda a: actions.pr_ready(int(a.pr_number)),
         "context": _cmd_pr_context,
+        "create": _cmd_pr_create,
+        "wip": _cmd_pr_wip,
         "bookkeeping": _cmd_bookkeeping,
     }
     return handlers[str(args.pr_action)](args)

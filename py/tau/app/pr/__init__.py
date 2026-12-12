@@ -8,8 +8,9 @@ from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
-from tau.contracts.pr import Forge, PRPayload
+from tau.contracts.pr import Forge, NewPR, PRCreator, PRPayload, Pulls, WipCapError
 from tau.domain.pr_gate import PROTECTED_BASE, approved_commits, evaluate_pr
+from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 
 
 def _report(pr_number: int, errors: list[str]) -> None:
@@ -60,6 +61,22 @@ def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
         _report(pr_number, errors)
         return 1
     return port.mark_ready(pr_number)
+
+
+def create(
+    spec: NewPR,
+    *,
+    cap: int = DEFAULT_WIP_CAP,
+    pulls: Pulls | None = None,
+    creator: PRCreator | None = None,
+) -> int:
+    """Open a PR through tau unless units waiting on human review are at or above `cap`."""
+    status = wip_status((pulls or SubprocessGh()).open_prs(), cap=cap)
+    if status.capped:
+        raise WipCapError(status.message("opening a PR"))
+    return (creator or SubprocessGh()).create_pr(
+        title=spec.title, body=spec.body, base=spec.base, draft=spec.draft
+    )
 
 
 def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:

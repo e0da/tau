@@ -20,7 +20,7 @@ from tau.adapters.terminal.rex import RexTerminal
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
-from tau.contracts.pr import Pulls, ReviewContext, Thread
+from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.source_tree import SourceTree
 from tau.contracts.terminal import Terminal
@@ -53,8 +53,16 @@ def process() -> Process:
     return SubprocessProcess(subprocess_env)
 
 
-def pulls() -> Pulls:
-    return SubprocessGh()
+def pulls(*, repo: str | None = None) -> Pulls:
+    return SubprocessGh(repo=repo)
+
+
+def pr_creator(*, repo: str | None = None) -> PRCreator:
+    return SubprocessGh(repo=repo)
+
+
+def pr_wip_cap() -> int:
+    return config.get("pr.wip_cap")
 
 
 def thread() -> Thread:
