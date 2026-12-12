@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from tau.contracts.git import GitWorkspace
 from tau.contracts.harness import ScreenState
 from tau.contracts.lane import (
+    ActionKind,
     LaneRecord,
     LaneState,
     ObservedBranch,
@@ -18,6 +19,7 @@ from tau.contracts.lane import (
     ObservedPR,
     ObservedWorktree,
     ObservedWorld,
+    PlanAction,
     ReconcileResult,
     ResourceKind,
     ResourceRef,
@@ -26,7 +28,7 @@ from tau.contracts.lane import (
 from tau.contracts.lane_store import LaneStore
 from tau.contracts.resource_registry import ResourceProvider
 from tau.contracts.terminal import TerminalHost
-from tau.domain.lane import is_within_agent_root, reconcile
+from tau.domain.lane import is_within_agent_root, plan_tidy, reconcile
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +53,14 @@ class ObserveReport:
     adopted: tuple[LaneRecord, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class TidyReport:
+    """Output of `tau lane tidy` (dry-run by default; executes only with --apply)."""
+
+    actions: tuple[PlanAction, ...]
+    applied: tuple[PlanAction, ...] = ()
+
+
 def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
     panes: list[ObservedPane] = []
     seen_panes: set[tuple[str, str]] = set()
@@ -68,6 +78,7 @@ def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
                     host=pane.host,
                     cwd=pane.cwd,
                     label=pane.label,
+                    command=pane.command,
                     screen_status=str(classified.status),
                     stuck_kind=classified.stuck_kind,
                     screen_snippet=classified.snippet,
@@ -198,3 +209,103 @@ def observe(
             recorded = store.list_lanes()
     result = reconcile(recorded, observed, policy)
     return ObserveReport(lanes=recorded, observed=observed, reconcile=result, adopted=adopted)
+
+
+def _apply_lane_state_action(
+    action: PlanAction,
+    store: LaneStore,
+    expected_by_lane: dict[str, LaneRecord],
+) -> bool:
+    if action.lane_id is None or action.lane_id not in expected_by_lane:
+        return False
+    expected = expected_by_lane[action.lane_id]
+    updated: LaneRecord | None = None
+    if action.kind == ActionKind.WRITE_HANDOFF:
+        updated = LaneRecord(
+            lane_id=expected.lane_id,
+            task=expected.task,
+            repo=expected.repo,
+            harness=expected.harness,
+            host=expected.host,
+            state=expected.state,
+            resources=expected.resources,
+            waiting_on=expected.waiting_on,
+            handoff=action.handoff,
+        )
+    elif action.kind == ActionKind.RETIRE_LANE:
+        updated = LaneRecord(
+            lane_id=expected.lane_id,
+            task=expected.task,
+            repo=expected.repo,
+            harness=expected.harness,
+            host=expected.host,
+            state=LaneState.RETIRED,
+            resources=expected.resources,
+            waiting_on=None,
+            handoff=expected.handoff,
+        )
+    if updated is None or not store.update_lane_if(expected, updated):
+        expected_by_lane.pop(action.lane_id, None)
+        return False
+    expected_by_lane[action.lane_id] = updated
+    return True
+
+
+@dataclass(slots=True)
+class _ApplyState:
+    clones_by_repo: dict[str, str]
+    worktree_repos: dict[str, str]
+    hosts_by_id: dict[str, TerminalHost]
+    expected_by_lane: dict[str, LaneRecord]
+
+
+def _apply_action(
+    action: PlanAction,
+    store: LaneStore,
+    deps: ObserveDeps,
+    state: _ApplyState,
+) -> bool:
+    applied = False
+    if action.kind == ActionKind.DELETE_BRANCH:
+        repo, branch = action.target.split(":", 1)
+        if repo in state.clones_by_repo:
+            deps.git_workspace.delete_branch(state.clones_by_repo[repo], branch)
+            applied = True
+    elif action.kind == ActionKind.REMOVE_WORKTREE:
+        repo = state.worktree_repos.get(action.target)
+        if repo is not None and repo in state.clones_by_repo:
+            deps.git_workspace.remove_worktree(state.clones_by_repo[repo], action.target)
+            applied = True
+    elif action.kind == ActionKind.CLOSE_PANE and action.host in state.hosts_by_id:
+        state.hosts_by_id[action.host].close_pane(action.target)
+        applied = True
+    elif action.kind in {ActionKind.WRITE_HANDOFF, ActionKind.RETIRE_LANE}:
+        applied = _apply_lane_state_action(action, store, state.expected_by_lane)
+    return applied
+
+
+def tidy(
+    store: LaneStore,
+    deps: ObserveDeps,
+    policy: WipPolicy,
+    *,
+    apply: bool = False,
+) -> TidyReport:
+    """Plan safe cleanup (REQ-2 dry-run by default); execute the exact plan when `apply=True`."""
+    recorded = store.list_lanes()
+    observed = _observe_world(deps, policy)
+    actions = plan_tidy(recorded, observed, policy)
+    if not apply:
+        return TidyReport(actions=actions, applied=())
+
+    state = _ApplyState(
+        clones_by_repo={c.repo: c.path for c in observed.clones},
+        worktree_repos={wt.path: wt.repo for wt in observed.worktrees},
+        hosts_by_id={h.host: h for h in deps.hosts},
+        expected_by_lane={lane.lane_id: lane for lane in recorded},
+    )
+    applied: list[PlanAction] = []
+    for action in actions:
+        if _apply_action(action, store, deps, state):
+            applied.append(action)
+    return TidyReport(actions=actions, applied=tuple(applied))

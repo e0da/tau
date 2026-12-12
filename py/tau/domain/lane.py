@@ -253,12 +253,10 @@ def _reconcile_lanes(
     for lane in recorded:
         if lane.state == LaneState.RETIRED:
             continue
-        owned_prs = [
-            prs_by_ref[ref.id]
-            for ref in lane.resources
-            if ref.kind == ResourceKind.PR and ref.id in prs_by_ref
-        ]
-        if owned_prs and all(pr.state == "merged" for pr in owned_prs):
+        pr_refs = [ref.id for ref in lane.resources if ref.kind == ResourceKind.PR]
+        if pr_refs and all(
+            ref_id in prs_by_ref and prs_by_ref[ref_id].state == "merged" for ref_id in pr_refs
+        ):
             drifts.append(
                 Drift(
                     kind=DriftKind.FINISHED_BUT_HELD,
@@ -322,7 +320,8 @@ def _lane_open_and_unpushed(
     open_prs = tuple(
         ref.id
         for ref in lane.resources
-        if ref.kind == ResourceKind.PR and ref.id in prs and prs[ref.id].state == "open"
+        if ref.kind == ResourceKind.PR
+        and (ref.id not in prs or prs[ref.id].state not in {"merged", "closed"})
     )
     unpushed: list[str] = []
     for ref in lane.resources:
@@ -338,24 +337,24 @@ def _lane_open_and_unpushed(
     return open_prs, tuple(unpushed)
 
 
+_HARNESS_COMMANDS = frozenset({"claude", "codex", "agy", "antigravity"})
+
+
+def _is_harness_command(command: str | None) -> bool:
+    if not command:
+        return False
+    parts = command.strip().split()
+    if not parts:
+        return False
+    exe = PurePosixPath(parts[0]).name.lower()
+    return exe in _HARNESS_COMMANDS
+
+
 def _tidy_orphans(
     observed: ObservedWorld, owners: _OwnerMap, policy: WipPolicy
 ) -> list[PlanAction]:
     actions: list[PlanAction] = []
-    for br in observed.branches:
-        if (
-            (br.host, ResourceKind.BRANCH, br.ref_id) not in owners
-            and br.unpushed_count == 0
-            and br.clean
-        ):
-            actions.append(
-                PlanAction(
-                    kind=ActionKind.DELETE_BRANCH,
-                    target=br.ref_id,
-                    reason="clean, pushed orphaned branch",
-                    host=br.host,
-                )
-            )
+    # Remove worktrees before deleting branches so git does not reject checked-out branches.
     for wt in observed.worktrees:
         if (
             (wt.host, ResourceKind.WORKTREE, wt.path) not in owners
@@ -371,14 +370,35 @@ def _tidy_orphans(
                     host=wt.host,
                 )
             )
+    for br in observed.branches:
+        if (
+            (br.host, ResourceKind.BRANCH, br.ref_id) not in owners
+            and br.unpushed_count == 0
+            and br.clean
+        ):
+            actions.append(
+                PlanAction(
+                    kind=ActionKind.DELETE_BRANCH,
+                    target=br.ref_id,
+                    reason="clean, pushed orphaned branch",
+                    host=br.host,
+                )
+            )
     for pane in observed.panes:
         in_root = pane.cwd is not None and is_within_agent_root(pane.cwd, policy.agent_root)
-        if (pane.host, ResourceKind.PANE, pane.pane_id) not in owners and in_root:
+        is_idle_harness = pane.screen_status in {"idle", "exited"} and _is_harness_command(
+            pane.command
+        )
+        if (
+            (pane.host, ResourceKind.PANE, pane.pane_id) not in owners
+            and in_root
+            and is_idle_harness
+        ):
             actions.append(
                 PlanAction(
                     kind=ActionKind.CLOSE_PANE,
                     target=pane.pane_id,
-                    reason="orphaned pane",
+                    reason="idle orphaned pane",
                     host=pane.host,
                 )
             )
@@ -392,7 +412,8 @@ def _tidy_finished_lane(
     conflicted_keys: set[_ResourceKey],
     policy: WipPolicy,
 ) -> list[PlanAction]:
-    actions: list[PlanAction] = []
+    wt_actions: list[PlanAction] = []
+    br_actions: list[PlanAction] = []
     for ref in lane.resources:
         host = ref.host or lane.host
         if (host, ref.kind, ref.id) in conflicted_keys:
@@ -405,7 +426,7 @@ def _tidy_finished_lane(
                 and wt.unpushed_count == 0
                 and is_within_agent_root(wt.path, policy.agent_root)
             ):
-                actions.append(
+                wt_actions.append(
                     PlanAction(
                         kind=ActionKind.REMOVE_WORKTREE,
                         target=wt.path,
@@ -417,7 +438,7 @@ def _tidy_finished_lane(
         elif ref.kind == ResourceKind.BRANCH:
             br = branches.get((host, ref.id))
             if br is not None and br.clean and br.unpushed_count == 0:
-                actions.append(
+                br_actions.append(
                     PlanAction(
                         kind=ActionKind.DELETE_BRANCH,
                         target=br.ref_id,
@@ -426,7 +447,7 @@ def _tidy_finished_lane(
                         host=br.host,
                     )
                 )
-    return actions
+    return [*wt_actions, *br_actions]
 
 
 def plan_tidy(
@@ -481,7 +502,13 @@ def plan_tidy(
                     )
                 )
 
-    return tuple(actions)
+    # Ensure all worktree removals precede branch deletions across the full plan.
+    wt_removals = [a for a in actions if a.kind == ActionKind.REMOVE_WORKTREE]
+    br_deletions = [a for a in actions if a.kind == ActionKind.DELETE_BRANCH]
+    other = [
+        a for a in actions if a.kind not in {ActionKind.REMOVE_WORKTREE, ActionKind.DELETE_BRANCH}
+    ]
+    return tuple([*wt_removals, *br_deletions, *other])
 
 
 def _retire_resource_action(

@@ -22,12 +22,13 @@ from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
-from tau.app.lane import ObserveDeps, ObserveReport
+from tau.app.lane import ObserveDeps, ObserveReport, TidyReport
 from tau.app.lane import observe as lane_observe_action
+from tau.app.lane import tidy as lane_tidy_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
-from tau.contracts.lane import ObservedPR, WipPolicy
+from tau.contracts.lane import LaneState, ObservedPR, ResourceKind, WipPolicy
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
@@ -107,14 +108,49 @@ def usage_store() -> UsageStore:
     return JsonlUsageStore(config.get("paths.data_dir") / "usage/samples.jsonl")
 
 
-def lane_observe(
+def _resolve_recorded_prs(
+    store: BusLaneStore,
+    repo_label: str,
+    forge: Pulls,
+    seen_pr_refs: set[str],
+) -> list[ObservedPR]:
+    resolved: list[ObservedPR] = []
+    for lane in store.list_lanes():
+        if lane.state == LaneState.RETIRED:
+            continue
+        for ref in lane.resources:
+            if ref.kind != ResourceKind.PR or ref.id in seen_pr_refs or "#" not in ref.id:
+                continue
+            pr_repo, raw_num = ref.id.rsplit("#", 1)
+            if not raw_num.isdigit():
+                continue
+            pr_forge = (
+                pulls(repo=pr_repo)
+                if "/" in pr_repo
+                else (forge if pr_repo == repo_label else None)
+            )
+            if pr_forge is None:
+                continue
+            details = pr_forge.view_pr(int(raw_num))
+            resolved.append(
+                ObservedPR(
+                    repo=pr_repo,
+                    number=int(raw_num),
+                    branch=str(details.get("headRefName", "")),
+                    state=str(details.get("state", "OPEN")).lower(),
+                    awaiting_human_review=False,
+                )
+            )
+            seen_pr_refs.add(ref.id)
+    return resolved
+
+
+def _lane_context(
     *,
     hosts: tuple[str, ...] = ("local",),
     agent_root: str = "~/src/agents",
-    adopt: bool = False,
     repo: str | None = None,
-) -> ObserveReport:
-    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
+) -> tuple[BusLaneStore, ObserveDeps, WipPolicy]:
     proc = process()
     local_host = RexTerminalHost("local", proc).host
     resolved_root = str(Path(agent_root).expanduser().resolve())
@@ -138,13 +174,38 @@ def lane_observe(
                 awaiting_human_review=awaiting,
             )
         )
-    open_prs = tuple(open_prs_list)
     store = BusLaneStore(bus)
+    seen_pr_refs = {pr.ref_id for pr in open_prs_list}
+    open_prs_list.extend(_resolve_recorded_prs(store, repo_label, forge, seen_pr_refs))
     deps = ObserveDeps(
         hosts=terminal_hosts,
         git_workspace=git_ws,
         local_host=local_host,
         classify_screen=classify_any_screen,
-        prs=open_prs,
+        prs=tuple(open_prs_list),
     )
+    return store, deps, policy
+
+
+def lane_observe(
+    *,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    adopt: bool = False,
+    repo: str | None = None,
+) -> ObserveReport:
+    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=repo)
     return lane_observe_action(store, deps, policy, adopt=adopt)
+
+
+def lane_tidy(
+    *,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    apply: bool = False,
+    repo: str | None = None,
+) -> TidyReport:
+    """Wire lane ports and run `tau lane tidy` (dry-run by default; executes with `apply=True`)."""
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=repo)
+    return lane_tidy_action(store, deps, policy, apply=apply)

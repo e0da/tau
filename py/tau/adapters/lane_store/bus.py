@@ -148,6 +148,20 @@ class BusLaneStore:
                     return True
         raise RuntimeError(f"CAS conflict persisted creating {record.lane_id}")
 
+    async def _update_if_async(self, expected: LaneRecord, updated: LaneRecord) -> bool:
+        async with self._bus_factory() as bus:
+            for _ in range(_MAX_CAS_ATTEMPTS):
+                raw, rev = await bus.state_get(_REGISTRY_KEY)
+                registry = _decode_registry(raw)
+                if registry.get(expected.lane_id) != expected:
+                    return False
+                if _has_claim_conflict(registry, updated):
+                    return False
+                registry[updated.lane_id] = updated
+                if await bus.state_put(_REGISTRY_KEY, _encode_registry(registry), rev) is not None:
+                    return True
+        raise RuntimeError(f"CAS conflict persisted updating {updated.lane_id}")
+
     async def _put_async(self, record: LaneRecord) -> None:
         async with self._bus_factory() as bus:
             for _ in range(_MAX_CAS_ATTEMPTS):
@@ -170,6 +184,9 @@ class BusLaneStore:
 
     def create_lane(self, record: LaneRecord) -> bool:
         return asyncio.run(self._create_async(record))
+
+    def update_lane_if(self, expected: LaneRecord, updated: LaneRecord) -> bool:
+        return asyncio.run(self._update_if_async(expected, updated))
 
     def put_lane(self, record: LaneRecord) -> None:
         asyncio.run(self._put_async(record))

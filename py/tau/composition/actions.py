@@ -49,6 +49,7 @@ from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
 from tau.app.lane import ObserveDeps
 from tau.app.lane import ObserveReport
+from tau.app.lane import TidyReport
 from tau.contracts.bus import Envelope
 from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
@@ -240,6 +241,10 @@ def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePla
 
 def lane_observe(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, adopt: bool = False) -> ObserveReport:
     return lane.observe(store, deps, policy, adopt=adopt)
+
+
+def lane_tidy(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, apply: bool = False) -> TidyReport:
+    return lane.tidy(store, deps, policy, apply=apply)
 
 
 def mail_drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:

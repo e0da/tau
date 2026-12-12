@@ -21,6 +21,18 @@ _CRASH_PATTERNS = (
 )
 
 
+def _is_claude_idle_screen(screen: str, last_line: str) -> bool:
+    return "? for shortcuts" in screen.lower() and last_line == "\u276f"
+
+
+def _last_non_empty_line(screen: str) -> str:
+    for line in reversed(screen.splitlines()):
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
+
+
 def _first_matching_line(screen: str, patterns: tuple[str, ...]) -> str | None:
     for line in screen.splitlines():
         lower = line.lower()
@@ -43,6 +55,7 @@ class ClaudeHarness:
 
     def classify_screen(self, screen: str) -> ScreenState:
         state = ScreenState(status=ScreenStatus.UNKNOWN)
+        last_line = _last_non_empty_line(screen)
         if (hit := _first_matching_line(screen, _TRUST_PATTERNS)) is not None:
             state = ScreenState(status=ScreenStatus.STUCK, stuck_kind="trust_prompt", snippet=hit)
         elif (hit := _first_matching_line(screen, _LOGIN_PATTERNS)) is not None:
@@ -51,6 +64,8 @@ class ClaudeHarness:
             state = ScreenState(status=ScreenStatus.STUCK, stuck_kind="crash", snippet=hit)
         elif "esc to interrupt" in screen.lower():
             state = ScreenState(status=ScreenStatus.WORKING)
+        elif _is_claude_idle_screen(screen, last_line):
+            state = ScreenState(status=ScreenStatus.IDLE)
         return state
 
     def prompt_answer(self, prompt_kind: str) -> str | None:
