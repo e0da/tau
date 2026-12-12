@@ -47,6 +47,7 @@ defmodule Tau.Adapters.OutboxRelayTest do
     socket_dir: socket_dir
   } do
     test_pid = self()
+    relay_name = :"notif_relay_#{System.unique_integer([:positive])}"
 
     notif =
       start_supervised!(
@@ -59,6 +60,7 @@ defmodule Tau.Adapters.OutboxRelayTest do
         {JournalSupervisor,
          conn: conn,
          notifications_conn: notif,
+         relay_name: relay_name,
          sweep_interval_ms: 60_000,
          publish_fn: fn seq ->
            send(test_pid, {:published, seq})
@@ -73,6 +75,8 @@ defmodule Tau.Adapters.OutboxRelayTest do
              )
 
     assert_receive {:published, 1}, 2_000
+    # Synchronize with the same relay after it finishes handling the notification
+    assert Journal.sweep_outbox(relay_name) == []
     assert Journal.pending_outbox(conn) == []
   end
 
@@ -80,30 +84,19 @@ defmodule Tau.Adapters.OutboxRelayTest do
     {:ok, attempts} = Agent.start_link(fn -> 0 end)
     on_exit(fn -> if Process.alive?(attempts), do: Agent.stop(attempts) end)
 
-    relay_name = :"relay_#{System.unique_integer([:positive])}"
+    relay_name = :"retry_relay_#{System.unique_integer([:positive])}"
 
     _sup =
       start_supervised!(
         {JournalSupervisor,
          name: :"sup_#{System.unique_integer([:positive])}",
+         relay_name: relay_name,
          conn: conn,
-         sweep_interval_ms: 50,
+         sweep_interval_ms: 60_000,
          publish_fn: fn _seq ->
            n = Agent.get_and_update(attempts, fn c -> {c + 1, c + 1} end)
            if n == 1, do: {:error, :bus_down}, else: :ok
          end}
-      )
-
-    # Also exercise synchronous sweep_outbox/1 on a dedicated named relay
-    _named_relay =
-      start_supervised!(
-        Journal.relay_child_spec(
-          name: relay_name,
-          conn: conn,
-          sweep_interval_ms: 60_000,
-          publish_fn: fn _seq -> :ok end
-        ),
-        id: :named_relay
       )
 
     assert {:ok, :captured, 1} =
@@ -112,10 +105,17 @@ defmodule Tau.Adapters.OutboxRelayTest do
                sample_record("jrec_01h2xcejqtf2nbrexx3vqjhp72", String.duplicate("b", 64))
              )
 
-    # Wait briefly for periodic sweep retry to succeed
-    Process.sleep(150)
+    # First sweep fails publish and leaves the outbox row pending
     assert Journal.sweep_outbox(relay_name) == []
+    assert Journal.pending_outbox(conn) == [1]
+
+    # Second sweep retries, succeeds, and marks the outbox row published
+    assert Journal.sweep_outbox(relay_name) == [1]
     assert Journal.pending_outbox(conn) == []
-    assert Agent.get(attempts, & &1) >= 2
+    assert Agent.get(attempts, & &1) == 2
+
+    # Periodic :sweep timer message path also stays clean with no pending rows
+    send(Process.whereis(relay_name), :sweep)
+    assert Journal.sweep_outbox(relay_name) == []
   end
 end

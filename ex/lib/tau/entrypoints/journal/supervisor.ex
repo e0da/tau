@@ -15,8 +15,11 @@ defmodule Tau.Entrypoints.Journal.Supervisor do
 
   @impl true
   def init(opts) do
+    {relay_name, relay_opts} = Keyword.pop(opts, :relay_name)
+    relay_opts = if relay_name, do: Keyword.put(relay_opts, :name, relay_name), else: relay_opts
+
     children = [
-      Journal.relay_child_spec(opts)
+      Journal.relay_child_spec(relay_opts)
     ]
 
     Supervisor.init(children, strategy: :one_for_one)
