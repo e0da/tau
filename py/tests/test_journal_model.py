@@ -19,7 +19,14 @@ def _samples() -> str:
 
 def _run_quint(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["quint", "run", "--verbosity=1", f"--max-samples={_samples()}", *args],
+        [
+            "quint",
+            "run",
+            "--backend=typescript",
+            "--verbosity=1",
+            f"--max-samples={_samples()}",
+            *args,
+        ],
         capture_output=True,
         text=True,
         check=False,
