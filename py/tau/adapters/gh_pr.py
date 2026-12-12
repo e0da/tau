@@ -93,7 +93,7 @@ class SubprocessGh:
             "reviewDecision,reviews,statusCheckRollup"
         )
         result = self._run(
-            ["gh", "pr", "view", str(pr_number), "--json", fields],
+            ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],
             text=True,
             capture_output=True,
             env=_gh_env(),

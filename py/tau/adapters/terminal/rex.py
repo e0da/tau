@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from uuid import UUID
@@ -33,12 +34,15 @@ class RexTerminal:
 
 
 def normalize_host_id(server: str, local_host: str) -> str:
-    """Normalize a Rex server selector (alias, host, or host:port) into a canonical host id."""
+    """Normalize a Rex server selector into a distinct, stable host id."""
     cleaned = server.strip().lower()
     if cleaned in {"", "local", "localhost", "127.0.0.1", "::1"}:
         return local_host.strip().lower()
     host_part = cleaned.split(":", 1)[0]
-    return host_part.split(".", 1)[0]
+    try:
+        return str(ipaddress.ip_address(host_part))
+    except ValueError:
+        return host_part.rstrip(".")
 
 
 class RexTerminalHost:

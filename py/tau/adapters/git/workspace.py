@@ -17,10 +17,20 @@ class CliGitWorkspace:
         self._agent_root = str(Path(agent_root).expanduser().resolve())
 
     def _require_in_root(self, path: str) -> str:
-        resolved = str(Path(path).expanduser().resolve())
-        if not is_within_agent_root(resolved, self._agent_root):
+        raw = Path(path).expanduser()
+        resolved = raw.resolve()
+        resolved_str = str(resolved)
+        if not is_within_agent_root(resolved_str, self._agent_root):
             raise ValueError(f"path {path!r} is outside configured agent_root {self._agent_root!r}")
-        return resolved
+        git_meta = resolved / ".git"
+        if (git_meta.exists() or git_meta.is_symlink()) and (
+            git_meta.is_symlink()
+            or not is_within_agent_root(str(git_meta.resolve()), self._agent_root)
+        ):
+            raise ValueError(
+                f"git metadata for {path!r} escapes configured agent_root {self._agent_root!r}"
+            )
+        return resolved_str
 
     def list_clones(self, root: str) -> tuple[str, ...]:
         base = Path(self._require_in_root(root))

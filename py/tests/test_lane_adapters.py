@@ -248,7 +248,8 @@ def test_harness_classifiers_and_launch_cmds() -> None:
 
 def test_normalize_host_id_and_atomic_claim_conflict() -> None:
     assert normalize_host_id("puck:7777", "my-mac") == "puck"
-    assert normalize_host_id("puck.local", "my-mac") == "puck"
+    assert normalize_host_id("192.0.2.10:7777", "my-mac") == "192.0.2.10"
+    assert normalize_host_id("192.0.2.11:7777", "my-mac") == "192.0.2.11"
     assert normalize_host_id("127.0.0.1", "my-mac") == "my-mac"
 
     kv = FakeBusKV()
@@ -278,4 +279,6 @@ def test_normalize_host_id_and_atomic_claim_conflict() -> None:
     )
     assert store.create_lane(lane1) is True
     assert store.create_lane(lane2) is False
+    with pytest.raises(ValueError, match="already owned"):
+        store.put_lane(lane2)
     assert store.list_lanes() == (lane1,)

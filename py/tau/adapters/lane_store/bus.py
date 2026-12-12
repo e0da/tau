@@ -108,9 +108,11 @@ def _resource_keys(record: LaneRecord) -> set[tuple[str | None, str, str]]:
 
 
 def _has_claim_conflict(registry: dict[str, LaneRecord], candidate: LaneRecord) -> bool:
+    if candidate.state == LaneState.RETIRED:
+        return False
     wanted = _resource_keys(candidate)
     for existing in registry.values():
-        if existing.state == LaneState.RETIRED:
+        if existing.state == LaneState.RETIRED or existing.lane_id == candidate.lane_id:
             continue
         if wanted & _resource_keys(existing):
             return True
@@ -151,6 +153,10 @@ class BusLaneStore:
             for _ in range(_MAX_CAS_ATTEMPTS):
                 raw, rev = await bus.state_get(_REGISTRY_KEY)
                 registry = _decode_registry(raw)
+                if _has_claim_conflict(registry, record):
+                    raise ValueError(
+                        f"lane {record.lane_id} claims a resource already owned by another lane"
+                    )
                 registry[record.lane_id] = record
                 if await bus.state_put(_REGISTRY_KEY, _encode_registry(registry), rev) is not None:
                     return
