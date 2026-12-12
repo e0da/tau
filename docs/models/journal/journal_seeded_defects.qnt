@@ -1,4 +1,4 @@
-// Seeded defects for models/journal.qnt — one deliberate violation per invariant
+// Seeded defects for docs/models/journal/journal.qnt — one deliberate violation per invariant
 
 module journal_seeded_defects {
   import journal.* from "./journal"
@@ -16,7 +16,8 @@ module journal_seeded_defects {
       source' = source,
       deliveries' = deliveries,
       relay_up' = relay_up,
-      bus_delivered' = bus_delivered,
+      bus_wire_log' = bus_wire_log,
+      bus_logical' = bus_logical,
       verdicts' = verdicts,
       reader_visibilities' = reader_visibilities,
       crashed_once' = crashed_once,
@@ -33,7 +34,8 @@ module journal_seeded_defects {
       next_seq' = next_seq,
       outbox' = outbox,
       relay_up' = relay_up,
-      bus_delivered' = bus_delivered,
+      bus_wire_log' = bus_wire_log,
+      bus_logical' = bus_logical,
       verdicts' = verdicts,
       reader_visibilities' = reader_visibilities,
       crashed_once' = crashed_once,
@@ -53,7 +55,8 @@ module journal_seeded_defects {
       source' = source,
       deliveries' = deliveries,
       relay_up' = relay_up,
-      bus_delivered' = bus_delivered,
+      bus_wire_log' = bus_wire_log,
+      bus_logical' = bus_logical,
       verdicts' = verdicts,
       reader_visibilities' = reader_visibilities,
       crashed_once' = crashed_once,
@@ -72,7 +75,8 @@ module journal_seeded_defects {
       checkpoint' = checkpoint,
       outbox' = outbox,
       relay_up' = relay_up,
-      bus_delivered' = bus_delivered,
+      bus_wire_log' = bus_wire_log,
+      bus_logical' = bus_logical,
       verdicts' = verdicts,
       reader_visibilities' = reader_visibilities,
       crashed_once' = crashed_once,

@@ -15,14 +15,14 @@ Feature: Durable knowledge and telemetry journal
     Then the ingest checkpoint remains 1
     And no outbox event exists for journal_seq 2
 
-  Scenario: Transactional outbox survives crash between commit and bus publish (inv_outbox_integrity)
-    Given the outbox relay is crashed
+  Scenario: Transactional outbox retry after crash between bus publish and ack (inv_outbox_integrity)
+    Given an empty journal store
     When a delivery for subject ("public", "e0da/tau", "issue", "403") with content_hash "aaa...1" is captured
-    Then the journal contains the record at journal_seq 1
-    And the outbox contains a pending event for journal_seq 1
-    And tau Bus has received 0 events
+    And the outbox relay publishes journal_seq 1 to tau Bus and crashes before marking it published
+    Then the outbox still contains a pending event for journal_seq 1
+    And tau Bus has received 1 wire delivery and 1 logical event
     When the outbox relay recovers and sweeps pending events
-    Then tau Bus receives the event for journal_seq 1 exactly once
+    Then tau Bus has received 2 wire deliveries and 1 logical event for journal_seq 1
     And the outbox event for journal_seq 1 is marked published
 
   Scenario: Pinned verdict remains reproducible after upstream edit (inv_pinned_verdict_reproducible)
@@ -33,7 +33,7 @@ Feature: Durable knowledge and telemetry journal
     And pinned lookup for the verdict still reproduces content_hash "aaa...1"
 
   Scenario: Visibility isolation prevents private enumeration after revocation (inv_visibility_isolation)
-    Given committed records in both "public" and "private:theta" visibilities
+    Given committed records in both "public" and "private:acme" visibilities
     When a reader with visibility ["public"] lists records or counts
-    Then zero records with visibility "private:theta" are returned or counted
+    Then zero records with visibility "private:acme" are returned or counted
     And a direct lookup by private record_id returns not found

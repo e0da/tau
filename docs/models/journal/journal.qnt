@@ -44,8 +44,10 @@ module journal {
   var outbox: Seq -> str
   // Whether outbox relay is up or crashed
   var relay_up: bool
-  // Events observed on tau Bus
-  var bus_delivered: Set[Seq]
+  // Raw wire deliveries sent to tau Bus (at-least-once; may contain duplicates on retry)
+  var bus_wire_log: List[Seq]
+  // Deduplicated logical events observed by idempotent Bus consumers
+  var bus_logical: Set[Seq]
   // Verdict records pinned to exact retained journal records
   var verdicts: Set[VerdictRecord]
   // Active reader visibility boundaries (supports revocation)
@@ -70,7 +72,8 @@ module journal {
     checkpoint' = 0,
     outbox' = Map(),
     relay_up' = true,
-    bus_delivered' = Set(),
+    bus_wire_log' = [],
+    bus_logical' = Set(),
     verdicts' = Set(),
     reader_visibilities' = Set("public", "private"),
     crashed_once' = false,
@@ -87,7 +90,8 @@ module journal {
     checkpoint' = checkpoint,
     outbox' = outbox,
     relay_up' = relay_up,
-    bus_delivered' = bus_delivered,
+    bus_wire_log' = bus_wire_log,
+    bus_logical' = bus_logical,
     verdicts' = verdicts,
     reader_visibilities' = reader_visibilities,
     crashed_once' = crashed_once,
@@ -106,7 +110,8 @@ module journal {
         checkpoint' = checkpoint,
         outbox' = outbox,
         relay_up' = relay_up,
-        bus_delivered' = bus_delivered,
+        bus_wire_log' = bus_wire_log,
+        bus_logical' = bus_logical,
         verdicts' = verdicts,
         reader_visibilities' = reader_visibilities,
         crashed_once' = crashed_once,
@@ -121,7 +126,8 @@ module journal {
         checkpoint' = next_seq,
         outbox' = outbox.put(next_seq, "pending"),
         relay_up' = relay_up,
-        bus_delivered' = bus_delivered,
+        bus_wire_log' = bus_wire_log,
+        bus_logical' = bus_logical,
         verdicts' = verdicts,
         reader_visibilities' = reader_visibilities,
         crashed_once' = crashed_once,
@@ -129,13 +135,15 @@ module journal {
     }
   }
 
-  // Outbox relay publishes a pending row to tau Bus
-  action publish_outbox(s: Seq): bool = all {
+  // Step 1 of outbox relay: publish pending row to tau Bus (at-least-once on the wire).
+  // A crash may occur before mark_outbox_published, causing a retry on recovery.
+  action send_to_bus(s: Seq): bool = all {
     relay_up,
     outbox.keys().contains(s),
     outbox.get(s) == "pending",
-    outbox' = outbox.set(s, "published"),
-    bus_delivered' = bus_delivered.union(Set(s)),
+    bus_wire_log' = bus_wire_log.append(s),
+    bus_logical' = bus_logical.union(Set(s)),
+    outbox' = outbox,
     source' = source,
     deliveries' = deliveries,
     journal' = journal,
@@ -147,7 +155,27 @@ module journal {
     crashed_once' = crashed_once,
   }
 
-  // Crash the outbox relay (models crash between DB commit and Bus publish)
+  // Step 2 of outbox relay: mark outbox row published after Bus accepted it.
+  action mark_outbox_published(s: Seq): bool = all {
+    relay_up,
+    outbox.keys().contains(s),
+    outbox.get(s) == "pending",
+    bus_logical.contains(s),
+    outbox' = outbox.set(s, "published"),
+    bus_wire_log' = bus_wire_log,
+    bus_logical' = bus_logical,
+    source' = source,
+    deliveries' = deliveries,
+    journal' = journal,
+    next_seq' = next_seq,
+    checkpoint' = checkpoint,
+    relay_up' = relay_up,
+    verdicts' = verdicts,
+    reader_visibilities' = reader_visibilities,
+    crashed_once' = crashed_once,
+  }
+
+  // Crash the outbox relay (can occur between DB commit and publish, OR between publish and ack)
   action crash_relay: bool = all {
     relay_up,
     relay_up' = false,
@@ -158,7 +186,8 @@ module journal {
     next_seq' = next_seq,
     checkpoint' = checkpoint,
     outbox' = outbox,
-    bus_delivered' = bus_delivered,
+    bus_wire_log' = bus_wire_log,
+    bus_logical' = bus_logical,
     verdicts' = verdicts,
     reader_visibilities' = reader_visibilities,
   }
@@ -173,7 +202,8 @@ module journal {
     next_seq' = next_seq,
     checkpoint' = checkpoint,
     outbox' = outbox,
-    bus_delivered' = bus_delivered,
+    bus_wire_log' = bus_wire_log,
+    bus_logical' = bus_logical,
     verdicts' = verdicts,
     reader_visibilities' = reader_visibilities,
     crashed_once' = crashed_once,
@@ -190,7 +220,8 @@ module journal {
     checkpoint' = checkpoint,
     outbox' = outbox,
     relay_up' = relay_up,
-    bus_delivered' = bus_delivered,
+    bus_wire_log' = bus_wire_log,
+    bus_logical' = bus_logical,
     reader_visibilities' = reader_visibilities,
     crashed_once' = crashed_once,
   }
@@ -206,7 +237,8 @@ module journal {
     checkpoint' = checkpoint,
     outbox' = outbox,
     relay_up' = relay_up,
-    bus_delivered' = bus_delivered,
+    bus_wire_log' = bus_wire_log,
+    bus_logical' = bus_logical,
     verdicts' = verdicts,
     crashed_once' = crashed_once,
   }
@@ -217,7 +249,9 @@ module journal {
     nondet d = deliveries.oneOf()
     capture(d),
     nondet s = outbox.keys().oneOf()
-    publish_outbox(s),
+    send_to_bus(s),
+    nondet s = outbox.keys().oneOf()
+    mark_outbox_published(s),
     crash_relay,
     recover_relay,
     nondet r = journal.oneOf()
@@ -241,12 +275,17 @@ module journal {
     journal.forall(r => r.seq >= 1 and r.seq <= checkpoint),
   }
 
+  // Outbox integrity under at-least-once wire delivery + idempotent logical effect:
+  // - Every committed record has an outbox row.
+  // - Every row marked "published" was actually accepted by Bus (bus_logical).
+  // - Every logical Bus delivery corresponds to a committed journal record.
   val inv_outbox_integrity: bool = all {
     journal.forall(r => outbox.keys().contains(r.seq)),
-    bus_delivered.forall(s =>
-      outbox.keys().contains(s)
-        and outbox.get(s) == "published"
-        and journal.exists(r => r.seq == s)
+    outbox.keys().forall(s =>
+      outbox.get(s) == "published" implies bus_logical.contains(s)
+    ),
+    bus_logical.forall(s =>
+      outbox.keys().contains(s) and journal.exists(r => r.seq == s)
     ),
   }
 
@@ -267,11 +306,14 @@ module journal {
     inv_visibility_isolation,
   }
 
+  // Reachable success witness: proves crash-after-publish retry (duplicate wire delivery)
+  // is reachable while logical delivery stays deduplicated and all invariants hold.
   val witness_not_reached: bool = not(all {
-    journal.size() >= 3,
+    journal.size() >= 2,
     crashed_once,
     relay_up,
-    bus_delivered.size() == journal.size(),
+    bus_wire_log.length() > bus_logical.size(),
+    bus_logical.size() == journal.size(),
     verdicts.exists(v => v.subject_id == "pub-1" and v.pinned_hash == 1),
     source.get("pub-1") == 2,
     not(reader_visibilities.contains("private")),

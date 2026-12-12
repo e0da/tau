@@ -43,7 +43,8 @@ class JournalCtx:
     checkpoint: int = 0
     outbox: dict[int, str] = field(default_factory=dict)
     relay_up: bool = True
-    bus_delivered: list[int] = field(default_factory=list)
+    bus_wire_log: list[int] = field(default_factory=list)
+    bus_logical: set[int] = field(default_factory=set)
     verdicts: list[VerdictRecord] = field(default_factory=list)
     visible_result: list[JournalRecord] = field(default_factory=list)
     last_subject: Subject | None = None
@@ -65,13 +66,19 @@ class JournalCtx:
         self.outbox[seq] = "pending"
         return rec
 
+    def send_to_bus(self, seq: int) -> None:
+        if not self.relay_up or self.outbox.get(seq) != "pending":
+            return
+        self.bus_wire_log.append(seq)
+        self.bus_logical.add(seq)
+
     def sweep_outbox(self) -> None:
         if not self.relay_up:
             return
         for seq, status in sorted(self.outbox.items()):
             if status == "pending":
+                self.send_to_bus(seq)
                 self.outbox[seq] = "published"
-                self.bus_delivered.append(seq)
 
     def visible_for(self, visibilities: set[str]) -> list[JournalRecord]:
         return [r for r in self.records if r.subject.visibility in visibilities]
@@ -90,11 +97,6 @@ def empty_store(ctx: JournalCtx) -> None:
 @given("a journal store with 1 committed record at journal_seq 1")
 def one_committed_record(ctx: JournalCtx) -> None:
     ctx.capture(Subject("public", "e0da/tau", "issue", "403"), "aaa...1")
-
-
-@given("the outbox relay is crashed")
-def relay_crashed(ctx: JournalCtx) -> None:
-    ctx.relay_up = False
 
 
 @given(
@@ -120,10 +122,10 @@ def pinned_verdict(ctx: JournalCtx, ch: str, vrev: str) -> None:
     )
 
 
-@given('committed records in both "public" and "private:theta" visibilities')
+@given('committed records in both "public" and "private:acme" visibilities')
 def both_visibilities(ctx: JournalCtx) -> None:
     ctx.capture(Subject("public", "e0da/tau", "issue", "403"), "aaa...1")
-    ctx.capture(Subject("private:theta", "e0da/theta", "issue", "32"), "bbb...2")
+    ctx.capture(Subject("private:acme", "example/private-repo", "issue", "99"), "bbb...2")
 
 
 @when(
@@ -148,8 +150,18 @@ def replay_twice(ctx: JournalCtx) -> None:
 
 @when("a capture transaction fails before commit")
 def failed_transaction(ctx: JournalCtx) -> None:
-    # Transactional rollback leaves records, checkpoint, and outbox unchanged.
     assert ctx.checkpoint == len(ctx.records)
+
+
+@when(
+    parsers.parse(
+        "the outbox relay publishes journal_seq {seq:d} to tau Bus "
+        "and crashes before marking it published"
+    )
+)
+def publish_then_crash(ctx: JournalCtx, seq: int) -> None:
+    ctx.send_to_bus(seq)
+    ctx.relay_up = False
 
 
 @when("the outbox relay recovers and sweeps pending events")
@@ -188,24 +200,26 @@ def assert_no_outbox(ctx: JournalCtx, seq: int) -> None:
     assert seq not in ctx.outbox
 
 
-@then(parsers.parse("the journal contains the record at journal_seq {seq:d}"))
-def assert_journal_seq(ctx: JournalCtx, seq: int) -> None:
-    assert any(r.journal_seq == seq for r in ctx.records)
-
-
-@then(parsers.parse("the outbox contains a pending event for journal_seq {seq:d}"))
+@then(parsers.parse("the outbox still contains a pending event for journal_seq {seq:d}"))
 def assert_outbox_pending(ctx: JournalCtx, seq: int) -> None:
     assert ctx.outbox.get(seq) == "pending"
 
 
-@then(parsers.parse("tau Bus has received {count:d} events"))
-def assert_bus_count(ctx: JournalCtx, count: int) -> None:
-    assert len(ctx.bus_delivered) == count
+@then(parsers.parse("tau Bus has received {wire:d} wire delivery and {logical:d} logical event"))
+def assert_bus_before_retry(ctx: JournalCtx, wire: int, logical: int) -> None:
+    assert len(ctx.bus_wire_log) == wire
+    assert len(ctx.bus_logical) == logical
 
 
-@then(parsers.parse("tau Bus receives the event for journal_seq {seq:d} exactly once"))
-def assert_bus_once(ctx: JournalCtx, seq: int) -> None:
-    assert ctx.bus_delivered.count(seq) == 1
+@then(
+    parsers.parse(
+        "tau Bus has received {wire:d} wire deliveries and {logical:d} logical event "
+        "for journal_seq {seq:d}"
+    )
+)
+def assert_bus_after_retry(ctx: JournalCtx, wire: int, logical: int, seq: int) -> None:
+    assert ctx.bus_wire_log.count(seq) == wire
+    assert (seq in ctx.bus_logical) and len(ctx.bus_logical) == logical
 
 
 @then(parsers.parse("the outbox event for journal_seq {seq:d} is marked published"))
@@ -233,13 +247,13 @@ def assert_pinned_reproduces(ctx: JournalCtx, ch: str) -> None:
     )
 
 
-@then('zero records with visibility "private:theta" are returned or counted')
+@then('zero records with visibility "private:acme" are returned or counted')
 def assert_no_private_visible(ctx: JournalCtx) -> None:
-    assert all(r.subject.visibility != "private:theta" for r in ctx.visible_result)
+    assert all(r.subject.visibility != "private:acme" for r in ctx.visible_result)
 
 
 @then("a direct lookup by private record_id returns not found")
 def assert_private_lookup_hidden(ctx: JournalCtx) -> None:
-    private_ids = {r.record_id for r in ctx.records if r.subject.visibility == "private:theta"}
+    private_ids = {r.record_id for r in ctx.records if r.subject.visibility == "private:acme"}
     visible_ids = {r.record_id for r in ctx.visible_result}
     assert private_ids.isdisjoint(visible_ids)
