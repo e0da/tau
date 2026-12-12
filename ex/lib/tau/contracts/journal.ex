@@ -3,9 +3,13 @@ defmodule Tau.Contracts.Journal do
   Sans-IO contract helpers for canonical journal records (`schemas/journal.cue`).
   """
 
-  @visibility_re ~r/^(public|private:[a-z][a-z0-9-]*)$/
+  @visibility_re ~r/^(public|private:[a-z0-9][a-z0-9_-]*)$/
   @sha256_re ~r/^[0-9a-f]{64}$/
-  @record_id_re ~r/^jrec_[0-9a-z]{26}$/
+  @subject_kinds ~w(issue pr comment ci_run ci_job ci_step verdict)
+  @subject_keys MapSet.new(~w(visibility repo kind external_id))
+  @record_keys MapSet.new(
+                 ~w(schema_version journal_seq record_id subject content_hash source_updated_at observed_at delivery_id payload)
+               )
 
   @doc """
   Returns true when `visibility` matches `#Visibility` in `schemas/journal.cue`.
@@ -21,37 +25,45 @@ defmodule Tau.Contracts.Journal do
   Returns true when `subject` satisfies `#Subject` in `schemas/journal.cue`.
   """
   @spec valid_subject?(term()) :: boolean()
-  def valid_subject?(%{
-        "visibility" => visibility,
-        "repo" => repo,
-        "kind" => kind,
-        "external_id" => external_id
-      })
-      when is_binary(repo) and is_binary(kind) and is_binary(external_id) do
-    valid_visibility?(visibility)
+  def valid_subject?(
+        %{
+          "visibility" => visibility,
+          "repo" => repo,
+          "kind" => kind,
+          "external_id" => external_id
+        } = subject
+      ) do
+    exact_keys?(subject, @subject_keys) and
+      valid_visibility?(visibility) and
+      non_empty_string?(repo) and
+      kind in @subject_kinds and
+      non_empty_string?(external_id)
   end
 
   def valid_subject?(_), do: false
 
   @doc """
-  Returns true when `record` satisfies the core `#JournalRecord` shape.
+  Returns true when `record` satisfies `#JournalRecord` in `schemas/journal.cue`.
   """
   @spec valid_record?(term()) :: boolean()
-  def valid_record?(%{
-        "schema_version" => "1.0.0",
-        "journal_seq" => seq,
-        "record_id" => record_id,
-        "subject" => subject,
-        "content_hash" => content_hash,
-        "source_updated_at" => source_updated_at,
-        "observed_at" => observed_at,
-        "payload" => payload
-      })
-      when is_integer(seq) and seq >= 1 and is_binary(record_id) and is_binary(content_hash) and
-             is_binary(source_updated_at) and is_binary(observed_at) and is_map(payload) do
-    Regex.match?(@record_id_re, record_id) and
+  def valid_record?(
+        %{
+          "schema_version" => "1.0.0",
+          "journal_seq" => seq,
+          "record_id" => record_id,
+          "subject" => subject,
+          "content_hash" => content_hash,
+          "source_updated_at" => source_updated_at,
+          "observed_at" => observed_at,
+          "payload" => payload
+        } = record
+      )
+      when is_integer(seq) and seq >= 1 and is_map(payload) do
+    subset_keys?(record, @record_keys) and
       valid_subject?(subject) and
-      Regex.match?(@sha256_re, content_hash)
+      valid_sha256?(content_hash) and
+      Enum.all?([record_id, source_updated_at, observed_at], &non_empty_string?/1) and
+      valid_optional_delivery_id?(record)
   end
 
   def valid_record?(_), do: false
@@ -74,4 +86,15 @@ defmodule Tau.Contracts.Journal do
   def idempotency_key(%{"subject" => subject, "content_hash" => content_hash}) do
     {subject, content_hash}
   end
+
+  defp non_empty_string?(value), do: is_binary(value) and value != ""
+
+  defp valid_sha256?(value), do: is_binary(value) and Regex.match?(@sha256_re, value)
+
+  defp exact_keys?(map, expected), do: MapSet.equal?(MapSet.new(Map.keys(map)), expected)
+
+  defp subset_keys?(map, allowed), do: MapSet.subset?(MapSet.new(Map.keys(map)), allowed)
+
+  defp valid_optional_delivery_id?(%{"delivery_id" => id}), do: non_empty_string?(id)
+  defp valid_optional_delivery_id?(_), do: true
 end

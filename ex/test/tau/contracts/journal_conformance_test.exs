@@ -14,14 +14,22 @@ defmodule Tau.Contracts.JournalConformanceTest do
     assert fixture["schema_version"] == "1.0.0"
     assert fixture["derived_from"] == "docs/models/journal/journal.qnt"
     assert is_list(fixture["cases"])
-    assert length(fixture["cases"]) >= 2
+    assert length(fixture["cases"]) >= 5
+  end
+
+  test "validates every conformance case against Journal.valid_record?/1", %{fixture: fixture} do
+    for case_data <- fixture["cases"] do
+      record = case_data["record"] || case_data["private_record"]
+      expected = case_data["expect_valid"]
+
+      assert Journal.valid_record?(record) == expected,
+             "case #{case_data["id"]}: expected valid_record?=#{expected}"
+    end
   end
 
   test "idempotent_capture case deduplicates by {subject, content_hash}", %{fixture: fixture} do
     case_data = Enum.find(fixture["cases"], &(&1["id"] == "idempotent_capture"))
     record = case_data["record"]
-
-    assert Journal.valid_record?(record)
 
     records =
       [record, record]
@@ -34,8 +42,6 @@ defmodule Tau.Contracts.JournalConformanceTest do
     case_data = Enum.find(fixture["cases"], &(&1["id"] == "visibility_isolation"))
     private_record = case_data["private_record"]
     reader_visibilities = case_data["reader_visibilities"]
-
-    assert Journal.valid_record?(private_record)
 
     visible =
       [private_record]
