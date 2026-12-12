@@ -355,7 +355,7 @@ class ProvisionRequest:
 
 
 def _validate_provision(
-    deps: ObserveDeps, policy: WipPolicy, req: ProvisionRequest
+    store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ProvisionRequest
 ) -> tuple[Harness, TerminalHost, str, str, str, str]:
     harness_port = _find_harness(deps, req.harness)
     if not deps.hosts:
@@ -372,6 +372,8 @@ def _validate_provision(
             "pass --non-review for work that adds no review load"
         )
     lane_id = req.name or f"{req.repo}-{_slugify(req.task)}"
+    if store.get_lane(lane_id) is not None:
+        raise ValueError(f"lane {lane_id!r} already exists")
     clone_path = str(PurePosixPath(policy.agent_root) / req.repo)
     worktree_path = str(PurePosixPath(policy.agent_root) / f"{req.repo}.{lane_id}")
     branch = f"lane/{lane_id}"
@@ -392,7 +394,7 @@ def provision(
 ) -> LifecycleReport:
     """Plan or provision a new lane (worktree, branch, pane, Bus KV; REQ-2/3/7)."""
     harness_port, target_host, lane_id, clone_path, worktree_path, branch = _validate_provision(
-        deps, policy, req
+        store, deps, policy, req
     )
     cmd = harness_port.build_launch_cmd(req.task, worktree_path)
     steps = (
@@ -454,31 +456,43 @@ def retire(
     if not apply:
         return LifecycleReport(verb="retire", lane_id=lane_id, steps=steps, applied=False)
 
-    # REQ-5: atomically write handoff + reserve RETIRED state before releasing any resource.
+    # REQ-5: write handoff FIRST while retaining ownership claims during resource release.
     handoff_action = actions[0]
-    retired_record = LaneRecord(
+    with_handoff = LaneRecord(
         lane_id=lane.lane_id,
         task=lane.task,
         repo=lane.repo,
         harness=lane.harness,
         host=lane.host,
-        state=LaneState.RETIRED,
+        state=lane.state,
         resources=lane.resources,
-        waiting_on=None,
+        waiting_on=lane.waiting_on,
         handoff=handoff_action.handoff,
     )
-    if not store.update_lane_if(lane, retired_record):
+    if not store.update_lane_if(lane, with_handoff):
         raise RuntimeError(f"lane {lane_id!r} changed concurrently; no resources released")
 
     state = _ApplyState(
         clones_by_repo={c.repo: c.path for c in observed.clones},
         worktree_repos={wt.path: wt.repo for wt in observed.worktrees},
         hosts_by_id={h.host: h for h in deps.hosts},
-        expected_by_lane={},
+        expected_by_lane={lane.lane_id: with_handoff},
     )
-    for action in actions[1:]:
-        if action.kind != ActionKind.RETIRE_LANE:
-            _apply_action(action, store, deps, state)
+    for action in actions[1:-1]:
+        _apply_action(action, store, deps, state)
+    retired_record = LaneRecord(
+        lane_id=with_handoff.lane_id,
+        task=with_handoff.task,
+        repo=with_handoff.repo,
+        harness=with_handoff.harness,
+        host=with_handoff.host,
+        state=LaneState.RETIRED,
+        resources=with_handoff.resources,
+        waiting_on=None,
+        handoff=with_handoff.handoff,
+    )
+    if not store.update_lane_if(with_handoff, retired_record):
+        raise RuntimeError(f"lane {lane_id!r} changed during release; retirement not finalized")
     return LifecycleReport(
         verb="retire",
         lane_id=lane_id,
@@ -503,7 +517,7 @@ def recycle(
     new_id = f"{lane_id}-r"
     req = ProvisionRequest(task=lane.task, repo=lane.repo, harness=lane.harness, name=new_id)
     # Validate replacement before retiring the source lane.
-    _validate_provision(deps, policy, req)
+    _validate_provision(store, deps, policy, req)
 
     retire_rep = retire(store, deps, policy, lane_id=lane_id, hand_off_to=new_id, apply=apply)
     carried = retire_rep.record.handoff if retire_rep.record is not None else None

@@ -124,7 +124,11 @@ class RexTerminalHost:
         out = self._process.run([*self._prefix(), "run", "--cwd", cwd, "--", *cmd]).checked()
         pane_id = out.stdout.decode().strip()
         if label:
-            self._process.run([*self._prefix(), "block", "rename", pane_id, label]).checked()
+            try:
+                self._process.run([*self._prefix(), "block", "rename", pane_id, label]).checked()
+            except Exception:
+                self.close_pane(pane_id)
+                raise
         return pane_id
 
     def close_pane(self, pane_id: str) -> None:

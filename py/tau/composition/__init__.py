@@ -231,7 +231,8 @@ def lane_provision(
     apply: bool = False,
 ) -> LifecycleReport:
     """Wire lane ports and run `tau lane provision`."""
-    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root)
+    forge_repo = req.repo if "/" in req.repo else None
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=forge_repo)
     return lane_provision_action(store, deps, policy, req, apply=apply)
 
 
