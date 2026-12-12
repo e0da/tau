@@ -36,6 +36,7 @@ class CliGitWorkspace:
     def _check_git_meta(self, resolved: Path, raw_path: str) -> None:
         git_meta = resolved / ".git"
         if not (git_meta.exists() or git_meta.is_symlink()):
+            self._check_commondir(resolved, raw_path)
             return
         if git_meta.is_symlink() or not is_within_agent_root(
             str(git_meta.resolve()), self._agent_root

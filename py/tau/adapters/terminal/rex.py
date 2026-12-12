@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
-import socket
 from uuid import UUID
 
 from tau.contracts.process import Process
@@ -34,20 +32,13 @@ class RexTerminal:
         self._process.run(["rex", "block", "rename", f"block:{self._block()}", label]).checked()
 
 
-def normalize_host_id(server: str, local_host: str) -> str:
-    """Normalize a Rex server selector into a canonical host id across aliases/FQDNs."""
-    cleaned = server.strip().lower()
-    if cleaned in {"", "local", "localhost", "127.0.0.1", "::1"}:
-        return socket.getfqdn(local_host).strip().lower().rstrip(".")
-    host_part = cleaned.split(":", 1)[0].rstrip(".")
-    try:
-        return str(ipaddress.ip_address(host_part))
-    except ValueError:
-        return socket.getfqdn(host_part).strip().lower().rstrip(".")
-
-
 class RexTerminalHost:
-    """Fleet-wide TerminalHost backed by `rex -S <server>` (TEP-0346)."""
+    """Fleet-wide TerminalHost backed by `rex -S <server>` (TEP-0346).
+
+    Resolves the canonical server `host_id` via `rex [-S <server>] whoami --json`
+    so any selector (local, alias, Tailscale name, or address) targeting the same
+    Rex server yields the exact same host identity.
+    """
 
     def __init__(
         self,
@@ -57,11 +48,18 @@ class RexTerminalHost:
         canonical_host: str | None = None,
     ) -> None:
         self._server = server
-        self._host = canonical_host or normalize_host_id(server, server)
+        self._host: str | None = canonical_host
         self._process = process
 
     @property
     def host(self) -> str:
+        if self._host is None:
+            out = self._process.run([*self._prefix(), "whoami", "--json"]).checked()
+            data = json.loads(out.stdout.decode() or "{}")
+            host_id = str(data.get("host_id") or "").strip()
+            if not host_id:
+                raise ValueError(f"rex whoami did not return host_id for server {self._server!r}")
+            self._host = host_id
         return self._host
 
     def _prefix(self) -> list[str]:
@@ -74,6 +72,7 @@ class RexTerminalHost:
             [*self._prefix(), "block", "ls", "--all", "--json", "--short=false"]
         ).checked()
         raw = json.loads(out.stdout.decode() or "[]")
+        host_id = self.host
         panes: list[PaneInfo] = []
         for item in raw:
             pane_id = str(item.get("id") or item.get("block_id") or "")
@@ -82,7 +81,7 @@ class RexTerminalHost:
             panes.append(
                 PaneInfo(
                     pane_id=pane_id,
-                    host=self._host,
+                    host=host_id,
                     cwd=str(item["cwd"]) if item.get("cwd") else None,
                     label=str(item["label"]) if item.get("label") else None,
                     command=str(item["command"]) if item.get("command") else None,

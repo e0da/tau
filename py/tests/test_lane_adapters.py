@@ -18,7 +18,7 @@ from tau.adapters.harness.antigravity import AntigravityHarness
 from tau.adapters.harness.claude import ClaudeHarness
 from tau.adapters.harness.codex import CodexHarness
 from tau.adapters.lane_store.bus import BusLaneStore
-from tau.adapters.terminal.rex import RexTerminalHost, normalize_host_id
+from tau.adapters.terminal.rex import RexTerminalHost
 from tau.contracts.harness import ScreenStatus
 from tau.contracts.lane import Handoff, LaneRecord, LaneState, ResourceKind, ResourceRef, WaitReason
 from tau.contracts.process import Exit, Running
@@ -246,12 +246,16 @@ def test_harness_classifiers_and_launch_cmds() -> None:
     assert classify_any_screen("just a shell prompt $").status == ScreenStatus.UNKNOWN
 
 
-def test_normalize_host_id_and_atomic_claim_conflict() -> None:
-    assert normalize_host_id("worker.example:7777", "my-mac") == "worker.example"
-    assert normalize_host_id("worker.example.", "my-mac") == "worker.example"
-    assert normalize_host_id("192.0.2.10:7777", "my-mac") == "192.0.2.10"
-    assert normalize_host_id("192.0.2.11:7777", "my-mac") == "192.0.2.11"
-    assert normalize_host_id("127.0.0.1", "my-mac") == "my-mac"
+def test_rex_whoami_host_id_and_atomic_claim_conflict() -> None:
+    whoami_json = json.dumps({"host_id": "36db4a87-2053-4641-b044-3f6c29fc1412"})
+    proc = FakeProcess(
+        {
+            ("rex", "whoami", "--json"): whoami_json,
+            ("rex", "-S", "puck", "whoami", "--json"): whoami_json,
+        }
+    )
+    assert RexTerminalHost("local", proc).host == "36db4a87-2053-4641-b044-3f6c29fc1412"
+    assert RexTerminalHost("puck", proc).host == "36db4a87-2053-4641-b044-3f6c29fc1412"
 
     kv = FakeBusKV()
 

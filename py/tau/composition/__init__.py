@@ -20,7 +20,7 @@ from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
-from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost, normalize_host_id
+from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
 from tau.app.lane import ObserveDeps, ObserveReport
 from tau.app.lane import observe as lane_observe_action
@@ -115,15 +115,11 @@ def lane_observe(
     repo: str | None = None,
 ) -> ObserveReport:
     """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
-    import socket
-
     proc = process()
-    local_host = socket.getfqdn().strip().lower().rstrip(".")
+    local_host = RexTerminalHost("local", proc).host
     resolved_root = str(Path(agent_root).expanduser().resolve())
     policy = WipPolicy(agent_root=resolved_root, max_awaiting_review=pr_wip_cap())
-    terminal_hosts = tuple(
-        RexTerminalHost(h, proc, canonical_host=normalize_host_id(h, local_host)) for h in hosts
-    )
+    terminal_hosts = tuple(RexTerminalHost(h, proc) for h in hosts)
     git_ws = CliGitWorkspace(proc, resolved_root)
     repo_label = repo.split("/")[-1] if repo else Path.cwd().name
     forge = pulls(repo=repo)
