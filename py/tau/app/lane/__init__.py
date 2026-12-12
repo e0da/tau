@@ -24,7 +24,6 @@ from tau.contracts.lane import (
     ReconcileResult,
     ResourceKind,
     ResourceRef,
-    WaitReason,
     WipPolicy,
 )
 from tau.contracts.lane_store import LaneStore
@@ -413,31 +412,6 @@ def provision(
         if getattr(err, "closed", True):
             deps.git_workspace.remove_worktree(clone_path, worktree_path)
             deps.git_workspace.delete_branch(clone_path, branch)
-        else:
-            leaked_pane = getattr(err, "pane_id", None)
-            if isinstance(leaked_pane, str) and leaked_pane:
-                blocked = LaneRecord(
-                    lane_id=lane_id,
-                    task=req.task,
-                    repo=req.repo,
-                    harness=req.harness,
-                    host=target_host.host,
-                    state=LaneState.WAITING,
-                    waiting_on=WaitReason.HUMAN,
-                    resources=(
-                        ResourceRef(kind=ResourceKind.PANE, id=leaked_pane, host=target_host.host),
-                        ResourceRef(
-                            kind=ResourceKind.WORKTREE, id=worktree_path, host=deps.local_host
-                        ),
-                        ResourceRef(
-                            kind=ResourceKind.BRANCH,
-                            id=f"{req.repo}:{branch}",
-                            host=deps.local_host,
-                        ),
-                    ),
-                    handoff=req.carried_handoff,
-                )
-                store.create_lane(blocked)
         raise
 
     record = LaneRecord(
@@ -478,22 +452,12 @@ def retire(
     if lane is None:
         raise ValueError(f"lane not found: {lane_id!r}")
     observed = _observe_world(deps, policy)
-    resuming = (
-        lane.handoff is not None
-        and lane.handoff.lane_id == lane.lane_id
-        and lane.state != LaneState.RETIRED
-    )
-    effective_owner = (
-        hand_off_to
-        if hand_off_to is not None
-        else (lane.handoff.hand_off_to if resuming and lane.handoff is not None else None)
-    )
-    actions = plan_retire(lane, observed, policy, hand_off_to=effective_owner)
+    actions = plan_retire(lane, observed, policy, hand_off_to=hand_off_to)
     steps = tuple(f"{a.kind}: {a.target} ({a.reason})" for a in actions)
     if not apply:
         return LifecycleReport(verb="retire", lane_id=lane_id, steps=steps, applied=False)
 
-    # REQ-5: reserve retirement (WAITING) and persist handoff via CAS before releasing claims.
+    # REQ-5: persist handoff FIRST via CAS while retaining ownership claims during release.
     handoff_action = actions[0]
     with_handoff = LaneRecord(
         lane_id=lane.lane_id,
@@ -501,9 +465,9 @@ def retire(
         repo=lane.repo,
         harness=lane.harness,
         host=lane.host,
-        state=LaneState.WAITING,
+        state=lane.state,
         resources=lane.resources,
-        waiting_on=WaitReason.HUMAN,
+        waiting_on=lane.waiting_on,
         handoff=handoff_action.handoff,
     )
     if not store.update_lane_if(lane, with_handoff):
@@ -552,34 +516,11 @@ def recycle(
     if lane is None:
         raise ValueError(f"lane not found: {lane_id!r}")
     new_id = f"{lane_id}-r"
-    existing_replacement = store.get_lane(new_id)
-    if (
-        existing_replacement is not None
-        and lane.state == LaneState.RETIRED
-        and existing_replacement.state != LaneState.RETIRED
-        and existing_replacement.handoff is not None
-        and existing_replacement.handoff.lane_id == lane.lane_id
-        and existing_replacement.task == lane.task
-        and existing_replacement.repo == lane.repo
-    ):
-        return LifecycleReport(
-            verb="recycle",
-            lane_id=new_id,
-            steps=(),
-            applied=apply,
-            record=existing_replacement,
-        )
     req = ProvisionRequest(task=lane.task, repo=lane.repo, harness=lane.harness, name=new_id)
     _validate_provision(store, deps, policy, req)
 
-    if lane.state == LaneState.RETIRED and lane.handoff is not None:
-        retire_steps: tuple[str, ...] = ()
-        carried = lane.handoff
-    else:
-        retire_rep = retire(store, deps, policy, lane_id=lane_id, hand_off_to=new_id, apply=apply)
-        retire_steps = retire_rep.steps
-        carried = retire_rep.record.handoff if retire_rep.record is not None else None
-
+    retire_rep = retire(store, deps, policy, lane_id=lane_id, hand_off_to=new_id, apply=apply)
+    carried = retire_rep.record.handoff if retire_rep.record is not None else None
     prov_req = ProvisionRequest(
         task=lane.task,
         repo=lane.repo,
@@ -591,7 +532,7 @@ def recycle(
     return LifecycleReport(
         verb="recycle",
         lane_id=new_id,
-        steps=(*retire_steps, *prov_rep.steps),
+        steps=(*retire_rep.steps, *prov_rep.steps),
         applied=apply,
         record=prov_rep.record,
     )
@@ -676,10 +617,8 @@ def control(
     lane = store.get_lane(req.lane_id)
     if lane is None:
         raise ValueError(f"lane not found: {req.lane_id!r}")
-    if lane.state == LaneState.RETIRED or (
-        lane.handoff is not None and lane.handoff.lane_id == lane.lane_id
-    ):
-        raise ValueError(f"lane {lane.lane_id!r} is retiring or retired; control refused")
+    if lane.state == LaneState.RETIRED:
+        raise ValueError(f"lane {lane.lane_id!r} is retired; control refused")
     target = _lane_pane_host(lane, deps, policy)
     steps = _apply_control_mode(lane, target, deps, mode=req.mode, text=req.text, apply=apply)
     return LifecycleReport(verb="control", lane_id=req.lane_id, steps=steps, applied=apply)
