@@ -197,6 +197,15 @@ def test_http_journal_client_blocks_redirects_and_maps_malformed_json_and_timeou
                 self.wfile.flush()
                 time.sleep(0.3)
 
+        def do_POST(self) -> None:
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "100")
+            self.end_headers()
+            self.wfile.write(b'{"error":')
+            self.wfile.flush()
+            time.sleep(0.3)
+
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _EdgeHandler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -216,6 +225,11 @@ def test_http_journal_client_blocks_redirects_and_maps_malformed_json_and_timeou
         with pytest.raises(JournalError) as exc_timeout:
             client.checkpoint("public")
         assert exc_timeout.value.code == "connection_error"
+
+        with pytest.raises(JournalError) as exc_err_timeout:
+            client.capture({"record_id": "x"})
+        assert exc_err_timeout.value.status == 503
+        assert exc_err_timeout.value.code == "http_error"
     finally:
         httpd.shutdown()
         httpd.server_close()

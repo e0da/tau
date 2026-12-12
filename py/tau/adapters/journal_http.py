@@ -88,7 +88,7 @@ class HttpJournalClient:
             with _OPENER.open(req, timeout=self._timeout) as resp:
                 raw = resp.read().decode("utf-8")
         except urllib.error.HTTPError as err:
-            raw_err = err.read().decode("utf-8", errors="replace")
+            raw_err = _read_error_body(err)
             code = _extract_error_code(raw_err)
             raise JournalError(err.code, code, raw_err) from err
         except (urllib.error.URLError, TimeoutError, OSError) as err:
@@ -101,6 +101,13 @@ class HttpJournalClient:
         if not isinstance(decoded, dict):
             raise JournalError(500, "invalid_response", "Expected JSON object")
         return cast(dict[str, Any], decoded)
+
+
+def _read_error_body(err: urllib.error.HTTPError) -> str:
+    try:
+        return err.read().decode("utf-8", errors="replace")
+    except (TimeoutError, OSError):
+        return ""
 
 
 def _extract_error_code(raw: str) -> str:
