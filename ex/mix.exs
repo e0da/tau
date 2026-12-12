@@ -26,8 +26,10 @@ defmodule Tau.MixProject do
 
   defp deps do
     [
+      {:bandit, "~> 1.6"},
       {:boundary, "~> 0.10", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:plug, "~> 1.16"},
       {:postgrex, "~> 0.20"}
     ]
   end

@@ -1,0 +1,129 @@
+defmodule Tau.Entrypoints.Journal.Router do
+  @moduledoc """
+  HTTP ingress and visibility-scoped query router for the `tau` durable journal (`#403`).
+
+  Every request (except `GET /healthz`) is authenticated via the configured `auth_fn`
+  returning `{:ok, allowed_visibilities}` or `:error`, and every read/write is strictly
+  bounded to those visibilities.
+  """
+
+  use Plug.Router
+
+  alias Tau.App.Journal
+
+  plug(:match)
+  plug(:dispatch)
+
+  @impl Plug
+  def init(opts) do
+    %{
+      conn: Keyword.fetch!(opts, :conn),
+      auth_fn: Keyword.fetch!(opts, :auth_fn)
+    }
+  end
+
+  @impl Plug
+  def call(conn, %{conn: db, auth_fn: auth_fn}) do
+    conn
+    |> Plug.Conn.put_private(:tau_db, db)
+    |> Plug.Conn.put_private(:tau_auth_fn, auth_fn)
+    |> super([])
+  end
+
+  get "/healthz" do
+    send_json(conn, 200, %{"status" => "ok"})
+  end
+
+  @max_body_bytes 1_048_576
+
+  post "/v1/journal/records" do
+    with {:ok, allowed} <- authenticate(conn),
+         {:ok, record, conn} <- read_json_body(conn),
+         :ok <- authorize_record_visibility(record, allowed) do
+      handle_capture(conn, record)
+    else
+      :unauthorized -> send_json(conn, 401, %{"error" => "unauthorized"})
+      :too_large -> send_json(conn, 413, %{"error" => "payload_too_large"})
+      :bad_json -> send_json(conn, 400, %{"error" => "invalid_json"})
+      :forbidden -> send_json(conn, 403, %{"error" => "forbidden_visibility"})
+    end
+  end
+
+  get "/v1/journal/records" do
+    case authenticate(conn) do
+      {:ok, allowed} ->
+        records = Journal.query(conn.private.tau_db, allowed)
+        send_json(conn, 200, %{"records" => records})
+
+      :unauthorized ->
+        send_json(conn, 401, %{"error" => "unauthorized"})
+    end
+  end
+
+  get "/v1/journal/checkpoint/:visibility" do
+    case authenticate(conn) do
+      {:ok, allowed} ->
+        seq = Journal.checkpoint(conn.private.tau_db, visibility, allowed)
+        send_json(conn, 200, %{"visibility" => visibility, "journal_seq" => seq})
+
+      :unauthorized ->
+        send_json(conn, 401, %{"error" => "unauthorized"})
+    end
+  end
+
+  match _ do
+    send_json(conn, 404, %{"error" => "not_found"})
+  end
+
+  defp handle_capture(conn, record) do
+    case Journal.capture(conn.private.tau_db, record) do
+      {:ok, :captured, seq} ->
+        send_json(conn, 201, %{"status" => "captured", "journal_seq" => seq})
+
+      {:ok, :duplicate} ->
+        send_json(conn, 200, %{"status" => "duplicate"})
+
+      {:error, :duplicate_record_id} ->
+        send_json(conn, 409, %{"error" => "duplicate_record_id"})
+
+      {:error, :invalid_record} ->
+        send_json(conn, 422, %{"error" => "invalid_record"})
+    end
+  end
+
+  defp authenticate(conn) do
+    case conn.private.tau_auth_fn.(conn) do
+      {:ok, allowed} when is_list(allowed) -> {:ok, allowed}
+      _ -> :unauthorized
+    end
+  end
+
+  defp read_json_body(conn) do
+    case Plug.Conn.read_body(conn, length: @max_body_bytes) do
+      {:ok, raw, conn} ->
+        case JSON.decode(raw) do
+          {:ok, map} when is_map(map) -> {:ok, map, conn}
+          _ -> :bad_json
+        end
+
+      {:more, _partial, _conn} ->
+        :too_large
+
+      {:error, _reason} ->
+        :bad_json
+    end
+  end
+
+  defp authorize_record_visibility(%{"subject" => %{"visibility" => vis}}, allowed)
+       when is_binary(vis) do
+    if vis in allowed, do: :ok, else: :forbidden
+  end
+
+  defp authorize_record_visibility(_, _), do: :ok
+
+  defp send_json(conn, status, payload) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.send_resp(status, JSON.encode!(payload))
+  end
+end

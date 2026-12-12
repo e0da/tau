@@ -152,4 +152,35 @@ defmodule Tau.Adapters.JournalPostgresTest do
     assert pin["content_hash"] == rec_v1["content_hash"]
     assert length(Journal.query(conn, ["public"])) == 2
   end
+
+  test "migrate!/1 upgrades legacy Stage 4B global record_id constraint without losing records",
+       %{
+         conn: conn
+       } do
+    # Simulate legacy Stage 4B table with global record_id uniqueness and an existing private record
+    Postgrex.query!(
+      conn,
+      "ALTER TABLE journal_records DROP CONSTRAINT IF EXISTS journal_records_visibility_record_id_key",
+      []
+    )
+
+    Postgrex.query!(
+      conn,
+      "ALTER TABLE journal_records ADD CONSTRAINT journal_records_record_id_key UNIQUE (record_id)",
+      []
+    )
+
+    priv =
+      public_record(String.duplicate("b", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp99")
+      |> put_in(["subject", "visibility"], "private:acme")
+
+    assert {:ok, :captured, 1} = Journal.capture(conn, priv)
+
+    # Rerunning migrate!/1 replaces the global constraint while retaining the existing record
+    assert :ok = Journal.migrate!(conn)
+
+    pub_same_id = public_record(String.duplicate("c", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp99")
+    assert {:ok, :captured, 2} = Journal.capture(conn, pub_same_id)
+    assert length(Journal.query(conn, ["public", "private:acme"])) == 2
+  end
 end
