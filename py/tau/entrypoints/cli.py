@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from tau.app.lane.observe import format_observe_json, format_observe_text
 from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
@@ -207,6 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_gate_parser(sub.add_parser("gate", help="Assurance gates (TEP-0001)"))
+    _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-0346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -458,10 +460,38 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_lane_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="lane_action", required=True)
+    obs = sub.add_parser("observe", help="Observe lanes, resources, and drift (read-only)")
+    obs.add_argument("--json", dest="as_json", action="store_true")
+    obs.add_argument("--adopt", action="store_true", help="Adopt unambiguous in-root lanes once")
+    obs.add_argument(
+        "--host",
+        action="append",
+        dest="hosts",
+        help="Rex host to observe (repeatable; defaults to local)",
+    )
+    obs.add_argument("--agent-root", default="~/src/agents", help="Configured agent root path")
+
+
+def _cmd_lane(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    hosts = tuple(args.hosts) if args.hosts else ("local",)
+    report = composition.lane_observe(
+        hosts=hosts,
+        agent_root=str(args.agent_root),
+        adopt=bool(args.adopt),
+    )
+    print(format_observe_json(report) if args.as_json else format_observe_text(report))
+    return 0
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
     "docs": lambda args: _cmd_docs(str(args.action), actions.repo_get()),
     "gate": _cmd_gate,
+    "lane": _cmd_lane,
 }
 
 

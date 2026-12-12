@@ -1,0 +1,229 @@
+"""Unit tests for lane adapters: RexTerminalHost, CliGitWorkspace, BusLaneStore, Harnesses."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import AsyncGenerator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import IO
+
+import pytest
+
+from tau.adapters.config import subprocess_env
+from tau.adapters.git.workspace import CliGitWorkspace
+from tau.adapters.harness import classify_any_screen
+from tau.adapters.harness.antigravity import AntigravityHarness
+from tau.adapters.harness.claude import ClaudeHarness
+from tau.adapters.harness.codex import CodexHarness
+from tau.adapters.lane_store.bus import BusLaneStore
+from tau.adapters.terminal.rex import RexTerminalHost
+from tau.contracts.harness import ScreenStatus
+from tau.contracts.lane import Handoff, LaneRecord, LaneState, ResourceKind, ResourceRef, WaitReason
+from tau.contracts.process import Exit, Running
+
+
+class FakeProcess:
+    def __init__(self, responses: dict[tuple[str, ...], str] | None = None) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self.responses = responses or {}
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        stdin: bytes = b"",
+    ) -> Exit:
+        del cwd, env, stdin
+        key = tuple(argv)
+        self.calls.append(key)
+        stdout = self.responses.get(key, "").encode()
+        return Exit(argv=key, status=0, stdout=stdout, stderr=b"")
+
+    def tee(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+        out: IO[bytes] | None = None,
+    ) -> Exit:
+        del cwd, env, out
+        return Exit(argv=tuple(argv), status=0, stdout=b"", stderr=b"")
+
+    def start(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path | None = None,
+        env: Mapping[str, str] | None = None,
+    ) -> Running:
+        del argv, cwd, env
+        raise NotImplementedError
+
+
+def test_rex_terminal_host_local_and_remote() -> None:
+    proc = FakeProcess(
+        {
+            ("rex", "-S", "puck", "block", "ls", "--all", "--json", "--short=false"): json.dumps(
+                [
+                    {
+                        "id": "block:1111",
+                        "cwd": "/Users/alice/src/agents/tau",
+                        "label": "lane-1",
+                        "command": "claude",
+                    }
+                ]
+            ),
+            ("rex", "-S", "puck", "capture", "-b", "block:1111", "--trim"): "line1\nline2\nline3\n",
+            (
+                "rex",
+                "-S",
+                "puck",
+                "run",
+                "--cwd",
+                "/Users/alice/src/agents/tau",
+                "--",
+                "echo",
+                "hi",
+            ): "block:2222\n",
+        }
+    )
+    host = RexTerminalHost("puck", proc)
+    assert host.host == "puck"
+    panes = host.list_panes()
+    assert len(panes) == 1
+    assert panes[0].pane_id == "block:1111"
+    assert panes[0].host == "puck"
+
+    assert host.capture("block:1111", lines=2) == "line2\nline3"
+    host.send("block:1111", "hello")
+    host.send_key("block:1111", "enter")
+    opened = host.open_pane(("echo", "hi"), "/Users/alice/src/agents/tau", "my-lane")
+    assert opened == "block:2222"
+    host.close_pane("block:2222")
+
+    assert ("rex", "-S", "puck", "send", "-b", "block:1111", "hello") in proc.calls
+    assert ("rex", "-S", "puck", "send-key", "-b", "block:1111", "enter") in proc.calls
+    assert ("rex", "-S", "puck", "block", "rename", "block:2222", "my-lane") in proc.calls
+    assert ("rex", "-S", "puck", "block", "kill", "block:2222") in proc.calls
+
+    local_proc = FakeProcess({("rex", "block", "ls", "--all", "--json", "--short=false"): "[]"})
+    assert RexTerminalHost("local", local_proc).list_panes() == ()
+
+
+def test_cli_git_workspace_confined_to_agent_root(tmp_path: Path) -> None:
+    agent_root = tmp_path / "agents"
+    agent_root.mkdir()
+    outside = tmp_path / "personal"
+    outside.mkdir()
+
+    repo = agent_root / "demo"
+    subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "a@b.c"], check=True, capture_output=True
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.name", "Alice"], check=True, capture_output=True
+    )
+    (repo / "README.md").write_text("hi\n")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True
+    )
+
+    from tau.adapters.process.subprocess import SubprocessProcess
+
+    ws = CliGitWorkspace(SubprocessProcess(subprocess_env), str(agent_root))
+    clones = ws.list_clones(str(agent_root))
+    assert clones == (str(repo.resolve()),)
+
+    worktrees = ws.list_worktrees(str(repo))
+    assert len(worktrees) == 1
+    assert worktrees[0].repo == "demo"
+    assert worktrees[0].branch == "main"
+    assert worktrees[0].clean is True
+
+    branches = ws.list_branches(str(repo))
+    assert len(branches) == 1
+    assert branches[0].branch == "main"
+
+    with pytest.raises(ValueError, match="outside configured agent_root"):
+        ws.list_worktrees(str(outside))
+
+
+class FakeBusKV:
+    def __init__(self) -> None:
+        self._data: dict[str, tuple[bytes, int]] = {}
+        self._history: list[tuple[str, bytes, int]] = []
+        self._rev = 0
+
+    async def state_get(self, key: str) -> tuple[bytes | None, int]:
+        if key not in self._data:
+            return None, 0
+        return self._data[key]
+
+    async def state_put(self, key: str, value: bytes, revision: int) -> int | None:
+        current_rev = self._data[key][1] if key in self._data else 0
+        if revision != current_rev:
+            return None
+        self._rev += 1
+        self._data[key] = (value, self._rev)
+        self._history.append((key, value, self._rev))
+        return self._rev
+
+    async def state_revisions_since(self, after: int) -> tuple[tuple[str, bytes, int], ...]:
+        return tuple(item for item in self._history if item[2] > after)
+
+
+def test_bus_lane_store_roundtrip() -> None:
+    kv = FakeBusKV()
+
+    @asynccontextmanager
+    async def _factory() -> AsyncGenerator[FakeBusKV]:
+        yield kv
+
+    store = BusLaneStore(_factory)  # type: ignore[arg-type]
+    assert store.list_lanes() == ()
+    assert store.get_lane("lane-1") is None
+
+    rec = LaneRecord(
+        lane_id="lane-1",
+        task="issue-372",
+        repo="tau",
+        harness="claude",
+        host="puck",
+        state=LaneState.WAITING,
+        waiting_on=WaitReason.REVIEW,
+        resources=(ResourceRef(kind=ResourceKind.PANE, id="block:1", host="puck"),),
+        handoff=Handoff(
+            lane_id="lane-1", summary="paused", hand_off_to="alice", open_prs=("tau#1",)
+        ),
+    )
+    store.put_lane(rec)
+    assert store.get_lane("lane-1") == rec
+    assert store.list_lanes() == (rec,)
+
+
+def test_harness_classifiers_and_launch_cmds() -> None:
+    claude = ClaudeHarness()
+    assert claude.build_launch_cmd("fix bug", "/Users/alice/src/agents/tau") == (
+        "claude",
+        "fix bug",
+    )
+    assert claude.prompt_answer("trust_prompt") == "enter"
+    stuck = classify_any_screen("Do you trust the files in this folder?\n> Yes, proceed")
+    assert stuck.status == ScreenStatus.STUCK
+    assert stuck.stuck_kind == "trust_prompt"
+
+    codex = CodexHarness()
+    assert codex.build_launch_cmd("fix bug", "/Users/alice/src/agents/tau") == ("codex", "fix bug")
+    assert codex.classify_screen("Sign in with ChatGPT").stuck_kind == "login"
+
+    agy = AntigravityHarness()
+    assert agy.build_launch_cmd("fix bug", "/Users/alice/src/agents/tau") == ("agy", "fix bug")
+    assert agy.classify_screen("Please run agy login").stuck_kind == "login"
+    assert classify_any_screen("just a shell prompt $").status == ScreenStatus.UNKNOWN

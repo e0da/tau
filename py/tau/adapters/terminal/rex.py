@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 from uuid import UUID
 
 from tau.contracts.process import Process
+from tau.contracts.terminal import PaneInfo
 
 _BLOCK_RE = re.compile(r"^block:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 
@@ -28,3 +30,62 @@ class RexTerminal:
 
     def rename(self, label: str) -> None:
         self._process.run(["rex", "block", "rename", f"block:{self._block()}", label]).checked()
+
+
+class RexTerminalHost:
+    """Fleet-wide TerminalHost backed by `rex -S <host>` (TEP-0346)."""
+
+    def __init__(self, host: str, process: Process) -> None:
+        self._host = host
+        self._process = process
+
+    @property
+    def host(self) -> str:
+        return self._host
+
+    def _prefix(self) -> list[str]:
+        if self._host in {"", "local", "localhost"}:
+            return ["rex"]
+        return ["rex", "-S", self._host]
+
+    def list_panes(self) -> tuple[PaneInfo, ...]:
+        out = self._process.run(
+            [*self._prefix(), "block", "ls", "--all", "--json", "--short=false"]
+        ).checked()
+        raw = json.loads(out.stdout.decode() or "[]")
+        panes: list[PaneInfo] = []
+        for item in raw:
+            pane_id = str(item.get("id") or item.get("block_id") or "")
+            if not pane_id:
+                continue
+            panes.append(
+                PaneInfo(
+                    pane_id=pane_id,
+                    host=self._host,
+                    cwd=str(item["cwd"]) if item.get("cwd") else None,
+                    label=str(item["label"]) if item.get("label") else None,
+                    command=str(item["command"]) if item.get("command") else None,
+                )
+            )
+        return tuple(panes)
+
+    def capture(self, pane_id: str, lines: int = 80) -> str:
+        out = self._process.run([*self._prefix(), "capture", "-b", pane_id, "--trim"]).checked()
+        captured = out.stdout.decode().splitlines()
+        return "\n".join(captured[-lines:]) if lines > 0 else ""
+
+    def send(self, pane_id: str, text: str) -> None:
+        self._process.run([*self._prefix(), "send", "-b", pane_id, text]).checked()
+
+    def send_key(self, pane_id: str, key: str) -> None:
+        self._process.run([*self._prefix(), "send-key", "-b", pane_id, key]).checked()
+
+    def open_pane(self, cmd: tuple[str, ...], cwd: str, label: str) -> str:
+        out = self._process.run([*self._prefix(), "run", "--cwd", cwd, "--", *cmd]).checked()
+        pane_id = out.stdout.decode().strip()
+        if label:
+            self._process.run([*self._prefix(), "block", "rename", pane_id, label]).checked()
+        return pane_id
+
+    def close_pane(self, pane_id: str) -> None:
+        self._process.run([*self._prefix(), "block", "kill", pane_id]).checked()

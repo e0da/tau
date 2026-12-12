@@ -22,6 +22,7 @@ import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
 import tau.app.gate as gate
+import tau.app.lane.observe as lane_observe
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
 import tau.app.overlay as overlay
@@ -46,6 +47,8 @@ from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
+from tau.app.lane.observe import ObserveDeps
+from tau.app.lane.observe import ObserveReport
 from tau.contracts.bus import Envelope
 from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
@@ -54,6 +57,10 @@ from tau.contracts.chatgpt import SessionConfig
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
+from tau.contracts.lane import LaneRecord
+from tau.contracts.lane import ObservedWorld
+from tau.contracts.lane import WipPolicy
+from tau.contracts.lane_store import LaneStore
 from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
@@ -231,6 +238,26 @@ def docs_index_render(root: Path) -> DocsResult:
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
+
+
+def lane_observe_adopt_unowned(recorded: tuple[LaneRecord, ...], observed: ObservedWorld, store: LaneStore, policy: WipPolicy) -> tuple[LaneRecord, ...]:
+    return lane_observe.adopt_unowned(recorded, observed, store, policy)
+
+
+def lane_observe_format_observe_json(report: ObserveReport) -> str:
+    return lane_observe.format_observe_json(report)
+
+
+def lane_observe_format_observe_text(report: ObserveReport) -> str:
+    return lane_observe.format_observe_text(report)
+
+
+def lane_observe_observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
+    return lane_observe.observe_world(deps, policy)
+
+
+def lane_observe_run_observe(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, *, adopt: bool = False) -> ObserveReport:
+    return lane_observe.run_observe(store, deps, policy, adopt=adopt)
 
 
 def mail_drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:
