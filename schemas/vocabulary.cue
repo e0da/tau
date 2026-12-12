@@ -970,6 +970,7 @@ vocabulary: #Vocabulary & {
 		repo: {}
 		git_hook: {parent: "repo"}
 		issue_label: {parent: "repo"}
+		journal: {}
 		chatgpt: {}
 		conversation: {parent: "chatgpt"}
 		bundle: {parent: "chatgpt"}

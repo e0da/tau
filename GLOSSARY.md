@@ -248,6 +248,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `repo` | — | `repos` |
 | `git_hook` | `repo` | `git_hooks` |
 | `issue_label` | `repo` | `issue_labels` |
+| `journal` | — | `journals` |
 | `chatgpt` | — | `chatgpts` |
 | `conversation` | `chatgpt` | `conversations` |
 | `bundle` | `chatgpt` | `bundles` |
