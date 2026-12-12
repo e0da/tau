@@ -12,9 +12,11 @@ from tau.contracts.lane import (
     ActionKind,
     Drift,
     DriftKind,
+    Handoff,
     LaneRecord,
     LaneState,
     ObservedBranch,
+    ObservedClone,
     ObservedPane,
     ObservedPR,
     ObservedWorktree,
@@ -34,7 +36,9 @@ _LEGAL_TRANSITIONS: dict[LaneState, frozenset[LaneState]] = {
     LaneState.RETIRED: frozenset(),
 }
 
-_OwnerMap = dict[tuple[str, str], LaneRecord]
+# Resource ownership key: (host_or_none, kind, id). PRs are global (host=None).
+_ResourceKey = tuple[str | None, str, str]
+_OwnerMap = dict[_ResourceKey, LaneRecord]
 
 
 class LaneTransitionError(ValueError):
@@ -57,9 +61,16 @@ def validate_transition(current: LaneState, target: LaneState) -> None:
 
 
 def is_within_agent_root(path: str, agent_root: str) -> bool:
-    """Return True iff `path` is inside `agent_root` (REQ-3)."""
+    """Return True iff canonical absolute `path` is inside `agent_root` (REQ-3).
+
+    Rejects relative paths and unresolved `..` traversal components.
+    """
     norm_path = PurePosixPath(path)
     norm_root = PurePosixPath(agent_root)
+    if not norm_path.is_absolute() or not norm_root.is_absolute():
+        return False
+    if ".." in norm_path.parts or ".." in norm_root.parts:
+        return False
     return norm_path == norm_root or norm_root in norm_path.parents
 
 
@@ -69,15 +80,36 @@ def evaluate_wip_cap(observed: ObservedWorld, policy: WipPolicy) -> tuple[int, b
     return awaiting, awaiting >= policy.max_awaiting_review
 
 
-def _active_owners(recorded: tuple[LaneRecord, ...]) -> _OwnerMap:
-    """Map (resource_kind, resource_id) -> owning non-retired LaneRecord."""
+def _ref_key(ref: ResourceRef, lane_host: str) -> _ResourceKey:
+    host = None if ref.kind == ResourceKind.PR else (ref.host or lane_host)
+    return (host, ref.kind, ref.id)
+
+
+def _active_owners(recorded: tuple[LaneRecord, ...]) -> tuple[_OwnerMap, list[Drift]]:
+    """Map (host, kind, id) -> owning non-retired LaneRecord, reporting duplicate claims."""
     owners: _OwnerMap = {}
+    conflicts: list[Drift] = []
     for lane in recorded:
         if lane.state == LaneState.RETIRED:
             continue
         for ref in lane.resources:
-            owners[(ref.kind, ref.id)] = lane
-    return owners
+            key = _ref_key(ref, lane.host)
+            existing = owners.get(key)
+            if existing is not None and existing.lane_id != lane.lane_id:
+                conflicts.append(
+                    Drift(
+                        kind=DriftKind.OWNERSHIP_CONFLICT,
+                        target=f"{ref.kind}:{ref.id}",
+                        detail=(
+                            f"claimed by both {existing.lane_id} and {lane.lane_id}"
+                            f" (host={key[0] or 'global'})"
+                        ),
+                        lane_id=lane.lane_id,
+                    )
+                )
+            else:
+                owners[key] = lane
+    return owners, conflicts
 
 
 def _reconcile_panes(
@@ -85,7 +117,17 @@ def _reconcile_panes(
 ) -> list[Drift]:
     drifts: list[Drift] = []
     for pane in panes:
-        owner = owners.get((ResourceKind.PANE, pane.pane_id))
+        owner = owners.get((pane.host, ResourceKind.PANE, pane.pane_id))
+        if pane.cwd is not None and not is_within_agent_root(pane.cwd, policy.agent_root):
+            drifts.append(
+                Drift(
+                    kind=DriftKind.WRONG_PLACE,
+                    target=pane.cwd,
+                    detail=f"pane {pane.pane_id} cwd is outside agent_root {policy.agent_root}",
+                    lane_id=owner.lane_id if owner is not None else None,
+                )
+            )
+            continue
         if owner is None:
             drifts.append(
                 Drift(
@@ -95,15 +137,6 @@ def _reconcile_panes(
                 )
             )
             continue
-        if pane.cwd is not None and not is_within_agent_root(pane.cwd, policy.agent_root):
-            drifts.append(
-                Drift(
-                    kind=DriftKind.WRONG_PLACE,
-                    target=pane.cwd,
-                    detail=f"pane {pane.pane_id} cwd is outside agent_root {policy.agent_root}",
-                    lane_id=owner.lane_id,
-                )
-            )
         if pane.screen_status == "stuck":
             drifts.append(
                 Drift(
@@ -117,12 +150,38 @@ def _reconcile_panes(
     return drifts
 
 
+def _reconcile_clones(
+    clones: tuple[ObservedClone, ...], owners: _OwnerMap, policy: WipPolicy
+) -> list[Drift]:
+    drifts: list[Drift] = []
+    for clone in clones:
+        owner = owners.get((clone.host, ResourceKind.CLONE, clone.path))
+        if not is_within_agent_root(clone.path, policy.agent_root):
+            drifts.append(
+                Drift(
+                    kind=DriftKind.WRONG_PLACE,
+                    target=clone.path,
+                    detail=f"clone is outside agent_root {policy.agent_root}",
+                    lane_id=owner.lane_id if owner is not None else None,
+                )
+            )
+        elif owner is None:
+            drifts.append(
+                Drift(
+                    kind=DriftKind.ORPHANED_RESOURCE,
+                    target=clone.path,
+                    detail=f"orphaned clone ({clone.repo}) on {clone.host}",
+                )
+            )
+    return drifts
+
+
 def _reconcile_worktrees(
     worktrees: tuple[ObservedWorktree, ...], owners: _OwnerMap, policy: WipPolicy
 ) -> list[Drift]:
     drifts: list[Drift] = []
     for wt in worktrees:
-        owner = owners.get((ResourceKind.WORKTREE, wt.path))
+        owner = owners.get((wt.host, ResourceKind.WORKTREE, wt.path))
         if not is_within_agent_root(wt.path, policy.agent_root):
             drifts.append(
                 Drift(
@@ -150,18 +209,29 @@ def _reconcile_worktrees(
 def _reconcile_orphans(observed: ObservedWorld, owners: _OwnerMap) -> list[Drift]:
     drifts: list[Drift] = []
     for br in observed.branches:
-        if (ResourceKind.BRANCH, br.ref_id) not in owners:
+        if (br.host, ResourceKind.BRANCH, br.ref_id) not in owners:
             drifts.append(
                 Drift(
                     kind=DriftKind.ORPHANED_RESOURCE,
                     target=br.ref_id,
-                    detail=f"orphaned branch with {br.unpushed_count} unpushed commit(s)",
+                    detail=(
+                        f"orphaned branch on {br.host} with {br.unpushed_count} unpushed commit(s)"
+                    ),
                     unpushed_count=br.unpushed_count,
                     clean=br.clean,
                 )
             )
+    for pr in observed.prs:
+        if pr.state == "open" and (None, ResourceKind.PR, pr.ref_id) not in owners:
+            drifts.append(
+                Drift(
+                    kind=DriftKind.ORPHANED_RESOURCE,
+                    target=pr.ref_id,
+                    detail=f"orphaned open PR {pr.ref_id}",
+                )
+            )
     for extra in observed.extra_resources:
-        if (extra.kind, extra.id) not in owners:
+        if (extra.host, extra.kind, extra.id) not in owners:
             drifts.append(
                 Drift(
                     kind=DriftKind.ORPHANED_RESOURCE,
@@ -211,10 +281,12 @@ def reconcile(
     policy: WipPolicy,
 ) -> ReconcileResult:
     """Reconcile recorded lanes against observed reality and return all detected drift."""
-    owners = _active_owners(recorded)
+    owners, conflicts = _active_owners(recorded)
     prs_by_ref = {pr.ref_id: pr for pr in observed.prs}
     drifts: list[Drift] = [
+        *conflicts,
         *_reconcile_panes(observed.panes, owners, policy),
+        *_reconcile_clones(observed.clones, owners, policy),
         *_reconcile_worktrees(observed.worktrees, owners, policy),
         *_reconcile_orphans(observed, owners),
         *_reconcile_lanes(recorded, prs_by_ref),
@@ -237,55 +309,92 @@ def reconcile(
     )
 
 
-def _tidy_orphan(
-    target: str,
-    branches: dict[str, ObservedBranch],
-    worktrees: dict[str, ObservedWorktree],
-    panes: dict[str, ObservedPane],
-    policy: WipPolicy,
-) -> PlanAction | None:
-    action: PlanAction | None = None
-    if target in branches:
-        br = branches[target]
-        if br.unpushed_count == 0 and br.clean:
-            action = PlanAction(
-                kind=ActionKind.DELETE_BRANCH,
-                target=br.ref_id,
-                reason="clean, pushed orphaned branch",
-                host=br.host,
+def _lane_open_and_unpushed(
+    lane: LaneRecord,
+    prs: dict[str, ObservedPR],
+    branches: dict[tuple[str, str], ObservedBranch],
+    worktrees: dict[tuple[str, str], ObservedWorktree],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    open_prs = tuple(
+        ref.id
+        for ref in lane.resources
+        if ref.kind == ResourceKind.PR and ref.id in prs and prs[ref.id].state == "open"
+    )
+    unpushed: list[str] = []
+    for ref in lane.resources:
+        host = ref.host or lane.host
+        if ref.kind == ResourceKind.BRANCH:
+            br = branches.get((host, ref.id))
+            if br is not None and br.unpushed_count > 0:
+                unpushed.append(ref.id)
+        elif ref.kind == ResourceKind.WORKTREE:
+            wt = worktrees.get((host, ref.id))
+            if wt is not None and wt.unpushed_count > 0:
+                unpushed.append(ref.id)
+    return open_prs, tuple(unpushed)
+
+
+def _tidy_orphans(
+    observed: ObservedWorld, owners: _OwnerMap, policy: WipPolicy
+) -> list[PlanAction]:
+    actions: list[PlanAction] = []
+    for br in observed.branches:
+        if (
+            (br.host, ResourceKind.BRANCH, br.ref_id) not in owners
+            and br.unpushed_count == 0
+            and br.clean
+        ):
+            actions.append(
+                PlanAction(
+                    kind=ActionKind.DELETE_BRANCH,
+                    target=br.ref_id,
+                    reason="clean, pushed orphaned branch",
+                    host=br.host,
+                )
             )
-    elif target in worktrees:
-        wt = worktrees[target]
-        if wt.unpushed_count == 0 and wt.clean and is_within_agent_root(wt.path, policy.agent_root):
-            action = PlanAction(
-                kind=ActionKind.REMOVE_WORKTREE,
-                target=wt.path,
-                reason="clean, pushed orphaned worktree",
-                host=wt.host,
+    for wt in observed.worktrees:
+        if (
+            (wt.host, ResourceKind.WORKTREE, wt.path) not in owners
+            and wt.unpushed_count == 0
+            and wt.clean
+            and is_within_agent_root(wt.path, policy.agent_root)
+        ):
+            actions.append(
+                PlanAction(
+                    kind=ActionKind.REMOVE_WORKTREE,
+                    target=wt.path,
+                    reason="clean, pushed orphaned worktree",
+                    host=wt.host,
+                )
             )
-    elif target in panes:
-        pane = panes[target]
-        action = PlanAction(
-            kind=ActionKind.CLOSE_PANE,
-            target=pane.pane_id,
-            reason="orphaned pane",
-            host=pane.host,
-        )
-    return action
+    for pane in observed.panes:
+        in_root = pane.cwd is None or is_within_agent_root(pane.cwd, policy.agent_root)
+        if (pane.host, ResourceKind.PANE, pane.pane_id) not in owners and in_root:
+            actions.append(
+                PlanAction(
+                    kind=ActionKind.CLOSE_PANE,
+                    target=pane.pane_id,
+                    reason="orphaned pane",
+                    host=pane.host,
+                )
+            )
+    return actions
 
 
 def _tidy_finished_lane(
     lane: LaneRecord,
-    branches: dict[str, ObservedBranch],
-    worktrees: dict[str, ObservedWorktree],
+    branches: dict[tuple[str, str], ObservedBranch],
+    worktrees: dict[tuple[str, str], ObservedWorktree],
     policy: WipPolicy,
 ) -> list[PlanAction]:
     actions: list[PlanAction] = []
     for ref in lane.resources:
-        if ref.kind == ResourceKind.WORKTREE and ref.id in worktrees:
-            wt = worktrees[ref.id]
+        host = ref.host or lane.host
+        if ref.kind == ResourceKind.WORKTREE:
+            wt = worktrees.get((host, ref.id))
             if (
-                wt.clean
+                wt is not None
+                and wt.clean
                 and wt.unpushed_count == 0
                 and is_within_agent_root(wt.path, policy.agent_root)
             ):
@@ -298,9 +407,9 @@ def _tidy_finished_lane(
                         host=wt.host,
                     )
                 )
-        elif ref.kind == ResourceKind.BRANCH and ref.id in branches:
-            br = branches[ref.id]
-            if br.clean and br.unpushed_count == 0:
+        elif ref.kind == ResourceKind.BRANCH:
+            br = branches.get((host, ref.id))
+            if br is not None and br.clean and br.unpushed_count == 0:
                 actions.append(
                     PlanAction(
                         kind=ActionKind.DELETE_BRANCH,
@@ -318,46 +427,48 @@ def plan_tidy(
     observed: ObservedWorld,
     policy: WipPolicy,
 ) -> tuple[PlanAction, ...]:
-    """Build the safe dry-run tidy plan (D2, REQ-1, REQ-2, REQ-3).
+    """Build the safe dry-run tidy plan (D2, REQ-1, REQ-2, REQ-3, REQ-5).
 
     Never deletes or moves anything outside `agent_root`, never deletes dirty
-    worktrees, and never deletes branches/worktrees with unpushed commits.
+    worktrees, never deletes branches/worktrees with unpushed commits, and
+    never retires an idle lane that owns open PRs or unpushed commits.
     """
+    owners, _ = _active_owners(recorded)
     result = reconcile(recorded, observed, policy)
-    actions: list[PlanAction] = []
+    actions: list[PlanAction] = _tidy_orphans(observed, owners, policy)
 
-    worktrees = {wt.path: wt for wt in observed.worktrees}
-    branches = {br.ref_id: br for br in observed.branches}
-    panes = {p.pane_id: p for p in observed.panes}
+    worktrees = {(wt.host, wt.path): wt for wt in observed.worktrees}
+    branches = {(br.host, br.ref_id): br for br in observed.branches}
+    prs = {pr.ref_id: pr for pr in observed.prs}
     lanes = {lane.lane_id: lane for lane in recorded}
 
     for drift in result.drifts:
-        if drift.kind == DriftKind.ORPHANED_RESOURCE:
-            action = _tidy_orphan(drift.target, branches, worktrees, panes, policy)
-            if action is not None:
-                actions.append(action)
-        elif drift.kind == DriftKind.FINISHED_BUT_HELD and drift.lane_id is not None:
+        if drift.kind == DriftKind.FINISHED_BUT_HELD and drift.lane_id is not None:
             actions.extend(_tidy_finished_lane(lanes[drift.lane_id], branches, worktrees, policy))
         elif drift.kind == DriftKind.IDLE_LANE and drift.lane_id is not None:
             lane = lanes[drift.lane_id]
-            actions.append(
-                PlanAction(
-                    kind=ActionKind.WRITE_HANDOFF,
-                    target=lane.lane_id,
-                    reason="retiring idle lane",
-                    lane_id=lane.lane_id,
-                    host=lane.host,
+            open_prs, unpushed = _lane_open_and_unpushed(lane, prs, branches, worktrees)
+            if not open_prs and not unpushed:
+                handoff = Handoff(lane_id=lane.lane_id, summary="retiring idle lane")
+                actions.append(
+                    PlanAction(
+                        kind=ActionKind.WRITE_HANDOFF,
+                        target=lane.lane_id,
+                        reason="retiring idle lane",
+                        lane_id=lane.lane_id,
+                        host=lane.host,
+                        handoff=handoff,
+                    )
                 )
-            )
-            actions.append(
-                PlanAction(
-                    kind=ActionKind.RETIRE_LANE,
-                    target=lane.lane_id,
-                    reason="retiring idle lane",
-                    lane_id=lane.lane_id,
-                    host=lane.host,
+                actions.append(
+                    PlanAction(
+                        kind=ActionKind.RETIRE_LANE,
+                        target=lane.lane_id,
+                        reason="retiring idle lane",
+                        lane_id=lane.lane_id,
+                        host=lane.host,
+                    )
                 )
-            )
 
     return tuple(actions)
 
@@ -365,8 +476,8 @@ def plan_tidy(
 def _retire_resource_action(
     lane: LaneRecord,
     ref: ResourceRef,
-    branches: dict[str, ObservedBranch],
-    worktrees: dict[str, ObservedWorktree],
+    branches: dict[tuple[str, str], ObservedBranch],
+    worktrees: dict[tuple[str, str], ObservedWorktree],
     policy: WipPolicy,
 ) -> PlanAction | None:
     host = ref.host or lane.host
@@ -380,8 +491,8 @@ def _retire_resource_action(
             host=host,
         )
     elif ref.kind == ResourceKind.WORKTREE and is_within_agent_root(ref.id, policy.agent_root):
-        wt = worktrees.get(ref.id)
-        if wt is None or (wt.clean and wt.unpushed_count == 0):
+        wt = worktrees.get((host, ref.id))
+        if wt is not None and wt.clean and wt.unpushed_count == 0:
             action = PlanAction(
                 kind=ActionKind.REMOVE_WORKTREE,
                 target=ref.id,
@@ -390,8 +501,8 @@ def _retire_resource_action(
                 host=host,
             )
     elif ref.kind == ResourceKind.BRANCH:
-        br = branches.get(ref.id)
-        if br is None or (br.clean and br.unpushed_count == 0):
+        br = branches.get((host, ref.id))
+        if br is not None and br.clean and br.unpushed_count == 0:
             action = PlanAction(
                 kind=ActionKind.DELETE_BRANCH,
                 target=ref.id,
@@ -419,41 +530,29 @@ def plan_retire(
 ) -> tuple[PlanAction, ...]:
     """Plan handoff-first retirement of `lane` (REQ-5).
 
-    Writes the handoff to Bus KV before releasing any resource. Refuses if `lane`
-    owns open PRs or unpushed commits unless `hand_off_to` is provided.
+    Writes a typed Handoff payload to Bus KV before releasing any resource.
+    Refuses if `lane` owns open PRs or unpushed commits unless `hand_off_to` is provided.
     """
     validate_transition(lane.state, LaneState.RETIRED)
 
     prs = {pr.ref_id: pr for pr in observed.prs}
-    branches = {br.ref_id: br for br in observed.branches}
-    worktrees = {wt.path: wt for wt in observed.worktrees}
+    branches = {(br.host, br.ref_id): br for br in observed.branches}
+    worktrees = {(wt.host, wt.path): wt for wt in observed.worktrees}
 
-    open_prs = [
-        ref.id
-        for ref in lane.resources
-        if ref.kind == ResourceKind.PR and ref.id in prs and prs[ref.id].state == "open"
-    ]
-    unpushed = [
-        ref.id
-        for ref in lane.resources
-        if (
-            ref.kind == ResourceKind.BRANCH
-            and ref.id in branches
-            and branches[ref.id].unpushed_count > 0
-        )
-        or (
-            ref.kind == ResourceKind.WORKTREE
-            and ref.id in worktrees
-            and worktrees[ref.id].unpushed_count > 0
-        )
-    ]
-
+    open_prs, unpushed = _lane_open_and_unpushed(lane, prs, branches, worktrees)
     if (open_prs or unpushed) and not hand_off_to:
         raise RetireRefusedError(
-            f"cannot retire lane {lane.lane_id} with open PRs ({open_prs}) or "
-            f"unpushed work ({unpushed}) without --hand-off-to"
+            f"cannot retire lane {lane.lane_id} with open PRs ({list(open_prs)}) or "
+            f"unpushed work ({list(unpushed)}) without --hand-off-to"
         )
 
+    handoff = Handoff(
+        lane_id=lane.lane_id,
+        summary=f"retiring lane {lane.lane_id}",
+        hand_off_to=hand_off_to,
+        open_prs=open_prs,
+        unpushed_branches=unpushed,
+    )
     actions: list[PlanAction] = [
         PlanAction(
             kind=ActionKind.WRITE_HANDOFF,
@@ -461,6 +560,7 @@ def plan_retire(
             reason=f"write handoff (owner={hand_off_to or 'none'}) before release",
             lane_id=lane.lane_id,
             host=lane.host,
+            handoff=handoff,
         )
     ]
     for ref in lane.resources:

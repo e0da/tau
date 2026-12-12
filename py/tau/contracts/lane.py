@@ -44,6 +44,7 @@ class DriftKind(StrEnum):
     FINISHED_BUT_HELD = "finished_but_held"
     IDLE_LANE = "idle_lane"
     OVER_CAP = "over_cap"
+    OWNERSHIP_CONFLICT = "ownership_conflict"
 
 
 class ActionKind(StrEnum):
@@ -160,10 +161,20 @@ class ObservedPR:
 
 
 @dataclass(frozen=True, slots=True)
+class ObservedClone:
+    """Snapshot of a git clone on a host."""
+
+    path: str
+    repo: str
+    host: str
+
+
+@dataclass(frozen=True, slots=True)
 class ObservedWorld:
     """Complete read-only observation snapshot across hosts, git, forge, and overlays."""
 
     panes: tuple[ObservedPane, ...] = ()
+    clones: tuple[ObservedClone, ...] = ()
     worktrees: tuple[ObservedWorktree, ...] = ()
     branches: tuple[ObservedBranch, ...] = ()
     prs: tuple[ObservedPR, ...] = ()
@@ -200,6 +211,7 @@ class PlanAction:
     reason: str
     lane_id: str | None = None
     host: str | None = None
+    handoff: Handoff | None = None
 
 
 @dataclass(frozen=True, slots=True)

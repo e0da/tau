@@ -10,6 +10,7 @@ from tau.contracts.lane import (
     LaneRecord,
     LaneState,
     ObservedBranch,
+    ObservedClone,
     ObservedPane,
     ObservedPR,
     ObservedWorktree,
@@ -186,3 +187,97 @@ def test_plan_retire_releases_all_resource_kinds_and_checks_unpushed() -> None:
         ActionKind.RELEASE_RESOURCE,
         ActionKind.RETIRE_LANE,
     ]
+
+
+def test_is_within_agent_root_rejects_traversal_and_relative_paths() -> None:
+    assert not is_within_agent_root(
+        "/Users/alice/src/agents/../personal", "/Users/alice/src/agents"
+    )
+    assert not is_within_agent_root("relative/path", "/Users/alice/src/agents")
+
+
+def test_out_of_root_orphan_pane_is_wrong_place_and_not_closed() -> None:
+    obs = ObservedWorld(
+        panes=(ObservedPane(pane_id="pane-personal", host="mac", cwd="/Users/alice/src/tau"),)
+    )
+    res = reconcile((), obs, POLICY)
+    assert any(
+        d.kind == DriftKind.WRONG_PLACE and d.target == "/Users/alice/src/tau" for d in res.drifts
+    )
+    assert plan_tidy((), obs, POLICY) == ()
+
+
+def test_multihost_branch_safety_and_unobserved_retire_guard() -> None:
+    lane_a = LaneRecord(
+        lane_id="lane-a",
+        task="t",
+        repo="tau",
+        harness="claude",
+        host="host-a",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.BRANCH, id="tau:feat/x", host="host-a"),),
+    )
+    obs = ObservedWorld(
+        branches=(
+            ObservedBranch(
+                repo="tau", branch="feat/x", host="host-a", unpushed_count=2, clean=True
+            ),
+            ObservedBranch(
+                repo="tau", branch="feat/x", host="host-b", unpushed_count=0, clean=True
+            ),
+        )
+    )
+    with pytest.raises(RetireRefusedError):
+        plan_retire(lane_a, obs, POLICY)
+
+    # Unobserved branch on host-a must not be scheduled for deletion on retire
+    plan_unobserved = plan_retire(lane_a, ObservedWorld(), POLICY)
+    assert all(a.kind != ActionKind.DELETE_BRANCH for a in plan_unobserved)
+
+
+def test_idle_lane_with_open_pr_not_retired_by_tidy() -> None:
+    idle_with_pr = LaneRecord(
+        lane_id="lane-idle-pr",
+        task="t",
+        repo="tau",
+        harness="codex",
+        host="puck",
+        state=LaneState.IDLE,
+        resources=(ResourceRef(kind=ResourceKind.PR, id="tau#55"),),
+    )
+    obs = ObservedWorld(prs=(ObservedPR(repo="tau", number=55, branch="feat/55", state="open"),))
+    assert plan_tidy((idle_with_pr,), obs, POLICY) == ()
+
+
+def test_reconcile_clones_unowned_prs_and_ownership_conflicts() -> None:
+    lane1 = LaneRecord(
+        lane_id="lane-1",
+        task="t1",
+        repo="tau",
+        harness="claude",
+        host="mac",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.PANE, id="pane-dup", host="mac"),),
+    )
+    lane2 = LaneRecord(
+        lane_id="lane-2",
+        task="t2",
+        repo="tau",
+        harness="claude",
+        host="mac",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.PANE, id="pane-dup", host="mac"),),
+    )
+    obs = ObservedWorld(
+        clones=(
+            ObservedClone(path="/Users/alice/src/agents/tau", repo="tau", host="mac"),
+            ObservedClone(path="/Users/alice/src/tau", repo="tau", host="mac"),
+        ),
+        prs=(ObservedPR(repo="tau", number=88, branch="feat/unowned", state="open"),),
+    )
+    res = reconcile((lane1, lane2), obs, POLICY)
+    kinds = {(d.kind, d.target) for d in res.drifts}
+    assert (DriftKind.OWNERSHIP_CONFLICT, "pane:pane-dup") in kinds
+    assert (DriftKind.ORPHANED_RESOURCE, "/Users/alice/src/agents/tau") in kinds
+    assert (DriftKind.WRONG_PLACE, "/Users/alice/src/tau") in kinds
+    assert (DriftKind.ORPHANED_RESOURCE, "tau#88") in kinds

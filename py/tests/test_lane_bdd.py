@@ -314,6 +314,10 @@ def then_retire_refused(ctx: LaneCtx) -> None:
 @then("the retire plan writes the handoff before releasing resources")
 def then_retire_writes_handoff_first(ctx: LaneCtx) -> None:
     assert ctx.retire_error is None
-    assert ctx.retire_plan[0].kind == ActionKind.WRITE_HANDOFF
+    first = ctx.retire_plan[0]
+    assert first.kind == ActionKind.WRITE_HANDOFF
+    assert first.handoff is not None
+    assert first.handoff.hand_off_to == "alice"
+    assert first.handoff.open_prs == ("tau#99",)
     assert ctx.retire_plan[-1].kind == ActionKind.RETIRE_LANE
     assert any(a.kind == ActionKind.CLOSE_PANE for a in ctx.retire_plan[1:-1])
