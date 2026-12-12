@@ -47,6 +47,7 @@
 | `tep-0006` | `tep` | `shelved` | [A Minimal-Dependency Zone](teps/0006-minimal-dependency-zone.md) | `tep-0000`, `tep-0004` |
 | `tep-0007` | `tep` | `draft` | [Burn-Downs and Derived Verification Structure](teps/0007-burn-downs-and-verification-structure.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0008` | `tep` | `draft` | [Hosts as Desired State](teps/0008-hosts-as-desired-state.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0007` |
+| `tep-0009` | `tep` | `draft` | [Reactive Event Router and Job Runners](teps/0009-event-router.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
 | `tep-0346` | `tep` | `draft` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
 | `workflow-git-and-github` | `workflow` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](workflows/git-and-github.md) | — |
