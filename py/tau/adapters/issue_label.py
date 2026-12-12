@@ -38,3 +38,10 @@ def read_plan(path: Path) -> dict[str, object]:
     if not isinstance(data, dict):
         raise IssueLabelError("Expected a JSON object for the saved label plan.")
     return cast(dict[str, object], data)
+
+
+def read_issue_body(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as err:
+        raise IssueLabelError(f"Cannot read issue body {path}: {err}") from err

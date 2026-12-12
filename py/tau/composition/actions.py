@@ -22,6 +22,7 @@ import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
 import tau.app.gate as gate
+import tau.app.issue as issue
 import tau.app.lane as lane
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
@@ -61,6 +62,8 @@ from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
 from tau.contracts.forge import IssueLabel
 from tau.contracts.forge import IssueLabelPlan
+from tau.contracts.forge import IssueSnapshot
+from tau.contracts.forge import IssueSync
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
@@ -243,6 +246,14 @@ def docs_index_render(root: Path) -> DocsResult:
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
+
+
+def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:
+    return issue.create(repository, kind, title, body, forge=composition.forge())
+
+
+def issue_sync(repository: str, number: int, *, check: bool = False) -> IssueSync:
+    return issue.sync(repository, number, check=check, forge=composition.forge())
 
 
 def lane_control(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ControlRequest, *, apply: bool = False) -> LifecycleReport:

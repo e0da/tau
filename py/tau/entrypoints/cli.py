@@ -13,12 +13,25 @@ from typing import cast
 
 from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
-from tau.composition import actions, issue_label_declarations, issue_label_read_plan
+from tau.composition import actions, issue_body, issue_label_declarations, issue_label_read_plan
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
+
+
+def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
+    actions = parser.add_subparsers(dest="issue_action", required=True)
+    create = actions.add_parser("create", help="File an issue with a declared kind")
+    create.add_argument("repository", help="Owning GitHub repository in owner/name form")
+    create.add_argument("--kind", required=True)
+    create.add_argument("--title", required=True)
+    create.add_argument("--body-file", type=Path, required=True)
+    sync = actions.add_parser("sync", help="Reconcile an issue's kind label")
+    sync.add_argument("repository", help="Owning GitHub repository in owner/name form")
+    sync.add_argument("number", type=int)
+    sync.add_argument("--check", action="store_true", help="Report drift without writing")
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -222,6 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-0346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
+    _add_issue_parser(sub.add_parser("issue", help="File or reconcile GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
@@ -412,6 +426,22 @@ def _cmd_bus(args: argparse.Namespace) -> int:
     except BusError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
+
+
+def _cmd_issue(args: argparse.Namespace) -> int:
+    try:
+        if args.issue_action == "create":
+            result = actions.issue_create(
+                args.repository, args.kind, args.title, issue_body(args.body_file)
+            )
+            print(result.url)
+            return 0
+        report = actions.issue_sync(args.repository, args.number, check=args.check)
+    except IssueLabelError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps(asdict(report), indent=2))
+    return 0 if report.status in ("classified", "repaired") else 1
 
 
 def _cmd_repo(args: argparse.Namespace) -> int:
@@ -726,6 +756,7 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
     "docs": lambda args: _cmd_docs(str(args.action), actions.repo_get()),
     "gate": _cmd_gate,
+    "issue": _cmd_issue,
     "lane": _cmd_lane,
 }
 

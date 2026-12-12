@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 from tau.adapters.config import config, subprocess_env
 from tau.adapters.issue_label import decode_label
-from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate
+from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRPayload, PRRef, Review
 
 NOT_IN_STACK_EXIT = 2
@@ -74,6 +74,28 @@ def _walk_chain(
 
 def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
+
+
+def _issue_label_names(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise IssueLabelError("GitHub did not return issue labels.")
+    return tuple(decode_label(label).name for label in cast(list[object], value))
+
+
+def _issue_snapshot(value: object) -> IssueSnapshot:
+    if not isinstance(value, dict):
+        raise IssueLabelError("GitHub did not return an issue.")
+    fields = cast(dict[str, object], value)
+    if "pull_request" in fields:
+        raise IssueLabelError("Expected an issue number; GitHub returned a pull request.")
+    number, url, body = fields.get("number"), fields.get("html_url"), fields.get("body")
+    if (
+        not isinstance(number, int)
+        or not isinstance(url, str)
+        or not isinstance(body, (str, type(None)))
+    ):
+        raise IssueLabelError("GitHub returned invalid issue metadata.")
+    return IssueSnapshot(number, url, body or "", _issue_label_names(fields.get("labels")))
 
 
 class SubprocessGh:
@@ -166,14 +188,14 @@ class SubprocessGh:
         )
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
 
-    def _issue_labels_path(self, repository: str) -> str:
+    def _repository_path(self, repository: str) -> str:
         if re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repository) is None:
             raise IssueLabelError("Expected a GitHub repository in owner/name form.")
-        return f"repos/{repository}/labels"
+        return f"repos/{repository}"
 
     def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]:
         try:
-            observed = self._api_lines(self._issue_labels_path(repository))
+            observed = self._api_lines(self._repository_path(repository) + "/labels")
         except subprocess.CalledProcessError as err:
             raise IssueLabelError(
                 f"Cannot list issue labels for {repository}: {err.stderr.strip()}"
@@ -183,10 +205,12 @@ class SubprocessGh:
         return tuple(decode_label(entry) for entry in observed)
 
     def create_issue_label(self, repository: str, label: IssueLabel) -> None:
-        self._write_issue_label("POST", self._issue_labels_path(repository), "name", label)
+        self._write_issue_label(
+            "POST", self._repository_path(repository) + "/labels", "name", label
+        )
 
     def update_issue_label(self, repository: str, change: IssueLabelUpdate) -> None:
-        path = f"{self._issue_labels_path(repository)}/{quote(change.before.name, safe='')}"
+        path = f"{self._repository_path(repository)}/labels/{quote(change.before.name, safe='')}"
         self._write_issue_label("PATCH", path, "new_name", change.after)
 
     def _write_issue_label(
@@ -216,6 +240,39 @@ class SubprocessGh:
             raise IssueLabelError(
                 f"Cannot write issue label {label.name!r}: {err.stderr.strip()}"
             ) from err
+
+    def _issue_api(self, path: str, payload: dict[str, object] | None = None) -> object:
+        args = ["gh", "api", path]
+        data = None
+        if payload is not None:
+            args.extend(("--method", "POST", "--input", "-"))
+            data = json.dumps(payload)
+        try:
+            result = self._run(
+                args, input=data, text=True, capture_output=True, env=_gh_env(), check=True
+            )
+            return json.loads(result.stdout)
+        except subprocess.CalledProcessError as err:
+            raise IssueLabelError(
+                f"GitHub issue request failed for {path}: {err.stderr.strip()}"
+            ) from err
+        except json.JSONDecodeError as err:
+            raise IssueLabelError(f"Invalid GitHub issue response for {path}.") from err
+
+    def create_issue(self, repository: str, title: str, body: str, label: str) -> IssueSnapshot:
+        path = f"{self._repository_path(repository)}/issues"
+        return _issue_snapshot(
+            self._issue_api(path, {"title": title, "body": body, "labels": [label]})
+        )
+
+    def view_issue(self, repository: str, number: int) -> IssueSnapshot:
+        return _issue_snapshot(
+            self._issue_api(f"{self._repository_path(repository)}/issues/{number}")
+        )
+
+    def add_issue_label(self, repository: str, number: int, label: str) -> tuple[str, ...]:
+        path = f"{self._repository_path(repository)}/issues/{number}/labels"
+        return _issue_label_names(self._issue_api(path, {"labels": [label]}))
 
     def reviews(self, pr_number: int) -> list[Review]:
         dismissed: dict[int, str] = {}

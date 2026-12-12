@@ -785,6 +785,12 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
+		"GitHub issue": {
+			definition: "A record filed in the owning repository. A declared kind can be projected onto its searchable issue label."
+			source: ["tau#375", "tau#417"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
 		"GitHub issue label": {
 			definition: "Repository metadata with a name, RGB color, and description that GitHub can attach to issues for filtering."
 			source: ["GitHub Labels API", "tau#417"]
@@ -969,6 +975,7 @@ vocabulary: #Vocabulary & {
 		bundle: {parent: "chatgpt"}
 		session: {parent: "chatgpt"}
 		pr: {}
+		issue: {}
 		bookkeeping: {parent: "pr", plural: "bookkeeping"}
 		context: {parent: "pr"}
 		wip: {parent: "pr", plural: "wip"}
