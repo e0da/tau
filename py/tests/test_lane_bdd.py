@@ -253,7 +253,8 @@ def when_retire_with_owner(ctx: LaneCtx, lane_id: str, owner: str, pr_ref: str) 
     repo, num = pr_ref.split("#", 1)
     lane = next(r for r in ctx.recorded if r.lane_id == lane_id)
     obs = ObservedWorld(
-        prs=(ObservedPR(repo=repo, number=int(num), branch="feat/open", state="open"),)
+        panes=(ObservedPane(pane_id="pane-open", host="mac", cwd=f"{ctx.agent_root}/tau.open"),),
+        prs=(ObservedPR(repo=repo, number=int(num), branch="feat/open", state="open"),),
     )
     policy = WipPolicy(agent_root=ctx.agent_root, max_awaiting_review=ctx.wip_cap)
     ctx.retire_error = None

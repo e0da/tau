@@ -165,6 +165,9 @@ def test_plan_retire_releases_all_resource_kinds_and_checks_unpushed() -> None:
         plan_retire(lane, obs_unpushed, POLICY)
 
     obs_clean = ObservedWorld(
+        panes=(
+            ObservedPane(pane_id="pane-1", host="puck", cwd="/Users/alice/src/agents/tau.full"),
+        ),
         worktrees=(
             ObservedWorktree(
                 path="/Users/alice/src/agents/tau.full",
@@ -281,3 +284,58 @@ def test_reconcile_clones_unowned_prs_and_ownership_conflicts() -> None:
     assert (DriftKind.ORPHANED_RESOURCE, "/Users/alice/src/agents/tau") in kinds
     assert (DriftKind.WRONG_PLACE, "/Users/alice/src/tau") in kinds
     assert (DriftKind.ORPHANED_RESOURCE, "tau#88") in kinds
+
+
+def test_tidy_suppresses_cleanup_for_contested_branch() -> None:
+    lane_merged = LaneRecord(
+        lane_id="lane-merged",
+        task="t1",
+        repo="tau",
+        harness="claude",
+        host="mac",
+        state=LaneState.ACTIVE,
+        resources=(
+            ResourceRef(kind=ResourceKind.BRANCH, id="tau:feat/shared", host="mac"),
+            ResourceRef(kind=ResourceKind.PR, id="tau#10"),
+        ),
+    )
+    lane_active = LaneRecord(
+        lane_id="lane-active",
+        task="t2",
+        repo="tau",
+        harness="claude",
+        host="mac",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.BRANCH, id="tau:feat/shared", host="mac"),),
+    )
+    obs = ObservedWorld(
+        branches=(ObservedBranch(repo="tau", branch="feat/shared", host="mac", unpushed_count=0),),
+        prs=(ObservedPR(repo="tau", number=10, branch="feat/shared", state="merged"),),
+    )
+    res = reconcile((lane_merged, lane_active), obs, POLICY)
+    assert any(d.kind == DriftKind.OWNERSHIP_CONFLICT for d in res.drifts)
+    assert plan_tidy((lane_merged, lane_active), obs, POLICY) == ()
+
+
+def test_retire_and_tidy_require_observed_in_root_pane() -> None:
+    lane = LaneRecord(
+        lane_id="lane-pane",
+        task="t",
+        repo="tau",
+        harness="claude",
+        host="mac",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.PANE, id="pane-x", host="mac"),),
+    )
+    # Out-of-root pane is not closed on retire
+    obs_out = ObservedWorld(
+        panes=(ObservedPane(pane_id="pane-x", host="mac", cwd="/Users/alice/src/personal"),)
+    )
+    assert all(a.kind != ActionKind.CLOSE_PANE for a in plan_retire(lane, obs_out, POLICY))
+
+    # Unobserved pane is not closed on retire
+    assert all(a.kind != ActionKind.CLOSE_PANE for a in plan_retire(lane, ObservedWorld(), POLICY))
+
+    # Orphan pane with unknown cwd (None) is not closed by tidy
+    obs_unknown = ObservedWorld(panes=(ObservedPane(pane_id="pane-u", host="mac", cwd=None),))
+    assert plan_tidy((), obs_unknown, POLICY) == ()

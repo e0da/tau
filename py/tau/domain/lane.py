@@ -85,10 +85,13 @@ def _ref_key(ref: ResourceRef, lane_host: str) -> _ResourceKey:
     return (host, ref.kind, ref.id)
 
 
-def _active_owners(recorded: tuple[LaneRecord, ...]) -> tuple[_OwnerMap, list[Drift]]:
+def _active_owners(
+    recorded: tuple[LaneRecord, ...],
+) -> tuple[_OwnerMap, list[Drift], set[_ResourceKey]]:
     """Map (host, kind, id) -> owning non-retired LaneRecord, reporting duplicate claims."""
     owners: _OwnerMap = {}
     conflicts: list[Drift] = []
+    conflicted_keys: set[_ResourceKey] = set()
     for lane in recorded:
         if lane.state == LaneState.RETIRED:
             continue
@@ -96,6 +99,7 @@ def _active_owners(recorded: tuple[LaneRecord, ...]) -> tuple[_OwnerMap, list[Dr
             key = _ref_key(ref, lane.host)
             existing = owners.get(key)
             if existing is not None and existing.lane_id != lane.lane_id:
+                conflicted_keys.add(key)
                 conflicts.append(
                     Drift(
                         kind=DriftKind.OWNERSHIP_CONFLICT,
@@ -109,7 +113,7 @@ def _active_owners(recorded: tuple[LaneRecord, ...]) -> tuple[_OwnerMap, list[Dr
                 )
             else:
                 owners[key] = lane
-    return owners, conflicts
+    return owners, conflicts, conflicted_keys
 
 
 def _reconcile_panes(
@@ -281,7 +285,7 @@ def reconcile(
     policy: WipPolicy,
 ) -> ReconcileResult:
     """Reconcile recorded lanes against observed reality and return all detected drift."""
-    owners, conflicts = _active_owners(recorded)
+    owners, conflicts, _ = _active_owners(recorded)
     prs_by_ref = {pr.ref_id: pr for pr in observed.prs}
     drifts: list[Drift] = [
         *conflicts,
@@ -368,7 +372,7 @@ def _tidy_orphans(
                 )
             )
     for pane in observed.panes:
-        in_root = pane.cwd is None or is_within_agent_root(pane.cwd, policy.agent_root)
+        in_root = pane.cwd is not None and is_within_agent_root(pane.cwd, policy.agent_root)
         if (pane.host, ResourceKind.PANE, pane.pane_id) not in owners and in_root:
             actions.append(
                 PlanAction(
@@ -385,11 +389,14 @@ def _tidy_finished_lane(
     lane: LaneRecord,
     branches: dict[tuple[str, str], ObservedBranch],
     worktrees: dict[tuple[str, str], ObservedWorktree],
+    conflicted_keys: set[_ResourceKey],
     policy: WipPolicy,
 ) -> list[PlanAction]:
     actions: list[PlanAction] = []
     for ref in lane.resources:
         host = ref.host or lane.host
+        if (host, ref.kind, ref.id) in conflicted_keys:
+            continue
         if ref.kind == ResourceKind.WORKTREE:
             wt = worktrees.get((host, ref.id))
             if (
@@ -433,7 +440,7 @@ def plan_tidy(
     worktrees, never deletes branches/worktrees with unpushed commits, and
     never retires an idle lane that owns open PRs or unpushed commits.
     """
-    owners, _ = _active_owners(recorded)
+    owners, _, conflicted_keys = _active_owners(recorded)
     result = reconcile(recorded, observed, policy)
     actions: list[PlanAction] = _tidy_orphans(observed, owners, policy)
 
@@ -444,7 +451,11 @@ def plan_tidy(
 
     for drift in result.drifts:
         if drift.kind == DriftKind.FINISHED_BUT_HELD and drift.lane_id is not None:
-            actions.extend(_tidy_finished_lane(lanes[drift.lane_id], branches, worktrees, policy))
+            actions.extend(
+                _tidy_finished_lane(
+                    lanes[drift.lane_id], branches, worktrees, conflicted_keys, policy
+                )
+            )
         elif drift.kind == DriftKind.IDLE_LANE and drift.lane_id is not None:
             lane = lanes[drift.lane_id]
             open_prs, unpushed = _lane_open_and_unpushed(lane, prs, branches, worktrees)
@@ -476,6 +487,7 @@ def plan_tidy(
 def _retire_resource_action(
     lane: LaneRecord,
     ref: ResourceRef,
+    panes: dict[tuple[str, str], ObservedPane],
     branches: dict[tuple[str, str], ObservedBranch],
     worktrees: dict[tuple[str, str], ObservedWorktree],
     policy: WipPolicy,
@@ -483,13 +495,19 @@ def _retire_resource_action(
     host = ref.host or lane.host
     action: PlanAction | None = None
     if ref.kind == ResourceKind.PANE:
-        action = PlanAction(
-            kind=ActionKind.CLOSE_PANE,
-            target=ref.id,
-            reason=f"release pane for retired lane {lane.lane_id}",
-            lane_id=lane.lane_id,
-            host=host,
-        )
+        pane = panes.get((host, ref.id))
+        if (
+            pane is not None
+            and pane.cwd is not None
+            and is_within_agent_root(pane.cwd, policy.agent_root)
+        ):
+            action = PlanAction(
+                kind=ActionKind.CLOSE_PANE,
+                target=ref.id,
+                reason=f"release pane for retired lane {lane.lane_id}",
+                lane_id=lane.lane_id,
+                host=host,
+            )
     elif ref.kind == ResourceKind.WORKTREE and is_within_agent_root(ref.id, policy.agent_root):
         wt = worktrees.get((host, ref.id))
         if wt is not None and wt.clean and wt.unpushed_count == 0:
@@ -536,6 +554,7 @@ def plan_retire(
     validate_transition(lane.state, LaneState.RETIRED)
 
     prs = {pr.ref_id: pr for pr in observed.prs}
+    panes = {(p.host, p.pane_id): p for p in observed.panes}
     branches = {(br.host, br.ref_id): br for br in observed.branches}
     worktrees = {(wt.host, wt.path): wt for wt in observed.worktrees}
 
@@ -564,7 +583,7 @@ def plan_retire(
         )
     ]
     for ref in lane.resources:
-        action = _retire_resource_action(lane, ref, branches, worktrees, policy)
+        action = _retire_resource_action(lane, ref, panes, branches, worktrees, policy)
         if action is not None:
             actions.append(action)
 
