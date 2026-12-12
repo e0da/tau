@@ -55,6 +55,8 @@ class RecordingTerminalHost:
         del lines
         if pane_id == "block:live":
             return "child job output\nsession ended"
+        if pane_id == "block:heredoc":
+            return "cat > claude-notes.md <<'EOF_INPUT'\n>"
         return "Claude Code · ? for shortcuts\n\u276f"
 
     def send(self, pane_id: str, text: str) -> None:
@@ -122,6 +124,7 @@ def test_tidy_dry_run_and_apply() -> None:
         panes=(
             PaneInfo(pane_id="block:orphan", host="host-1", cwd=clean_wt),
             PaneInfo(pane_id="block:live", host="host-1", cwd=clean_wt),
+            PaneInfo(pane_id="block:heredoc", host="host-1", cwd=clean_wt),
         ),
     )
     git_ws = RecordingGitWorkspace(

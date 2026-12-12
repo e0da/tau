@@ -22,9 +22,7 @@ _CRASH_PATTERNS = (
 
 
 def _is_claude_idle_screen(screen: str, last_line: str) -> bool:
-    lower = screen.lower()
-    is_claude_ui = "claude" in lower or "? for shortcuts" in lower
-    return is_claude_ui and last_line in {">", "\u276f"}
+    return "? for shortcuts" in screen.lower() and last_line == "\u276f"
 
 
 def _last_non_empty_line(screen: str) -> str:
