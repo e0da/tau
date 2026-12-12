@@ -34,7 +34,7 @@ makes_stale:
 
 ## Summary
 
-Every check that starts with debt enters through one mechanism, a **burn-down**: a registered count, reported on every PR, that must not rise and that turns the check into a required gate when it reaches zero. A new check or burn-down earns its place by declaring how it meets four **rigor tests**, so rigor is applied where it pays and not everywhere it could be. The tests tau writes follow from the architecture: a contract suite per port, a spec scenario per CLI command, model tests only for stable protocols, and coverage and mutation on hotspots instead of a unit test per module. Each test kind maps to one tier and one folder.
+Every check that starts with debt enters through one mechanism, a **burn-down**: a registered count, reported on every PR, that must not rise and that turns the check into a required gate when it reaches zero. A new check or burn-down earns its place by declaring how it meets four **rigor tests**, so rigor is applied where it pays and not everywhere it could be. The tests tau writes follow from the architecture: a conformance suite per port, a spec scenario per CLI command, model tests only for stable protocols, and coverage and mutation on hotspots instead of a unit test per module. Each test kind maps to one tier and one folder.
 
 The maintainer's framing: the vocabulary's rigor can be brought to everything, but overeager application can cost more than it earns. This TEP is where that tradeoff is decided, case by case, in the open.
 
@@ -104,7 +104,7 @@ Which tests exist follows from the architecture, so a new port or command brings
 
 | Test kind | Required for | Tier | Folder |
 | :--- | :--- | :--- | :--- |
-| Contract suite | Each port: one suite, run against every driver and the fake | T2 (fake and changed drivers); T4 (every real driver) | `tau/testing/contracts/<port>.py` |
+| Conformance suite | Each port: one suite, run against every driver and the fake | T2 (fake and changed drivers); T4 (every real driver) | `tau/testing/conformance/<port>.py` |
 | Fake | Each port | (used by the others) | `tau/testing/fakes/<port>.py` |
 | Spec scenario | Each CLI command: at least one Given/When/Then scenario | T1 (changed); T2 (all) | `tests/specs/` |
 | Model test | Protocols marked `stable` in the architecture registry only | T1 (changed models); T4 (full exploration) | `tests/models/` |
