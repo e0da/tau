@@ -32,6 +32,15 @@ class RexTerminal:
         self._process.run(["rex", "block", "rename", f"block:{self._block()}", label]).checked()
 
 
+def normalize_host_id(server: str, local_host: str) -> str:
+    """Normalize a Rex server selector (alias, host, or host:port) into a canonical host id."""
+    cleaned = server.strip().lower()
+    if cleaned in {"", "local", "localhost", "127.0.0.1", "::1"}:
+        return local_host.strip().lower()
+    host_part = cleaned.split(":", 1)[0]
+    return host_part.split(".", 1)[0]
+
+
 class RexTerminalHost:
     """Fleet-wide TerminalHost backed by `rex -S <server>` (TEP-0346)."""
 
@@ -43,7 +52,7 @@ class RexTerminalHost:
         canonical_host: str | None = None,
     ) -> None:
         self._server = server
-        self._host = canonical_host or server
+        self._host = canonical_host or normalize_host_id(server, server)
         self._process = process
 
     @property

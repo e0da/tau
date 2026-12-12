@@ -18,7 +18,7 @@ from tau.adapters.harness.antigravity import AntigravityHarness
 from tau.adapters.harness.claude import ClaudeHarness
 from tau.adapters.harness.codex import CodexHarness
 from tau.adapters.lane_store.bus import BusLaneStore
-from tau.adapters.terminal.rex import RexTerminalHost
+from tau.adapters.terminal.rex import RexTerminalHost, normalize_host_id
 from tau.contracts.harness import ScreenStatus
 from tau.contracts.lane import Handoff, LaneRecord, LaneState, ResourceKind, ResourceRef, WaitReason
 from tau.contracts.process import Exit, Running
@@ -244,3 +244,38 @@ def test_harness_classifiers_and_launch_cmds() -> None:
     assert agy.build_launch_cmd("fix bug", "/Users/alice/src/agents/tau") == ("agy", "fix bug")
     assert agy.classify_screen("Please run agy login").stuck_kind == "login"
     assert classify_any_screen("just a shell prompt $").status == ScreenStatus.UNKNOWN
+
+
+def test_normalize_host_id_and_atomic_claim_conflict() -> None:
+    assert normalize_host_id("puck:7777", "my-mac") == "puck"
+    assert normalize_host_id("puck.local", "my-mac") == "puck"
+    assert normalize_host_id("127.0.0.1", "my-mac") == "my-mac"
+
+    kv = FakeBusKV()
+
+    @asynccontextmanager
+    async def _factory() -> AsyncGenerator[FakeBusKV]:
+        yield kv
+
+    store = BusLaneStore(_factory)  # type: ignore[arg-type]
+    lane1 = LaneRecord(
+        lane_id="lane-a",
+        task="t1",
+        repo="tau",
+        harness="claude",
+        host="puck",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.BRANCH, id="tau:feat/x", host="puck"),),
+    )
+    lane2 = LaneRecord(
+        lane_id="lane-b",
+        task="t2",
+        repo="tau",
+        harness="claude",
+        host="puck",
+        state=LaneState.ACTIVE,
+        resources=(ResourceRef(kind=ResourceKind.BRANCH, id="tau:feat/x", host="puck"),),
+    )
+    assert store.create_lane(lane1) is True
+    assert store.create_lane(lane2) is False
+    assert store.list_lanes() == (lane1,)

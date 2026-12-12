@@ -20,7 +20,7 @@ from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
-from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
+from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost, normalize_host_id
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
 from tau.app.lane import ObserveDeps, ObserveReport
 from tau.app.lane import observe as lane_observe_action
@@ -118,29 +118,31 @@ def lane_observe(
     import socket
 
     proc = process()
-    local_host = socket.gethostname()
+    local_host = socket.gethostname().strip().lower()
     resolved_root = str(Path(agent_root).expanduser().resolve())
     policy = WipPolicy(agent_root=resolved_root, max_awaiting_review=pr_wip_cap())
     terminal_hosts = tuple(
-        RexTerminalHost(
-            h,
-            proc,
-            canonical_host=local_host if h in {"", "local", "localhost"} else h,
-        )
-        for h in hosts
+        RexTerminalHost(h, proc, canonical_host=normalize_host_id(h, local_host)) for h in hosts
     )
     git_ws = CliGitWorkspace(proc, resolved_root)
     repo_label = repo.split("/")[-1] if repo else Path.cwd().name
-    open_prs = tuple(
-        ObservedPR(
-            repo=repo_label,
-            number=pr.number,
-            branch=pr.head,
-            state="open",
-            awaiting_human_review=not pr.draft,
+    forge = pulls(repo=repo)
+    open_prs_list: list[ObservedPR] = []
+    for pr in forge.open_prs():
+        awaiting = False
+        if not pr.draft:
+            details = forge.view_pr(pr.number)
+            awaiting = str(details.get("reviewDecision", "")) != "APPROVED"
+        open_prs_list.append(
+            ObservedPR(
+                repo=repo_label,
+                number=pr.number,
+                branch=pr.head,
+                state="open",
+                awaiting_human_review=awaiting,
+            )
         )
-        for pr in pulls(repo=repo).open_prs()
-    )
+    open_prs = tuple(open_prs_list)
     store = BusLaneStore(bus)
     deps = ObserveDeps(
         hosts=terminal_hosts,

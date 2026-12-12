@@ -26,13 +26,20 @@ class CliGitWorkspace:
         base = Path(self._require_in_root(root))
         if not base.is_dir():
             return ()
-        clones = [
-            str(resolved)
-            for entry in sorted(base.iterdir())
-            if entry.is_dir()
-            and (entry / ".git").is_dir()
-            and is_within_agent_root(str(resolved := entry.resolve()), self._agent_root)
-        ]
+        clones: list[str] = []
+        for entry in sorted(base.iterdir()):
+            if entry.is_symlink():
+                continue
+            resolved = entry.resolve()
+            if not is_within_agent_root(str(resolved), self._agent_root) or not resolved.is_dir():
+                continue
+            git_dir = resolved / ".git"
+            if (
+                not git_dir.is_symlink()
+                and git_dir.is_dir()
+                and is_within_agent_root(str(git_dir.resolve()), self._agent_root)
+            ):
+                clones.append(str(resolved))
         return tuple(clones)
 
     def _is_clean(self, path: str) -> bool:

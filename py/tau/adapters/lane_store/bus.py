@@ -1,4 +1,4 @@
-"""BusLaneStore adapter (TEP-0346 D4): persists lane records and handoffs in Bus KV."""
+"""BusLaneStore adapter (TEP-0346 D4): persists lane records atomically in Bus KV."""
 
 from __future__ import annotations
 
@@ -6,17 +6,17 @@ import asyncio
 import json
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from typing import Any, cast
 
 from tau.contracts.bus import Bus
-from tau.contracts.lane import Handoff, LaneRecord, LaneState, ResourceRef, WaitReason
+from tau.contracts.lane import Handoff, LaneRecord, LaneState, ResourceKind, ResourceRef, WaitReason
 
-_KEY_PREFIX = "lane."
-_INDEX_KEY = "lane._index"
+_REGISTRY_KEY = "lane.registry"
 _MAX_CAS_ATTEMPTS = 8
 
 
-def _encode_lane(record: LaneRecord) -> bytes:
-    payload: dict[str, object] = {
+def _encode_lane(record: LaneRecord) -> dict[str, object]:
+    return {
         "lane_id": record.lane_id,
         "task": record.task,
         "repo": record.repo,
@@ -45,11 +45,9 @@ def _encode_lane(record: LaneRecord) -> bytes:
             else None
         ),
     }
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
 
 
-def _decode_lane(raw: bytes) -> LaneRecord:
-    data = json.loads(raw)
+def _decode_lane(data: dict[str, Any]) -> LaneRecord:
     raw_handoff = data.get("handoff")
     handoff = (
         Handoff(
@@ -87,63 +85,76 @@ def _decode_lane(raw: bytes) -> LaneRecord:
     )
 
 
+def _decode_registry(raw: bytes | None) -> dict[str, LaneRecord]:
+    if raw is None:
+        return {}
+    loaded: Any = json.loads(raw)
+    if not isinstance(loaded, dict):
+        raise ValueError("corrupt lane.registry payload in Bus KV")
+    entries = cast(dict[str, dict[str, Any]], loaded)
+    return {str(k): _decode_lane(v) for k, v in entries.items()}
+
+
+def _encode_registry(registry: dict[str, LaneRecord]) -> bytes:
+    payload = {k: _encode_lane(registry[k]) for k in sorted(registry)}
+    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+
+
+def _resource_keys(record: LaneRecord) -> set[tuple[str | None, str, str]]:
+    return {
+        (None if r.kind == ResourceKind.PR else (r.host or record.host), r.kind, r.id)
+        for r in record.resources
+    }
+
+
+def _has_claim_conflict(registry: dict[str, LaneRecord], candidate: LaneRecord) -> bool:
+    wanted = _resource_keys(candidate)
+    for existing in registry.values():
+        if existing.state == LaneState.RETIRED:
+            continue
+        if wanted & _resource_keys(existing):
+            return True
+    return False
+
+
 class BusLaneStore:
-    """LaneStore backed solely by Bus KV (`lane.<lane-id>` + `lane._index` with CAS)."""
+    """LaneStore backed solely by a single authoritative Bus KV key (`lane.registry`) with CAS."""
 
     def __init__(self, bus_factory: Callable[[], AbstractAsyncContextManager[Bus]]) -> None:
         self._bus_factory = bus_factory
 
-    async def _add_to_index(self, bus: Bus, lane_id: str) -> None:
-        for _ in range(_MAX_CAS_ATTEMPTS):
-            raw, rev = await bus.state_get(_INDEX_KEY)
-            ids: set[str] = set(json.loads(raw)) if raw is not None else set()
-            if lane_id in ids:
-                return
-            ids.add(lane_id)
-            encoded = json.dumps(sorted(ids), separators=(",", ":")).encode()
-            if await bus.state_put(_INDEX_KEY, encoded, rev) is not None:
-                return
-        raise RuntimeError(f"CAS conflict persisted updating {_INDEX_KEY}")
-
     async def _list_async(self) -> tuple[LaneRecord, ...]:
         async with self._bus_factory() as bus:
-            raw_idx, _rev = await bus.state_get(_INDEX_KEY)
-            if raw_idx is None:
-                return ()
-            lane_ids: list[str] = json.loads(raw_idx)
-            records: list[LaneRecord] = []
-            for lid in sorted(lane_ids):
-                raw, _ = await bus.state_get(f"{_KEY_PREFIX}{lid}")
-                if raw is not None:
-                    records.append(_decode_lane(raw))
-        return tuple(records)
+            raw, _rev = await bus.state_get(_REGISTRY_KEY)
+        registry = _decode_registry(raw)
+        return tuple(registry[k] for k in sorted(registry))
 
     async def _get_async(self, lane_id: str) -> LaneRecord | None:
         async with self._bus_factory() as bus:
-            raw, _rev = await bus.state_get(f"{_KEY_PREFIX}{lane_id}")
-        return _decode_lane(raw) if raw is not None else None
+            raw, _rev = await bus.state_get(_REGISTRY_KEY)
+        return _decode_registry(raw).get(lane_id)
 
     async def _create_async(self, record: LaneRecord) -> bool:
-        key = f"{_KEY_PREFIX}{record.lane_id}"
-        encoded = _encode_lane(record)
-        async with self._bus_factory() as bus:
-            new_rev = await bus.state_put(key, encoded, 0)
-            if new_rev is None:
-                return False
-            await self._add_to_index(bus, record.lane_id)
-        return True
-
-    async def _put_async(self, record: LaneRecord) -> None:
-        key = f"{_KEY_PREFIX}{record.lane_id}"
-        encoded = _encode_lane(record)
         async with self._bus_factory() as bus:
             for _ in range(_MAX_CAS_ATTEMPTS):
-                _raw, rev = await bus.state_get(key)
-                new_rev = await bus.state_put(key, encoded, rev)
-                if new_rev is not None:
-                    await self._add_to_index(bus, record.lane_id)
+                raw, rev = await bus.state_get(_REGISTRY_KEY)
+                registry = _decode_registry(raw)
+                if record.lane_id in registry or _has_claim_conflict(registry, record):
+                    return False
+                registry[record.lane_id] = record
+                if await bus.state_put(_REGISTRY_KEY, _encode_registry(registry), rev) is not None:
+                    return True
+        raise RuntimeError(f"CAS conflict persisted creating {record.lane_id}")
+
+    async def _put_async(self, record: LaneRecord) -> None:
+        async with self._bus_factory() as bus:
+            for _ in range(_MAX_CAS_ATTEMPTS):
+                raw, rev = await bus.state_get(_REGISTRY_KEY)
+                registry = _decode_registry(raw)
+                registry[record.lane_id] = record
+                if await bus.state_put(_REGISTRY_KEY, _encode_registry(registry), rev) is not None:
                     return
-        raise RuntimeError(f"CAS conflict persisted writing {key} after {_MAX_CAS_ATTEMPTS} tries")
+        raise RuntimeError(f"CAS conflict persisted writing {record.lane_id}")
 
     def list_lanes(self) -> tuple[LaneRecord, ...]:
         return asyncio.run(self._list_async())
