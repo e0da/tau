@@ -12,6 +12,15 @@ from tau.contracts.terminal import PaneInfo
 _BLOCK_RE = re.compile(r"^block:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$")
 
 
+class PaneOpenError(RuntimeError):
+    """Raised when opening/labeling a pane fails after the pane was created."""
+
+    def __init__(self, message: str, *, pane_id: str, closed: bool) -> None:
+        super().__init__(message)
+        self.pane_id = pane_id
+        self.closed = closed
+
+
 class RexTerminal:
     """Terminal backed by Rex: the pane is the block's UUID; rename labels the block."""
 
@@ -126,9 +135,18 @@ class RexTerminalHost:
         if label:
             try:
                 self._process.run([*self._prefix(), "block", "rename", pane_id, label]).checked()
-            except Exception:
-                self.close_pane(pane_id)
-                raise
+            except Exception as rename_err:
+                closed = False
+                try:
+                    self.close_pane(pane_id)
+                    closed = True
+                except Exception:
+                    closed = False
+                raise PaneOpenError(
+                    f"failed to label pane {pane_id}: {rename_err}",
+                    pane_id=pane_id,
+                    closed=closed,
+                ) from rename_err
         return pane_id
 
     def close_pane(self, pane_id: str) -> None:

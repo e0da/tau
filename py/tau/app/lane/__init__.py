@@ -408,9 +408,10 @@ def provision(
     deps.git_workspace.add_worktree(clone_path, worktree_path, branch)
     try:
         pane_id = target_host.open_pane(cmd, worktree_path, lane_id)
-    except Exception:
-        deps.git_workspace.remove_worktree(clone_path, worktree_path)
-        deps.git_workspace.delete_branch(clone_path, branch)
+    except Exception as err:
+        if getattr(err, "closed", True):
+            deps.git_workspace.remove_worktree(clone_path, worktree_path)
+            deps.git_workspace.delete_branch(clone_path, branch)
         raise
 
     record = LaneRecord(
@@ -446,31 +447,37 @@ def retire(
     hand_off_to: str | None = None,
     apply: bool = False,
 ) -> LifecycleReport:
-    """Plan or execute handoff-first retirement of `lane_id` (REQ-2, REQ-5)."""
+    """Plan or execute resumable handoff-first retirement of `lane_id` (REQ-2, REQ-5)."""
     lane = store.get_lane(lane_id)
     if lane is None:
         raise ValueError(f"lane not found: {lane_id!r}")
     observed = _observe_world(deps, policy)
-    actions = plan_retire(lane, observed, policy, hand_off_to=hand_off_to)
+    resuming = lane.handoff is not None and lane.state != LaneState.RETIRED
+    effective_owner = hand_off_to or (lane.handoff.hand_off_to if lane.handoff else None)
+    actions = plan_retire(
+        lane, observed, policy, hand_off_to=effective_owner or (lane_id if resuming else None)
+    )
     steps = tuple(f"{a.kind}: {a.target} ({a.reason})" for a in actions)
     if not apply:
         return LifecycleReport(verb="retire", lane_id=lane_id, steps=steps, applied=False)
 
     # REQ-5: write handoff FIRST while retaining ownership claims during resource release.
-    handoff_action = actions[0]
-    with_handoff = LaneRecord(
-        lane_id=lane.lane_id,
-        task=lane.task,
-        repo=lane.repo,
-        harness=lane.harness,
-        host=lane.host,
-        state=lane.state,
-        resources=lane.resources,
-        waiting_on=lane.waiting_on,
-        handoff=handoff_action.handoff,
-    )
-    if not store.update_lane_if(lane, with_handoff):
-        raise RuntimeError(f"lane {lane_id!r} changed concurrently; no resources released")
+    with_handoff = lane
+    if not resuming:
+        handoff_action = actions[0]
+        with_handoff = LaneRecord(
+            lane_id=lane.lane_id,
+            task=lane.task,
+            repo=lane.repo,
+            harness=lane.harness,
+            host=lane.host,
+            state=lane.state,
+            resources=lane.resources,
+            waiting_on=lane.waiting_on,
+            handoff=handoff_action.handoff,
+        )
+        if not store.update_lane_if(lane, with_handoff):
+            raise RuntimeError(f"lane {lane_id!r} changed concurrently; no resources released")
 
     state = _ApplyState(
         clones_by_repo={c.repo: c.path for c in observed.clones},
@@ -510,17 +517,22 @@ def recycle(
     lane_id: str,
     apply: bool = False,
 ) -> LifecycleReport:
-    """Validate replacement, retire `lane_id` with handoff, and provision a fresh pane."""
+    """Validate replacement, retire with handoff (or resume), and provision a fresh pane."""
     lane = store.get_lane(lane_id)
     if lane is None:
         raise ValueError(f"lane not found: {lane_id!r}")
     new_id = f"{lane_id}-r"
     req = ProvisionRequest(task=lane.task, repo=lane.repo, harness=lane.harness, name=new_id)
-    # Validate replacement before retiring the source lane.
     _validate_provision(store, deps, policy, req)
 
-    retire_rep = retire(store, deps, policy, lane_id=lane_id, hand_off_to=new_id, apply=apply)
-    carried = retire_rep.record.handoff if retire_rep.record is not None else None
+    if lane.state == LaneState.RETIRED and lane.handoff is not None:
+        retire_steps: tuple[str, ...] = ()
+        carried = lane.handoff
+    else:
+        retire_rep = retire(store, deps, policy, lane_id=lane_id, hand_off_to=new_id, apply=apply)
+        retire_steps = retire_rep.steps
+        carried = retire_rep.record.handoff if retire_rep.record is not None else None
+
     prov_req = ProvisionRequest(
         task=lane.task,
         repo=lane.repo,
@@ -532,7 +544,7 @@ def recycle(
     return LifecycleReport(
         verb="recycle",
         lane_id=new_id,
-        steps=(*retire_rep.steps, *prov_rep.steps),
+        steps=(*retire_steps, *prov_rep.steps),
         applied=apply,
         record=prov_rep.record,
     )

@@ -223,6 +223,23 @@ def lane_tidy(
     return lane_tidy_action(store, deps, policy, apply=apply)
 
 
+def _resolve_forge_repo(agent_root: str, repo_name: str) -> str | None:
+    if "/" in repo_name:
+        return repo_name
+    clone_dir = Path(agent_root).expanduser().resolve() / repo_name
+    if not clone_dir.is_dir():
+        return None
+    res = process().run(["git", "-C", str(clone_dir), "remote", "get-url", "origin"])
+    resolved: str | None = None
+    if res.status == 0:
+        url = res.stdout.decode().strip().removesuffix(".git")
+        if "github.com" in url:
+            tail = url.split("github.com", 1)[1].lstrip(":/")
+            if "/" in tail:
+                resolved = tail
+    return resolved
+
+
 def lane_provision(
     req: ProvisionRequest,
     *,
@@ -231,7 +248,7 @@ def lane_provision(
     apply: bool = False,
 ) -> LifecycleReport:
     """Wire lane ports and run `tau lane provision`."""
-    forge_repo = req.repo if "/" in req.repo else None
+    forge_repo = _resolve_forge_repo(agent_root, req.repo)
     store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=forge_repo)
     return lane_provision_action(store, deps, policy, req, apply=apply)
 
@@ -259,7 +276,10 @@ def lane_recycle(
     apply: bool = False,
 ) -> LifecycleReport:
     """Wire lane ports and run `tau lane recycle`."""
-    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root)
+    store = BusLaneStore(bus)
+    existing = store.get_lane(lane_id)
+    forge_repo = _resolve_forge_repo(agent_root, existing.repo) if existing is not None else None
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=forge_repo)
     return lane_recycle_action(store, deps, policy, lane_id=lane_id, apply=apply)
 
 
