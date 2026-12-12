@@ -153,7 +153,7 @@ This extends tau's corrective-action ladder (type/schema → gate/lint → test 
 | Tier | Where | Budget | Runs |
 | --- | --- | --- | --- |
 | **T1 commit** | pre-commit hook | `t1.median_s` over `window_days`, and `t1.hard_s` per run, busy machine | Rungs 1 and 2 across the whole repo, skipping each check that has a passing result-cache entry for its key (K3); rung 3 for changed models; rung 4 (the whole suite while it fits, selected once it doesn't, see below); rung 5 for changed functions; digest checks on verdict records |
-| **T2 change** | CI on each PR head; in a repo with no CI, the pre-push hook | `t2.p90_s` (median today 140 s) | Everything T1 runs: CI reruns it, because CI is the trust boundary and has no local result cache; a pre-push hook accepts T1's passing entries (K3) and runs only the checks without one. Then the full suite; the real halves of the conformance suites the change touches; anything T1 deferred; the verdict-record gate |
+| **T2 change** | CI on each PR head; in a repo with no CI, the pre-push hook | `t2.p90_s` (median today 140 s) | Everything T1 runs: CI is the trust boundary and never trusts local caches, but may reuse passing claims recorded by earlier CI runs in a CI-only shared cache (K3); a pre-push hook accepts T1's passing entries and runs only the checks without one. Then the full suite; the real halves of the conformance suites the change touches; anything T1 deferred; the verdict-record gate |
 | **T3 merge** | GitHub's ruleset requires a current approving review, green checks and resolved threads, then `gh stack merge`; main's CI is the backstop | `t3.p90_s` | The full suite on the merged tree |
 | **T4 nightly** | One machine | `t4.hard_s` | Full mutation; every real half; smoke end to end; flake reruns; the selection audit; agent evals |
 | **T5 release** | `release.yml` | As today | Check, build, attestation, smoke |
@@ -162,7 +162,7 @@ Tier rules:
 
 - **K1. Record only what ran.** A tier's run record lists what it established, and nothing more. Each check appears with its cache key and how it was established: run, reused from the result cache, or deferred.
 - **K2. Defer, never skip silently.** Work a change selects that won't fit a tier's budget is recorded as *deferred to tier N*. Tier N refuses a tree whose deferred work has no record. Example: a pytest or Python pin bump invalidates every mutation result, so T1 defers full mutation to T4.
-- **K3. Trust needs a rerun or a record.** A tier that accepts the tier below *without rerunning it* checks for a record of that work on the exact inputs, and runs the work itself if there is none. The record is either the tier's run record for the exact tree, or a passing result-cache entry whose closure hashes were computed from the exact content being committed or pushed. Where the content a check ran on and that content differ in one of its inputs, the tier refuses rather than reuse. The cache entry is finer than a tree-level record: it holds across `commit -a`, retries and worktrees, so a push after a hooked commit reruns none of the checks T1 already passed. A tier that reruns the cheap checks, as tau's CI does, needs no record. Hooks that are off look the same as hooks that pass, which is why the rule exists.
+- **K3. Trust needs a rerun or a record.** A tier that accepts the tier below *without rerunning it* checks for a record of that work on the exact inputs, and runs the work itself if there is none. The record is either the tier's run record for the exact tree, or a passing result-cache entry whose closure hashes were computed from the exact content being committed or pushed. Where the content a check ran on and that content differ in one of its inputs, the tier refuses rather than reuse. The cache entry is finer than a tree-level record: it holds across `commit -a`, retries and worktrees, so a push after a hooked commit reruns none of the checks T1 already passed. CI never trusts local developer caches, but may trust passing claims recorded by earlier CI runs in a CI-only shared cache (writable only by CI runners). Hooks that are off look the same as hooks that pass, which is why the rule exists.
 - **K4. Budget is a check.** Every run records wall time per stage, the 1-minute load average, the core count, and the budget values in force. A T1 run over `t1.hard_s`, or a median over `t1.median_s` across `window_days`, is a miss naming its slowest stage; likewise for the other tiers' parameters.
 
 ### Budgets are parameters
@@ -230,7 +230,7 @@ The owners. The rungs and tiers above an owner assume its guarantee and don't re
 | G21 | Skill and agent files are well formed | 2, T1 | G23 |
 | G22 | A behavior a hook or tool can enforce is enforced there | 1 and 2 | Evals don't test it |
 | G23 | Judgment behavior of agents | 7, T4 and on demand; never on push | Nothing above |
-| G24 | An independent reviewer read this exact diff | 2, T2 (a GitHub review approving the head; GitHub dismisses it when the diff changes and keeps it across a rebase that doesn't) | Merge |
+| G24 | An independent reviewer read this exact diff | 2, T2 (a GitHub review approving the head; GitHub dismisses it when the diff changes and keeps it across a rebase that doesn't; after rework, an agent reviewer re-reviews only changed regions while the maintainer reviews the full PR) | Merge |
 | G25 | Review covers intent, scope and design | 7, T2 | Nothing above |
 | G26 | Selection and reuse are safe | Differential test, T1; audit, T4 | Every reused verdict |
 | G27 | Each tier stays within its budget | Run record, every tier | REQ-2 |
@@ -376,7 +376,8 @@ What changes in each governed doc:
 - The record of a judged or audited result outside a pull request is a **verdict record**; a pull request's review is a GitHub review.
 - T2 at 5 minutes p90 and T4 at 60 minutes (REQ-11), as starting values of tunable parameters (REQ-12).
 - CI telemetry reaches the store by pull; CI holds no store credential.
-- The store holds telemetry and verdict records only; the result cache stays per machine.
+- The store holds telemetry and verdict records only; local result caches stay per machine, while CI may share a CI-only result cache across CI runs (never writable from local machines).
+- After rework, automated (agent) reviewers re-review only the changed regions (`git range-diff` / changed files), while the human maintainer reviews the full PR. Unchanged `patch-id` restacks require no re-review.
 
 ## References
 

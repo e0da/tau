@@ -961,6 +961,7 @@ vocabulary: #Vocabulary & {
 		overlay: {plural: "overlays"}
 		trace: {}
 		architecture: {}
+		gate: {}
 	}
 	events: {
 		created: semantics: "A resource was made."

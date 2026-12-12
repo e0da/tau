@@ -255,6 +255,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `wip` | `pr` | `wip` |
 | `trace` | — | `traces` |
 | `architecture` | — | `architectures` |
+| `gate` | — | `gates` |
 
 ## Verbs
 

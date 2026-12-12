@@ -21,6 +21,7 @@ import tau.app.ci.telemetry as ci_telemetry
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
+import tau.app.gate as gate
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
 import tau.app.overlay as overlay
@@ -69,6 +70,8 @@ from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
+from tau.domain.gate import GatePlan
+from tau.domain.gate import GateTier
 from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
@@ -224,6 +227,10 @@ def docs_glossary_render(root: Path) -> Path:
 
 def docs_index_render(root: Path) -> DocsResult:
     return docs_index.render(root)
+
+
+def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
+    return gate.plan(changed_files, tier=tier)
 
 
 def mail_drain(agent: str, *, root: Path | None = None) -> tuple[Message, ...]:

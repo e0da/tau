@@ -206,6 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage_cmd = usage_sub.add_parser(action_name, help=action_help)
         usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
+    _add_gate_parser(sub.add_parser("gate", help="Assurance gates (TEP-0001)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -424,9 +425,43 @@ def _cmd_architecture(args: argparse.Namespace) -> int:
     return 0 if args.report or found.head.clean else 1
 
 
+def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="gate_action", required=True)
+    plan_p = sub.add_parser("plan", help="Plan deterministic checks for changed files")
+    plan_p.add_argument("--tier", choices=("T1", "T2"), default="T1")
+    plan_p.add_argument("--json", dest="as_json", action="store_true")
+    plan_p.add_argument("files", nargs="*", metavar="FILE", help="Changed file paths")
+
+
+def _cmd_gate(args: argparse.Namespace) -> int:
+    tier = "T2" if str(args.tier) == "T2" else "T1"
+    result = actions.gate_plan([str(f) for f in args.files], tier=tier)
+    if args.as_json:
+        print(
+            json.dumps(
+                {
+                    "tier": result.tier,
+                    "changed_files": list(result.changed_files),
+                    "checks": [
+                        {"name": c.name, "argv": list(c.argv), "scope": c.scope}
+                        for c in result.checks
+                    ],
+                    "skipped": [{"name": n, "reason": r} for n, r in result.skipped],
+                }
+            )
+        )
+        return 0
+    for check in result.checks:
+        print(f"run  {check.name:<12} ({check.scope}): {' '.join(check.argv)}")
+    for name, reason in result.skipped:
+        print(f"skip {name:<12} ({reason})")
+    return 0
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
     "docs": lambda args: _cmd_docs(str(args.action), actions.repo_get()),
+    "gate": _cmd_gate,
 }
 
 
