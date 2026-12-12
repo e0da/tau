@@ -61,6 +61,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Git & GitHub workflow: [docs/guides/git-and-github.md](docs/guides/git-and-github.md)
 - AI PR review standard: [docs/guides/pr-review.md](docs/guides/pr-review.md)
 - Agent worktrees (`wt`): [docs/guides/worktrees.md](docs/guides/worktrees.md)
+- Running a team of agents: [docs/guides/agent-operations.md](docs/guides/agent-operations.md)
 
 ## Engineering Principles
 
