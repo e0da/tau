@@ -21,11 +21,21 @@ _CRASH_PATTERNS = (
 )
 
 
-_EXITED_PATTERNS = (
-    "process exited",
-    "session ended",
-    "logout",
+_EXITED_LINES = frozenset(
+    {
+        "[process exited]",
+        "session ended",
+        "session ended.",
+    }
 )
+
+
+def _last_non_empty_line(screen: str) -> str:
+    for line in reversed(screen.splitlines()):
+        stripped = line.strip()
+        if stripped:
+            return stripped
+    return ""
 
 
 def _first_matching_line(screen: str, patterns: tuple[str, ...]) -> str | None:
@@ -50,6 +60,7 @@ class ClaudeHarness:
 
     def classify_screen(self, screen: str) -> ScreenState:
         state = ScreenState(status=ScreenStatus.UNKNOWN)
+        last_line = _last_non_empty_line(screen)
         if (hit := _first_matching_line(screen, _TRUST_PATTERNS)) is not None:
             state = ScreenState(status=ScreenStatus.STUCK, stuck_kind="trust_prompt", snippet=hit)
         elif (hit := _first_matching_line(screen, _LOGIN_PATTERNS)) is not None:
@@ -58,9 +69,9 @@ class ClaudeHarness:
             state = ScreenState(status=ScreenStatus.STUCK, stuck_kind="crash", snippet=hit)
         elif "esc to interrupt" in screen.lower():
             state = ScreenState(status=ScreenStatus.WORKING)
-        elif _first_matching_line(screen, _EXITED_PATTERNS) is not None:
+        elif last_line.lower() in _EXITED_LINES:
             state = ScreenState(status=ScreenStatus.EXITED)
-        elif any(line.strip() in {">", "\u276f"} for line in screen.splitlines()[-3:]):
+        elif last_line in {">", "\u276f"}:
             state = ScreenState(status=ScreenStatus.IDLE)
         return state
 

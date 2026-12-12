@@ -210,64 +210,76 @@ def observe(
     return ObserveReport(lanes=recorded, observed=observed, reconcile=result, adopted=adopted)
 
 
-def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> bool:
-    if action.lane_id is None:
+def _apply_lane_state_action(
+    action: PlanAction,
+    store: LaneStore,
+    expected_by_lane: dict[str, LaneRecord],
+) -> bool:
+    if action.lane_id is None or action.lane_id not in expected_by_lane:
         return False
-    lane = store.get_lane(action.lane_id)
-    if lane is None or lane.state != LaneState.IDLE or lane.waiting_on is not None:
-        return False
+    expected = expected_by_lane[action.lane_id]
     updated: LaneRecord | None = None
     if action.kind == ActionKind.WRITE_HANDOFF:
         updated = LaneRecord(
-            lane_id=lane.lane_id,
-            task=lane.task,
-            repo=lane.repo,
-            harness=lane.harness,
-            host=lane.host,
-            state=lane.state,
-            resources=lane.resources,
-            waiting_on=lane.waiting_on,
+            lane_id=expected.lane_id,
+            task=expected.task,
+            repo=expected.repo,
+            harness=expected.harness,
+            host=expected.host,
+            state=expected.state,
+            resources=expected.resources,
+            waiting_on=expected.waiting_on,
             handoff=action.handoff,
         )
     elif action.kind == ActionKind.RETIRE_LANE:
         updated = LaneRecord(
-            lane_id=lane.lane_id,
-            task=lane.task,
-            repo=lane.repo,
-            harness=lane.harness,
-            host=lane.host,
+            lane_id=expected.lane_id,
+            task=expected.task,
+            repo=expected.repo,
+            harness=expected.harness,
+            host=expected.host,
             state=LaneState.RETIRED,
-            resources=lane.resources,
+            resources=expected.resources,
             waiting_on=None,
-            handoff=lane.handoff,
+            handoff=expected.handoff,
         )
-    return updated is not None and store.update_lane_if(lane, updated)
+    if updated is None or not store.update_lane_if(expected, updated):
+        expected_by_lane.pop(action.lane_id, None)
+        return False
+    expected_by_lane[action.lane_id] = updated
+    return True
+
+
+@dataclass(slots=True)
+class _ApplyState:
+    clones_by_repo: dict[str, str]
+    worktree_repos: dict[str, str]
+    hosts_by_id: dict[str, TerminalHost]
+    expected_by_lane: dict[str, LaneRecord]
 
 
 def _apply_action(
     action: PlanAction,
     store: LaneStore,
     deps: ObserveDeps,
-    clones_by_repo: dict[str, str],
-    worktree_repos: dict[str, str],
-    hosts_by_id: dict[str, TerminalHost],
+    state: _ApplyState,
 ) -> bool:
     applied = False
     if action.kind == ActionKind.DELETE_BRANCH:
         repo, branch = action.target.split(":", 1)
-        if repo in clones_by_repo:
-            deps.git_workspace.delete_branch(clones_by_repo[repo], branch)
+        if repo in state.clones_by_repo:
+            deps.git_workspace.delete_branch(state.clones_by_repo[repo], branch)
             applied = True
     elif action.kind == ActionKind.REMOVE_WORKTREE:
-        repo = worktree_repos.get(action.target)
-        if repo is not None and repo in clones_by_repo:
-            deps.git_workspace.remove_worktree(clones_by_repo[repo], action.target)
+        repo = state.worktree_repos.get(action.target)
+        if repo is not None and repo in state.clones_by_repo:
+            deps.git_workspace.remove_worktree(state.clones_by_repo[repo], action.target)
             applied = True
-    elif action.kind == ActionKind.CLOSE_PANE and action.host in hosts_by_id:
-        hosts_by_id[action.host].close_pane(action.target)
+    elif action.kind == ActionKind.CLOSE_PANE and action.host in state.hosts_by_id:
+        state.hosts_by_id[action.host].close_pane(action.target)
         applied = True
     elif action.kind in {ActionKind.WRITE_HANDOFF, ActionKind.RETIRE_LANE}:
-        applied = _apply_lane_state_action(action, store)
+        applied = _apply_lane_state_action(action, store, state.expected_by_lane)
     return applied
 
 
@@ -285,11 +297,14 @@ def tidy(
     if not apply:
         return TidyReport(actions=actions, applied=())
 
-    clones_by_repo = {c.repo: c.path for c in observed.clones}
-    worktree_repos = {wt.path: wt.repo for wt in observed.worktrees}
-    hosts_by_id = {h.host: h for h in deps.hosts}
+    state = _ApplyState(
+        clones_by_repo={c.repo: c.path for c in observed.clones},
+        worktree_repos={wt.path: wt.repo for wt in observed.worktrees},
+        hosts_by_id={h.host: h for h in deps.hosts},
+        expected_by_lane={lane.lane_id: lane for lane in recorded},
+    )
     applied: list[PlanAction] = []
     for action in actions:
-        if _apply_action(action, store, deps, clones_by_repo, worktree_repos, hosts_by_id):
+        if _apply_action(action, store, deps, state):
             applied.append(action)
     return TidyReport(actions=actions, applied=tuple(applied))

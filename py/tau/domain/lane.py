@@ -485,7 +485,13 @@ def plan_tidy(
                     )
                 )
 
-    return tuple(actions)
+    # Ensure all worktree removals precede branch deletions across the full plan.
+    wt_removals = [a for a in actions if a.kind == ActionKind.REMOVE_WORKTREE]
+    br_deletions = [a for a in actions if a.kind == ActionKind.DELETE_BRANCH]
+    other = [
+        a for a in actions if a.kind not in {ActionKind.REMOVE_WORKTREE, ActionKind.DELETE_BRANCH}
+    ]
+    return tuple([*wt_removals, *br_deletions, *other])
 
 
 def _retire_resource_action(

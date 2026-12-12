@@ -89,8 +89,8 @@ class SubprocessGh:
 
     def view_pr(self, pr_number: int) -> PRPayload:
         fields = (
-            "author,baseRefName,baseRefOid,commits,files,headRefOid,isDraft,mergeStateStatus,"
-            "reviewDecision,reviews,statusCheckRollup"
+            "author,baseRefName,baseRefOid,commits,files,headRefName,headRefOid,isDraft,"
+            "mergeStateStatus,reviewDecision,reviews,state,statusCheckRollup"
         )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],

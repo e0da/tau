@@ -108,6 +108,43 @@ def usage_store() -> UsageStore:
     return JsonlUsageStore(config.get("paths.data_dir") / "usage/samples.jsonl")
 
 
+def _resolve_recorded_prs(
+    store: BusLaneStore,
+    repo_label: str,
+    forge: Pulls,
+    seen_pr_refs: set[str],
+) -> list[ObservedPR]:
+    resolved: list[ObservedPR] = []
+    for lane in store.list_lanes():
+        if lane.state == LaneState.RETIRED:
+            continue
+        for ref in lane.resources:
+            if ref.kind != ResourceKind.PR or ref.id in seen_pr_refs or "#" not in ref.id:
+                continue
+            pr_repo, raw_num = ref.id.rsplit("#", 1)
+            if not raw_num.isdigit():
+                continue
+            pr_forge = (
+                pulls(repo=pr_repo)
+                if "/" in pr_repo
+                else (forge if pr_repo == repo_label else None)
+            )
+            if pr_forge is None:
+                continue
+            details = pr_forge.view_pr(int(raw_num))
+            resolved.append(
+                ObservedPR(
+                    repo=pr_repo,
+                    number=int(raw_num),
+                    branch=str(details.get("headRefName", "")),
+                    state=str(details.get("state", "OPEN")).lower(),
+                    awaiting_human_review=False,
+                )
+            )
+            seen_pr_refs.add(ref.id)
+    return resolved
+
+
 def _lane_context(
     *,
     hosts: tuple[str, ...] = ("local",),
@@ -139,28 +176,7 @@ def _lane_context(
         )
     store = BusLaneStore(bus)
     seen_pr_refs = {pr.ref_id for pr in open_prs_list}
-    for lane in store.list_lanes():
-        if lane.state == LaneState.RETIRED:
-            continue
-        for ref in lane.resources:
-            if ref.kind != ResourceKind.PR or ref.id in seen_pr_refs or "#" not in ref.id:
-                continue
-            pr_repo, raw_num = ref.id.rsplit("#", 1)
-            if not raw_num.isdigit():
-                continue
-            pr_forge = pulls(repo=pr_repo if "/" in pr_repo else repo)
-            details = pr_forge.view_pr(int(raw_num))
-            raw_state = str(details.get("state", "OPEN")).lower()
-            open_prs_list.append(
-                ObservedPR(
-                    repo=pr_repo,
-                    number=int(raw_num),
-                    branch=str(details.get("headRefName", "")),
-                    state=raw_state,
-                    awaiting_human_review=False,
-                )
-            )
-            seen_pr_refs.add(ref.id)
+    open_prs_list.extend(_resolve_recorded_prs(store, repo_label, forge, seen_pr_refs))
     deps = ObserveDeps(
         hosts=terminal_hosts,
         git_workspace=git_ws,
