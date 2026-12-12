@@ -7,6 +7,7 @@
 
 ## Verification
 
+- **Which repo?** This change names nothing private and nothing specific to one org; overlay-specific parts go to an overlay.
 - **Observed failure (Red) / Legacy pin:**
 - **Passing checks (Green):**
 
