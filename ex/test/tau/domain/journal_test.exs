@@ -10,11 +10,14 @@ defmodule Tau.Domain.JournalTest do
     {:ok, fixture: fixture}
   end
 
-  defp public_record(hash \\ String.duplicate("a", 64)) do
+  defp public_record(
+         hash \\ String.duplicate("a", 64),
+         record_id \\ "jrec_01h2xcejqtf2nbrexx3vqjhp41"
+       ) do
     %{
       "schema_version" => "1.0.0",
       "journal_seq" => 1,
-      "record_id" => "jrec_01h2xcejqtf2nbrexx3vqjhp41",
+      "record_id" => record_id,
       "subject" => %{
         "visibility" => "public",
         "repo" => "e0da/tau",
@@ -47,10 +50,16 @@ defmodule Tau.Domain.JournalTest do
     assert length(Journal.query(state1, ["public"])) == case_data["expect_count_after_duplicate"]
   end
 
-  test "rejects invalid records without mutating state" do
+  test "rejects invalid records and duplicate record_ids for distinct revisions" do
     state0 = Journal.new()
     bad = put_in(public_record(), ["subject", "kind"], "unknown")
     assert {:error, :invalid_record} = Journal.capture(state0, bad)
+
+    {:ok, :captured, 1, state1} =
+      Journal.capture(state0, public_record(String.duplicate("a", 64)))
+
+    same_id_new_hash = public_record(String.duplicate("c", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp41")
+    assert {:error, :duplicate_record_id} = Journal.capture(state1, same_id_new_hash)
   end
 
   test "two-phase outbox relay handles crash-between-publish-and-ack with idempotent logical effect" do
@@ -99,9 +108,9 @@ defmodule Tau.Domain.JournalTest do
     assert length(both) == 2
   end
 
-  test "pinned verdict integrity requires existing records and preserves history on update" do
-    rec_v1 = public_record(String.duplicate("a", 64))
-    rec_v2 = public_record(String.duplicate("c", 64))
+  test "pinned verdict integrity requires existing records, records validator_revision, and preserves history" do
+    rec_v1 = public_record(String.duplicate("a", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp41")
+    rec_v2 = public_record(String.duplicate("c", 64), "jrec_01h2xcejqtf2nbrexx3vqjhp43")
 
     {:ok, :captured, 1, state1} = Journal.capture(Journal.new(), rec_v1)
 
@@ -109,14 +118,16 @@ defmodule Tau.Domain.JournalTest do
     pin_missing = {rec_v2["subject"], rec_v2["content_hash"]}
 
     assert {:error, :missing_pinned_subject} =
-             Journal.pin_verdict(state1, "verd_missing", [pin_missing])
+             Journal.pin_verdict(state1, "verd_missing", "rev_1", [pin_missing])
 
-    assert {:ok, state2} = Journal.pin_verdict(state1, "verd_01", [pin_v1])
+    assert {:ok, state2} = Journal.pin_verdict(state1, "verd_01", "rev_1", [pin_v1])
     assert {:ok, :captured, 2, state3} = Journal.capture(state2, rec_v2)
 
     # Both v1 (pinned by verd_01) and v2 remain intact in the append-only journal
     assert Journal.has_record?(state3, rec_v1["subject"], rec_v1["content_hash"])
     assert Journal.has_record?(state3, rec_v2["subject"], rec_v2["content_hash"])
-    assert length(state3.verdicts) == 1
+
+    assert [%{verdict_id: "verd_01", validator_revision: "rev_1", pinned_subjects: [^pin_v1]}] =
+             state3.verdicts
   end
 end

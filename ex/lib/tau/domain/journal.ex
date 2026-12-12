@@ -21,16 +21,24 @@ defmodule Tau.Domain.Journal do
   @type t :: %__MODULE__{
           records: [map()],
           keys: MapSet.t(key()),
+          record_ids: MapSet.t(String.t()),
           next_seq: pos_integer(),
           checkpoint: non_neg_integer(),
           outbox: %{optional(pos_integer()) => outbox_status()},
           bus_wire_log: [pos_integer()],
           bus_logical: MapSet.t(pos_integer()),
-          verdicts: [%{verdict_id: String.t(), pinned_subjects: [key()]}]
+          verdicts: [
+            %{
+              verdict_id: String.t(),
+              validator_revision: String.t(),
+              pinned_subjects: [key()]
+            }
+          ]
         }
 
   defstruct records: [],
             keys: MapSet.new(),
+            record_ids: MapSet.new(),
             next_seq: 1,
             checkpoint: 0,
             outbox: %{},
@@ -50,14 +58,27 @@ defmodule Tau.Domain.Journal do
   @spec capture(t(), map()) ::
           {:ok, :captured, pos_integer(), t()}
           | {:ok, :duplicate, t()}
-          | {:error, :invalid_record}
+          | {:error, :invalid_record | :duplicate_record_id}
   def capture(%__MODULE__{} = state, record) do
     if Contract.valid_record?(record) do
-      key = Contract.idempotency_key(record)
+      capture_valid(state, record)
+    else
+      {:error, :invalid_record}
+    end
+  end
 
-      if MapSet.member?(state.keys, key) do
+  defp capture_valid(%__MODULE__{} = state, record) do
+    key = Contract.idempotency_key(record)
+    record_id = record["record_id"]
+
+    cond do
+      MapSet.member?(state.keys, key) ->
         {:ok, :duplicate, state}
-      else
+
+      MapSet.member?(state.record_ids, record_id) ->
+        {:error, :duplicate_record_id}
+
+      true ->
         seq = state.next_seq
         stored = Map.put(record, "journal_seq", seq)
 
@@ -65,15 +86,13 @@ defmodule Tau.Domain.Journal do
           state
           | records: state.records ++ [stored],
             keys: MapSet.put(state.keys, key),
+            record_ids: MapSet.put(state.record_ids, record_id),
             next_seq: seq + 1,
             checkpoint: seq,
             outbox: Map.put(state.outbox, seq, :pending)
         }
 
         {:ok, :captured, seq, next_state}
-      end
-    else
-      {:error, :invalid_record}
     end
   end
 
@@ -134,13 +153,26 @@ defmodule Tau.Domain.Journal do
   end
 
   @doc """
-  Records a verdict pinning one or more `{subject, content_hash}` entries already in the journal.
+  Records a verdict pinning one or more `{subject, content_hash}` entries already in the journal,
+  along with the `validator_revision` that produced it (`schemas/journal.cue` `#VerdictRecord`).
   """
-  @spec pin_verdict(t(), String.t(), [key()]) :: {:ok, t()} | {:error, :missing_pinned_subject}
-  def pin_verdict(%__MODULE__{keys: keys} = state, verdict_id, pinned_subjects)
-      when is_binary(verdict_id) and is_list(pinned_subjects) and pinned_subjects != [] do
+  @spec pin_verdict(t(), String.t(), String.t(), [key()]) ::
+          {:ok, t()} | {:error, :missing_pinned_subject}
+  def pin_verdict(
+        %__MODULE__{keys: keys} = state,
+        verdict_id,
+        validator_revision,
+        pinned_subjects
+      )
+      when is_binary(verdict_id) and verdict_id != "" and is_binary(validator_revision) and
+             validator_revision != "" and is_list(pinned_subjects) and pinned_subjects != [] do
     if Enum.all?(pinned_subjects, &MapSet.member?(keys, &1)) do
-      verdict = %{verdict_id: verdict_id, pinned_subjects: pinned_subjects}
+      verdict = %{
+        verdict_id: verdict_id,
+        validator_revision: validator_revision,
+        pinned_subjects: pinned_subjects
+      }
+
       {:ok, %{state | verdicts: state.verdicts ++ [verdict]}}
     else
       {:error, :missing_pinned_subject}
