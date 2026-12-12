@@ -11,6 +11,8 @@ gitleaks = "8.30.1"
 uv = "latest"
 "npm:@informalsystems/quint" = "latest"
 bun = "latest"
+erlang = "28"
+elixir = "1.20-otp-28"
 
 [env]
 UV_FROZEN = "1"
@@ -114,15 +116,20 @@ env = { UV_FROZEN = "0" }
 
 [tasks.fmt]
 description = "Format all active workspaces"
-run = "uv --directory py run ruff format ."
+run = ["uv --directory py run ruff format .", "cd ex && mix format"]
 
 [tasks.lint]
 description = "Lint and check formatting across active workspaces"
-run = ["uv --directory py run ruff format --check .", "uv --directory py run ruff check ."]
+run = [
+  "uv --directory py run ruff format --check .",
+  "uv --directory py run ruff check .",
+  "cd ex && mix format --check-formatted",
+  "cd ex && mix credo --strict",
+]
 
 [tasks.typecheck]
 description = "Run strict static type checking across active workspaces"
-run = "uv --directory py run basedpyright"
+run = ["uv --directory py run basedpyright", "cd ex && mix compile --warnings-as-errors"]
 
 [tasks.boundaries]
 description = "Verify hexagonal import boundaries across active workspaces"
@@ -138,7 +145,10 @@ run = "uv --directory py run pytest -k model"
 
 [tasks.test]
 description = "Run tests across active workspaces with >=90% domain branch coverage"
-run = "uv --directory py run pytest -n auto --cov=tau.domain --cov-branch --cov-fail-under=90"
+run = [
+  "uv --directory py run pytest -n auto --cov=tau.domain --cov-branch --cov-fail-under=90",
+  "cd ex && mix test",
+]
 
 [tasks.secrets]
 description = "Scan the working tree for secrets with gitleaks"

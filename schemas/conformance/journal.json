@@ -23,6 +23,7 @@
           "title": "Build the durable knowledge and telemetry journal"
         }
       },
+      "expect_valid": true,
       "expect_count_after_duplicate": 1
     },
     {
@@ -45,8 +46,91 @@
           "title": "Private deployment record"
         }
       },
+      "expect_valid": true,
       "reader_visibilities": ["public"],
       "expect_visible_count": 0
+    },
+    {
+      "id": "valid_boundary_visibility",
+      "invariant": "schema_visibility_boundary",
+      "record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 3,
+        "record_id": "rec-boundary-01",
+        "subject": {
+          "visibility": "private:team_ops",
+          "repo": "example/ops-repo",
+          "kind": "verdict",
+          "external_id": "v-01"
+        },
+        "content_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "source_updated_at": "2026-12-12T10:02:00Z",
+        "observed_at": "2026-12-12T10:02:01Z",
+        "payload": {
+          "outcome": "pass"
+        }
+      },
+      "expect_valid": true
+    },
+    {
+      "id": "invalid_subject_kind",
+      "invariant": "schema_subject_kind",
+      "record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 4,
+        "record_id": "rec-bad-kind",
+        "subject": {
+          "visibility": "public",
+          "repo": "e0da/tau",
+          "kind": "unknown",
+          "external_id": "403"
+        },
+        "content_hash": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "source_updated_at": "2026-12-12T10:03:00Z",
+        "observed_at": "2026-12-12T10:03:01Z",
+        "payload": {}
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "invalid_subject_empty_repo",
+      "invariant": "schema_subject_repo",
+      "record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 5,
+        "record_id": "rec-empty-repo",
+        "subject": {
+          "visibility": "public",
+          "repo": "",
+          "kind": "issue",
+          "external_id": "403"
+        },
+        "content_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "source_updated_at": "2026-12-12T10:04:00Z",
+        "observed_at": "2026-12-12T10:04:01Z",
+        "payload": {}
+      },
+      "expect_valid": false
+    },
+    {
+      "id": "invalid_subject_non_string_kind",
+      "invariant": "schema_subject_kind",
+      "record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 6,
+        "record_id": "rec-list-kind",
+        "subject": {
+          "visibility": "public",
+          "repo": "e0da/tau",
+          "kind": [],
+          "external_id": "403"
+        },
+        "content_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "source_updated_at": "2026-12-12T10:05:00Z",
+        "observed_at": "2026-12-12T10:05:01Z",
+        "payload": {}
+      },
+      "expect_valid": false
     }
   ]
 }
