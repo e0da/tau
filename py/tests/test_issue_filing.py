@@ -90,6 +90,7 @@ def test_repair_preserves_workflow_labels_and_is_idempotent() -> None:
         ((), "<!-- tau:issue-kind=tep -->", ("nit",), "catalog_drift"),
         (("tep", "adr"), "<!-- tau:issue-kind=tep -->", ("adr",), "triage"),
         (("tep",), "TEP: a legacy title", (), "triage"),
+        (("tep",), "```md\n<!-- tau:issue-kind=tep -->\n```", (), "triage"),
         (("tep",), "<!-- tau:issue-kind=unknown -->", (), "triage"),
         (("tep",), "<!-- tau:issue-kind=tep -->\n<!-- tau:issue-kind=tep -->", (), "triage"),
     ],
@@ -199,3 +200,13 @@ def test_forge_files_the_marker_and_kind_label_in_one_request() -> None:
 
     filed = SubprocessGh(run=run).create_issue("example/repo", "Decision", body, "adr")
     assert filed == IssueSnapshot(42, "https://github.com/example/repo/issues/42", body, ("adr",))
+
+
+def test_filing_and_repair_preserve_a_marker_quoted_in_the_issue_text() -> None:
+    forge = _IssueForge(("adr", "tep"))
+    body = "See this example:\n\n```md\n<!-- tau:issue-kind=tep -->\n```"
+    filed = create("example/repo", "adr", "Decide the deployment boundary", body, forge=forge)
+    assert filed.body == f"<!-- tau:issue-kind=adr -->\n\n{body}"
+    forge.issue = IssueSnapshot(filed.number, filed.url, filed.body, ())
+    assert sync("example/repo", 42, forge=forge).status == "repaired"
+    assert forge.issue.labels == ("adr",)

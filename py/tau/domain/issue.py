@@ -20,22 +20,20 @@ _PREFIX = "<!-- tau:issue-kind="
 _SUFFIX = " -->"
 
 
-def _markers(body: str) -> tuple[str, ...]:
-    return tuple(line for line in body.splitlines() if line.startswith(_PREFIX))
-
-
 def declared_kind(body: str) -> str | None:
-    markers = _markers(body)
-    if len(markers) == 1 and markers[0].endswith(_SUFFIX):
-        kind = markers[0][len(_PREFIX) : -len(_SUFFIX)]
-        if kind in ISSUE_KINDS:
-            return kind
-    return None
+    lines = body.splitlines()
+    if not lines or (len(lines) > 1 and lines[1]):
+        return None
+    header = lines[0]
+    if not header.startswith(_PREFIX) or not header.endswith(_SUFFIX):
+        return None
+    kind = header[len(_PREFIX) : -len(_SUFFIX)]
+    return kind if kind in ISSUE_KINDS else None
 
 
 def filing_body(kind: str, body: str) -> str:
     if kind not in ISSUE_KINDS:
         raise IssueLabelError(f"Unknown issue kind: {kind!r}.")
-    if _markers(body):
+    if body.startswith(_PREFIX):
         raise IssueLabelError("The body already contains a reserved issue-kind marker.")
     return f"{_PREFIX}{kind}{_SUFFIX}\n\n{body}"
