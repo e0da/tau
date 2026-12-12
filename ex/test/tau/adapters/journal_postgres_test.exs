@@ -50,16 +50,16 @@ defmodule Tau.Adapters.JournalPostgresTest do
     case_data = Enum.find(fixture["cases"], &(&1["id"] == "idempotent_capture"))
     rec = case_data["record"]
 
-    assert Journal.checkpoint(conn, "public") == 0
+    assert Journal.checkpoint(conn, "public", ["public"]) == 0
     assert {:ok, :captured, 1} = Journal.capture(conn, rec)
-    assert Journal.checkpoint(conn, "public") == 1
+    assert Journal.checkpoint(conn, "public", ["public"]) == 1
     assert {:ok, :duplicate} = Journal.capture(conn, rec)
-    assert Journal.checkpoint(conn, "public") == 1
+    assert Journal.checkpoint(conn, "public", ["public"]) == 1
     assert Journal.pending_outbox(conn) == [1]
 
     same_id_new_hash = Map.put(rec, "content_hash", String.duplicate("c", 64))
     assert {:error, :duplicate_record_id} = Journal.capture(conn, same_id_new_hash)
-    assert Journal.checkpoint(conn, "public") == 1
+    assert Journal.checkpoint(conn, "public", ["public"]) == 1
     assert {:error, :invalid_record} = Journal.capture(conn, %{"bad" => true})
 
     assert :ok = Journal.mark_outbox_published(conn, 1)
@@ -105,8 +105,15 @@ defmodule Tau.Adapters.JournalPostgresTest do
 
     assert Journal.query(conn, []) == []
 
-    # Pin a private verdict and verify a public reader cannot see it
+    # Public reader cannot see private checkpoint or pin a private record in a public verdict
+    assert Journal.checkpoint(conn, "private:acme", ["public"]) == 0
+    assert Journal.checkpoint(conn, "private:acme", ["public", "private:acme"]) == 2
+
     priv_pin = {priv["subject"], priv["content_hash"]}
+
+    assert {:error, :missing_pinned_subject} =
+             Journal.pin_verdict(conn, "verd_leak", "public", "rev_1", [priv_pin])
+
     assert :ok = Journal.pin_verdict(conn, "verd_priv", "private:acme", "rev_1", [priv_pin])
     assert Journal.verdicts(conn, ["public"]) == []
 

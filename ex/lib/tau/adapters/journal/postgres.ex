@@ -52,6 +52,17 @@ defmodule Tau.Adapters.Journal.Postgres do
       committed_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
     """,
+    "ALTER TABLE journal_checkpoints ENABLE ROW LEVEL SECURITY",
+    "ALTER TABLE journal_checkpoints FORCE ROW LEVEL SECURITY",
+    "DROP POLICY IF EXISTS tau_checkpoints_visibility_policy ON journal_checkpoints",
+    """
+    CREATE POLICY tau_checkpoints_visibility_policy ON journal_checkpoints
+      USING (
+        current_setting('tau.visibilities', true) = '*'
+        OR visibility = ANY(string_to_array(COALESCE(current_setting('tau.visibilities', true), ''), ','))
+      )
+      WITH CHECK (true)
+    """,
     """
     CREATE TABLE IF NOT EXISTS journal_verdicts (
       verdict_id TEXT PRIMARY KEY,
@@ -127,18 +138,27 @@ defmodule Tau.Adapters.Journal.Postgres do
   end
 
   @doc """
-  Returns the persisted monotonic checkpoint `journal_seq` for `visibility` (`0` if none).
+  Returns the persisted monotonic checkpoint `journal_seq` for `visibility` visible to
+  `allowed_visibilities` (`0` if none or not visible), enforced by Postgres RLS.
   """
-  @spec checkpoint(Postgrex.conn(), String.t()) :: non_neg_integer()
-  def checkpoint(conn, visibility) when is_binary(visibility) do
-    case Postgrex.query!(
-           conn,
-           "SELECT journal_seq FROM journal_checkpoints WHERE visibility = $1",
-           [visibility]
-         ) do
-      %{rows: [[seq]]} -> seq
-      %{rows: []} -> 0
-    end
+  @spec checkpoint(Postgrex.conn(), String.t(), [String.t()]) :: non_neg_integer()
+  def checkpoint(conn, visibility, allowed_visibilities)
+      when is_binary(visibility) and is_list(allowed_visibilities) do
+    {:ok, seq} =
+      Postgrex.transaction(conn, fn tx ->
+        set_visibilities!(tx, allowed_visibilities)
+
+        case Postgrex.query!(
+               tx,
+               "SELECT journal_seq FROM journal_checkpoints WHERE visibility = $1",
+               [visibility]
+             ) do
+          %{rows: [[seq]]} -> seq
+          %{rows: []} -> 0
+        end
+      end)
+
+    seq
   end
 
   @doc """
@@ -230,7 +250,8 @@ defmodule Tau.Adapters.Journal.Postgres do
   end
 
   defp do_pin_verdict(tx, verdict_id, visibility, validator_revision, pinned_subjects) do
-    Postgrex.query!(tx, "SELECT set_config('tau.visibilities', '*', true)", [])
+    allowed = if visibility == "public", do: ["public"], else: ["public", visibility]
+    set_visibilities!(tx, allowed)
 
     if all_pinned_exist?(tx, pinned_subjects) do
       encoded = encode_pins(pinned_subjects)

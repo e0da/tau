@@ -17,8 +17,8 @@ defmodule Tau.App.Journal do
   @spec query(Postgrex.conn(), [String.t()]) :: [map()]
   defdelegate query(conn, allowed_visibilities), to: Postgres
 
-  @spec checkpoint(Postgrex.conn(), String.t()) :: non_neg_integer()
-  defdelegate checkpoint(conn, visibility), to: Postgres
+  @spec checkpoint(Postgrex.conn(), String.t(), [String.t()]) :: non_neg_integer()
+  defdelegate checkpoint(conn, visibility, allowed_visibilities), to: Postgres
 
   @spec pending_outbox(Postgrex.conn()) :: [pos_integer()]
   defdelegate pending_outbox(conn), to: Postgres
