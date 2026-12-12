@@ -28,7 +28,7 @@ from tau.app.lane import tidy as lane_tidy_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
-from tau.contracts.lane import ObservedPR, WipPolicy
+from tau.contracts.lane import LaneState, ObservedPR, ResourceKind, WipPolicy
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
@@ -137,6 +137,30 @@ def _lane_context(
                 awaiting_human_review=awaiting,
             )
         )
+    store = BusLaneStore(bus)
+    seen_pr_refs = {pr.ref_id for pr in open_prs_list}
+    for lane in store.list_lanes():
+        if lane.state == LaneState.RETIRED:
+            continue
+        for ref in lane.resources:
+            if ref.kind != ResourceKind.PR or ref.id in seen_pr_refs or "#" not in ref.id:
+                continue
+            pr_repo, raw_num = ref.id.rsplit("#", 1)
+            if not raw_num.isdigit():
+                continue
+            pr_forge = pulls(repo=pr_repo if "/" in pr_repo else repo)
+            details = pr_forge.view_pr(int(raw_num))
+            raw_state = str(details.get("state", "OPEN")).lower()
+            open_prs_list.append(
+                ObservedPR(
+                    repo=pr_repo,
+                    number=int(raw_num),
+                    branch=str(details.get("headRefName", "")),
+                    state=raw_state,
+                    awaiting_human_review=False,
+                )
+            )
+            seen_pr_refs.add(ref.id)
     deps = ObserveDeps(
         hosts=terminal_hosts,
         git_workspace=git_ws,
@@ -144,7 +168,7 @@ def _lane_context(
         classify_screen=classify_any_screen,
         prs=tuple(open_prs_list),
     )
-    return BusLaneStore(bus), deps, policy
+    return store, deps, policy
 
 
 def lane_observe(

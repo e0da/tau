@@ -395,7 +395,8 @@ def _tidy_finished_lane(
     conflicted_keys: set[_ResourceKey],
     policy: WipPolicy,
 ) -> list[PlanAction]:
-    actions: list[PlanAction] = []
+    wt_actions: list[PlanAction] = []
+    br_actions: list[PlanAction] = []
     for ref in lane.resources:
         host = ref.host or lane.host
         if (host, ref.kind, ref.id) in conflicted_keys:
@@ -408,7 +409,7 @@ def _tidy_finished_lane(
                 and wt.unpushed_count == 0
                 and is_within_agent_root(wt.path, policy.agent_root)
             ):
-                actions.append(
+                wt_actions.append(
                     PlanAction(
                         kind=ActionKind.REMOVE_WORKTREE,
                         target=wt.path,
@@ -420,7 +421,7 @@ def _tidy_finished_lane(
         elif ref.kind == ResourceKind.BRANCH:
             br = branches.get((host, ref.id))
             if br is not None and br.clean and br.unpushed_count == 0:
-                actions.append(
+                br_actions.append(
                     PlanAction(
                         kind=ActionKind.DELETE_BRANCH,
                         target=br.ref_id,
@@ -429,7 +430,7 @@ def _tidy_finished_lane(
                         host=br.host,
                     )
                 )
-    return actions
+    return [*wt_actions, *br_actions]
 
 
 def plan_tidy(

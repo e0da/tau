@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
+from tau.adapters.harness import classify_any_screen
 from tau.app.lane import ObserveDeps, tidy
 from tau.contracts.git import BranchInfo, WorktreeInfo
-from tau.contracts.harness import ScreenState, ScreenStatus
 from tau.contracts.lane import ActionKind, LaneRecord, LaneState, WipPolicy
 from tau.contracts.terminal import PaneInfo
 from tau.entrypoints.cli import format_tidy_json, format_tidy_text
@@ -28,6 +28,12 @@ class RecordingStore:
         self._lanes[record.lane_id] = record
         return True
 
+    def update_lane_if(self, expected: LaneRecord, updated: LaneRecord) -> bool:
+        if self._lanes.get(expected.lane_id) != expected:
+            return False
+        self._lanes[updated.lane_id] = updated
+        return True
+
     def put_lane(self, record: LaneRecord) -> None:
         self._lanes[record.lane_id] = record
 
@@ -47,7 +53,7 @@ class RecordingTerminalHost:
 
     def capture(self, pane_id: str, lines: int = 80) -> str:
         del pane_id, lines
-        return ""
+        return "\u276f"
 
     def send(self, pane_id: str, text: str) -> None:
         del pane_id, text
@@ -133,7 +139,7 @@ def test_tidy_dry_run_and_apply() -> None:
         hosts=(host,),
         git_workspace=git_ws,
         local_host="host-1",
-        classify_screen=lambda _s: ScreenState(status=ScreenStatus.IDLE),
+        classify_screen=classify_any_screen,
     )
 
     # Dry run (default): plans actions (worktree removal before branch deletion), executes nothing

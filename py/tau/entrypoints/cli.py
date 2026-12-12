@@ -537,16 +537,21 @@ def format_observe_json(report: ObserveReport) -> str:
 
 
 def format_tidy_text(report: TidyReport, *, applied: bool) -> str:
+    shown = report.applied if applied else report.actions
+    skipped = len(report.actions) - len(report.applied) if applied else 0
     mode = "Applied" if applied else "Dry-run plan"
-    lines = [f"{mode}: {len(report.actions)} action(s)"]
-    for action in report.actions:
+    suffix = f" ({skipped} skipped)" if skipped else ""
+    lines = [f"{mode}: {len(shown)} action(s){suffix}"]
+    for action in shown:
         lines.append(f"  {action.kind}: {action.target} ({action.reason})")
     return "\n".join(lines)
 
 
 def format_tidy_json(report: TidyReport, *, applied: bool) -> str:
+    shown = report.applied if applied else report.actions
     payload = {
         "applied": applied,
+        "skipped": len(report.actions) - len(report.applied) if applied else 0,
         "actions": [
             {
                 "kind": str(a.kind),
@@ -555,7 +560,7 @@ def format_tidy_json(report: TidyReport, *, applied: bool) -> str:
                 "lane_id": a.lane_id,
                 "host": a.host,
             }
-            for a in report.actions
+            for a in shown
         ],
     }
     return json.dumps(payload, indent=2, sort_keys=True)

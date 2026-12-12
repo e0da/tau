@@ -216,38 +216,32 @@ def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> bool:
     lane = store.get_lane(action.lane_id)
     if lane is None or lane.state != LaneState.IDLE or lane.waiting_on is not None:
         return False
-    applied = False
+    updated: LaneRecord | None = None
     if action.kind == ActionKind.WRITE_HANDOFF:
-        store.put_lane(
-            LaneRecord(
-                lane_id=lane.lane_id,
-                task=lane.task,
-                repo=lane.repo,
-                harness=lane.harness,
-                host=lane.host,
-                state=lane.state,
-                resources=lane.resources,
-                waiting_on=lane.waiting_on,
-                handoff=action.handoff,
-            )
+        updated = LaneRecord(
+            lane_id=lane.lane_id,
+            task=lane.task,
+            repo=lane.repo,
+            harness=lane.harness,
+            host=lane.host,
+            state=lane.state,
+            resources=lane.resources,
+            waiting_on=lane.waiting_on,
+            handoff=action.handoff,
         )
-        applied = True
     elif action.kind == ActionKind.RETIRE_LANE:
-        store.put_lane(
-            LaneRecord(
-                lane_id=lane.lane_id,
-                task=lane.task,
-                repo=lane.repo,
-                harness=lane.harness,
-                host=lane.host,
-                state=LaneState.RETIRED,
-                resources=lane.resources,
-                waiting_on=None,
-                handoff=lane.handoff,
-            )
+        updated = LaneRecord(
+            lane_id=lane.lane_id,
+            task=lane.task,
+            repo=lane.repo,
+            harness=lane.harness,
+            host=lane.host,
+            state=LaneState.RETIRED,
+            resources=lane.resources,
+            waiting_on=None,
+            handoff=lane.handoff,
         )
-        applied = True
-    return applied
+    return updated is not None and store.update_lane_if(lane, updated)
 
 
 def _apply_action(

@@ -22,6 +22,10 @@ class LaneStore(Protocol):
         """Conditionally create `record` only if absent (CAS revision 0). Return True if created."""
         ...
 
+    def update_lane_if(self, expected: LaneRecord, updated: LaneRecord) -> bool:
+        """Atomically replace `expected` with `updated` inside CAS iff current == expected."""
+        ...
+
     def put_lane(self, record: LaneRecord) -> None:
         """Atomically persist `record` (compare-and-set in Bus KV)."""
         ...

@@ -28,6 +28,12 @@ class InMemoryLaneStore:
         self._lanes[record.lane_id] = record
         return True
 
+    def update_lane_if(self, expected: LaneRecord, updated: LaneRecord) -> bool:
+        if self._lanes.get(expected.lane_id) != expected:
+            return False
+        self._lanes[updated.lane_id] = updated
+        return True
+
     def put_lane(self, record: LaneRecord) -> None:
         self._lanes[record.lane_id] = record
 

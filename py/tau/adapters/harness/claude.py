@@ -21,6 +21,13 @@ _CRASH_PATTERNS = (
 )
 
 
+_EXITED_PATTERNS = (
+    "process exited",
+    "session ended",
+    "logout",
+)
+
+
 def _first_matching_line(screen: str, patterns: tuple[str, ...]) -> str | None:
     for line in screen.splitlines():
         lower = line.lower()
@@ -51,6 +58,10 @@ class ClaudeHarness:
             state = ScreenState(status=ScreenStatus.STUCK, stuck_kind="crash", snippet=hit)
         elif "esc to interrupt" in screen.lower():
             state = ScreenState(status=ScreenStatus.WORKING)
+        elif _first_matching_line(screen, _EXITED_PATTERNS) is not None:
+            state = ScreenState(status=ScreenStatus.EXITED)
+        elif any(line.strip() in {">", "\u276f"} for line in screen.splitlines()[-3:]):
+            state = ScreenState(status=ScreenStatus.IDLE)
         return state
 
     def prompt_answer(self, prompt_kind: str) -> str | None:
