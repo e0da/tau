@@ -53,8 +53,13 @@ class ObserveReport:
 
 def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
     panes: list[ObservedPane] = []
+    seen_panes: set[tuple[str, str]] = set()
     for terminal_host in deps.hosts:
         for pane in terminal_host.list_panes():
+            key = (pane.host, pane.pane_id)
+            if key in seen_panes:
+                continue
+            seen_panes.add(key)
             screen = terminal_host.capture(pane.pane_id)
             classified = deps.classify_screen(screen)
             panes.append(
