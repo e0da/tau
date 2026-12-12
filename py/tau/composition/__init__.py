@@ -22,8 +22,9 @@ from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
-from tau.app.lane import ObserveDeps, ObserveReport
+from tau.app.lane import ObserveDeps, ObserveReport, TidyReport
 from tau.app.lane import observe as lane_observe_action
+from tau.app.lane import tidy as lane_tidy_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
@@ -107,14 +108,12 @@ def usage_store() -> UsageStore:
     return JsonlUsageStore(config.get("paths.data_dir") / "usage/samples.jsonl")
 
 
-def lane_observe(
+def _lane_context(
     *,
     hosts: tuple[str, ...] = ("local",),
     agent_root: str = "~/src/agents",
-    adopt: bool = False,
     repo: str | None = None,
-) -> ObserveReport:
-    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
+) -> tuple[BusLaneStore, ObserveDeps, WipPolicy]:
     proc = process()
     local_host = RexTerminalHost("local", proc).host
     resolved_root = str(Path(agent_root).expanduser().resolve())
@@ -138,13 +137,35 @@ def lane_observe(
                 awaiting_human_review=awaiting,
             )
         )
-    open_prs = tuple(open_prs_list)
-    store = BusLaneStore(bus)
     deps = ObserveDeps(
         hosts=terminal_hosts,
         git_workspace=git_ws,
         local_host=local_host,
         classify_screen=classify_any_screen,
-        prs=open_prs,
+        prs=tuple(open_prs_list),
     )
+    return BusLaneStore(bus), deps, policy
+
+
+def lane_observe(
+    *,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    adopt: bool = False,
+    repo: str | None = None,
+) -> ObserveReport:
+    """Wire BusLaneStore, RexTerminalHost(s), CliGitWorkspace, Pulls, and run `tau lane observe`."""
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=repo)
     return lane_observe_action(store, deps, policy, adopt=adopt)
+
+
+def lane_tidy(
+    *,
+    hosts: tuple[str, ...] = ("local",),
+    agent_root: str = "~/src/agents",
+    apply: bool = False,
+    repo: str | None = None,
+) -> TidyReport:
+    """Wire lane ports and run `tau lane tidy` (dry-run by default; executes with `apply=True`)."""
+    store, deps, policy = _lane_context(hosts=hosts, agent_root=agent_root, repo=repo)
+    return lane_tidy_action(store, deps, policy, apply=apply)

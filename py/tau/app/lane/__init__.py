@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from tau.contracts.git import GitWorkspace
 from tau.contracts.harness import ScreenState
 from tau.contracts.lane import (
+    ActionKind,
     LaneRecord,
     LaneState,
     ObservedBranch,
@@ -18,6 +19,7 @@ from tau.contracts.lane import (
     ObservedPR,
     ObservedWorktree,
     ObservedWorld,
+    PlanAction,
     ReconcileResult,
     ResourceKind,
     ResourceRef,
@@ -26,7 +28,7 @@ from tau.contracts.lane import (
 from tau.contracts.lane_store import LaneStore
 from tau.contracts.resource_registry import ResourceProvider
 from tau.contracts.terminal import TerminalHost
-from tau.domain.lane import is_within_agent_root, reconcile
+from tau.domain.lane import is_within_agent_root, plan_tidy, reconcile
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +51,14 @@ class ObserveReport:
     observed: ObservedWorld
     reconcile: ReconcileResult
     adopted: tuple[LaneRecord, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TidyReport:
+    """Output of `tau lane tidy` (dry-run by default; executes only with --apply)."""
+
+    actions: tuple[PlanAction, ...]
+    applied: tuple[PlanAction, ...] = ()
 
 
 def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
@@ -198,3 +208,85 @@ def observe(
             recorded = store.list_lanes()
     result = reconcile(recorded, observed, policy)
     return ObserveReport(lanes=recorded, observed=observed, reconcile=result, adopted=adopted)
+
+
+def _apply_lane_state_action(action: PlanAction, store: LaneStore) -> None:
+    if action.lane_id is None:
+        return
+    lane = store.get_lane(action.lane_id)
+    if lane is None:
+        return
+    if action.kind == ActionKind.WRITE_HANDOFF:
+        store.put_lane(
+            LaneRecord(
+                lane_id=lane.lane_id,
+                task=lane.task,
+                repo=lane.repo,
+                harness=lane.harness,
+                host=lane.host,
+                state=lane.state,
+                resources=lane.resources,
+                waiting_on=lane.waiting_on,
+                handoff=action.handoff,
+            )
+        )
+    elif action.kind == ActionKind.RETIRE_LANE:
+        store.put_lane(
+            LaneRecord(
+                lane_id=lane.lane_id,
+                task=lane.task,
+                repo=lane.repo,
+                harness=lane.harness,
+                host=lane.host,
+                state=LaneState.RETIRED,
+                resources=lane.resources,
+                waiting_on=None,
+                handoff=lane.handoff,
+            )
+        )
+
+
+def _apply_action(
+    action: PlanAction,
+    store: LaneStore,
+    deps: ObserveDeps,
+    clones_by_repo: dict[str, str],
+    worktree_repos: dict[str, str],
+    hosts_by_id: dict[str, TerminalHost],
+) -> None:
+    if action.kind == ActionKind.DELETE_BRANCH:
+        repo, branch = action.target.split(":", 1)
+        if repo in clones_by_repo:
+            deps.git_workspace.delete_branch(clones_by_repo[repo], branch)
+    elif action.kind == ActionKind.REMOVE_WORKTREE:
+        repo = worktree_repos.get(action.target)
+        if repo is not None and repo in clones_by_repo:
+            deps.git_workspace.remove_worktree(clones_by_repo[repo], action.target)
+    elif action.kind == ActionKind.CLOSE_PANE and action.host in hosts_by_id:
+        hosts_by_id[action.host].close_pane(action.target)
+    elif action.kind in {ActionKind.WRITE_HANDOFF, ActionKind.RETIRE_LANE}:
+        _apply_lane_state_action(action, store)
+
+
+def tidy(
+    store: LaneStore,
+    deps: ObserveDeps,
+    policy: WipPolicy,
+    *,
+    apply: bool = False,
+) -> TidyReport:
+    """Plan safe cleanup (REQ-2 dry-run by default); execute the exact plan when `apply=True`."""
+    recorded = store.list_lanes()
+    observed = _observe_world(deps, policy)
+    actions = plan_tidy(recorded, observed, policy)
+    if not apply:
+        return TidyReport(actions=actions, applied=())
+
+    clones_by_repo = {c.repo: c.path for c in observed.clones}
+    worktree_repos = {wt.path: wt.repo for wt in observed.worktrees}
+    hosts_by_id = {h.host: h for h in deps.hosts}
+    applied: list[PlanAction] = []
+    for action in actions:
+        _apply_action(action, store, deps, clones_by_repo, worktree_repos, hosts_by_id)
+        applied.append(action)
+    return TidyReport(actions=actions, applied=tuple(applied))

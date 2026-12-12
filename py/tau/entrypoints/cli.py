@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from tau.app.lane import ObserveReport
+from tau.app.lane import ObserveReport, TidyReport
 from tau.app.mail import CODECS
 from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope
@@ -472,6 +472,16 @@ def _add_lane_parser(parser: argparse.ArgumentParser) -> None:
         help="Rex host to observe (repeatable; defaults to local)",
     )
     obs.add_argument("--agent-root", default="~/src/agents", help="Configured agent root path")
+    tidy_p = sub.add_parser("tidy", help="Plan or apply safe cleanup (dry-run by default)")
+    tidy_p.add_argument("--apply", action="store_true", help="Execute the printed cleanup plan")
+    tidy_p.add_argument("--json", dest="as_json", action="store_true")
+    tidy_p.add_argument(
+        "--host",
+        action="append",
+        dest="hosts",
+        help="Rex host to tidy (repeatable; defaults to local)",
+    )
+    tidy_p.add_argument("--agent-root", default="~/src/agents", help="Configured agent root path")
 
 
 def format_observe_text(report: ObserveReport) -> str:
@@ -526,10 +536,48 @@ def format_observe_json(report: ObserveReport) -> str:
     return json.dumps(payload, indent=2, sort_keys=True)
 
 
+def format_tidy_text(report: TidyReport, *, applied: bool) -> str:
+    mode = "Applied" if applied else "Dry-run plan"
+    lines = [f"{mode}: {len(report.actions)} action(s)"]
+    for action in report.actions:
+        lines.append(f"  {action.kind}: {action.target} ({action.reason})")
+    return "\n".join(lines)
+
+
+def format_tidy_json(report: TidyReport, *, applied: bool) -> str:
+    payload = {
+        "applied": applied,
+        "actions": [
+            {
+                "kind": str(a.kind),
+                "target": a.target,
+                "reason": a.reason,
+                "lane_id": a.lane_id,
+                "host": a.host,
+            }
+            for a in report.actions
+        ],
+    }
+    return json.dumps(payload, indent=2, sort_keys=True)
+
+
 def _cmd_lane(args: argparse.Namespace) -> int:
     from tau import composition
 
     hosts = tuple(args.hosts) if args.hosts else ("local",)
+    if args.lane_action == "tidy":
+        do_apply = bool(args.apply)
+        tidy_report = composition.lane_tidy(
+            hosts=hosts,
+            agent_root=str(args.agent_root),
+            apply=do_apply,
+        )
+        print(
+            format_tidy_json(tidy_report, applied=do_apply)
+            if args.as_json
+            else format_tidy_text(tidy_report, applied=do_apply)
+        )
+        return 0
     report = composition.lane_observe(
         hosts=hosts,
         agent_root=str(args.agent_root),

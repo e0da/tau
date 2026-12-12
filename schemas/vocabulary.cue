@@ -926,6 +926,7 @@ vocabulary: #Vocabulary & {
 		send: {kind: "registered", semantics: "Put a message on an address that must have a holder."}
 		drain: {kind: "registered", semantics: "Take every message waiting in an inbox, each at most once."}
 		observe: {kind: "registered", semantics: "Read actual state, reconcile with recorded state, and report drift."}
+		tidy: {kind: "registered", semantics: "Plan or apply safe cleanup of clean pushed orphans, merged-PR worktrees, and idle lanes."}
 	}
 	resources: {
 		bus: {plural: "buses"}
