@@ -21,13 +21,10 @@ _CRASH_PATTERNS = (
 )
 
 
-_EXITED_LINES = frozenset(
-    {
-        "[process exited]",
-        "session ended",
-        "session ended.",
-    }
-)
+def _is_claude_idle_screen(screen: str, last_line: str) -> bool:
+    lower = screen.lower()
+    is_claude_ui = "claude" in lower or "? for shortcuts" in lower
+    return is_claude_ui and last_line in {">", "\u276f"}
 
 
 def _last_non_empty_line(screen: str) -> str:
@@ -69,9 +66,7 @@ class ClaudeHarness:
             state = ScreenState(status=ScreenStatus.STUCK, stuck_kind="crash", snippet=hit)
         elif "esc to interrupt" in screen.lower():
             state = ScreenState(status=ScreenStatus.WORKING)
-        elif last_line.lower() in _EXITED_LINES:
-            state = ScreenState(status=ScreenStatus.EXITED)
-        elif last_line in {">", "\u276f"}:
+        elif _is_claude_idle_screen(screen, last_line):
             state = ScreenState(status=ScreenStatus.IDLE)
         return state
 

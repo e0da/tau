@@ -253,12 +253,10 @@ def _reconcile_lanes(
     for lane in recorded:
         if lane.state == LaneState.RETIRED:
             continue
-        owned_prs = [
-            prs_by_ref[ref.id]
-            for ref in lane.resources
-            if ref.kind == ResourceKind.PR and ref.id in prs_by_ref
-        ]
-        if owned_prs and all(pr.state == "merged" for pr in owned_prs):
+        pr_refs = [ref.id for ref in lane.resources if ref.kind == ResourceKind.PR]
+        if pr_refs and all(
+            ref_id in prs_by_ref and prs_by_ref[ref_id].state == "merged" for ref_id in pr_refs
+        ):
             drifts.append(
                 Drift(
                     kind=DriftKind.FINISHED_BUT_HELD,

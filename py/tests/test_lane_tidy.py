@@ -52,8 +52,10 @@ class RecordingTerminalHost:
         return self._panes
 
     def capture(self, pane_id: str, lines: int = 80) -> str:
-        del pane_id, lines
-        return "\u276f"
+        del lines
+        if pane_id == "block:live":
+            return "child job output\nsession ended"
+        return "Claude Code · ? for shortcuts\n\u276f"
 
     def send(self, pane_id: str, text: str) -> None:
         del pane_id, text
@@ -117,7 +119,10 @@ def test_tidy_dry_run_and_apply() -> None:
     store = RecordingStore((idle_lane,))
     host = RecordingTerminalHost(
         host="host-1",
-        panes=(PaneInfo(pane_id="block:orphan", host="host-1", cwd=clean_wt),),
+        panes=(
+            PaneInfo(pane_id="block:orphan", host="host-1", cwd=clean_wt),
+            PaneInfo(pane_id="block:live", host="host-1", cwd=clean_wt),
+        ),
     )
     git_ws = RecordingGitWorkspace(
         clones=(clone,),
