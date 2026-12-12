@@ -111,6 +111,26 @@
         "payload": {}
       },
       "expect_valid": false
+    },
+    {
+      "id": "invalid_subject_non_string_kind",
+      "invariant": "schema_subject_kind",
+      "record": {
+        "schema_version": "1.0.0",
+        "journal_seq": 6,
+        "record_id": "rec-list-kind",
+        "subject": {
+          "visibility": "public",
+          "repo": "e0da/tau",
+          "kind": [],
+          "external_id": "403"
+        },
+        "content_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "source_updated_at": "2026-12-12T10:05:00Z",
+        "observed_at": "2026-12-12T10:05:01Z",
+        "payload": {}
+      },
+      "expect_valid": false
     }
   ]
 }

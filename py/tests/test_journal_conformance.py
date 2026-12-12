@@ -43,6 +43,7 @@ def _valid_subject(subject: dict[str, Any]) -> bool:
         isinstance(visibility, str)
         and bool(_VISIBILITY_RE.match(visibility))
         and _non_empty_str(subject["repo"])
+        and isinstance(subject["kind"], str)
         and subject["kind"] in _SUBJECT_KINDS
         and _non_empty_str(subject["external_id"])
     )
