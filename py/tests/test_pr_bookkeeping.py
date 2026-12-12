@@ -12,11 +12,13 @@ from tau.domain.bookkeeping import (
     MARKER,
     checks_section,
     coverage_section,
+    mutation_section,
     records_section,
     stack_section,
     with_section,
 )
 from tau.domain.coverage import CoverageReport, FileCoverage
+from tau.domain.mutation import MutationReport, Survivor
 from tau.domain.pr_state import Check, Record
 
 
@@ -303,3 +305,188 @@ def test_cli_renders_coverage_section_from_files(
     out = capsys.readouterr().out
     assert "| `py/tau/domain/a.py` | 1/2 | 2 |" in out
     assert "[CI run](https://example.test/runs/9)" in out
+
+
+def test_mutation_section_lists_survivors_by_module_line_and_mutant() -> None:
+    report = MutationReport(
+        modules=("tau.domain.b", "tau.domain.a"),
+        killed=8,
+        total=10,
+        survivors=(
+            Survivor("tau.domain.b", 20, "`and` → `or`"),
+            Survivor("tau.domain.a", 12, "`==` → `!=`"),
+        ),
+        base_killed=7,
+        base_total=10,
+    )
+    text = mutation_section(report, run_url="https://example.test/runs/4")
+    assert "Killed: 8/10 (80.0%)" in text
+    assert "+10.0 pp" in text
+    assert "[CI run](https://example.test/runs/4)" in text
+    assert "| `tau.domain.a` | 12 | `==` → `!=` |" in text
+    assert "| `tau.domain.b` | 20 | `and` → `or` |" in text
+    assert text.index("tau.domain.a") < text.index("tau.domain.b")
+
+
+def test_mutation_section_covers_empty_zero_and_no_survivors_cases() -> None:
+    assert "No domain modules changed" in mutation_section(MutationReport((), 0, 0, ()))
+    assert "base not measured" in mutation_section(MutationReport((), 0, 0, ()))
+    zero = MutationReport(("tau.domain.a",), 0, 0, ())
+    assert "0 mutants in 1 changed module(s)" in mutation_section(zero)
+    clean = MutationReport(("tau.domain.a",), 5, 5, (), base_killed=5, base_total=5)
+    clean_text = mutation_section(clean)
+    assert "no change" in clean_text
+    assert "No survivors." in clean_text
+
+
+def test_cli_renders_mutation_section_from_json(
+    tmp_path: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from pathlib import Path
+
+    from tau.entrypoints.cli import main
+
+    base_dir = Path(str(tmp_path))
+    mut_path = base_dir / "mut.json"
+    mut_path.write_text(
+        json.dumps(
+            {
+                "modules": ["tau.domain.sample"],
+                "killed": 1,
+                "total": 2,
+                "survivors": [{"module": "tau.domain.sample", "line": 7, "mutant": "`<` → `<=`"}],
+            }
+        )
+    )
+    with pytest.raises(SystemExit) as exit_:
+        main(
+            [
+                "pr",
+                "bookkeeping",
+                "render",
+                "--mutation",
+                str(mut_path),
+                "--run-url",
+                "https://example.test/runs/11",
+            ]
+        )
+    assert exit_.value.code == 0
+    out = capsys.readouterr().out
+    assert "| `tau.domain.sample` | 7 | `<` → `<=` |" in out
+    assert "[CI run](https://example.test/runs/11)" in out
+
+
+def test_mutation_run_executes_mutants_without_editing_source_tree(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    original = "def is_one(x: int) -> bool:\n    return x == 1\n"
+    mod.write_text(original)
+    test_file = root / "py" / "tests" / "test_tiny.py"
+    test_file.parent.mkdir(parents=True)
+    test_file.write_text("from tau.domain.tiny import is_one\n")
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    class FakeProcess:
+        def __init__(self) -> None:
+            self.calls: list[tuple[tuple[str, ...], Path | None]] = []
+
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            argv_t = tuple(argv)
+            self.calls.append((argv_t, cwd))
+            return Exit(argv_t, 0, b"", b"")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    proc = FakeProcess()
+    report = run_mutation(root, diff, process=proc)
+    assert report.modules == ("tau.domain.tiny",)
+    assert report.total == 1
+    assert report.killed == 0
+    assert report.survivors == (Survivor("tau.domain.tiny", 2, "`==` → `!=`"),)
+    assert mod.read_text() == original
+    assert len(proc.calls) == 1
+    assert "-B" in proc.calls[0][0]
+
+
+def test_mutation_run_ignores_pycache_and_counts_exit_5_or_no_tests_as_survivors(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def is_one(x: int) -> bool:\n    return x == 1\n")
+    stale_pyc = mod.parent / "__pycache__" / "tiny.cpython-314.pyc"
+    stale_pyc.parent.mkdir()
+    stale_pyc.write_bytes(b"stale")
+    (root / "py" / "tests").mkdir(parents=True)
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    class ExitFiveProcess:
+        def __init__(self) -> None:
+            self.saw_pyc = False
+            self.calls = 0
+
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            self.calls += 1
+            if cwd is not None and any(cwd.rglob("*.pyc")):
+                self.saw_pyc = True
+            return Exit(tuple(argv), 5, b"", b"")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    # No test files at all -> must survive without calling pytest
+    proc_empty = ExitFiveProcess()
+    empty_report = run_mutation(root, diff, process=proc_empty)
+    assert empty_report.killed == 0
+    assert empty_report.total == 1
+    assert len(empty_report.survivors) == 1
+    assert proc_empty.calls == 0
+
+    # Test file exists, pytest exits 5 (NO_TESTS_COLLECTED) -> survives, and no .pyc copied into tmp
+    (root / "py" / "tests" / "test_tiny.py").write_text("from tau.domain.tiny import is_one\n")
+    proc_five = ExitFiveProcess()
+    five_report = run_mutation(root, diff, process=proc_five)
+    assert five_report.killed == 0
+    assert five_report.total == 1
+    assert len(five_report.survivors) == 1
+    assert proc_five.calls == 1
+    assert not proc_five.saw_pyc

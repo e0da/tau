@@ -44,7 +44,7 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-
 
-      - name: Update the PR's bookkeeping comment with coverage
+      - name: Update the PR's bookkeeping comment with coverage and mutation
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -58,7 +58,13 @@ jobs:
             --coverage "$RUNNER_TEMP/coverage.json" \
             --diff "$RUNNER_TEMP/pr.diff" \
             --run-url "$RUN_URL" > "$RUNNER_TEMP/coverage.section"
-          mise run pr:bookkeeping -- "$PR" --section "coverage=$RUNNER_TEMP/coverage.section"
+          mise run mutate -- --diff "$RUNNER_TEMP/pr.diff" --out "$RUNNER_TEMP/mutation.json"
+          uv --directory py run tau pr bookkeeping render \
+            --mutation "$RUNNER_TEMP/mutation.json" \
+            --run-url "$RUN_URL" > "$RUNNER_TEMP/mutation.section"
+          mise run pr:bookkeeping -- "$PR" \
+            --section "coverage=$RUNNER_TEMP/coverage.section" \
+            --section "mutation=$RUNNER_TEMP/mutation.section"
 
   burndown:
     # TEP-0004 rollout: report only. Keep it out of the required checks until both counts reach zero.
