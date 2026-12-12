@@ -113,6 +113,7 @@ class ObservedPane:
     host: str
     cwd: str | None = None
     label: str | None = None
+    command: str | None = None
     screen_status: str = "unknown"
     stuck_kind: str | None = None
     screen_snippet: str | None = None

@@ -78,6 +78,7 @@ def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
                     host=pane.host,
                     cwd=pane.cwd,
                     label=pane.label,
+                    command=pane.command,
                     screen_status=str(classified.status),
                     stuck_kind=classified.stuck_kind,
                     screen_snippet=classified.snippet,

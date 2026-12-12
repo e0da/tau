@@ -122,9 +122,10 @@ def test_tidy_dry_run_and_apply() -> None:
     host = RecordingTerminalHost(
         host="host-1",
         panes=(
-            PaneInfo(pane_id="block:orphan", host="host-1", cwd=clean_wt),
-            PaneInfo(pane_id="block:live", host="host-1", cwd=clean_wt),
-            PaneInfo(pane_id="block:heredoc", host="host-1", cwd=clean_wt),
+            PaneInfo(pane_id="block:orphan", host="host-1", cwd=clean_wt, command="claude"),
+            PaneInfo(pane_id="block:stale-shell", host="host-1", cwd=clean_wt, command="zsh"),
+            PaneInfo(pane_id="block:live", host="host-1", cwd=clean_wt, command="zsh"),
+            PaneInfo(pane_id="block:heredoc", host="host-1", cwd=clean_wt, command="zsh"),
         ),
     )
     git_ws = RecordingGitWorkspace(

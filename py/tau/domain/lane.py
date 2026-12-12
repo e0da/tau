@@ -337,6 +337,16 @@ def _lane_open_and_unpushed(
     return open_prs, tuple(unpushed)
 
 
+_HARNESS_COMMANDS = frozenset({"claude", "codex", "agy", "antigravity"})
+
+
+def _is_harness_command(command: str | None) -> bool:
+    if not command:
+        return False
+    exe = PurePosixPath(command.strip().split()[0]).name.lower()
+    return exe in _HARNESS_COMMANDS
+
+
 def _tidy_orphans(
     observed: ObservedWorld, owners: _OwnerMap, policy: WipPolicy
 ) -> list[PlanAction]:
@@ -373,8 +383,14 @@ def _tidy_orphans(
             )
     for pane in observed.panes:
         in_root = pane.cwd is not None and is_within_agent_root(pane.cwd, policy.agent_root)
-        is_idle = pane.screen_status in {"idle", "exited"}
-        if (pane.host, ResourceKind.PANE, pane.pane_id) not in owners and in_root and is_idle:
+        is_idle_harness = pane.screen_status in {"idle", "exited"} and _is_harness_command(
+            pane.command
+        )
+        if (
+            (pane.host, ResourceKind.PANE, pane.pane_id) not in owners
+            and in_root
+            and is_idle_harness
+        ):
             actions.append(
                 PlanAction(
                     kind=ActionKind.CLOSE_PANE,

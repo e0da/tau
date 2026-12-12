@@ -79,6 +79,7 @@ def test_reconcile_pane_orphaned_and_wrong_place_and_retired_ignored() -> None:
                 pane_id="pane-orphan",
                 host="mac",
                 cwd="/Users/alice/src/agents/tau",
+                command="claude",
                 screen_status="idle",
             ),
             ObservedPane(pane_id="pane-bad", host="mac", cwd="/Users/alice/src/tau"),
