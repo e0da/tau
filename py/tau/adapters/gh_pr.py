@@ -33,6 +33,18 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 
+def _pr_ref_key(obj: object) -> tuple[str, str] | None:
+    if not isinstance(obj, dict):
+        return None
+    entry = cast(dict[str, object], obj)
+    ref = entry.get("ref")
+    repo = entry.get("repo")
+    full_name = cast(dict[str, object], repo).get("full_name") if isinstance(repo, dict) else None
+    if isinstance(full_name, str) and isinstance(ref, str):
+        return (full_name, ref)
+    return None
+
+
 def _gh_env() -> dict[str, str]:
     return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
 
@@ -94,43 +106,20 @@ class SubprocessGh:
             cursor = [str(page["pageInfo"]["endCursor"])]
 
     def stack_prs(self, pr_number: int) -> list[int]:
-        res = self._run(
-            [
-                "gh",
-                "pr",
-                "list",
-                "--state",
-                "open",
-                "--limit",
-                "200",
-                "--json",
-                "number,headRefName,baseRefName",
-                *self._repo_args(),
-            ],
-            text=True,
-            capture_output=True,
-            env=_gh_env(),
-            check=False,
-        )
-        if res.returncode != 0:
-            raise RuntimeError(f"gh pr list failed (exit {res.returncode})")
-        raw = json.loads(res.stdout)
-        by_num: dict[int, tuple[str, str]] = {}
-        by_head: dict[str, int] = {}
-        by_base: dict[str, int] = {}
+        raw = self._api_lines("repos/{owner}/{repo}/pulls?state=open&per_page=100")
+        by_num: dict[int, tuple[tuple[str, str], tuple[str, str]]] = {}
+        by_head: dict[tuple[str, str], int] = {}
+        by_base: dict[tuple[str, str], list[int]] = {}
         for item in raw:
-            if not isinstance(item, dict):
-                continue
-            entry = cast(dict[str, object], item)
-            num = entry.get("number")
-            head = entry.get("headRefName")
-            base = entry.get("baseRefName")
-            if isinstance(num, int) and isinstance(head, str) and isinstance(base, str):
-                by_num[num] = (head, base)
-                by_head[head] = num
-                by_base[base] = num
+            num = item.get("number")
+            head_key = _pr_ref_key(item.get("head"))
+            base_key = _pr_ref_key(item.get("base"))
+            if isinstance(num, int) and head_key is not None and base_key is not None:
+                by_num[num] = (head_key, base_key)
+                by_head[head_key] = num
+                by_base.setdefault(base_key, []).append(num)
         if pr_number not in by_num:
-            return [pr_number]
+            raise RuntimeError(f"PR #{pr_number} not found among open PRs")
         down: list[int] = []
         seen = {pr_number}
         cur = pr_number
@@ -141,7 +130,13 @@ class SubprocessGh:
         down.reverse()
         up: list[int] = []
         cur = pr_number
-        while (child := by_base.get(by_num[cur][0])) is not None and child not in seen:
+        while True:
+            children = [c for c in by_base.get(by_num[cur][0], []) if c not in seen]
+            if not children:
+                break
+            if len(children) > 1:
+                raise RuntimeError(f"Ambiguous stack children above PR #{cur}: {children}")
+            child = children[0]
             seen.add(child)
             up.append(child)
             cur = child

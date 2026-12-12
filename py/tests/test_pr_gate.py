@@ -224,22 +224,40 @@ def test_subprocess_gh_stack_prs_discovers_unstacked_and_stacked_prs() -> None:
     import json
     import subprocess
 
+    def pr_entry(
+        num: int, head: str, base: str, *, head_repo: str = "e0da/tau"
+    ) -> dict[str, object]:
+        return {
+            "number": num,
+            "head": {"ref": head, "repo": {"full_name": head_repo}},
+            "base": {"ref": base, "repo": {"full_name": "e0da/tau"}},
+        }
+
     open_prs = [
-        {"number": 10, "headRefName": "branch-1", "baseRefName": "main"},
-        {"number": 11, "headRefName": "branch-2", "baseRefName": "branch-1"},
-        {"number": 12, "headRefName": "branch-3", "baseRefName": "branch-2"},
-        {"number": 99, "headRefName": "solo", "baseRefName": "main"},
+        pr_entry(10, "branch-1", "main"),
+        pr_entry(11, "branch-2", "branch-1"),
+        pr_entry(12, "branch-3", "branch-2"),
+        pr_entry(99, "solo", "main"),
+        pr_entry(50, "feature", "main", head_repo="fork/tau"),
+        pr_entry(51, "child", "feature"),
+        pr_entry(60, "root", "main"),
+        pr_entry(61, "sib-a", "root"),
+        pr_entry(62, "sib-b", "root"),
     ]
 
     def fake_run(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
-        return subprocess.CompletedProcess(
-            args=["gh"], returncode=0, stdout=json.dumps(open_prs), stderr=""
-        )
+        stdout = "\n".join(json.dumps(item) for item in open_prs)
+        return subprocess.CompletedProcess(args=["gh"], returncode=0, stdout=stdout, stderr="")
 
     gh = SubprocessGh(run=fake_run)
     assert gh.stack_prs(11) == [10, 11, 12]
     assert gh.stack_prs(99) == [99]
-    assert gh.stack_prs(376) == [376]
+    # Fork PR head ("fork/tau", "feature") does not match upstream base ("e0da/tau", "feature").
+    assert gh.stack_prs(51) == [51]
+    with pytest.raises(RuntimeError, match="Ambiguous stack children"):
+        gh.stack_prs(60)
+    with pytest.raises(RuntimeError, match="not found among open PRs"):
+        gh.stack_prs(376)
 
 
 def test_ready_refuses_when_stack_lookup_fails(capsys: pytest.CaptureFixture[str]) -> None:
