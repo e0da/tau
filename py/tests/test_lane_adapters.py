@@ -121,23 +121,37 @@ def test_cli_git_workspace_confined_to_agent_root(tmp_path: Path) -> None:
     outside = tmp_path / "personal"
     outside.mkdir()
 
+    clean_env = {k: v for k, v in subprocess_env().items() if not k.startswith("GIT_")}
     repo = agent_root / "demo"
-    subprocess.run(["git", "init", "-b", "main", str(repo)], check=True, capture_output=True)
     subprocess.run(
-        ["git", "-C", str(repo), "config", "user.email", "a@b.c"], check=True, capture_output=True
+        ["git", "init", "-b", "main", str(repo)], check=True, capture_output=True, env=clean_env
     )
     subprocess.run(
-        ["git", "-C", str(repo), "config", "user.name", "Alice"], check=True, capture_output=True
+        ["git", "-C", str(repo), "config", "user.email", "a@b.c"],
+        check=True,
+        capture_output=True,
+        env=clean_env,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.name", "Alice"],
+        check=True,
+        capture_output=True,
+        env=clean_env,
     )
     (repo / "README.md").write_text("hi\n")
-    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True)
     subprocess.run(
-        ["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True
+        ["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True, env=clean_env
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-m", "init"],
+        check=True,
+        capture_output=True,
+        env=clean_env,
     )
 
     from tau.adapters.process.subprocess import SubprocessProcess
 
-    ws = CliGitWorkspace(SubprocessProcess(subprocess_env), str(agent_root))
+    ws = CliGitWorkspace(SubprocessProcess(lambda: clean_env), str(agent_root))
     clones = ws.list_clones(str(agent_root))
     assert clones == (str(repo.resolve()),)
 

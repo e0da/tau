@@ -925,6 +925,7 @@ vocabulary: #Vocabulary & {
 		publish: {kind: "registered", semantics: "Put a message on a topic."}
 		send: {kind: "registered", semantics: "Put a message on an address that must have a holder."}
 		drain: {kind: "registered", semantics: "Take every message waiting in an inbox, each at most once."}
+		observe: {kind: "registered", semantics: "Read actual state, reconcile with recorded state, and report drift."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -962,6 +963,7 @@ vocabulary: #Vocabulary & {
 		trace: {}
 		architecture: {}
 		gate: {}
+		lane: {plural: "lanes"}
 	}
 	events: {
 		created: semantics: "A resource was made."

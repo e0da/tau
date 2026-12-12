@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 
 from tau.adapters.harness import classify_any_screen
-from tau.app.lane.observe import ObserveDeps, format_observe_json, format_observe_text, run_observe
+from tau.app.lane import ObserveDeps, observe
 from tau.contracts.git import BranchInfo, WorktreeInfo
 from tau.contracts.lane import DriftKind, LaneRecord, WipPolicy
 from tau.contracts.terminal import PaneInfo
+from tau.entrypoints.cli import format_observe_json, format_observe_text
 
 
 class InMemoryLaneStore:
@@ -120,13 +121,13 @@ def test_observe_and_adopt_and_formatters() -> None:
     )
 
     # Read-only observe reports orphans without mutating store
-    report = run_observe(store, deps, policy, adopt=False)
+    report = observe(store, deps, policy, adopt=False)
     assert report.adopted == ()
     assert store.list_lanes() == ()
     assert any(d.kind == DriftKind.ORPHANED_RESOURCE for d in report.reconcile.drifts)
 
     # With --adopt, unambiguous pane+worktree pair is adopted and stuck harness is reported
-    adopted_report = run_observe(store, deps, policy, adopt=True)
+    adopted_report = observe(store, deps, policy, adopt=True)
     assert len(adopted_report.adopted) == 1
     assert adopted_report.adopted[0].lane_id == "adopted-tau.wt1"
     assert any(d.kind == DriftKind.STUCK_HARNESS for d in adopted_report.reconcile.drifts)

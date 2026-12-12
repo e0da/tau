@@ -22,7 +22,8 @@ from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
-from tau.app.lane.observe import ObserveDeps, ObserveReport, run_observe
+from tau.app.lane import ObserveDeps, ObserveReport
+from tau.app.lane import observe as lane_observe_action
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
@@ -128,4 +129,4 @@ def lane_observe(
         local_host=local_host,
         classify_screen=classify_any_screen,
     )
-    return run_observe(store, deps, policy, adopt=adopt)
+    return lane_observe_action(store, deps, policy, adopt=adopt)
