@@ -47,3 +47,51 @@ class Git(Protocol):
         """An id for the change from `start` to `end`: equal ids are the same change, whitespace
         included. Empty when nothing changes."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class WorktreeInfo:
+    """One git worktree observed under a repository."""
+
+    path: str
+    repo: str
+    branch: str | None
+    clean: bool
+    unpushed_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class BranchInfo:
+    """One local git branch observed in a repository."""
+
+    repo: str
+    branch: str
+    unpushed_count: int
+
+
+class GitWorkspace(Protocol):
+    """Port for inspecting and managing agent clones, worktrees, and branches (TEP-0346)."""
+
+    def list_clones(self, root: str) -> tuple[str, ...]:
+        """Return repository clone paths directly under `root`."""
+        ...
+
+    def list_worktrees(self, repo: str) -> tuple[WorktreeInfo, ...]:
+        """Return all worktrees attached to `repo`."""
+        ...
+
+    def list_branches(self, repo: str) -> tuple[BranchInfo, ...]:
+        """Return all local branches in `repo` with their unpushed commit counts."""
+        ...
+
+    def add_worktree(self, repo: str, path: str, branch: str, base: str = "origin/main") -> None:
+        """Create a new worktree at `path` on a new `branch` off `base`."""
+        ...
+
+    def remove_worktree(self, repo: str, path: str) -> None:
+        """Remove a clean worktree at `path`."""
+        ...
+
+    def delete_branch(self, repo: str, branch: str) -> None:
+        """Delete a local branch in `repo`."""
+        ...

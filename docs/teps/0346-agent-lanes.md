@@ -1,7 +1,8 @@
 ---
 id: tep-0346
 kind: tep
-status: draft
+status: accepted
+check: "py/tests/test_lane_bdd.py"
 title: Agent Lanes and Their Lifecycle
 applies_to: repo
 depends_on:
@@ -111,7 +112,7 @@ The cap sits on pull requests awaiting human review, because Little's law makes 
 - **D1** Reconciliation, not scripts. Desired state plus observation plus a pure planner make every verb a dry run by default and make each miss above a drift kind with a test. Rejected: one cleanup script per miss, which is how the misses happened.
 - **D2** One TEP for the lifecycle, absorbing #336. `tidy` is `observe` plus the safe subset of `--apply` (orphans that are clean and pushed, finished worktrees, idle panes). Rejected: `tidy` as its own design, which would duplicate ownership and observation.
 - **D3** Ownership is recorded, not inferred. A lane records the resources it creates when it creates them. Inference from names or paths runs only once, to adopt resources that existed before this TEP, and everything it can't attribute is reported as orphaned. Rejected: deleting by name pattern, which removed a live branch on 2026-12-10.
-- **D4** Lanes are not the event router. TEP-0009's router consumes lane events (state changes, drift found) and may trigger verbs through its actions, but the lane model works with no bus: observation polls. Rejected: making lanes depend on the router being built first.
+- **D4** Lanes store state in the bus KV store, without depending on the event router. Recorded lane ownership and handoffs live in `Bus` KV under `lane.<lane-id>` (atomic CAS updates, shared across hosts, with automatic state-change events). TEP-0009's router can consume those events later, while `observe` polls terminals, git, and the forge directly. Rejected: a local JSON fallback store that duplicates state across hosts, or blocking lanes on the event router.
 - **D5** WIP caps belong to lanes. A cap is a fact about the lanes a person can absorb, and the forge port already reads review state. Rejected: a separate flow-management tool.
 
 ## Considered
@@ -121,11 +122,11 @@ The cap sits on pull requests awaiting human review, because Little's law makes 
 
 ## Rollout
 
-1. `lane.observe`, read-only: list lanes, resources, owners, states, orphans and drift, from recorded ownership plus a one-time adoption pass. Replay tests cover the three motivating misses.
-2. `lane.tidy`: the safe `--apply` subset.
-3. `lane.provision` and `lane.retire`, with handoffs; then `recycle` and `control`.
-4. Caps and the metrics table.
-5. Overlay resource kinds through registration.
+1. Contracts and pure reconciler (`tau.contracts.lane`, `tau.domain.lane`) with replay tests covering the three motivating misses and the WIP cap.
+2. `lane.observe`, read-only: list lanes, resources, owners, states, orphans and drift, backed by `Bus` KV, multi-host `rex` (`-S <host>`), `GitWorkspace`, and harness screen classifiers, plus a one-time `--adopt` pass.
+3. `lane.tidy`: the safe `--apply` subset.
+4. `lane.provision` and `lane.retire`, with handoffs in `Bus` KV; then `recycle` and `control`.
+5. `lane.observe --metrics` and overlay resource kinds through registration.
 
 ## Minimalism test
 

@@ -41,6 +41,7 @@
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
+| `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-0346`, `tep-0004`, `model-0008-waits` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-0004`, `model-0008-usage` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
@@ -58,4 +59,4 @@
 | `tep-0008` | `tep` | `draft` | [Hosts as Desired State](teps/0008-hosts-as-desired-state.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0007` |
 | `tep-0009` | `tep` | `draft` | [Reactive Event Router and Job Runners](teps/0009-event-router.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
 | `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
-| `tep-0346` | `tep` | `draft` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
+| `tep-0346` | `tep` | `accepted` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
