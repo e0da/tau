@@ -139,8 +139,46 @@ run = "uv --directory py run lint-imports"
 description = "Check TEP-0004's contract and layout counts; fails on any, unless --report"
 run = "uv --directory py run tau architecture check"
 
+[tasks."model:quint"]
+description = "Run Quint formal model invariants, reachable witness, and seeded defect checks"
+run = """
+#!/bin/sh
+set -eu
+SAMPLES=500
+if [ "${TAU_MODEL_PROFILE:-}" = "nightly" ]; then
+  SAMPLES=2000
+fi
+
+echo "==> Checking journal invariants (samples=$SAMPLES)"
+quint run --verbosity=1 --main=journal --invariant=all_invariants --max-samples="$SAMPLES" docs/models/journal/journal.qnt
+
+echo "==> Checking reachable witness (must violate not_success_witness)"
+if quint run --main=journal --invariant=not_success_witness --max-samples="$SAMPLES" docs/models/journal/journal.qnt >/dev/null 2>&1; then
+  echo "ERROR: success_witness was not reached" >&2
+  exit 1
+fi
+
+check_defect() {
+  step_action="$1"
+  inv="$2"
+  echo "==> Checking seeded defect: $step_action vs $inv (must fail)"
+  if quint run --main=journal_seeded_defects --step="$step_action" --invariant="$inv" --max-samples="$SAMPLES" docs/models/journal/journal_seeded_defects.qnt >/dev/null 2>&1; then
+    echo "ERROR: seeded defect $step_action did not violate $inv" >&2
+    exit 1
+  fi
+}
+
+check_defect step_defect_duplicate_capture inv_idempotent_capture
+check_defect step_defect_checkpoint_outruns inv_checkpoint_monotonic
+check_defect step_defect_missing_outbox inv_outbox_delivery
+check_defect step_defect_overwrite_record inv_pinned_verdict_integrity
+check_defect step inv_visibility_buggy_filter
+echo "All Quint model checks passed"
+"""
+
 [tasks."model:check"]
-description = "Run executable Z3 formal model checks"
+description = "Run executable Z3 and Quint formal model checks"
+depends = ["model:quint"]
 run = "uv --directory py run pytest -k model"
 
 [tasks.test]
