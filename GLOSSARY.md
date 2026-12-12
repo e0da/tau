@@ -237,6 +237,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `trigger_run` | `bus` | `trigger_runs` |
 | `ci` | — | `cis` |
 | `check_run` | `ci` | `check_runs` |
+| `usage` | — | `usage` |
 | `mail` | — | `mails` |
 | `hook` | `mail` | `hooks` |
 | `hook_decision` | `mail` | `hook_decisions` |
@@ -271,6 +272,9 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `watch` | Standard | Block until something is waiting or changed, or a timeout (NotYet). Level-triggered. |
 | `run` | Standard | Execute a unit of work once (a trigger, a hook, a git hook command). |
 | `export` | Standard | Write a resource or log to a durable external format. Logs export as JSONL, oldest first, through the shared log query; follow keeps streaming new entries. |
+| `sample` | Registered | Record a point-in-time observation from an external source. |
+| `project` | Registered | Estimate future values from recorded observations without writing. |
+| `status` | Registered | Report the latest known state without writing. |
 | `plan` | Registered | Compute a deterministic, side-effect-free plan or diff before applying changes. |
 | `render` | Registered | Produce formatted bytes, text or artifacts from typed inputs (pure or template-backed). |
 | `sync` | Registered | Reconcile a target with its source idempotently; --check reports drift without writing. |
