@@ -11,7 +11,7 @@ from pathlib import Path
 from tau.adapters.gh_app import app_token
 from tau.adapters.gh_check_run import GhCheckRuns
 from tau.contracts.ci import CheckRuns
-from tau.domain.ci_check_run import staleness
+from tau.domain.ci_check_run import freshest, staleness
 
 STALE_EXIT = 1
 NOT_FOUND_EXIT = 5
@@ -70,13 +70,15 @@ def check(
     max_age_hours: float,
     ports: Ports | None = None,
 ) -> int:
-    """Exit 0 when the latest check run named `name` on `ref` completed within the budget."""
+    """Exit 0 when a check run named `name` completed within the budget on `ref`'s head or any
+    commit of `ref` from inside the budget, so a merge after the run does not make it stale."""
     ports = ports or Ports()
     secret = ports.token()
     if secret is None:
         return _no_token()
-    latest = ports.checks.latest(repo, ref=ref, name=name, token=secret)
-    reason = staleness(latest, now=ports.now(), max_age=timedelta(hours=max_age_hours), name=name)
+    now, budget = ports.now(), timedelta(hours=max_age_hours)
+    latest = freshest(ports.checks.runs(repo, ref=ref, name=name, token=secret, since=now - budget))
+    reason = staleness(latest, now=now, max_age=budget, name=name)
     if reason is None:
         return 0
     print(f"{repo}@{ref} {name!r}: {reason}", file=sys.stderr)
