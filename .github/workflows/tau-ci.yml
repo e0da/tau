@@ -32,6 +32,24 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-
 
+      - name: Cache Elixir deps and build
+        if: hashFiles('ex/mix.exs') != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ex/deps
+            ex/_build
+          key: mix-${{ runner.os }}-${{ hashFiles('ex/mix.lock') }}
+          restore-keys: |
+            mix-${{ runner.os }}-
+
+      - name: Fetch Elixir deps
+        if: hashFiles('ex/mix.exs') != ''
+        run: |
+          mise exec -- mix local.hex --if-missing --force
+          mise exec -- mix local.rebar --if-missing --force
+          cd ex && mise exec -- mix deps.get
+
       - name: Record start timestamp
         id: timer
         run: echo "start_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"

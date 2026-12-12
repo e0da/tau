@@ -1,0 +1,46 @@
+defmodule Tau.Contracts.JournalConformanceTest do
+  use ExUnit.Case, async: true
+
+  alias Tau.Contracts.Journal
+
+  @fixture_path Path.expand("../../../../schemas/conformance/journal.json", __DIR__)
+
+  setup_all do
+    fixture = @fixture_path |> File.read!() |> JSON.decode!()
+    {:ok, fixture: fixture}
+  end
+
+  test "loads canonical journal conformance fixture", %{fixture: fixture} do
+    assert fixture["schema_version"] == "1.0.0"
+    assert fixture["derived_from"] == "docs/models/journal/journal.qnt"
+    assert is_list(fixture["cases"])
+    assert length(fixture["cases"]) >= 2
+  end
+
+  test "idempotent_capture case deduplicates by {subject, content_hash}", %{fixture: fixture} do
+    case_data = Enum.find(fixture["cases"], &(&1["id"] == "idempotent_capture"))
+    record = case_data["record"]
+
+    assert Journal.valid_record?(record)
+
+    records =
+      [record, record]
+      |> Enum.uniq_by(&Journal.idempotency_key/1)
+
+    assert length(records) == case_data["expect_count_after_duplicate"]
+  end
+
+  test "visibility_isolation case hides private records from public readers", %{fixture: fixture} do
+    case_data = Enum.find(fixture["cases"], &(&1["id"] == "visibility_isolation"))
+    private_record = case_data["private_record"]
+    reader_visibilities = case_data["reader_visibilities"]
+
+    assert Journal.valid_record?(private_record)
+
+    visible =
+      [private_record]
+      |> Enum.filter(&Journal.visible_to?(&1, reader_visibilities))
+
+    assert length(visible) == case_data["expect_visible_count"]
+  end
+end
