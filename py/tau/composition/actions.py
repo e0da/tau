@@ -258,6 +258,10 @@ def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
 
 
+def pr_sync(pr_number: int, *, gh: Forge | None = None) -> int:
+    return pr.sync(pr_number, gh=gh, git=composition.git())
+
+
 def pr_bookkeeping_render(*, coverage_file: Path | None = None, diff_file: Path | None = None, mutation_file: Path | None = None, base_file: Path | None = None, run_url: str = '') -> str:
     return pr_bookkeeping.render(coverage_file=coverage_file, diff_file=diff_file, mutation_file=mutation_file, base_file=base_file, run_url=run_url)
 

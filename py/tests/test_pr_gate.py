@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 from tau.app.pr import merge, ready
+from tau.contracts.pr import Review
 from tau.domain.pr_gate import approved_commits, evaluate_pr
 from tau.testing.fakes.git import Committed, FakeGit
 
@@ -125,6 +126,12 @@ class FakeGh:
     fail_stack_lookup: bool = False
     on_before_merge: Callable[[int], None] | None = None
     on_after_merge: Callable[[int], None] | None = None
+
+    def reviews(self, pr_number: int) -> list[Review]:
+        return []
+
+    def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
+        return 0
 
     def view_pr(self, pr_number: int) -> dict[str, object]:
         pr = self.prs[pr_number]
@@ -367,6 +374,12 @@ class OnePR:
 
     def stack_prs(self, pr_number: int) -> list[int]:
         return [pr_number]
+
+    def reviews(self, pr_number: int) -> list[Review]:
+        return []
+
+    def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
+        return 0
 
     def mark_ready(self, pr_number: int) -> int:
         self.readied = True
