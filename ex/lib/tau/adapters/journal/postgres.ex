@@ -28,18 +28,20 @@ defmodule Tau.Adapters.Journal.Postgres do
         UNIQUE (visibility, repo, kind, external_id, content_hash)
     )
     """,
-    "ALTER TABLE journal_records DROP CONSTRAINT IF EXISTS journal_records_record_id_key",
     """
     DO $$
     BEGIN
       IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'journal_records_visibility_record_id_key'
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'journal_records'::regclass
+          AND conname = 'journal_records_visibility_record_id_key'
       ) THEN
         ALTER TABLE journal_records
           ADD CONSTRAINT journal_records_visibility_record_id_key UNIQUE (visibility, record_id);
       END IF;
     END $$
     """,
+    "ALTER TABLE journal_records DROP CONSTRAINT IF EXISTS journal_records_record_id_key",
     "ALTER TABLE journal_records ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE journal_records FORCE ROW LEVEL SECURITY",
     "DROP POLICY IF EXISTS tau_journal_visibility_policy ON journal_records",
@@ -104,7 +106,12 @@ defmodule Tau.Adapters.Journal.Postgres do
   """
   @spec migrate!(Postgrex.conn()) :: :ok
   def migrate!(conn) do
-    Enum.each(@schema_statements, &Postgrex.query!(conn, &1, []))
+    {:ok, :ok} =
+      Postgrex.transaction(conn, fn tx ->
+        Enum.each(@schema_statements, &Postgrex.query!(tx, &1, []))
+        :ok
+      end)
+
     :ok
   end
 
