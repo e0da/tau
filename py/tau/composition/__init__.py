@@ -226,9 +226,9 @@ def lane_tidy(
 def _is_github_host(host: str, *, allow_ssh_alias: bool) -> bool:
     if host.lower() == "github.com":
         return True
-    if not allow_ssh_alias or not host:
+    if not allow_ssh_alias or not host or host.startswith("-") or any(c.isspace() for c in host):
         return False
-    res = process().run(["ssh", "-G", host])
+    res = process().run(["ssh", "-G", "--", host])
     if res.status != 0:
         return False
     resolved = next(
