@@ -3,5 +3,8 @@ defmodule Tau.Adapters do
   Hexagonal boundary for outbound IO adapters (`ex/lib/tau/adapters/`).
   """
 
-  use Boundary, top_level?: true, deps: [Tau.Contracts, Tau.Domain], exports: [Journal.Postgres]
+  use Boundary,
+    top_level?: true,
+    deps: [Tau.Contracts, Tau.Domain],
+    exports: [Journal.Postgres, Journal.OutboxRelay]
 end
