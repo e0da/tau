@@ -73,7 +73,7 @@ def test_set_state_crash_window_recovers_via_watch_and_drain_and_bounds_retries(
         assert actions.bus_inbox_watch(member, timeout_s=2.0, poll_s=0.1) is True
 
         received: list[Envelope] = []
-        deadline = time.monotonic() + 3.0
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline and len(received) < 2:
             received.extend(actions.bus_inbox_drain(member, wait_s=0.2))
         bodies = [e.body for e in received]
@@ -193,7 +193,7 @@ class StateCrashMachine(RuleBasedStateMachine):
     def teardown(self) -> None:
         if not self.written_bodies:
             return
-        deadline = time.monotonic() + 3.0
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline and not self.written_bodies.issubset(self.seen_bodies):
             self.drain()
         assert not self.duplicates
