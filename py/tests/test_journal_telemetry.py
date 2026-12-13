@@ -307,10 +307,24 @@ def test_ci_telemetry_create_requires_explicit_visibility_and_supports_private(
 
     with pytest.raises(ValueError, match="Explicit visibility"):
         ci_telemetry.create(tmp_path, start_ms=0, journal_client=client)
+    with pytest.raises(ValueError, match="Explicit visibility"):
+        ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private")
 
     assert client.records == []
 
-    ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private")
+    ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private:acme")
     assert len(client.records) == 1
-    assert client.records[0]["subject"]["visibility"] == "private"
+    assert client.records[0]["subject"]["visibility"] == "private:acme"
     assert client.records[0]["subject"]["repo"] == "example/private-repo"
+
+    record_file = tmp_path / "private-telemetry-record.json"
+    record_file.write_text(json.dumps(client.records[0]), encoding="utf-8")
+    vet = subprocess.run(
+        ["cue", "vet", "schemas/journal.cue", str(record_file), "-d", "#JournalRecord"],
+        cwd=_REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert vet.returncode == 0, vet.stdout + vet.stderr

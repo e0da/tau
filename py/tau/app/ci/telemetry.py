@@ -12,6 +12,7 @@ from tau.adapters.journal_http import HttpJournalClient
 from tau.contracts.journal import JournalClient
 from tau.domain.ci_stats import JobSummary, summarize_events
 from tau.domain.journal_telemetry import (
+    is_valid_visibility,
     journal_records_to_telemetry_events,
     telemetry_event_to_journal_record,
 )
@@ -54,9 +55,9 @@ def create(
 ) -> Path:
     """Emit and validate a CI telemetry JSONL event, optionally capturing it to the journal."""
     client = _resolve_journal_client(journal_client, journal_url)
-    if client is not None and visibility not in {"public", "private"}:
+    if client is not None and not is_valid_visibility(visibility):
         raise ValueError(
-            "Explicit visibility ('public' or 'private') is required when capturing to the journal"
+            "Explicit visibility ('public' or 'private:<scope>') is required for journal capture"
         )
     path = emit_telemetry_event(root, start_ms, root / output)
     if client is not None and visibility is not None:

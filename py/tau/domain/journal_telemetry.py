@@ -4,10 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
 from tau.domain.ci_stats import CITelemetryEvent
+
+_PRIVATE_VISIBILITY_RE = re.compile(r"^private:[a-z0-9-]+$")
+
+
+def is_valid_visibility(value: str | None) -> bool:
+    """Return True if `value` matches `#Visibility` (`public` or `private:<scope>`)."""
+    if value == "public":
+        return True
+    return isinstance(value, str) and bool(_PRIVATE_VISIBILITY_RE.match(value))
 
 
 def telemetry_event_to_journal_record(

@@ -161,7 +161,11 @@ def _add_ci_parser(ci_parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     create_parser.add_argument("--journal-url", default=None)
-    create_parser.add_argument("--visibility", choices=("public", "private"), default=None)
+    create_parser.add_argument(
+        "--visibility",
+        default=None,
+        help="Journal visibility ('public' or 'private:<scope>')",
+    )
     check_run = ci_sub.add_parser(
         "check-run", help="GitHub check runs, posted and read as the review App"
     ).add_subparsers(dest="ci_action", required=True)
