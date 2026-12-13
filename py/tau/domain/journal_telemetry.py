@@ -40,11 +40,14 @@ def telemetry_event_to_journal_record(
     }
 
 
-def _revision_key(record: Mapping[str, Any], index: int) -> tuple[int, str, int]:
+def _revision_key(
+    record: Mapping[str, Any], event: CITelemetryEvent, index: int
+) -> tuple[str, str, int, int]:
+    source_ts = str(record.get("source_updated_at") or event.timestamp or "")
+    observed_at = str(record.get("observed_at") or "")
     seq = record.get("journal_seq")
     seq_num = seq if isinstance(seq, int) else 0
-    observed_at = str(record.get("observed_at") or "")
-    return (seq_num, observed_at, index)
+    return (source_ts, observed_at, seq_num, index)
 
 
 def journal_records_to_telemetry_events(
@@ -53,7 +56,9 @@ def journal_records_to_telemetry_events(
     repo: str | None = None,
 ) -> list[CITelemetryEvent]:
     """Extract latest-revision `CITelemetryEvent`s from `ci_job` records, sorted by timestamp."""
-    latest_by_subject: dict[tuple[str, str], tuple[tuple[int, str, int], CITelemetryEvent]] = {}
+    latest_by_subject: dict[
+        tuple[str, str], tuple[tuple[str, str, int, int], CITelemetryEvent]
+    ] = {}
     for index, record in enumerate(records):
         raw_subject = record.get("subject")
         if not isinstance(raw_subject, Mapping):
@@ -78,7 +83,7 @@ def journal_records_to_telemetry_events(
             timestamp=str(payload.get("timestamp") or record.get("observed_at") or ""),
         )
         subject_key = (subject_repo, str(subject.get("external_id") or ""))
-        rev_key = _revision_key(record, index)
+        rev_key = _revision_key(record, event, index)
         existing = latest_by_subject.get(subject_key)
         if existing is None or rev_key > existing[0]:
             latest_by_subject[subject_key] = (rev_key, event)

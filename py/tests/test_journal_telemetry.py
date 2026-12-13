@@ -204,13 +204,51 @@ def test_multiple_retained_revisions_collapse_to_latest_revision() -> None:
     assert summaries[0].max_ms == 1500
 
 
-def test_cli_ci_telemetry_list_routes_through_journal_url(capsys: Any) -> None:
+def test_delayed_older_revision_does_not_overwrite_newer_revision() -> None:
+    client = _MemoryJournalClient()
+    client.capture(
+        telemetry_event_to_journal_record(
+            _sample_event(
+                run_id="42",
+                job="ci",
+                status="success",
+                duration_ms=1500,
+                timestamp="2026-12-12T17:10:00Z",
+            )
+        )
+    )
+    # Delayed older revision arrives later (higher journal_seq, older source_updated_at).
+    client.capture(
+        telemetry_event_to_journal_record(
+            _sample_event(
+                run_id="42",
+                job="ci",
+                status="failure",
+                duration_ms=9000,
+                timestamp="2026-12-12T17:00:00Z",
+            )
+        )
+    )
+
+    summaries = ci_telemetry.list(repo="e0da/tau", limit=10, journal_client=client)
+    assert len(summaries) == 1
+    assert summaries[0].runs == 1
+    assert summaries[0].pass_rate_pct == 100.0
+    assert summaries[0].max_ms == 1500
+
+
+def test_cli_ci_telemetry_list_routes_through_journal_url(
+    capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TAU_JOURNAL_TOKEN", "env-secret-token")
     record = telemetry_event_to_journal_record(
         _sample_event(run_id="77", job="ci", duration_ms=2500)
     )
+    seen_auth: list[str | None] = []
 
     class _Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            seen_auth.append(self.headers.get("Authorization"))
             body = json.dumps({"records": [record]}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -245,6 +283,7 @@ def test_cli_ci_telemetry_list_routes_through_journal_url(capsys: Any) -> None:
         server.server_close()
 
     assert exc_info.value.code == 0
+    assert seen_auth == ["Bearer env-secret-token"]
     out = capsys.readouterr().out
     assert "ci" in out
     assert "100.0%" in out

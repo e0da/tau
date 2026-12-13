@@ -157,12 +157,11 @@ def _add_ci_parser(ci_parser: argparse.ArgumentParser) -> None:
     list_parser.add_argument("--repo", default="e0da/tau")
     list_parser.add_argument("--limit", type=int, default=30)
     list_parser.add_argument("--journal-url", default=None)
-    list_parser.add_argument("--journal-token", default=None)
     create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     create_parser.add_argument("--journal-url", default=None)
-    create_parser.add_argument("--journal-token", default=None)
+    create_parser.add_argument("--visibility", default="public")
     check_run = ci_sub.add_parser(
         "check-run", help="GitHub check runs, posted and read as the review App"
     ).add_subparsers(dest="ci_action", required=True)
@@ -213,7 +212,6 @@ def _cmd_telemetry(args: argparse.Namespace) -> int:
                         repo=str(args.repo),
                         limit=int(args.limit),
                         journal_url=args.journal_url,
-                        journal_token=args.journal_token,
                     )
                 )
             )
@@ -225,7 +223,7 @@ def _cmd_telemetry(args: argparse.Namespace) -> int:
         start_ms=int(args.start_ms),
         output=str(args.output),
         journal_url=args.journal_url,
-        journal_token=args.journal_token,
+        visibility=str(args.visibility),
     )
     print(f"emitted {out.relative_to(root)}")
     return 0

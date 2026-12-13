@@ -205,3 +205,8 @@ def reload_config(*, config_file: Path | None = None) -> None:
 def codex_home() -> Path:
     configured = get_env("CODEX_HOME")
     return Path(configured).expanduser() if configured else Path.home() / ".codex"
+
+
+def journal_token() -> str | None:
+    """Return the bearer token for the durable journal from `TAU_JOURNAL_TOKEN`."""
+    return get_env("TAU_JOURNAL_TOKEN") or None
