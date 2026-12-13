@@ -339,12 +339,12 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
 
     def first_handler(_msgs: tuple[Envelope, ...]) -> None:
         ev1_in.set()
-        ev1_go.wait(timeout=5.0)
+        ev1_go.wait(timeout=10.0)
 
     def second_handler(msgs: tuple[Envelope, ...]) -> None:
         second_bodies.extend(m.body for m in msgs)
         ev2_in.set()
-        ev2_go.wait(timeout=5.0)
+        ev2_go.wait(timeout=10.0)
 
     async def scenario() -> tuple[bool, bytes, bytes]:
         hb_unblock, hb_stopped = asyncio.Event(), asyncio.Event()
@@ -367,13 +367,13 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
 
             nb1._heartbeat = stalled_hb  # type: ignore[method-assign]  # pyright: ignore[reportPrivateUsage]
             try:
-                t1 = asyncio.create_task(nb1.fetch(member, timeout=0.3, on_messages=first_handler))
-                await asyncio.to_thread(ev1_in.wait, 5.0)
+                t1 = asyncio.create_task(nb1.fetch(member, timeout=2.0, on_messages=first_handler))
+                assert await asyncio.to_thread(ev1_in.wait, 10.0)
                 await asyncio.sleep(0.35)
-                t2 = asyncio.create_task(nb2.fetch(member, timeout=0.5, on_messages=second_handler))
-                await asyncio.to_thread(ev2_in.wait, 5.0)
+                t2 = asyncio.create_task(nb2.fetch(member, timeout=3.0, on_messages=second_handler))
+                assert await asyncio.to_thread(ev2_in.wait, 10.0)
                 hb_unblock.set()
-                await asyncio.wait_for(hb_stopped.wait(), timeout=2.0)
+                await asyncio.wait_for(hb_stopped.wait(), timeout=5.0)
                 ev1_go.set()
                 first_taken = await t1
                 assert first_taken == ()

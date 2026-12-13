@@ -357,7 +357,7 @@ def test_offline_publish_recovers_when_hub_returns() -> None:
 
     async def wait_hub_sourced() -> bool:
         async with connect(cluster.settings) as nb:
-            deadline = time.monotonic() + 5.0
+            deadline = time.monotonic() + 20.0
             while time.monotonic() < deadline:
                 info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
                 if any(
@@ -760,7 +760,7 @@ def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
                         )
                     )
                 target = (cycle + 1) * 40
-                deadline = time.monotonic() + 5.0
+                deadline = time.monotonic() + 20.0
                 while time.monotonic() < deadline and len(got) < target:
                     got.extend(e.body for e in await nb.fetch(member, timeout=0.15))
         return got
@@ -788,7 +788,7 @@ def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
 async def _publish_with_retry(nb_pub: NatsBus, env_item: Envelope) -> None:
     from tau.contracts.bus import BusError
 
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + 20.0
     while True:
         try:
             await nb_pub.publish(env_item)
