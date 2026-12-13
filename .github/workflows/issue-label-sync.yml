@@ -1,0 +1,33 @@
+name: Issue label sync
+
+on:
+  issues:
+    types: [opened, edited, reopened, labeled, unlabeled]
+
+concurrency:
+  group: issue-label-sync-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout the issue event's default-branch revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up the Python toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          install_args: python uv
+
+      - name: Reconcile the issue's current kind label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: mise exec python uv -- uv --directory py run --frozen --no-dev tau issue sync "$GITHUB_REPOSITORY" "$ISSUE_NUMBER"

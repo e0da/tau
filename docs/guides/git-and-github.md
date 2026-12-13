@@ -62,6 +62,8 @@ File a typed issue in its owning repository with `tau issue create owner/repo --
 
 Use `tau issue sync owner/repo 42 --check` to inspect a single issue. Run it without `--check` to repair a missing kind label while preserving other labels. `triage` means the kind is missing, unknown, or conflicts with an existing kind label. `catalog_drift` means the required label needs catalog plan/apply. Legacy issues enter the backfill from their own reviewed plan.
 
+Tau runs the same sync command on issue creation, edits, reopening, and label additions or removals. Each run reads the current issue and catalog. The Actions result records triage or catalog drift for follow-up.
+
 ## Releases & Tags
 
 - Release tags are single annotated, SSH-signed tags (`git tag -s <pkg>/vX.Y.Z`) protected by GitHub Tag Rulesets.
