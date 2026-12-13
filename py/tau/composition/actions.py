@@ -23,6 +23,7 @@ import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
 import tau.app.gate as gate
 import tau.app.issue as issue
+import tau.app.journal as journal
 import tau.app.lane as lane
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
@@ -67,6 +68,8 @@ from tau.contracts.forge import IssueSync
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
+from tau.contracts.journal import CaptureResult
+from tau.contracts.journal import JournalClient
 from tau.contracts.lane import WipPolicy
 from tau.contracts.lane_store import LaneStore
 from tau.contracts.mail import MailStore
@@ -90,6 +93,7 @@ from tau.domain.gate import GateTier
 from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
+from typing import Any
 
 
 def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | None = None) -> Check | None:
@@ -254,6 +258,22 @@ def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnap
 
 def issue_sync(repository: str, number: int, *, check: bool = False) -> IssueSync:
     return issue.sync(repository, number, check=check, forge=composition.forge())
+
+
+def journal_check(*, journal_client: JournalClient) -> bool:
+    return journal.check(journal_client=journal_client)
+
+
+def journal_create(record: dict[str, Any], *, journal_client: JournalClient) -> CaptureResult:
+    return journal.create(record, journal_client=journal_client)
+
+
+def journal_get(visibility: str, *, journal_client: JournalClient) -> int:
+    return journal.get(visibility, journal_client=journal_client)
+
+
+def journal_list(*, journal_client: JournalClient) -> tuple[dict[str, Any], ...]:
+    return journal.list(journal_client=journal_client)
 
 
 def lane_control(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ControlRequest, *, apply: bool = False) -> LifecycleReport:
