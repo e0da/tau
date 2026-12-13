@@ -42,6 +42,9 @@ class _Forge(Forge):
     def create_issue(self, repository: str, title: str, body: str, label: str) -> IssueSnapshot:
         raise AssertionError("Catalog planning must never create issues.")
 
+    def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]:
+        raise AssertionError("Only the sweep may list repository issues.")
+
     def view_issue(self, repository: str, number: int) -> IssueSnapshot:
         raise AssertionError("Catalog planning must never read issues.")
 

@@ -20,6 +20,10 @@ _PREFIX = "<!-- tau:issue-kind="
 _SUFFIX = " -->"
 
 
+def has_kind_header(body: str) -> bool:
+    return body.startswith(_PREFIX)
+
+
 def declared_kind(body: str) -> str | None:
     lines = body.splitlines()
     if not lines or (len(lines) > 1 and lines[1]):
@@ -34,6 +38,6 @@ def declared_kind(body: str) -> str | None:
 def filing_body(kind: str, body: str) -> str:
     if kind not in ISSUE_KINDS:
         raise IssueLabelError(f"Unknown issue kind: {kind!r}.")
-    if body.startswith(_PREFIX):
+    if has_kind_header(body):
         raise IssueLabelError("The body already contains a reserved issue-kind marker.")
     return f"{_PREFIX}{kind}{_SUFFIX}\n\n{body}"

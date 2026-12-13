@@ -47,10 +47,23 @@ class IssueSync:
     labels: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class IssueSyncFailure:
+    number: int
+    error: str
+
+
+@dataclass(frozen=True, slots=True)
+class IssueSyncBatch:
+    results: tuple[IssueSync, ...]
+    failures: tuple[IssueSyncFailure, ...]
+
+
 class Forge(Protocol):
     def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]: ...
     def create_issue_label(self, repository: str, label: IssueLabel) -> None: ...
     def update_issue_label(self, repository: str, change: IssueLabelUpdate) -> None: ...
     def create_issue(self, repository: str, title: str, body: str, label: str) -> IssueSnapshot: ...
+    def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]: ...
     def view_issue(self, repository: str, number: int) -> IssueSnapshot: ...
     def add_issue_label(self, repository: str, number: int, label: str) -> tuple[str, ...]: ...

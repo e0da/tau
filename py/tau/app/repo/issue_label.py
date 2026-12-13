@@ -3,7 +3,17 @@
 import json
 from dataclasses import asdict
 
-from tau.contracts.forge import Forge, IssueLabel, IssueLabelError, IssueLabelPlan
+from tau.app import issue
+from tau.contracts.forge import (
+    Forge,
+    IssueLabel,
+    IssueLabelError,
+    IssueLabelPlan,
+    IssueSync,
+    IssueSyncBatch,
+    IssueSyncFailure,
+)
+from tau.domain.issue import has_kind_header
 from tau.domain.issue_label import plan_catalog
 
 
@@ -38,3 +48,19 @@ def apply(
                 f"The label catalog for {repository} still differs; generate a fresh plan."
             )
     return current
+
+
+def sync(repository: str, *, check: bool = False, forge: Forge) -> IssueSyncBatch:
+    candidates = {
+        snapshot.number
+        for snapshot in forge.list_open_issues(repository)
+        if has_kind_header(snapshot.body)
+    }
+    results: list[IssueSync] = []
+    failures: list[IssueSyncFailure] = []
+    for number in sorted(candidates):
+        try:
+            results.append(issue.sync(repository, number, check=check, forge=forge))
+        except IssueLabelError as err:
+            failures.append(IssueSyncFailure(number, str(err)))
+    return IssueSyncBatch(tuple(results), tuple(failures))
