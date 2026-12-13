@@ -216,7 +216,7 @@ def test_late_subscriber_drains_the_state_value_not_the_stored_wrapper() -> None
         actions.bus_member_join(late, None)
         actions.bus_subscription_create(late, f"state.{key}")
         received: list[Envelope] = []
-        deadline = time.monotonic() + 15.0
+        deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
             received.extend(actions.bus_inbox_drain(late, wait_s=0.2))
         assert received
