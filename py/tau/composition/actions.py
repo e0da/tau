@@ -65,7 +65,6 @@ from tau.contracts.forge import IssueLabel
 from tau.contracts.forge import IssueLabelPlan
 from tau.contracts.forge import IssueSnapshot
 from tau.contracts.forge import IssueSync
-from tau.contracts.forge import IssueSyncBatch
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
@@ -393,8 +392,8 @@ def repo_issue_label_plan(repository: str, declared: tuple[IssueLabel, ...]) -> 
     return repo_issue_label.plan(repository, declared, forge=composition.forge())
 
 
-def repo_issue_label_sync(repository: str, *, check: bool = False) -> IssueSyncBatch:
-    return repo_issue_label.sync(repository, check=check, forge=composition.forge())
+def repo_issue_label_sync(repository: str, declared: tuple[IssueLabel, ...], *, check: bool = False) -> IssueLabelPlan:
+    return repo_issue_label.sync(repository, declared, check=check, forge=composition.forge())
 
 
 def usage_project(as_of: datetime) -> tuple[Projection, ...]:
