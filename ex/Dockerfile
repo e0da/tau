@@ -30,4 +30,7 @@ COPY --from=builder --chown=tau:tau /app/_build/prod/rel/tau ./
 USER tau
 EXPOSE 4080
 
+# Run schema migrations once as the admin role before starting the service:
+#   DATABASE_URL=postgres://journal_admin:...@postgres:5432/tau_journal \
+#     /app/bin/tau eval "Tau.Entrypoints.Journal.Release.migrate!()"
 CMD ["/app/bin/tau", "start"]

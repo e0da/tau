@@ -4,26 +4,23 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   """
 
   alias Tau.Entrypoints.Journal.Router
-  alias Tau.Entrypoints.Journal.Supervisor, as: JournalSupervisor
 
   @default_port 4080
 
   @spec parse_database_url(String.t()) :: {:ok, keyword()} | {:error, term()}
   def parse_database_url(url) when is_binary(url) do
     uri = URI.parse(url)
+    query = URI.decode_query(uri.query || "")
+    socket_dir = Map.get(query, "host")
 
     with true <- uri.scheme in ["postgres", "postgresql"],
-         host when is_binary(host) and host != "" <- uri.host,
-         "/" <> db when db != "" <- uri.path do
+         "/" <> db when db != "" <- uri.path,
+         {:ok, conn_target} <- resolve_target(uri.host, socket_dir) do
       {username, password} = parse_userinfo(uri.userinfo)
 
       opts =
-        [
-          hostname: host,
-          port: uri.port || 5432,
-          database: db,
-          username: username
-        ]
+        conn_target
+        |> Keyword.merge(port: uri.port || 5432, database: db, username: username)
         |> maybe_put(:password, password)
 
       {:ok, opts}
@@ -31,6 +28,16 @@ defmodule Tau.Entrypoints.Journal.Runtime do
       _ -> {:error, :invalid_database_url}
     end
   end
+
+  defp resolve_target(_host, socket_dir) when is_binary(socket_dir) and socket_dir != "" do
+    {:ok, [socket_dir: socket_dir]}
+  end
+
+  defp resolve_target(host, _socket_dir) when is_binary(host) and host != "" do
+    {:ok, [hostname: host]}
+  end
+
+  defp resolve_target(_host, _socket_dir), do: :error
 
   @spec parse_allowed_visibilities(String.t() | nil) :: [String.t()]
   def parse_allowed_visibilities(nil), do: ["public"]
@@ -84,11 +91,6 @@ defmodule Tau.Entrypoints.Journal.Runtime do
             id: Tau.Journal.Repo,
             start: {Postgrex, :start_link, [Keyword.put(pg_opts, :name, Tau.Journal.Repo)]}
           },
-          {JournalSupervisor,
-           name: Tau.Journal.Supervisor,
-           conn: Tau.Journal.Repo,
-           pg_opts: pg_opts,
-           publish_fn: fn _envelope -> :ok end},
           {Bandit,
            plug: {Router, conn: Tau.Journal.Repo, auth_fn: auth_fn}, port: port, ip: {0, 0, 0, 0}}
         ]

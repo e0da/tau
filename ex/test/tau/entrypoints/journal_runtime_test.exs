@@ -1,9 +1,11 @@
 defmodule Tau.Entrypoints.JournalRuntimeTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   import Plug.Test
 
+  alias Tau.Entrypoints.Journal.Release
   alias Tau.Entrypoints.Journal.Runtime
+  alias Tau.Test.PgCluster
 
   test "parse_database_url parses valid postgres URLs and rejects invalid ones" do
     assert {:ok, opts} =
@@ -69,6 +71,23 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:ops"
       })
 
-    assert length(children) == 3
+    assert length(children) == 2
+  end
+
+  setup_all do
+    cluster = PgCluster.start!()
+    on_exit(fn -> PgCluster.stop!(cluster) end)
+    %{cluster: cluster}
+  end
+
+  test "Release.migrate!/1 requires DATABASE_URL and migrates a live Postgres database", %{
+    cluster: cluster
+  } do
+    assert_raise ArgumentError, ~r/DATABASE_URL/, fn ->
+      Release.migrate!(%{})
+    end
+
+    url = "postgres://postgres@/postgres?host=#{URI.encode_www_form(cluster.socket_dir)}"
+    assert :ok = Release.migrate!(%{"DATABASE_URL" => url})
   end
 end
