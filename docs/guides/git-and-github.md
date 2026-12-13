@@ -50,7 +50,7 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 
 ## Issue label catalog planning
 
-Run `tau repo issue-label plan owner/repo` to compare the versioned [label declaration](../../py/tau/templates/issue-labels.json) with the repository's live catalog. The JSON report lists missing labels, before-and-after metadata updates, exact matches, and unmanaged labels for review. The command reads through the configured GitHub CLI credentials. The plan covers the repository catalog. Issue assignments and historical backfill have their own workflow.
+Run `tau repo issue-label plan owner/repo` to compare the versioned [label declaration](../../py/tau/templates/issue-labels.json) with the repository's live catalog. The JSON report lists missing labels, before-and-after metadata updates, exact matches, and unmanaged labels for review. The command reads through the configured GitHub CLI credentials. The plan covers repository label definitions.
 
 Save the plan with `tau repo issue-label plan owner/repo > label-plan.json`. Review it, then run `tau repo issue-label apply label-plan.json`. Apply checks the saved plan against the declared and live labels before any writes. If GitHub rejects a write, earlier changes can remain in place. Generate and review a fresh plan before retrying.
 
@@ -59,13 +59,23 @@ the declared catalog directly. An already matching catalog produces no writes.
 Tau also runs this command when its definition file changes on `main`, or
 when dispatched manually on `main`.
 
-## Issue filing and label reconciliation
+## Issue filing
 
-On GitHub, choose the template for the issue's kind. Tau's Markdown templates request the kind label and put the same declaration on the first line as the CLI. Keep that declaration when editing the issue so label sync can recover its kind. The repository must have the declared label provisioned.
+Choose the GitHub template for the issue's kind, or file an issue with
+`tau issue create owner/repo --kind adr --title "Decision title" --body-file decision.md`.
+Both paths use the provisioned GitHub label. The issue body is ordinary prose.
+Use GitHub to change classifications and search with filters such as
+`is:issue label:adr`.
 
-File a typed issue in its owning repository with `tau issue create owner/repo --kind adr --title "Decision title" --body-file decision.md`. The command prints the new issue URL. It adds a leading kind marker and the provisioned GitHub label together. The marker occupies the first line, followed by a blank line before the issue text. Supported kinds are `adr`, `bug`, `concern`, `documentation`, `enhancement`, `initiative`, `miss`, `project`, `retro-proposal`, and `tep`.
+### Enable catalog reconciliation in another repository
 
-Use `tau issue sync owner/repo 42 --check` to inspect a single issue. Run it without `--check` to repair a missing kind label while preserving other labels. `triage` means the kind is missing, unknown, or conflicts with an existing kind label. `catalog_drift` means the required label needs catalog plan/apply. Legacy issues enter the backfill from their own reviewed plan.
+Add `.github/workflows/issue-label-catalog.yml` with a `workflow_dispatch` trigger
+and a `push` trigger on `main` filtered to the workflow file. The job uses
+`e0da/tau/.github/actions/issue-label-catalog@TAU_COMMIT` with `contents: read`
+and `issues: write`, and runs only on `main`. Pin it to a full Tau commit SHA.
+The pin selects the declaration revision. Updating the pin applies that
+revision in the caller repository. Run the workflow manually for first-time
+setup. Serialize catalog jobs with the `issue-label-catalog` concurrency group.
 
 ## Releases & Tags
 

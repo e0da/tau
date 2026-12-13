@@ -64,7 +64,6 @@ from tau.contracts.chatgpt import SessionConfig
 from tau.contracts.forge import IssueLabel
 from tau.contracts.forge import IssueLabelPlan
 from tau.contracts.forge import IssueSnapshot
-from tau.contracts.forge import IssueSync
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
@@ -254,10 +253,6 @@ def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePla
 
 def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:
     return issue.create(repository, kind, title, body, forge=composition.forge())
-
-
-def issue_sync(repository: str, number: int, *, check: bool = False) -> IssueSync:
-    return issue.sync(repository, number, check=check, forge=composition.forge())
 
 
 def journal_check(*, journal_client: JournalClient) -> bool:

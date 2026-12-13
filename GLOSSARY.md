@@ -198,7 +198,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Guide** | Governed doc (`docs/guides/<slug>.md`, kind `guide`) that says how to do a recurring piece of work, step by step. "Workflow" keeps its GitHub Actions sense. |
 | **Standard** | Governed doc (`docs/standards/<slug>.md`, kind `standard`) that sets a rule code or docs must meet, and how it is checked. |
 | **Principle** | Governed doc (`docs/principles/<slug>.md`, kind `principle`) that names a reason to prefer one choice over another. Cited by name where it changed a decision. |
-| **GitHub issue** | A record filed in the owning repository. A declared kind can be projected onto its searchable issue label. |
+| **GitHub issue** | A record filed in the owning repository. Its GitHub labels record its classification. |
 | **GitHub issue label** | Repository metadata with a name, RGB color, and description that GitHub can attach to issues for filtering. |
 | **Git hook** | A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook. |
 | **Review** | A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy. |

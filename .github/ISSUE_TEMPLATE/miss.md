@@ -3,7 +3,6 @@ name: Miss report
 about: Record a failure that escaped an existing check or workflow
 labels: miss
 ---
-<!-- tau:issue-kind=miss -->
 
 ## Observed Behavior & Reproduction
 

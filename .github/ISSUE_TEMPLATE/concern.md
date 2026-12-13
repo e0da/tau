@@ -3,7 +3,6 @@ name: Ongoing concern
 about: Track an ongoing risk or responsibility
 labels: concern
 ---
-<!-- tau:issue-kind=concern -->
 
 ## Concern
 

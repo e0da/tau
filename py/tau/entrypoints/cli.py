@@ -28,10 +28,6 @@ def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
     create.add_argument("--kind", required=True)
     create.add_argument("--title", required=True)
     create.add_argument("--body-file", type=Path, required=True)
-    sync = actions.add_parser("sync", help="Reconcile an issue's kind label")
-    sync.add_argument("repository", help="Owning GitHub repository in owner/name form")
-    sync.add_argument("number", type=int)
-    sync.add_argument("--check", action="store_true", help="Report drift without writing")
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -259,7 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-0346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
-    _add_issue_parser(sub.add_parser("issue", help="File or reconcile GitHub issues"))
+    _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
@@ -454,18 +450,14 @@ def _cmd_bus(args: argparse.Namespace) -> int:
 
 def _cmd_issue(args: argparse.Namespace) -> int:
     try:
-        if args.issue_action == "create":
-            result = actions.issue_create(
-                args.repository, args.kind, args.title, issue_body(args.body_file)
-            )
-            print(result.url)
-            return 0
-        report = actions.issue_sync(args.repository, args.number, check=args.check)
+        result = actions.issue_create(
+            args.repository, args.kind, args.title, issue_body(args.body_file)
+        )
     except IssueLabelError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(json.dumps(asdict(report), indent=2))
-    return 0 if report.status in ("classified", "repaired") else 1
+    print(result.url)
+    return 0
 
 
 def _cmd_repo(args: argparse.Namespace) -> int:

@@ -3,7 +3,6 @@ name: Initiative
 about: Coordinate an outcome across projects
 labels: initiative
 ---
-<!-- tau:issue-kind=initiative -->
 
 ## Outcome
 

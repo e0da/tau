@@ -42,15 +42,6 @@ class _Forge(Forge):
     def create_issue(self, repository: str, title: str, body: str, label: str) -> IssueSnapshot:
         raise AssertionError("Catalog planning must never create issues.")
 
-    def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]:
-        raise AssertionError("Only the sweep may list repository issues.")
-
-    def view_issue(self, repository: str, number: int) -> IssueSnapshot:
-        raise AssertionError("Catalog planning must never read issues.")
-
-    def add_issue_label(self, repository: str, number: int, label: str) -> tuple[str, ...]:
-        raise AssertionError("Catalog provisioning must never change issue labels.")
-
 
 def test_plan_matches_the_catalog_witness() -> None:
     fixture = json.loads(_FIXTURE.read_text())

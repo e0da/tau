@@ -786,7 +786,7 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"GitHub issue": {
-			definition: "A record filed in the owning repository. A declared kind can be projected onto its searchable issue label."
+			definition: "A record filed in the owning repository. Its GitHub labels record its classification."
 			source: ["tau#375", "tau#417"]
 			head:  "domain"
 			group: "Process, modeling and verification"
