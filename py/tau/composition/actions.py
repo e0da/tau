@@ -224,7 +224,7 @@ def ci_check_run_create(*, repo: str, sha: str, name: str, conclusion: str, summ
     return ci_check_run.create(repo=repo, sha=sha, name=name, conclusion=conclusion, summary_file=summary_file, ports=ports)
 
 
-def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl', journal_client: JournalClient | None = None, journal_url: str | None = None, visibility: str = 'public') -> Path:
+def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl', journal_client: JournalClient | None = None, journal_url: str | None = None, visibility: str | None = None) -> Path:
     return ci_telemetry.create(root, start_ms=start_ms, output=output, journal_client=journal_client, journal_url=journal_url, visibility=visibility)
 
 

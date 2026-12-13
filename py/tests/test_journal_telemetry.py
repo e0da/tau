@@ -287,3 +287,30 @@ def test_cli_ci_telemetry_list_routes_through_journal_url(
     out = capsys.readouterr().out
     assert "ci" in out
     assert "100.0%" in out
+
+
+def test_ci_telemetry_create_requires_explicit_visibility_and_supports_private(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _MemoryJournalClient()
+
+    def _fake_emit(root: Path, start_ms: int, output: Path) -> Path:
+        del root, start_ms
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(
+            json.dumps(_sample_event(repo="example/private-repo", run_id="88", job="ci")) + "\n",
+            encoding="utf-8",
+        )
+        return output
+
+    monkeypatch.setattr(ci_telemetry, "emit_telemetry_event", _fake_emit)
+
+    with pytest.raises(ValueError, match="Explicit visibility"):
+        ci_telemetry.create(tmp_path, start_ms=0, journal_client=client)
+
+    assert client.records == []
+
+    ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private")
+    assert len(client.records) == 1
+    assert client.records[0]["subject"]["visibility"] == "private"
+    assert client.records[0]["subject"]["repo"] == "example/private-repo"

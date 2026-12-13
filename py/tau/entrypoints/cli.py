@@ -161,7 +161,7 @@ def _add_ci_parser(ci_parser: argparse.ArgumentParser) -> None:
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
     create_parser.add_argument("--journal-url", default=None)
-    create_parser.add_argument("--visibility", default="public")
+    create_parser.add_argument("--visibility", choices=("public", "private"), default=None)
     check_run = ci_sub.add_parser(
         "check-run", help="GitHub check runs, posted and read as the review App"
     ).add_subparsers(dest="ci_action", required=True)
@@ -223,7 +223,7 @@ def _cmd_telemetry(args: argparse.Namespace) -> int:
         start_ms=int(args.start_ms),
         output=str(args.output),
         journal_url=args.journal_url,
-        visibility=str(args.visibility),
+        visibility=args.visibility,
     )
     print(f"emitted {out.relative_to(root)}")
     return 0

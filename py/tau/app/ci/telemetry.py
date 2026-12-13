@@ -50,12 +50,16 @@ def create(
     output: str = ".tau-cache/ci-telemetry.jsonl",
     journal_client: JournalClient | None = None,
     journal_url: str | None = None,
-    visibility: str = "public",
+    visibility: str | None = None,
 ) -> Path:
     """Emit and validate a CI telemetry JSONL event, optionally capturing it to the journal."""
-    path = emit_telemetry_event(root, start_ms, root / output)
     client = _resolve_journal_client(journal_client, journal_url)
-    if client is not None:
+    if client is not None and visibility not in {"public", "private"}:
+        raise ValueError(
+            "Explicit visibility ('public' or 'private') is required when capturing to the journal"
+        )
+    path = emit_telemetry_event(root, start_ms, root / output)
+    if client is not None and visibility is not None:
         lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
         if lines:
             event = cast(dict[str, Any], json.loads(lines[-1]))
