@@ -309,12 +309,14 @@ def test_ci_telemetry_create_requires_explicit_visibility_and_supports_private(
         ci_telemetry.create(tmp_path, start_ms=0, journal_client=client)
     with pytest.raises(ValueError, match="Explicit visibility"):
         ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private")
+    with pytest.raises(ValueError, match="Explicit visibility"):
+        ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private:-bad")
 
     assert client.records == []
 
-    ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private:acme")
+    ci_telemetry.create(tmp_path, start_ms=0, journal_client=client, visibility="private:team_ops")
     assert len(client.records) == 1
-    assert client.records[0]["subject"]["visibility"] == "private:acme"
+    assert client.records[0]["subject"]["visibility"] == "private:team_ops"
     assert client.records[0]["subject"]["repo"] == "example/private-repo"
 
     record_file = tmp_path / "private-telemetry-record.json"

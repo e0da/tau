@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from tau.domain.ci_stats import CITelemetryEvent
 
-_PRIVATE_VISIBILITY_RE = re.compile(r"^private:[a-z0-9-]+$")
+_PRIVATE_VISIBILITY_RE = re.compile(r"^private:[a-z0-9][a-z0-9_-]*$")
 
 
 def is_valid_visibility(value: str | None) -> bool:
