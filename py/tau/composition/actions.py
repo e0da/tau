@@ -225,12 +225,12 @@ def ci_check_run_create(*, repo: str, sha: str, name: str, conclusion: str, summ
     return ci_check_run.create(repo=repo, sha=sha, name=name, conclusion=conclusion, summary_file=summary_file, ports=ports)
 
 
-def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl') -> Path:
-    return ci_telemetry.create(root, start_ms=start_ms, output=output)
+def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl', journal_client: JournalClient | None = None, journal_url: str | None = None, visibility: str | None = None) -> Path:
+    return ci_telemetry.create(root, start_ms=start_ms, output=output, journal_client=journal_client, journal_url=journal_url, visibility=visibility)
 
 
-def ci_telemetry_list(*, repo: str = 'e0da/tau', limit: int = 30) -> tuple[JobSummary, ...]:
-    return ci_telemetry.list(repo=repo, limit=limit)
+def ci_telemetry_list(*, repo: str = 'e0da/tau', limit: int = 30, journal_client: JournalClient | None = None, journal_url: str | None = None) -> tuple[JobSummary, ...]:
+    return ci_telemetry.list(repo=repo, limit=limit, journal_client=journal_client, journal_url=journal_url)
 
 
 def docs_check(root: Path) -> DocsResult:
