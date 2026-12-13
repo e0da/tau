@@ -265,6 +265,18 @@ class SubprocessGh:
             self._issue_api(path, {"title": title, "body": body, "labels": [label]})
         )
 
+    def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]:
+        path = f"{self._repository_path(repository)}/issues?state=open&per_page=100"
+        try:
+            entries = self._api_lines(path)
+        except subprocess.CalledProcessError as err:
+            raise IssueLabelError(
+                f"Cannot list open issues for {repository}: {err.stderr.strip()}"
+            ) from err
+        except json.JSONDecodeError as err:
+            raise IssueLabelError(f"Invalid open issue response for {repository}.") from err
+        return tuple(_issue_snapshot(entry) for entry in entries if "pull_request" not in entry)
+
     def view_issue(self, repository: str, number: int) -> IssueSnapshot:
         return _issue_snapshot(
             self._issue_api(f"{self._repository_path(repository)}/issues/{number}")
