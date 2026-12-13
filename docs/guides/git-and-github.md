@@ -54,6 +54,11 @@ Run `tau repo issue-label plan owner/repo` to compare the versioned [label decla
 
 Save the plan with `tau repo issue-label plan owner/repo > label-plan.json`. Review it, then run `tau repo issue-label apply label-plan.json`. Apply checks the saved plan against the declared and live labels before any writes. If GitHub rejects a write, earlier changes can remain in place. Generate and review a fresh plan before retrying.
 
+Use `tau repo issue-label sync owner/repo` during bootstrap to provision
+the declared catalog directly. An already matching catalog produces no writes.
+Tau also runs this command when its definition file changes on `main`, or
+when dispatched manually on `main`.
+
 ## Issue filing and label reconciliation
 
 On GitHub, choose the template for the issue's kind. Tau's Markdown templates request the kind label and put the same declaration on the first line as the CLI. Keep that declaration when editing the issue so label sync can recover its kind. The repository must have the declared label provisioned.
@@ -61,34 +66,6 @@ On GitHub, choose the template for the issue's kind. Tau's Markdown templates re
 File a typed issue in its owning repository with `tau issue create owner/repo --kind adr --title "Decision title" --body-file decision.md`. The command prints the new issue URL. It adds a leading kind marker and the provisioned GitHub label together. The marker occupies the first line, followed by a blank line before the issue text. Supported kinds are `adr`, `bug`, `concern`, `documentation`, `enhancement`, `initiative`, `miss`, `project`, `retro-proposal`, and `tep`.
 
 Use `tau issue sync owner/repo 42 --check` to inspect a single issue. Run it without `--check` to repair a missing kind label while preserving other labels. `triage` means the kind is missing, unknown, or conflicts with an existing kind label. `catalog_drift` means the required label needs catalog plan/apply. Legacy issues enter the backfill from their own reviewed plan.
-
-Tau runs the same sync command on issue creation, edits, reopening, and label additions or removals. Each run reads the current issue and catalog. The Actions result records triage or catalog drift for follow-up.
-
-A daily run at 08:23 UTC recovers missed events for open issues with a kind header. Scheduled and event-driven runs share a concurrency group. GitHub may replace a pending run with a newer one, and later sweeps cover missed issue events. It skips legacy issues without a header and reports failures per issue while continuing the sweep. Run `tau repo issue-label sync owner/repo --check` to preview this recovery, or omit `--check` to run it on demand.
-
-### Enable issue label sync in another repository
-
-Provision its label catalog first. Add the following workflow in the caller repository and replace `TAU_COMMIT` with a full Tau commit SHA containing the action. The action runs Tau's pinned code with the caller's repository and token.
-
-```yaml
-name: Issue label sync
-on:
-  issues:
-    types: [opened, edited, reopened, labeled, unlabeled]
-  schedule:
-    - cron: '23 8 * * *'
-concurrency:
-  group: issue-label-sync
-  cancel-in-progress: false
-jobs:
-  sync:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: e0da/tau/.github/actions/issue-label-sync@TAU_COMMIT
-```
 
 ## Releases & Tags
 

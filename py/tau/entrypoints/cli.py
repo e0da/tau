@@ -53,7 +53,9 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     issue_label_plan.add_parser(
         "apply", help="Apply a saved catalog plan if it still matches"
     ).add_argument("plan_file", type=Path, help="JSON output from issue-label plan")
-    sync = issue_label_plan.add_parser("sync", help="Reconcile open issues with a declared kind")
+    sync = issue_label_plan.add_parser(
+        "sync", help="Reconcile the repository catalog against the declared definitions"
+    )
     sync.add_argument("repository", help="Owning GitHub repository in owner/name form")
     sync.add_argument("--check", action="store_true", help="Report drift without writing")
 
@@ -469,28 +471,20 @@ def _cmd_issue(args: argparse.Namespace) -> int:
 def _cmd_repo(args: argparse.Namespace) -> int:
     if args.repo_resource == "git-hook":
         return _cmd_git_hook_run(args)
+    checking = args.issue_label_action == "sync" and args.check
     try:
-        if args.issue_label_action == "sync":
-            return _cmd_issue_label_sweep(args)
         declared = issue_label_declarations()
         if args.issue_label_action == "apply":
             result = actions.repo_issue_label_apply(issue_label_read_plan(args.plan_file), declared)
+        elif args.issue_label_action == "sync":
+            result = actions.repo_issue_label_sync(args.repository, declared, check=checking)
         else:
             result = actions.repo_issue_label_plan(str(args.repository), declared)
     except IssueLabelError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
     print(json.dumps(asdict(result), indent=2))
-    return 0
-
-
-def _cmd_issue_label_sweep(args: argparse.Namespace) -> int:
-    result = actions.repo_issue_label_sync(args.repository, check=args.check)
-    print(json.dumps(asdict(result), indent=2))
-    needs_attention = result.failures or any(
-        report.status not in ("classified", "repaired") for report in result.results
-    )
-    return 1 if needs_attention else 0
+    return 1 if checking and (result.create or result.update) else 0
 
 
 def _cmd_git_hook_run(args: argparse.Namespace) -> int:

@@ -215,3 +215,30 @@ def test_cli_applies_its_saved_plan(
     assert apply_exit.value.code == 0
     assert forge.labels == (label,)
     assert json.loads(capsys.readouterr().out)["create"] == [asdict(label)]
+
+
+def test_cli_reconciles_definitions_and_repeats_without_writes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = IssueLabel("tep", "ffffff", "Proposal")
+    tep = IssueLabel("tep", "5319e7", "Tau Enhancement Proposal")
+    adr = IssueLabel("adr", "1d76db", "Decision")
+    unmanaged = IssueLabel("other", "123456", "Repository-specific")
+    forge = _Forge((old, unmanaged))
+    monkeypatch.setattr("tau.composition.forge", lambda: forge)
+    monkeypatch.setattr("tau.entrypoints.cli.issue_label_declarations", lambda: (tep, adr))
+
+    with pytest.raises(SystemExit) as checked:
+        main(["repo", "issue-label", "sync", "example/project", "--check"])
+    assert checked.value.code == 1
+    assert json.loads(capsys.readouterr().out)["create"] == [asdict(adr)]
+    assert forge.labels == (old, unmanaged)
+
+    for expected_create, expected_update in (([asdict(adr)], 1), ([], 0)):
+        with pytest.raises(SystemExit) as result:
+            main(["repo", "issue-label", "sync", "example/project"])
+        assert result.value.code == 0
+        report = json.loads(capsys.readouterr().out)
+        assert report["create"] == expected_create
+        assert len(report["update"]) == expected_update
+        assert set(forge.labels) == {tep, adr, unmanaged}

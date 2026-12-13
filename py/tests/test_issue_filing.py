@@ -9,7 +9,6 @@ import pytest
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.issue_label import declarations
 from tau.app.issue import create, sync
-from tau.app.repo.issue_label import sync as sweep
 from tau.contracts.forge import Forge, IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
 from tau.domain.issue import ISSUE_KINDS
 from tau.entrypoints.cli import main
@@ -214,56 +213,6 @@ def test_filing_and_repair_preserve_a_marker_quoted_in_the_issue_text() -> None:
     forge.issue = IssueSnapshot(filed.number, filed.url, filed.body, ())
     assert sync("example/repo", 42, forge=forge).status == "repaired"
     assert forge.issue.labels == ("adr",)
-
-
-def test_sweep_recovers_missed_events_and_continues_after_a_failure() -> None:
-    marked = "<!-- tau:issue-kind=tep -->"
-    issue = IssueSnapshot(42, "https://github.com/example/repo/issues/42", marked, ("nit",))
-    unavailable = IssueSnapshot(40, "https://github.com/example/repo/issues/40", marked, ())
-    untyped = IssueSnapshot(41, "https://github.com/example/repo/issues/41", "Legacy issue.", ())
-
-    class SweepForge(_IssueForge):
-        def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]:
-            assert repository == "example/repo"
-            return issue, unavailable, untyped, issue
-
-        def view_issue(self, repository: str, number: int) -> IssueSnapshot:
-            if number == 40:
-                raise IssueLabelError("Issue was transferred.")
-            return super().view_issue(repository, number)
-
-    forge = SweepForge(("tep", "nit"), marked, ("nit",))
-    result = sweep("example/repo", forge=forge)
-
-    assert [(item.number, item.status) for item in result.results] == [(42, "repaired")]
-    assert [(item.number, item.error) for item in result.failures] == [
-        (40, "Issue was transferred.")
-    ]
-    assert forge.issue.labels == ("nit", "tep")
-    assert forge.added == ["tep"]
-    assert sweep("example/repo", forge=forge).results[0].status == "classified"
-    assert forge.added == ["tep"]
-
-
-def test_sweep_cli_previews_a_missing_label_without_repair(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    class SweepForge(_IssueForge):
-        def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]:
-            assert repository == "example/repo"
-            return (self.issue,)
-
-    forge = SweepForge(("tep", "nit"), "<!-- tau:issue-kind=tep -->", ("nit",))
-    monkeypatch.setattr("tau.composition.forge", lambda: forge)
-
-    with pytest.raises(SystemExit) as checked:
-        main(["repo", "issue-label", "sync", "example/repo", "--check"])
-
-    assert checked.value.code == 1
-    report = json.loads(capsys.readouterr().out)
-    assert report["results"][0]["status"] == "missing"
-    assert report["failures"] == []
-    assert forge.issue.labels == ("nit",)
 
 
 def test_forge_lists_all_pages_of_open_issues_but_excludes_pull_requests() -> None:
