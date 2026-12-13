@@ -23,20 +23,5 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Set up the Python toolchain
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-        with:
-          install_args: python uv
-
-      - name: Reconcile the issue's current kind label
-        if: github.event_name == 'issues'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: mise exec python uv -- uv --directory py run --frozen --no-dev tau issue sync "$GITHUB_REPOSITORY" "$ISSUE_NUMBER"
-
-      - name: Recover missed events for open issues
-        if: github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: mise exec python uv -- uv --directory py run --frozen --no-dev tau repo issue-label sync "$GITHUB_REPOSITORY"
+      - name: Run Tau issue label sync
+        uses: ./.github/actions/issue-label-sync
