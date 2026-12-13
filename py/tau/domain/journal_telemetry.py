@@ -40,35 +40,48 @@ def telemetry_event_to_journal_record(
     }
 
 
+def _revision_key(record: Mapping[str, Any], index: int) -> tuple[int, str, int]:
+    seq = record.get("journal_seq")
+    seq_num = seq if isinstance(seq, int) else 0
+    observed_at = str(record.get("observed_at") or "")
+    return (seq_num, observed_at, index)
+
+
 def journal_records_to_telemetry_events(
     records: Iterable[Mapping[str, Any]],
     *,
     repo: str | None = None,
 ) -> list[CITelemetryEvent]:
-    """Extract `CITelemetryEvent` instances from `ci_job` journal records."""
-    events: list[CITelemetryEvent] = []
-    for record in records:
+    """Extract latest-revision `CITelemetryEvent`s from `ci_job` records, sorted by timestamp."""
+    latest_by_subject: dict[tuple[str, str], tuple[tuple[int, str, int], CITelemetryEvent]] = {}
+    for index, record in enumerate(records):
         raw_subject = record.get("subject")
         if not isinstance(raw_subject, Mapping):
             continue
         subject = cast(Mapping[str, Any], raw_subject)
         if subject.get("kind") != "ci_job":
             continue
-        if repo is not None and subject.get("repo") != repo:
+        subject_repo = str(subject.get("repo") or "")
+        if repo is not None and subject_repo != repo:
             continue
         raw_payload = record.get("payload")
         if not isinstance(raw_payload, Mapping):
             continue
         payload = cast(Mapping[str, Any], raw_payload)
-        events.append(
-            CITelemetryEvent(
-                run_id=str(payload.get("run_id") or ""),
-                workflow=str(payload.get("workflow") or ""),
-                job=str(payload.get("job") or ""),
-                tier=str(payload.get("tier") or ""),
-                outcome=str(payload.get("outcome") or ""),
-                duration_ms=int(payload.get("duration_ms") or 0),
-                timestamp=str(payload.get("timestamp") or record.get("observed_at") or ""),
-            )
+        event = CITelemetryEvent(
+            run_id=str(payload.get("run_id") or ""),
+            workflow=str(payload.get("workflow") or ""),
+            job=str(payload.get("job") or ""),
+            tier=str(payload.get("tier") or ""),
+            outcome=str(payload.get("outcome") or ""),
+            duration_ms=int(payload.get("duration_ms") or 0),
+            timestamp=str(payload.get("timestamp") or record.get("observed_at") or ""),
         )
+        subject_key = (subject_repo, str(subject.get("external_id") or ""))
+        rev_key = _revision_key(record, index)
+        existing = latest_by_subject.get(subject_key)
+        if existing is None or rev_key > existing[0]:
+            latest_by_subject[subject_key] = (rev_key, event)
+    events = [item[1] for item in latest_by_subject.values()]
+    events.sort(key=lambda ev: (ev.timestamp, ev.run_id, ev.job))
     return events

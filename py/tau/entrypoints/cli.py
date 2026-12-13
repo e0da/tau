@@ -153,12 +153,16 @@ def _add_ci_parser(ci_parser: argparse.ArgumentParser) -> None:
     telemetry = ci_sub.add_parser("telemetry", help="The JSONL events CI runs emit").add_subparsers(
         dest="ci_action", required=True
     )
-    list_parser = telemetry.add_parser("list", help="Summarize recent CI telemetry artifacts")
+    list_parser = telemetry.add_parser("list", help="Summarize recent CI telemetry")
     list_parser.add_argument("--repo", default="e0da/tau")
     list_parser.add_argument("--limit", type=int, default=30)
+    list_parser.add_argument("--journal-url", default=None)
+    list_parser.add_argument("--journal-token", default=None)
     create_parser = telemetry.add_parser("create", help="Emit and validate a telemetry event")
     create_parser.add_argument("--start-ms", type=int, required=True)
     create_parser.add_argument("--output", default=".tau-cache/ci-telemetry.jsonl")
+    create_parser.add_argument("--journal-url", default=None)
+    create_parser.add_argument("--journal-token", default=None)
     check_run = ci_sub.add_parser(
         "check-run", help="GitHub check runs, posted and read as the review App"
     ).add_subparsers(dest="ci_action", required=True)
@@ -204,12 +208,25 @@ def _cmd_telemetry(args: argparse.Namespace) -> int:
     if args.ci_action == "list":
         print(
             render_summary_table(
-                list(actions.ci_telemetry_list(repo=str(args.repo), limit=int(args.limit)))
+                list(
+                    actions.ci_telemetry_list(
+                        repo=str(args.repo),
+                        limit=int(args.limit),
+                        journal_url=args.journal_url,
+                        journal_token=args.journal_token,
+                    )
+                )
             )
         )
         return 0
     root = actions.repo_get()
-    out = actions.ci_telemetry_create(root, start_ms=int(args.start_ms), output=str(args.output))
+    out = actions.ci_telemetry_create(
+        root,
+        start_ms=int(args.start_ms),
+        output=str(args.output),
+        journal_url=args.journal_url,
+        journal_token=args.journal_token,
+    )
     print(f"emitted {out.relative_to(root)}")
     return 0
 
