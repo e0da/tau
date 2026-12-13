@@ -241,12 +241,9 @@ class SubprocessGh:
                 f"Cannot write issue label {label.name!r}: {err.stderr.strip()}"
             ) from err
 
-    def _issue_api(self, path: str, payload: dict[str, object] | None = None) -> object:
-        args = ["gh", "api", path]
-        data = None
-        if payload is not None:
-            args.extend(("--method", "POST", "--input", "-"))
-            data = json.dumps(payload)
+    def _issue_api(self, path: str, payload: dict[str, object]) -> object:
+        args = ["gh", "api", path, "--method", "POST", "--input", "-"]
+        data = json.dumps(payload)
         try:
             result = self._run(
                 args, input=data, text=True, capture_output=True, env=_gh_env(), check=True
@@ -264,27 +261,6 @@ class SubprocessGh:
         return _issue_snapshot(
             self._issue_api(path, {"title": title, "body": body, "labels": [label]})
         )
-
-    def list_open_issues(self, repository: str) -> tuple[IssueSnapshot, ...]:
-        path = f"{self._repository_path(repository)}/issues?state=open&per_page=100"
-        try:
-            entries = self._api_lines(path)
-        except subprocess.CalledProcessError as err:
-            raise IssueLabelError(
-                f"Cannot list open issues for {repository}: {err.stderr.strip()}"
-            ) from err
-        except json.JSONDecodeError as err:
-            raise IssueLabelError(f"Invalid open issue response for {repository}.") from err
-        return tuple(_issue_snapshot(entry) for entry in entries if "pull_request" not in entry)
-
-    def view_issue(self, repository: str, number: int) -> IssueSnapshot:
-        return _issue_snapshot(
-            self._issue_api(f"{self._repository_path(repository)}/issues/{number}")
-        )
-
-    def add_issue_label(self, repository: str, number: int, label: str) -> tuple[str, ...]:
-        path = f"{self._repository_path(repository)}/issues/{number}/labels"
-        return _issue_label_names(self._issue_api(path, {"labels": [label]}))
 
     def reviews(self, pr_number: int) -> list[Review]:
         dismissed: dict[int, str] = {}

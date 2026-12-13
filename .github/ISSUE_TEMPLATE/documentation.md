@@ -3,7 +3,6 @@ name: Documentation request
 about: Request a documentation change
 labels: documentation
 ---
-<!-- tau:issue-kind=documentation -->
 
 ## Outcome
 

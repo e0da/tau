@@ -3,7 +3,6 @@ name: Bug report
 about: Report broken or unexpected behavior
 labels: bug
 ---
-<!-- tau:issue-kind=bug -->
 
 ## Observed Behavior & Reproduction
 

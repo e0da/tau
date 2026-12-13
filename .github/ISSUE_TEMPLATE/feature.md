@@ -3,7 +3,6 @@ name: Feature / Package Proposal
 about: Propose a new feature, module, or package in tau
 labels: enhancement
 ---
-<!-- tau:issue-kind=enhancement -->
 
 ## Outcome
 
