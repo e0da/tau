@@ -64,7 +64,7 @@ Use `tau issue sync owner/repo 42 --check` to inspect a single issue. Run it wit
 
 Tau runs the same sync command on issue creation, edits, reopening, and label additions or removals. Each run reads the current issue and catalog. The Actions result records triage or catalog drift for follow-up.
 
-A daily run at 08:23 UTC recovers missed events for open issues with a kind header. It skips legacy issues without a header and reports failures per issue while continuing the sweep. Run `tau repo issue-label sync owner/repo --check` to preview this recovery, or omit `--check` to run it on demand.
+A daily run at 08:23 UTC recovers missed events for open issues with a kind header. Scheduled and event-driven runs share a concurrency group. GitHub may replace a pending run with a newer one, and later sweeps cover missed issue events. It skips legacy issues without a header and reports failures per issue while continuing the sweep. Run `tau repo issue-label sync owner/repo --check` to preview this recovery, or omit `--check` to run it on demand.
 
 ## Releases & Tags
 

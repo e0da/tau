@@ -20,10 +20,7 @@ def test_issue_label_events_route_to_scoped_reconciliation() -> None:
         "issues": {"types": ["opened", "edited", "reopened", "labeled", "unlabeled"]},
         "schedule": [{"cron": "23 8 * * *"}],
     }
-    assert workflow["concurrency"] == {
-        "group": "issue-label-sync-${{ github.event.issue.number || 'scheduled' }}",
-        "cancel-in-progress": False,
-    }
+    assert workflow["concurrency"] == {"group": "issue-label-sync", "cancel-in-progress": False}
     job = workflow["jobs"]["sync"]
     assert job["permissions"] == {"contents": "read", "issues": "write"}
     checkout, _, reconcile, sweep = job["steps"]

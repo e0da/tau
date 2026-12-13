@@ -7,7 +7,7 @@ on:
     - cron: '23 8 * * *'
 
 concurrency:
-  group: issue-label-sync-${{ github.event.issue.number || 'scheduled' }}
+  group: issue-label-sync
   cancel-in-progress: false
 
 jobs:
