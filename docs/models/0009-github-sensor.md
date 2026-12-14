@@ -36,7 +36,7 @@ Term (provisional, pending the vocabulary owner and the maintainer): **inbox sum
 2. **At most once per member.** No version is injected twice, even when the reconcile republishes it under a new event id. *Seeded defect:* deduping on event id.
 3. **Never acts on a stale head.** The agent never works on an older head than one it has been told about, even when a late edge event arrives after a reconcile. *Seeded defect:* the last delivered head wins.
 4. **Hooks fail open.** A failed bus read never blocks the turn. *Seeded defect:* failing closed leaves the agent stuck.
-5. **No private data on a public topic.** An event from a private repo is routed to a private topic. *Seeded defect:* unstamped events go to the public topic. This is a routing rule rather than a protocol, so it is checked as a function, not by search.
+5. **No private data on a public topic.** Visibility has three values: private, public and unknown (unstamped). Only a known-public event reaches a public topic. A private event goes to a private topic, and an unknown visibility is refused, never published. *Seeded defects:* unstamped events go to the public topic, and an unknown visibility defaults to public. This is a routing rule rather than a protocol, so it is checked as a function, not by search.
 
 ## Scope
 

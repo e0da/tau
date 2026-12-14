@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, replace
+from typing import Literal
 
 # Small scope: one watched pull request, at most two changes on GitHub, one disconnect,
 # one hook fault, and at most five events published in a run.
@@ -22,6 +23,7 @@ class Protocol:
     dedupe_by_key: bool = True  # a member dedupes on (object, version), not on event id
     act_on_newest: bool = True  # the agent works on the newest head it was told, not the last
     stamp_visibility: bool = True  # each event carries its repo's visibility
+    fail_closed_on_unknown: bool = True  # an unknown visibility is refused, never public
     fail_open: bool = True  # a hook whose bus read fails allows the turn
 
 
@@ -157,12 +159,24 @@ def test_model_hook_fault_never_blocks_a_turn() -> None:
     assert any(s.blocked for s in buggy)
 
 
-def _topic(p: Protocol, private: bool) -> str:
-    return "private" if p.stamp_visibility and private else "public"
+Visibility = Literal["private", "public"] | None  # None: unknown or unstamped
+
+
+def _topic(p: Protocol, visibility: Visibility) -> str | None:
+    """The topic an event goes to; None means the event is refused, never published."""
+    if not p.stamp_visibility:
+        return "public"
+    if visibility is None:
+        return None if p.fail_closed_on_unknown else "public"
+    return visibility
 
 
 def test_model_private_events_never_reach_a_public_topic() -> None:
-    """Prove a private repo's event is routed to a private topic; unstamped events leak (seeded)."""
-    assert _topic(Protocol(), private=True) == "private"
-    assert _topic(Protocol(), private=False) == "public"
-    assert _topic(Protocol(stamp_visibility=False), private=True) == "public"
+    """Prove only a known-public event reaches a public topic; each seeded defect leaks."""
+    assert _topic(Protocol(), "private") == "private"
+    assert _topic(Protocol(), "public") == "public"
+    assert _topic(Protocol(), None) is None
+    # Seeded defect: unstamped events go to the public topic.
+    assert _topic(Protocol(stamp_visibility=False), "private") == "public"
+    # Seeded defect: an unknown visibility defaults to public.
+    assert _topic(Protocol(fail_closed_on_unknown=False), None) == "public"
