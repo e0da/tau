@@ -1,4 +1,4 @@
-"""Structural check: mise.toml stays a thin task frontend without inline shell scripts (#415)."""
+"""Check the repository's mise task and toolchain policy."""
 
 from __future__ import annotations
 
@@ -29,3 +29,9 @@ def test_mise_toml_forbids_new_inline_shell_scripts() -> None:
         if any(_is_inline_script(cmd) for cmd in commands):
             offenders.append(name)
     assert offenders == [], f"Inline shell scripts are forbidden in mise.toml: {offenders}"
+
+
+def test_mise_installs_npm_tools_with_bun() -> None:
+    data = tomllib.loads(_MISE_TOML.read_text(encoding="utf-8"))
+    assert data["tools"]["bun"] == "latest"
+    assert data["settings"]["npm"]["package_manager"] == "bun"

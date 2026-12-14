@@ -31,6 +31,10 @@ Choose the implementation runtime in this priority order, documenting reasoning 
   - `ex/`: `mise` → `erlang` + `elixir` → `mix`
   - `rs/`: `mise` → `rust` → `cargo` (single version owner)
   - `js/`: `mise` → `bun`
+- **JavaScript tooling (clarified in #406):** Prefer Bun over Node.js. Use
+  `npm.package_manager = "bun"` to install mise's `npm:` tools. Invoke tools with
+  `bun run --bun <tool>` when their launcher selects Node.js. Document any tool
+  that requires Node.js in its owning workspace. See the [mise npm backend](https://mise.jdx.dev/dev-tools/backends/npm).
 - **Native OS dependencies:** Contextual `Brewfile`s (root or per-package, installed via `brew bundle --file=...`) declare macOS-native system libraries (`ffmpeg`, `libvips`, etc.) as **direct, loose requirements** only.
 - **Package-manager CLI rule:** Add, remove, or upgrade dependencies through native CLI commands (`mise use`, `uv add`, `cargo add`, `bun add`, `brew bundle`) rather than hand-editing version pins or lockfiles. Keep direct constraints loose and commit lockfiles for reproducible builds.
 

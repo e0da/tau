@@ -6,6 +6,7 @@
 
 - **Public boundary:** Never commit secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets.
 - **Package managers over hand-edits:** Add, remove, or upgrade dependencies using native CLI commands (`mise use`, `uv add`, `cargo add`, `bun add`, `brew bundle`) rather than hand-editing version pins or lockfiles. Keep direct constraints loose; commit lockfiles.
+- **Prefer Bun over Node.js:** Use Bun to install and run npm tooling. Use Node.js only when a tool requires it, and document the reason in the owning workspace ([ADR-0002](docs/adrs/0002-runtime-and-toolchain-stack.md)).
 - **Hexagonal boundaries:** Keep `domain/` pure (zero framework or raw IO imports, no exception swallowing). Isolate raw IO and `os.environ`/env reads inside `adapters/`. Put transport-agnostic, resource-oriented (`<resource>.<verb>`) actions in `app/`. Keep `entrypoints/` strictly declarative (command→action dispatch, rendering, exit codes; never import `adapters/` directly — see [api-and-entrypoints.md](docs/standards/api-and-entrypoints.md)).
 - **No unrequested defense:** Every `try/catch`, fallback, guard, default, or optional parameter must serve a named requirement (spec line, trust boundary, integrity invariant, or observed failure).
 - **Load-bearing comments only:** Almost never write inline code comments. Only comment to document a non-obvious invariant, external constraint, or surprising "why" that cannot be expressed through clear names and types—never narrate what the code does or explain why a PR/test exists.
