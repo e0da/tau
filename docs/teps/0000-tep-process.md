@@ -129,10 +129,10 @@ A TEP that adds a step to everyday work without paying for it fails the test, ho
 
 ## Numbering
 
-- TEPs live in `docs/teps/NNNN-slug.md`, four digits, with id `tep-NNNN`.
-- The next number is the highest in use plus one. Numbers are never reused, even for a rejected or withdrawn TEP.
+- **New TEPs** are filed as canonical GitHub issues in the owning repository via `tau issue create owner/repo --kind tep --title "TEP: ..." --body-file tep.md` (see `docs/guides/git-and-github.md#issue-filing`) and are identified by their issue number (`TEP #n`, or `owner/repo#n` across repositories). Do not open a PR to add a new file under `docs/teps/`.
+- **Legacy TEPs** filed before TEP #375 live in `docs/teps/NNNN-slug.md`, four digits, with id `tep-NNNN`, until the historical cutover (#385) completes. Numbers are never reused, even for a rejected or withdrawn TEP.
 - `tep-0000` is this process. Changing the process is a new TEP that supersedes it, or an edit to this one while it is `draft`.
-- An overlay files TEPs of the same kind in its own repo and numbers them there. How names stay distinct across an overlay chain is the overlay TEP's to define.
+- An overlay files TEPs of the same kind in its own repo. How names stay distinct across an overlay chain is the overlay TEP's to define.
 
 ## TEPs and ADRs
 

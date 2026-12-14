@@ -22,7 +22,9 @@ Write an ADR when a decision binds future work and reversing it would cost a mig
 
 ### Format
 
-`docs/adrs/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`:
+**New ADRs** are filed as canonical GitHub issues in the owning repository via `tau issue create owner/repo --kind adr --title "ADR: ..." --body-file adr.md` (see `docs/guides/git-and-github.md#issue-filing`) and are identified by their issue number (`ADR #n`, or `owner/repo#n` across repositories). Do not open a PR to add a new file under `docs/adrs/`.
+
+**Legacy ADRs** filed before TEP #375 live in `docs/adrs/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`, until the historical cutover (#385) completes:
 
 | Field | Required | Meaning |
 | :--- | :--- | :--- |
@@ -50,7 +52,7 @@ Keep it short. Evidence and long argument belong in the TEP the ADR came from.
 
 ### Numbering
 
-Four digits, next free number, never reused. `adr-0000` is this standard. It sits before ADR-0001 without renumbering anything, and any repo that adopts this standard inserts its own ADR-0000 the same way.
+New ADRs take their GitHub issue number (`ADR #n`). Legacy file-backed ADRs use four digits, never reused (`adr-0000` is this standard).
 
 ## Rationale
 

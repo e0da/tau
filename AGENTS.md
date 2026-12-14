@@ -13,6 +13,7 @@
 - **No half-measures:** This is a single-user monorepo—refactor all callers in one stack rather than leaving transitional layouts, legacy exceptions, or compatibility shims. Version and compatibility pinning is handled by channels, feature flags, and Homebrew/tag pinning.
 - **Model-first & BDD:** Every non-trivial change follows `Model (Z3/invariants) → BDD Spec (Given/When/Then) → Red-Green Build` ([model-to-ship.md](docs/guides/model-to-ship.md)).
 - **Causal testing:** Observe the failing test before fixing (`red-green`), or pin legacy behavior and verify breakage (`green-red-green`). Test behavior at deep module boundaries, not private helpers.
+- **Issue-backed records:** File new TEPs, ADRs, initiatives, projects, concerns, misses, and retro proposals as canonical GitHub issues in the owning repo via `tau issue create owner/repo --kind <kind> --title "..." --body-file <file>` — never as new files in `docs/teps/` or `docs/adrs/` ([git-and-github.md](docs/guides/git-and-github.md#issue-filing)). Use PRs for code, rules, schemas, specs, and tests.
 - **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/guides/worktrees.md)), plan a `gh stack` (≤200–300 logic lines per branch) before writing code ([git-and-github.md](docs/guides/git-and-github.md)), and follow [model-to-ship.md](docs/guides/model-to-ship.md) through independent review ([pr-review.md](docs/guides/pr-review.md)) and `mise run pr:merge`.
 
 ## Zen of Tau
@@ -57,7 +58,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Canonical vocabulary: [GLOSSARY.md](GLOSSARY.md)
 - Canonical formats & standalone templates: [docs/standards/formats.md](docs/standards/formats.md)
 - Resource-oriented APIs & declarative entrypoints: [docs/standards/api-and-entrypoints.md](docs/standards/api-and-entrypoints.md)
-- Architectural decisions: [docs/adrs/](docs/adrs/)
+- Architectural decisions & proposals: new ADRs/TEPs are GitHub issues ([git-and-github.md](docs/guides/git-and-github.md#issue-filing)); legacy file-backed records live in [docs/adrs/](docs/adrs/) and [docs/teps/](docs/teps/) during the transition.
 - Model-to-ship spine: [docs/guides/model-to-ship.md](docs/guides/model-to-ship.md)
 - Git & GitHub workflow: [docs/guides/git-and-github.md](docs/guides/git-and-github.md)
 - AI PR review standard: [docs/guides/pr-review.md](docs/guides/pr-review.md)
