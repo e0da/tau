@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from collections.abc import Callable, Coroutine, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -813,6 +814,7 @@ def test_three_hundred_message_burst_delivers_all() -> None:
     )
     member = str(TypeID("member"))
     topic = "ret.burst"
+    expected = tuple(f"b-{i}" for i in range(300))
 
     async def scenario() -> list[str]:
         got: list[str] = []
@@ -820,18 +822,20 @@ def test_three_hundred_message_burst_delivers_all() -> None:
             await nb_sub.subscribe(member, topic)
 
             async def publisher() -> None:
-                for i in range(300):
+                for body in expected:
                     env_item = Envelope(
-                        new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"b-{i}"
+                        new_message_id(), topic, member, datetime.now(tz=UTC), 0, body
                     )
                     await _publish_with_retry(nb_pub, env_item)
 
             async def drainer() -> None:
-                deadline = time.monotonic() + 15.0
-                while time.monotonic() < deadline and len(got) < 300:
+                while len(got) < len(expected):
                     got.extend(e.body for e in await nb_sub.fetch(member, timeout=0.1))
 
-            await asyncio.gather(publisher(), drainer())
+            # Keep draining while publishes retry and JetStream sources or redelivers the backlog.
+            async with asyncio.timeout(60), asyncio.TaskGroup() as tasks:
+                tasks.create_task(publisher())
+                tasks.create_task(drainer())
         return got
 
     try:
@@ -839,8 +843,7 @@ def test_three_hundred_message_burst_delivers_all() -> None:
             delivered = asyncio.run(scenario())
     finally:
         cluster.close()
-    assert len(delivered) == 300
-    assert len(set(delivered)) == 300
+    assert Counter(delivered) == Counter(expected)
 
 
 def test_overlapping_subscriptions_concurrent_fetch_never_double_delivers() -> None:
