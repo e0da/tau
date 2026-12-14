@@ -43,3 +43,34 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md
+
+      - name: Publish Homebrew formula to e0da/homebrew-tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        shell: sh
+        run: |
+          set -eu
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN secret is required to publish to e0da/homebrew-tap" >&2
+            exit 1
+          fi
+          CLI="${TAG%%/v*}"
+          FORMULA="dist/${CLI}.rb"
+          if [ ! -f "$FORMULA" ]; then
+            echo "Expected formula $FORMULA not found" >&2
+            exit 1
+          fi
+          TAP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TAP_DIR"' EXIT
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/e0da/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "$TAP_DIR/Formula"
+          cp "$FORMULA" "$TAP_DIR/Formula/${CLI}.rb"
+          cd "$TAP_DIR"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "Formula/${CLI}.rb"
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(${CLI}): publish ${TAG}"
+            git push origin HEAD:main
+          fi

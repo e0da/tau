@@ -159,3 +159,14 @@ def test_plan_reads_a_breaking_change_from_a_commits_body() -> None:
     notes = release.plan("tau", git=git)
     assert notes.startswith("# tau v2.0.0 (major)\n")
     assert "- **fix!:** drop the old flag\n" in notes
+
+
+def test_tau_cli_supports_version_flag_for_homebrew_test_block(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tau.entrypoints.cli import build_parser
+
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith("tau ")
