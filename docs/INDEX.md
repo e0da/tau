@@ -43,6 +43,7 @@
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
+| `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-4`, `model-0008-usage` |

@@ -99,7 +99,7 @@ def _steps(p: Protocol, s: State) -> list[State]:  # noqa: C901 - one branch per
     return out
 
 
-def _explore(p: Protocol) -> tuple[set[State], dict[State, list[State]]]:
+def explore(p: Protocol) -> tuple[set[State], dict[State, list[State]]]:
     initial = State()
     seen: set[State] = {initial}
     edges: dict[State, list[State]] = {}
@@ -114,9 +114,9 @@ def _explore(p: Protocol) -> tuple[set[State], dict[State, list[State]]]:
     return seen, edges
 
 
-def _stuck(p: Protocol) -> set[State]:
+def stuck(p: Protocol) -> set[State]:
     """Reachable states from which the cache can never again match GitHub."""
-    seen, edges = _explore(p)
+    seen, edges = explore(p)
     fresh = {s for s in seen if s.cache == s.github and not s.blocked}
     changed = True
     while changed:
@@ -128,41 +128,41 @@ def _stuck(p: Protocol) -> set[State]:
 
 def test_model_sensor_loses_no_change() -> None:
     """Prove the cache can always catch up with GitHub; without any reconcile it can't."""
-    assert not _stuck(Protocol())
+    assert not stuck(Protocol())
     # The interval alone still catches up: the reconcile on attach only cuts latency.
-    assert not _stuck(Protocol(reconcile_on_attach=False))
+    assert not stuck(Protocol(reconcile_on_attach=False))
     # Seeded defect: edge events only. A change during a disconnect is never seen.
-    assert _stuck(Protocol(reconcile_on_attach=False, reconcile_interval=False))
+    assert stuck(Protocol(reconcile_on_attach=False, reconcile_interval=False))
 
 
 def test_model_sensor_injects_each_version_at_most_once() -> None:
     """Prove a member never injects one version twice; deduping on event id does (seeded)."""
-    seen, _ = _explore(Protocol())
+    seen, _ = explore(Protocol())
     assert all(len(s.injected) == len(set(s.injected)) for s in seen)
-    buggy, _ = _explore(Protocol(dedupe_by_key=False))
+    buggy, _ = explore(Protocol(dedupe_by_key=False))
     assert any(len(s.injected) != len(set(s.injected)) for s in buggy)
 
 
 def test_model_sensor_never_acts_on_a_stale_head() -> None:
     """Prove the agent never works on an older head than it was told; last-wins does (seeded)."""
-    seen, _ = _explore(Protocol())
+    seen, _ = explore(Protocol())
     assert not any(s.stale_act for s in seen)
-    buggy, _ = _explore(Protocol(act_on_newest=False))
+    buggy, _ = explore(Protocol(act_on_newest=False))
     assert any(s.stale_act for s in buggy)
 
 
 def test_model_hook_fault_never_blocks_a_turn() -> None:
     """Prove a failed hook read never blocks the turn; failing closed does (seeded)."""
-    seen, _ = _explore(Protocol())
+    seen, _ = explore(Protocol())
     assert not any(s.blocked for s in seen)
-    buggy, _ = _explore(Protocol(fail_open=False))
+    buggy, _ = explore(Protocol(fail_open=False))
     assert any(s.blocked for s in buggy)
 
 
 Visibility = Literal["private", "public"] | None  # None: unknown or unstamped
 
 
-def _topic(p: Protocol, visibility: Visibility) -> str | None:
+def topic(p: Protocol, visibility: Visibility) -> str | None:
     """The topic an event goes to; None means the event is refused, never published."""
     if not p.stamp_visibility:
         return "public"
@@ -173,10 +173,10 @@ def _topic(p: Protocol, visibility: Visibility) -> str | None:
 
 def test_model_private_events_never_reach_a_public_topic() -> None:
     """Prove only a known-public event reaches a public topic; each seeded defect leaks."""
-    assert _topic(Protocol(), "private") == "private"
-    assert _topic(Protocol(), "public") == "public"
-    assert _topic(Protocol(), None) is None
+    assert topic(Protocol(), "private") == "private"
+    assert topic(Protocol(), "public") == "public"
+    assert topic(Protocol(), None) is None
     # Seeded defect: unstamped events go to the public topic.
-    assert _topic(Protocol(stamp_visibility=False), "private") == "public"
+    assert topic(Protocol(stamp_visibility=False), "private") == "public"
     # Seeded defect: an unknown visibility defaults to public.
-    assert _topic(Protocol(fail_closed_on_unknown=False), None) == "public"
+    assert topic(Protocol(fail_closed_on_unknown=False), None) == "public"
