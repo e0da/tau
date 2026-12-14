@@ -258,6 +258,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `bookkeeping` | `pr` | `bookkeeping` |
 | `context` | `pr` | `contexts` |
 | `wip` | `pr` | `wip` |
+| `review` | `pr` | `reviews` |
 | `trace` | — | `traces` |
 | `architecture` | — | `architectures` |
 | `gate` | — | `gates` |
