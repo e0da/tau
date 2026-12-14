@@ -131,7 +131,14 @@ def test_gh_pr_reviews_passes_gh_token_and_commit_id() -> None:
 def test_cli_pr_review_create_exits_auth_required_without_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(pr_review, "app_token", lambda: None)
+    from tau import composition
+
+    poster = _FakePoster()
+    monkeypatch.setattr(
+        composition,
+        "pr_review_ports",
+        lambda: pr_review.ReviewPorts(reviews=poster, token=lambda: None),
+    )
 
     with pytest.raises(SystemExit) as exc_info:
         cli_main(
@@ -153,3 +160,4 @@ def test_cli_pr_review_create_exits_auth_required_without_token(
         )
 
     assert exc_info.value.code == pr_review.AUTH_REQUIRED_EXIT
+    assert poster.calls == []

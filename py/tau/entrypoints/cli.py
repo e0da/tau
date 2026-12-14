@@ -1004,6 +1004,8 @@ def _cmd_pr_create(args: argparse.Namespace) -> int:
 
 
 def _cmd_pr_review(args: argparse.Namespace) -> int:
+    from tau import composition
+
     body = (
         args.body_file.read_text(encoding="utf-8") if args.body_file is not None else str(args.body)
     )
@@ -1013,6 +1015,7 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
         commit_id=str(args.commit_id),
         event=str(args.event),
         body=body,
+        ports=composition.pr_review_ports(),
     )
 
 

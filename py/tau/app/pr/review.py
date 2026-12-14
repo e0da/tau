@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from tau.adapters.gh_app import app_token
-from tau.adapters.gh_pr_review import GhPrReviews
 from tau.contracts.pr_review import ReviewPoster
 
 AUTH_REQUIRED_EXIT = 6
@@ -16,10 +14,10 @@ VALID_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 
 @dataclass(frozen=True, slots=True)
 class ReviewPorts:
-    """What a PR review action touches; tests pass fakes."""
+    """What a PR review action touches; wired at composition and faked in tests."""
 
-    reviews: ReviewPoster = field(default_factory=GhPrReviews)
-    token: Callable[[], str | None] = app_token
+    reviews: ReviewPoster
+    token: Callable[[], str | None]
 
 
 def _no_token() -> int:
@@ -38,14 +36,13 @@ def create(
     commit_id: str,
     event: str,
     body: str = "",
-    ports: ReviewPorts | None = None,
+    ports: ReviewPorts,
 ) -> int:
     """Post a PR review on `commit_id` as the review App; fails loudly when token is missing."""
     if event not in VALID_EVENTS:
         raise ValueError(
             f"Unsupported review event {event!r}; expected one of {sorted(VALID_EVENTS)}"
         )
-    ports = ports or ReviewPorts()
     secret = ports.token()
     if secret is None:
         return _no_token()

@@ -357,7 +357,7 @@ def pr_context_render(payload: PRPayload, checks: Sequence[PRCheck] | None = Non
     return pr_context.render(payload, checks)
 
 
-def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', ports: ReviewPorts | None = None) -> int:
+def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', ports: ReviewPorts) -> int:
     return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, ports=ports)
 
 
