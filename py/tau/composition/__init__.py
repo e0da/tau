@@ -11,7 +11,9 @@ from pathlib import Path
 
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.config import codex_home, config, subprocess_env
+from tau.adapters.gh_app import app_token
 from tau.adapters.gh_pr import SubprocessGh
+from tau.adapters.gh_pr_review import GhPrReviews
 from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
 from tau.adapters.harness import ALL_HARNESSES, classify_any_screen
@@ -37,6 +39,7 @@ from tau.app.lane import provision as lane_provision_action
 from tau.app.lane import recycle as lane_recycle_action
 from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
+from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
@@ -318,3 +321,8 @@ def lane_control(
     return lane_control_action(
         store, deps, policy, ControlRequest(lane_id=lane_id, mode=mode, text=text), apply=apply
     )
+
+
+def pr_review_ports() -> ReviewPorts:
+    """Wire production review-App token and GitHub review poster ports."""
+    return ReviewPorts(reviews=GhPrReviews(), token=app_token)

@@ -29,3 +29,19 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
    - Drop style nitpicks and speculative refactors—low-precision noise degrades trust.
 6. **Human-on-the-Loop Escalation:** Escalate architectural trade-offs, irreversible changes, and unresolved blockers to the maintainer.
 7. **Corrective Actions for Misses:** When a review catches a recurring mechanical bug class, convert it into a lint, boundary, or `ast-grep` rule in a follow-up branch.
+
+## Posting Verdicts as the Review App
+
+Reviewers submit verdicts through `tau pr review create`, which authenticates exclusively with the configured review App installation token and never falls back to personal `gh` credentials:
+
+- **Configuration (`pr.review_token_command`):** Configure `pr.review_token_command` in the host or overlay `tau` config (`tau.toml` / `TAU_PR_REVIEW_TOKEN_COMMAND`). The command must print a fresh GitHub App installation token on stdout and exit `0`.
+- **Fail-closed behavior:** If `pr.review_token_command` is unset or prints an empty string, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`).
+- **Pinned submission example:**
+  ```sh
+  tau pr review create \
+    --repo e0da/tau \
+    --pr 420 \
+    --commit-id 43f70e3 \
+    --event APPROVE \
+    --body "Verified against #420; no blockers."
+  ```

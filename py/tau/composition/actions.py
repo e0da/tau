@@ -31,6 +31,7 @@ import tau.app.overlay as overlay
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
 import tau.app.pr.context as pr_context
+import tau.app.pr.review as pr_review
 import tau.app.pr.wip as pr_wip
 import tau.app.release as release
 import tau.app.release.formula as release_formula
@@ -56,6 +57,7 @@ from tau.app.lane import ObserveDeps
 from tau.app.lane import ObserveReport
 from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
+from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Envelope
 from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
@@ -353,6 +355,10 @@ def pr_context_get(repo: str, pr_number: int, *, review_context: ReviewContext) 
 
 def pr_context_render(payload: PRPayload, checks: Sequence[PRCheck] | None = None) -> str:
     return pr_context.render(payload, checks)
+
+
+def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', ports: ReviewPorts) -> int:
+    return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, ports=ports)
 
 
 def pr_wip_check(*, pulls: Pulls, cap: int = DEFAULT_WIP_CAP) -> WipStatus:

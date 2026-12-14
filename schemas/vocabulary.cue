@@ -980,6 +980,7 @@ vocabulary: #Vocabulary & {
 		bookkeeping: {parent: "pr", plural: "bookkeeping"}
 		context: {parent: "pr"}
 		wip: {parent: "pr", plural: "wip"}
+		review: {parent: "pr"}
 		overlay: {plural: "overlays"}
 		trace: {}
 		architecture: {}

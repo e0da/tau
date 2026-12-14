@@ -808,6 +808,20 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     wip_check.add_argument("--cap", type=int, default=None)
     _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
     _add_context_parser(pr_sub.add_parser("context", help="Unfiltered pull request review context"))
+    _add_pr_review_parser(
+        pr_sub.add_parser("review", help="Post a PR review as the configured review App")
+    )
+
+
+def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="review_action", required=True)
+    create = sub.add_parser("create", help="Post a review verdict on a PR commit as the review App")
+    create.add_argument("--repo", required=True)
+    create.add_argument("--pr", dest="pr_number", type=int, required=True)
+    create.add_argument("--commit-id", required=True)
+    create.add_argument("--event", choices=("APPROVE", "REQUEST_CHANGES", "COMMENT"), required=True)
+    create.add_argument("--body", default="")
+    create.add_argument("--body-file", type=Path, default=None)
 
 
 def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
@@ -989,6 +1003,22 @@ def _cmd_pr_create(args: argparse.Namespace) -> int:
         return 1
 
 
+def _cmd_pr_review(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    body = (
+        args.body_file.read_text(encoding="utf-8") if args.body_file is not None else str(args.body)
+    )
+    return actions.pr_review_create(
+        repo=str(args.repo),
+        pr_number=int(args.pr_number),
+        commit_id=str(args.commit_id),
+        event=str(args.event),
+        body=body,
+        ports=composition.pr_review_ports(),
+    )
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "merge": lambda a: actions.pr_merge(int(a.pr_number)),
@@ -998,6 +1028,7 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         "create": _cmd_pr_create,
         "wip": _cmd_pr_wip,
         "bookkeeping": _cmd_bookkeeping,
+        "review": _cmd_pr_review,
     }
     return handlers[str(args.pr_action)](args)
 
