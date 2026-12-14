@@ -20,6 +20,9 @@ def _samples() -> str:
 def _run_quint(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
+            "bun",
+            "run",
+            "--bun",
             "quint",
             "run",
             "--backend=typescript",

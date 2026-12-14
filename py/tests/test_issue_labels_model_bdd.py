@@ -25,6 +25,9 @@ _MODELS = {
 def _run_quint(model: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [
+            "bun",
+            "run",
+            "--bun",
             "quint",
             "run",
             model,
