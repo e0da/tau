@@ -115,6 +115,16 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
             except Exception:
                 return 0
 
+    revisions_calls = 0
+    orig_revisions = bus_nats.NatsBus.state_revisions_since
+
+    async def counting_revisions(
+        self: bus_nats.NatsBus, *args: object, **kwargs: object
+    ) -> list[tuple[str, bytes, int]]:
+        nonlocal revisions_calls
+        revisions_calls += 1
+        return await orig_revisions(self, *args, **kwargs)  # type: ignore[arg-type]
+
     publish_calls = 0
     orig_publish = bus_nats.NatsBus.publish
 
@@ -125,9 +135,11 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
 
     with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
         asyncio.run(bulk_put())
-        t0 = time.monotonic()
-        actions.bus_inbox_drain(member, wait_s=0.1)
-        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        bus_nats.NatsBus.state_revisions_since = counting_revisions  # type: ignore[method-assign]
+        try:
+            actions.bus_inbox_drain(member, wait_s=0.1)
+        finally:
+            bus_nats.NatsBus.state_revisions_since = orig_revisions  # type: ignore[method-assign]
         wm = asyncio.run(read_watermark())
         seq1 = asyncio.run(bus_last_seq())
         # Repeated drains past watermark must not call publish at all.
@@ -138,7 +150,7 @@ def test_state_reconcile_watermark_scales_and_does_not_republish() -> None:
         finally:
             bus_nats.NatsBus.publish = orig_publish  # type: ignore[method-assign]
         seq2 = asyncio.run(bus_last_seq())
-    assert elapsed_ms < 5000
+    assert revisions_calls == 1
     assert wm >= 250
     assert publish_calls == 0
     assert seq2 == seq1
