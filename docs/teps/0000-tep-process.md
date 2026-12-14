@@ -25,11 +25,11 @@ makes_stale:
 
 A **TEP** (Tau Enhancement Proposal) is the place to put an idea for changing tau without getting sidetracked by it. The bar to file is low: a TEP can say "here's an idea" and nothing more. An ADR says "here's what we're doing, because this is expensive to undo or violate"; a TEP comes before that, and most never become one.
 
-A TEP is markdown with YAML front matter, validated by `#TEP` in `schemas/doc-frontmatter.cue`. It collects **occurrences** over time, and those are its statistics. It is promoted only through a **check that fails first**, and it must pass the **minimalism test**. Every later TEP cites this one. The name follows PEP, KEP and BIP, and avoids "RFC" so a TEP number never reads as an IETF RFC.
+A new TEP is a canonical GitHub issue in the owning repository filed via `tau issue create owner/repo --kind tep ...` (see `docs/guides/git-and-github.md#issue-filing`); legacy TEPs under `docs/teps/` remain markdown with YAML front matter validated by `#TEP` in `schemas/doc-frontmatter.cue` until #385 completes. A TEP collects **occurrences** over time, and those are its statistics. It is promoted only through a **check that fails first**, and it must pass the **minimalism test**. Every later TEP cites this one. The name follows PEP, KEP and BIP, and avoids "RFC" so a TEP number never reads as an IETF RFC.
 
 ## Filing: the low bar
 
-File a TEP when an idea would change how tau works (its code, process, tooling or agents) and you don't want to decide it now. Write the front matter, a title, and one paragraph saying what the idea is. That's enough. Leave it as `draft`.
+File a TEP when an idea would change how tau works (its code, process, tooling or agents) and you don't want to decide it now. Run `tau issue create owner/repo --kind tep --title "TEP: <short name>" --body-file tep.md` with one paragraph saying what the idea is (ordinary prose; no YAML front matter and no `docs/teps/` file). That's enough. Leave it as `draft`.
 
 Don't file a TEP for a single bug, a small fix or a nit: use a lower step (below).
 
@@ -49,7 +49,9 @@ Climb a step when the lower one can't hold it any more: repeated occurrences of 
 
 Steps link both ways: an issue cites the TEP it supports, and the TEP lists that issue as an occurrence.
 
-## Front matter
+## Front matter (legacy file-backed TEPs)
+
+This section applies only to legacy TEPs stored under `docs/teps/` until the historical cutover (#385) completes. New TEPs are ordinary prose GitHub issues with the `tep` label and do not use YAML front matter or `tep-NNNN` IDs.
 
 `#TEP` narrows the shared doc fields:
 
