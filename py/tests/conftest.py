@@ -16,7 +16,10 @@ import pytest
 from nats.aio.client import Client as NatsClient
 
 from tau.adapters import env
+from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.config import MANAGED_ENV_KEYS, reload_config
+from tau.contracts.bus_server import ServerSettings
+from tau.domain.bus import plan_server
 
 GIT_TEST_ENV = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -87,18 +90,35 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _serve(conf: Path, port: int) -> subprocess.Popen[bytes]:
+def serve(conf: Path) -> subprocess.Popen[bytes]:
+    """Start `nats-server -c conf` and return once its log says it is ready."""
     log = conf.with_suffix(".log")
     proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf), "-l", str(log)])
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         if proc.poll() is not None:
-            raise RuntimeError(f"nats-server on {port} exited with code {proc.returncode}")
+            raise RuntimeError(f"nats-server -c {conf} exited with code {proc.returncode}")
         if log.exists() and "Server is ready" in log.read_text(errors="replace"):
             return proc
         time.sleep(0.05)
     proc.kill()
-    raise RuntimeError(f"nats-server on {port} did not start")
+    raise RuntimeError(f"nats-server -c {conf} did not start")
+
+
+def write_server_configs(directory: Path, *, leaf_port: int, link_port: int) -> tuple[Path, Path]:
+    """A hub (`hub`) and a leaf (`t1`) on localhost, rendered as `tau bus server render` does."""
+    settings = ServerSettings(
+        domain="t1",
+        hub_domain="hub",
+        url=f"nats://127.0.0.1:{leaf_port}",
+        hub_url=f"nats-leaf://127.0.0.1:{link_port}",
+        hub_leaf_listen=f"127.0.0.1:{link_port}",
+        store_dir=directory,
+    )
+    hub_conf, leaf_conf = directory / "hub.conf", directory / "leaf.conf"
+    hub_conf.write_text(NatsBusServer().config(plan_server("hub", settings)))
+    leaf_conf.write_text(NatsBusServer().config(plan_server("leaf", settings)))
+    return hub_conf, leaf_conf
 
 
 def start_cluster(
@@ -108,22 +128,14 @@ def start_cluster(
     for attempt in range(max_attempts):
         attempt_dir = tmp_path / f"attempt-{attempt}"
         attempt_dir.mkdir(parents=True, exist_ok=True)
-        hub_port, leaf_link, leaf_port = port_fn(), port_fn(), port_fn()
-        hub_conf, leaf_conf = attempt_dir / "hub.conf", attempt_dir / "leaf.conf"
-        hub_conf.write_text(
-            f"listen: 127.0.0.1:{hub_port}\nserver_name: hub\n"
-            f'jetstream {{ store_dir: "{attempt_dir}/hub", domain: hub }}\n'
-            f"leafnodes {{ listen: 127.0.0.1:{leaf_link} }}\n"
-        )
-        leaf_conf.write_text(
-            f"listen: 127.0.0.1:{leaf_port}\nserver_name: t1\n"
-            f'jetstream {{ store_dir: "{attempt_dir}/leaf", domain: t1 }}\n'
-            f'leafnodes {{ remotes = [ {{ url: "nats-leaf://127.0.0.1:{leaf_link}" }} ] }}\n'
+        leaf_link, leaf_port = port_fn(), port_fn()
+        hub_conf, leaf_conf = write_server_configs(
+            attempt_dir, leaf_port=leaf_port, link_port=leaf_link
         )
         hub: subprocess.Popen[bytes] | None = None
         try:
-            hub = _serve(hub_conf, hub_port)
-            node = _serve(leaf_conf, leaf_port)
+            hub = serve(hub_conf)
+            node = serve(leaf_conf)
             return hub, node, leaf_port
         except RuntimeError as err:
             last_err = err

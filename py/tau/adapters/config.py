@@ -27,6 +27,9 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("password", "TAU_BUS_PASSWORD"),
     ("domain", "TAU_BUS_DOMAIN"),
     ("hub_domain", "TAU_BUS_HUB_DOMAIN"),
+    ("hub_url", "TAU_BUS_HUB_URL"),
+    ("hub_leaf_listen", "TAU_BUS_HUB_LEAF_LISTEN"),
+    ("store_dir", "TAU_BUS_STORE_DIR"),
     ("max_bytes", "TAU_BUS_MAX_BYTES"),
     ("max_msgs", "TAU_BUS_MAX_MSGS"),
 )
@@ -94,6 +97,10 @@ def _derive_profile_dir(store: ConfigStore) -> Path:
     return data_dir / "chatgpt-export" / "chrome-profile"
 
 
+def _derive_bus_store_dir(store: ConfigStore) -> Path:
+    return Path(str(store.get("paths.data_dir"))).expanduser() / "tau" / "bus"
+
+
 def _derive_ci_tier(store: ConfigStore) -> str:
     return "main" if str(store.get("ci.run.event_name")) == "push" else "pr"
 
@@ -139,6 +146,9 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "password": "",
             "domain": "",
             "hub_domain": "hub",
+            "hub_url": "nats-leaf://127.0.0.1:7422",
+            "hub_leaf_listen": "127.0.0.1:7422",
+            "store_dir": _derive_bus_store_dir,
             "max_bytes": 64 * 1024 * 1024,
             "max_msgs": 100_000,
         },

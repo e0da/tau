@@ -5,18 +5,21 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import subprocess
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
 import nats
 import pytest
-from conftest import free_port, nats_starts, start_cluster
+from conftest import free_port, nats_starts, serve, start_cluster
 from pytest_bdd import given, parsers, scenarios, then, when
 from typeid import TypeID
 
 from tau import composition
+from tau.adapters import env
 from tau.adapters.bus.nats import NatsBus, connect
 from tau.app.bus import member as bus_member
 from tau.composition import actions
@@ -282,3 +285,57 @@ def test_cluster_startup_retries_on_port_collision(tmp_path: Path) -> None:
             for proc in (node, hub):
                 proc.terminate()
                 proc.wait(timeout=10)
+
+
+@pytest.fixture
+def servers() -> Iterator[list[subprocess.Popen[bytes]]]:
+    procs: list[subprocess.Popen[bytes]] = []
+    yield procs
+    for proc in reversed(procs):
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+@given(
+    parsers.parse('this host\'s bus settings name the leaf domain "{domain}"'),
+    target_fixture="host_env",
+)
+def _host_settings(tmp_path: Path, domain: str) -> Iterator[dict[str, str]]:
+    leaf_port, link_port = free_port(), free_port()
+    settings = {
+        "TAU_BUS_DOMAIN": domain,
+        "TAU_BUS_URL": f"nats://127.0.0.1:{leaf_port}",
+        "TAU_BUS_HUB_URL": f"nats-leaf://127.0.0.1:{link_port}",
+        "TAU_BUS_HUB_LEAF_LISTEN": f"127.0.0.1:{link_port}",
+        "TAU_BUS_STORE_DIR": str(tmp_path / "store"),
+    }
+    with env.scope(settings):
+        yield settings
+
+
+@when('its hub and leaf start from what "tau bus server render" prints')
+def _start_rendered(
+    tmp_path: Path, host_env: dict[str, str], servers: list[subprocess.Popen[bytes]]
+) -> None:
+    for role in ("hub", "leaf"):
+        conf = tmp_path / f"{role}.conf"
+        conf.write_text(actions.bus_server_render(role, composition.bus_server_settings()))
+        servers.append(serve(conf))
+
+
+@then("a client of the leaf reaches the hub's JetStream domain")
+def _leaf_reaches_hub(host_env: dict[str, str]) -> None:
+    async def reachable() -> bool:
+        nc = await nats.connect(host_env["TAU_BUS_URL"])
+        try:
+            for _ in range(100):
+                try:
+                    await nc.jetstream(domain="hub").account_info()
+                    return True
+                except Exception:  # the leaf link is still coming up
+                    await asyncio.sleep(0.05)
+            return False
+        finally:
+            await nc.close()
+
+    assert asyncio.run(reachable())

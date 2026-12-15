@@ -955,6 +955,7 @@ vocabulary: #Vocabulary & {
 		inbox: {parent: "bus", plural: "inboxes"}
 		revision: {parent: "bus"}
 		trigger_run: {parent: "bus"}
+		server: {parent: "bus"}
 		ci: {}
 		telemetry: {parent: "ci", plural: "telemetry"}
 		check_run: {parent: "ci"}

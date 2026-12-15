@@ -18,6 +18,15 @@ evidence:
 
 `tau bus` is publish/subscribe for agents and tools across machines, on NATS JetStream (ADR-0006). Every client talks only to its own machine's NATS leaf. Agent mail is one use: a direct message is a publish to the recipient's own topic.
 
+## Servers
+
+A host runs a leaf; the always-on host also runs the hub (ADR-0006). `tau bus server render hub|leaf` prints the server config file for one of them, planned from the host's `bus.*` settings, and whatever runs the server (launchd, Docker Compose) uses that file. tau names no host: the overlay supplies the settings.
+
+- **Leaf:** named for `bus.domain`, its JetStream domain. It listens where `bus.url` points, so local clients reach it, and dials the hub at `bus.hub_url` (`nats-leaf://<host>:<port>`).
+- **Hub:** named for `bus.hub_domain`. It takes leaves on `bus.hub_leaf_listen` (`<host>:<port>`). No client connects to the hub, because each client talks to its own leaf, so its client port is a free port on loopback.
+- **Stores:** each server keeps its JetStream store in `bus.store_dir/<its domain>`, so a host that runs both keeps them apart.
+- **Refused:** an unset or malformed domain, `bus.domain` equal to `bus.hub_domain`, and a URL or address without a host and port. Each refusal names the setting and exits `2`.
+
 ## Members and topics
 
 - **Member:** one subscriber, named by a member id: a `member_` TypeID over the UUID its terminal supplies, unique across machines. The terminal is a port (`tau.contracts.terminal.Terminal`: `identity()`, the pane's UUID, and `rename(label)`); the Rex driver (`tau.adapters.terminal.rex`) gives the Rex block's UUID from `$REX_BLOCK` and labels the block, and `bus.member.get` makes the member id over it. Another terminal needs only another driver. A pane becomes a member with `tau bus member join [--label L]`, which subscribes it to `member.<member-id>` and, with a label, to `label.<L>` and shows the label on the pane through its host. `tau bus member leave` removes every subscription of the member. A label already held by another member is refused at join, naming the holder; `leave` releases it.

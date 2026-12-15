@@ -10,6 +10,7 @@ import tau.app.architecture as architecture
 import tau.app.bus.inbox as bus_inbox
 import tau.app.bus.member as bus_member
 import tau.app.bus.message as bus_message
+import tau.app.bus.server as bus_server
 import tau.app.bus.state as bus_state
 import tau.app.bus.subscription as bus_subscription
 import tau.app.chatgpt.bundle as chatgpt_bundle
@@ -59,6 +60,7 @@ from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Envelope
+from tau.contracts.bus_server import ServerSettings
 from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
@@ -151,6 +153,10 @@ def bus_message_send(publisher: str, target: str, body: str) -> Envelope:
             return await bus_message.send(publisher, target, body, bus=bus)
 
     return asyncio.run(go())
+
+
+def bus_server_render(role: str, settings: ServerSettings) -> str:
+    return bus_server.render(role, settings, bus_server=composition.bus_server())
 
 
 def bus_state_get(key: str) -> str | None:
