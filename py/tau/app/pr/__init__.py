@@ -8,7 +8,7 @@ from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
-from tau.contracts.pr import Forge, NewPR, PRCreator, PRPayload, Pulls, WipCapError
+from tau.contracts.pr import Forge, NewPR, PRCreator, PRPayload, Pulls, Review, WipCapError
 from tau.domain.pr_gate import (
     PROTECTED_BASE,
     approved_commits,
@@ -18,6 +18,11 @@ from tau.domain.pr_gate import (
     merge_state_error,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
+
+FAILED = 1
+"""`pr sync` could not decide a layer: git or GitHub failed. Nothing about that layer is known."""
+NEEDS_REVIEW = 2
+"""`pr sync` found a layer whose own change differs from what was approved: review its head."""
 
 
 def _report(pr_number: int, errors: list[str]) -> None:
@@ -64,6 +69,28 @@ def _same_change(payload: PRPayload, git: Git) -> frozenset[str]:
     return frozenset(same)
 
 
+class _Undecided(Exception):
+    """A layer's change could not be compared, so whether its approval carries is unknown."""
+
+
+def _layer_change_ids(payload: PRPayload, git: Git, review: Review) -> tuple[str, str]:
+    """Patch-ids of the layer's change as approved and at its head."""
+    head = str(payload.get("headRefOid") or "")
+    raw = payload.get("commits")
+    if not head or not isinstance(raw, list):
+        raise _Undecided(f"could not compare {review.url}: GitHub sent no head or commits.")
+    try:
+        return _change_ids(
+            git,
+            base=str(payload.get("baseRefOid") or ""),
+            head=head,
+            reviewed=review.commit,
+            commits=len(cast(list[object], raw)),
+        )
+    except GitError as err:
+        raise _Undecided(f"could not compare {review.commit} with {head}: {err}") from err
+
+
 def _carry(pr_number: int, gh: Forge, git: Git) -> int:
     """Re-approve an unchanged layer at its head, so GitHub itself sees a current approval."""
     payload = gh.view_pr(pr_number)
@@ -73,32 +100,37 @@ def _carry(pr_number: int, gh: Forge, git: Git) -> int:
         str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
     )
     review = carry_candidate(gh.reviews(pr_number), author=login, head=head)
-    raw = payload.get("commits")
-    if review is None or not head or not isinstance(raw, list):
+    if review is None:
         return 0
     try:
-        reviewed_id, head_id = _change_ids(
-            git,
-            base=str(payload.get("baseRefOid") or ""),
-            head=head,
-            reviewed=review.commit,
-            commits=len(cast(list[object], raw)),
-        )
-    except GitError:
-        return 0
+        reviewed_id, head_id = _layer_change_ids(payload, git, review)
+    except _Undecided as err:
+        _report(pr_number, [str(err)])
+        return FAILED
     if not head_id or head_id != reviewed_id:
-        return 0
+        print(
+            f"PR #{pr_number}: needs review at {head}: its change differs from {review.commit}, "
+            f"approved in {review.url} (reviewed patch-id: {reviewed_id or 'none'}, "
+            f"head patch-id: {head_id or 'none'}).",
+            file=sys.stderr,
+        )
+        return NEEDS_REVIEW
     body = carried_review_body(review, head=head, reviewed_id=reviewed_id, head_id=head_id)
     rc = gh.approve(pr_number, head_sha=head, body=body)
     if rc != 0:
         _report(pr_number, [f"carrying approval {review.url} failed (exit {rc})."])
-    return rc
+    return FAILED if rc != 0 else 0
 
 
 def sync(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
-    """Carry the review App's approval to each layer whose change a restack left unchanged."""
+    """Carry the review App's approval to each layer whose change a restack left unchanged.
+
+    Exit 0 when every layer was carried or had nothing to carry, `NEEDS_REVIEW` when a layer's
+    change differs from what was approved, and `FAILED` when a layer could not be decided.
+    """
     port = gh or SubprocessGh()
-    return max((_carry(num, port, git) for num in port.stack_prs(pr_number)), default=0)
+    codes = {_carry(num, port, git) for num in port.stack_prs(pr_number)}
+    return FAILED if FAILED in codes else NEEDS_REVIEW if NEEDS_REVIEW in codes else 0
 
 
 def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
