@@ -7,9 +7,12 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from tau.adapters.config import reload_config
 from tau.adapters.gh_pr import SubprocessGh
-from tau.app.pr import sync
+from tau.app.pr import FAILED, NEEDS_REVIEW, sync
+from tau.contracts.git import GitError
 from tau.contracts.pr import Dismissal, Review
 from tau.domain.pr_gate import REVIEW_APP, carried_review_body, carry_candidate
 from tau.testing.fakes.git import FakeGit
@@ -156,10 +159,76 @@ def test_sync_reapproves_a_layer_whose_old_approval_was_never_dismissed() -> Non
     assert (pr, sha) == (1, HEAD)
 
 
-def test_sync_never_carries_a_changed_patch() -> None:
+def test_sync_never_carries_a_changed_patch_and_says_the_layer_needs_review(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push")]})
-    assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p2")) == 0
+    assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p2")) == NEEDS_REVIEW
     assert gh.approvals == []
+    err = capsys.readouterr().err
+    for part in ("PR #1", "needs review", OLD, HEAD, "p1", "p2"):
+        assert part in err
+
+
+@dataclass(frozen=True)
+class BrokenGit(PatchIds):
+    """A git port that cannot compute the change it is asked for."""
+
+    def patch_id(self, start: str, end: str) -> str:
+        raise GitError(f"unknown revision {start}")
+
+
+def test_sync_reports_a_git_failure_instead_of_passing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1")]})
+    assert sync(1, gh=gh, git=BrokenGit(())) == FAILED
+    assert gh.approvals == []
+    err = capsys.readouterr().err
+    for part in ("PR #1", "could not compare", "unknown revision"):
+        assert part in err
+
+
+@dataclass(frozen=True)
+class FailsAfter(PatchIds):
+    """Compares the first layer (a changed patch), then fails on the next."""
+
+    calls: list[int] = field(default_factory=list)
+
+    def patch_id(self, start: str, end: str) -> str:
+        self.calls.append(1)
+        if len(self.calls) > 2:
+            raise GitError("fetch failed")
+        return PatchIds.patch_id(self, start, end)
+
+
+def test_a_failure_anywhere_in_the_stack_outranks_a_layer_needing_review() -> None:
+    stale = [review(REVIEW_APP, "APPROVED", OLD, "t1")]
+    gh = FakeGh({1: stale, 2: stale})
+    assert sync(1, gh=gh, git=FailsAfter((), reviewed_id="p1", head_id="p2")) == FAILED
+
+
+def test_sync_fails_when_github_sends_no_head_for_a_layer_with_a_stale_approval(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    @dataclass
+    class NoCommits(FakeGh):
+        def view_pr(self, pr_number: int) -> dict[str, object]:
+            return {**super().view_pr(pr_number), "commits": None}
+
+    gh = NoCommits({1: [review(REVIEW_APP, "APPROVED", OLD, "t1")]})
+    assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p1")) == FAILED
+    assert "GitHub sent no head or commits" in capsys.readouterr().err
+
+
+def test_sync_with_nothing_to_carry_succeeds_silently(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for reviews in ([], [review(REVIEW_APP, "APPROVED", HEAD, "t1")]):
+        gh = FakeGh({1: reviews})
+        assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p2")) == 0
+        assert gh.approvals == []
+    assert capsys.readouterr().err == ""
 
 
 def test_an_empty_review_token_refuses_rather_than_approving_as_the_logged_in_user(
