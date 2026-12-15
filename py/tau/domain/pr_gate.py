@@ -98,9 +98,10 @@ def approved_commits(payload: dict[str, object]) -> list[str]:
 def carry_candidate(reviews: list[Review], *, author: str, head: str) -> Review | None:
     """The review App's approval to carry to `head`, if every reviewer's latest verdict allows it.
 
-    Only an approval by the review App carries, and only one GitHub dismissed for a push: one
-    dismissed by hand stays dismissed. Each reviewer other than the author counts by their
-    latest verdict, dismissed or not, and any that requests changes blocks the carry.
+    Only an approval by the review App carries: one never dismissed (a repo that keeps stale
+    approvals on push) or dismissed for a push. One dismissed by hand stays dismissed. Each
+    reviewer other than the author counts by their latest verdict, dismissed or not, and any
+    that requests changes blocks the carry.
     """
     latest: dict[str, Review] = {}
     for r in sorted(reviews, key=lambda r: r.submitted_at):
@@ -109,7 +110,7 @@ def carry_candidate(reviews: list[Review], *, author: str, head: str) -> Review 
     if any(r.state == "CHANGES_REQUESTED" for r in latest.values()):
         return None
     app = latest.get(REVIEW_APP)
-    if app is None or app.commit == head or not app.dismissed_by_push:
+    if app is None or app.commit == head or app.dismissal == "hand":
         return None
     return app
 
