@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 PRPayload = dict[str, object]
 
@@ -30,6 +30,10 @@ class Comment:
     body: str
 
 
+Dismissal = Literal["none", "push", "hand"]
+"""How GitHub dismissed a review: not at all, for a push, or by a person."""
+
+
 @dataclass(frozen=True)
 class Review:
     """One review as submitted; `state` stays the submitted verdict after GitHub dismisses it."""
@@ -40,7 +44,7 @@ class Review:
     state: str
     commit: str
     submitted_at: str
-    dismissed_by_push: bool
+    dismissal: Dismissal
 
 
 class Forge(Protocol):

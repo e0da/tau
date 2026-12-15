@@ -279,7 +279,13 @@ class SubprocessGh:
                 state=dismissed.get(int(cast(int, r["id"])), str(r.get("state") or "")).upper(),
                 commit=str(r.get("commit_id") or ""),
                 submitted_at=str(r.get("submitted_at") or ""),
-                dismissed_by_push=int(cast(int, r["id"])) in by_push,
+                dismissal=(
+                    "push"
+                    if int(cast(int, r["id"])) in by_push
+                    else "hand"
+                    if int(cast(int, r["id"])) in dismissed
+                    else "none"
+                ),
             )
             for r in self._api_lines(f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews")
         ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 from tau.adapters.config import reload_config
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import sync
-from tau.contracts.pr import Review
+from tau.contracts.pr import Dismissal, Review
 from tau.domain.pr_gate import REVIEW_APP, carried_review_body, carry_candidate
 from tau.testing.fakes.git import FakeGit
 
@@ -18,7 +19,7 @@ OLD, HEAD = "b" * 40, "4" * 40
 
 
 def review(
-    login: str, state: str, commit: str, at: str, *, by_push: bool = False, rid: int = 1
+    login: str, state: str, commit: str, at: str, *, dismissal: Dismissal = "none", rid: int = 1
 ) -> Review:
     return Review(
         id=rid,
@@ -27,33 +28,39 @@ def review(
         state=state,
         commit=commit,
         submitted_at=at,
-        dismissed_by_push=by_push,
+        dismissal=dismissal,
     )
 
 
 def test_a_dismissed_app_approval_of_an_older_head_is_carried() -> None:
-    approval = review(REVIEW_APP, "APPROVED", OLD, "t1", by_push=True)
+    approval = review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push")
     assert carry_candidate([approval], author=AUTHOR, head=HEAD) == approval
 
 
 def test_a_later_change_request_by_anyone_blocks_the_carry() -> None:
     reviews = [
-        review(REVIEW_APP, "APPROVED", OLD, "t1", by_push=True),
-        review("human", "CHANGES_REQUESTED", OLD, "t2", by_push=True, rid=2),
+        review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push"),
+        review("human", "CHANGES_REQUESTED", OLD, "t2", dismissal="push", rid=2),
     ]
     assert carry_candidate(reviews, author=AUTHOR, head=HEAD) is None
 
 
 def test_an_approval_dismissed_by_hand_is_never_carried() -> None:
     for commit in (OLD, HEAD):
-        approval = review(REVIEW_APP, "APPROVED", commit, "t1")
+        approval = review(REVIEW_APP, "APPROVED", commit, "t1", dismissal="hand")
         assert carry_candidate([approval], author=AUTHOR, head=HEAD) is None
+
+
+def test_an_undismissed_app_approval_of_an_older_head_is_carried() -> None:
+    """A repo that keeps stale approvals on push never dismisses them, so they must still carry."""
+    approval = review(REVIEW_APP, "APPROVED", OLD, "t1")
+    assert carry_candidate([approval], author=AUTHOR, head=HEAD) == approval
 
 
 def test_an_earlier_change_request_that_still_stands_blocks_the_carry() -> None:
     reviews = [
         review("human", "CHANGES_REQUESTED", OLD, "t0", rid=2),
-        review(REVIEW_APP, "APPROVED", OLD, "t1", by_push=True),
+        review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push"),
     ]
     assert carry_candidate(reviews, author=AUTHOR, head=HEAD) is None
 
@@ -61,15 +68,15 @@ def test_an_earlier_change_request_that_still_stands_blocks_the_carry() -> None:
 def test_a_change_request_its_reviewer_later_approved_does_not_block() -> None:
     reviews = [
         review("human", "CHANGES_REQUESTED", OLD, "t0", rid=2),
-        review("human", "APPROVED", OLD, "t1", by_push=True, rid=3),
-        review(REVIEW_APP, "APPROVED", OLD, "t2", by_push=True),
+        review("human", "APPROVED", OLD, "t1", dismissal="push", rid=3),
+        review(REVIEW_APP, "APPROVED", OLD, "t2", dismissal="push"),
     ]
     assert carry_candidate(reviews, author=AUTHOR, head=HEAD) == reviews[2]
 
 
 def test_only_the_review_app_is_carried_never_a_human_or_the_author() -> None:
     for login in ("human", AUTHOR):
-        approval = review(login, "APPROVED", OLD, "t1", by_push=True)
+        approval = review(login, "APPROVED", OLD, "t1", dismissal="push")
         assert carry_candidate([approval], author=AUTHOR, head=HEAD) is None
 
 
@@ -79,7 +86,7 @@ def test_a_current_approval_needs_no_carry() -> None:
 
 
 def test_the_carried_body_links_the_original_and_states_both_patch_ids() -> None:
-    approval = review(REVIEW_APP, "APPROVED", OLD, "t1", by_push=True)
+    approval = review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push")
     body = carried_review_body(approval, head=HEAD, reviewed_id="p1", head_id="p1")
     assert body.splitlines()[0] == "Reviewer: carried"
     for part in (approval.url, OLD, HEAD, "reviewed patch-id: p1", "head patch-id: p1"):
@@ -135,15 +142,22 @@ class PatchIds(FakeGit):
 
 
 def test_sync_reapproves_each_unchanged_layer_at_its_head() -> None:
-    gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1", by_push=True)]})
+    gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push")]})
     assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p1")) == 0
     ((pr, sha, body),) = gh.approvals
     assert (pr, sha) == (1, HEAD)
     assert "Reviewer: carried" in body
 
 
+def test_sync_reapproves_a_layer_whose_old_approval_was_never_dismissed() -> None:
+    gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1")]})
+    assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p1")) == 0
+    ((pr, sha, _),) = gh.approvals
+    assert (pr, sha) == (1, HEAD)
+
+
 def test_sync_never_carries_a_changed_patch() -> None:
-    gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1", by_push=True)]})
+    gh = FakeGh({1: [review(REVIEW_APP, "APPROVED", OLD, "t1", dismissal="push")]})
     assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p2")) == 0
     assert gh.approvals == []
 
@@ -165,3 +179,29 @@ def test_an_empty_review_token_refuses_rather_than_approving_as_the_logged_in_us
     finally:
         reload_config()
     assert calls == [["mint-token"]]
+
+
+def test_reviews_tell_a_push_dismissal_from_one_by_hand_and_from_none() -> None:
+    timeline = [
+        {
+            "event": "review_dismissed",
+            "dismissed_review": {"review_id": 1, "state": "approved", "dismissal_commit_id": OLD},
+        },
+        {"event": "review_dismissed", "dismissed_review": {"review_id": 2, "state": "approved"}},
+    ]
+    submitted = [
+        {"id": rid, "state": state, "commit_id": OLD, "user": {"login": REVIEW_APP}}
+        for rid, state in ((1, "DISMISSED"), (2, "DISMISSED"), (3, "APPROVED"))
+    ]
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        rows = timeline if argv[3].endswith("/timeline") else submitted
+        out = "\n".join(json.dumps(row) for row in rows)
+        return subprocess.CompletedProcess(argv, 0, stdout=out, stderr="")
+
+    reviews = SubprocessGh(run=run).reviews(7)
+    assert [(r.id, r.state, r.dismissal) for r in reviews] == [
+        (1, "APPROVED", "push"),
+        (2, "APPROVED", "hand"),
+        (3, "APPROVED", "none"),
+    ]
