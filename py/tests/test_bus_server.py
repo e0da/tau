@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from tau.adapters.bus_server.nats import NatsBusServer
 from tau.contracts.bus_server import ServerPlan, ServerSettings
 from tau.domain.bus import plan_server
 
@@ -68,6 +71,7 @@ def test_a_hub_takes_leaves_and_keeps_its_client_port_on_loopback() -> None:
         ("leaf", {"url": "tls://127.0.0.1:4222"}, "bus.url"),
         ("leaf", {"url": "nats://127.0.0.1"}, "bus.url"),
         ("leaf", {"hub_url": "nats://hub:7422"}, "bus.hub_url"),
+        ("hub", {"hub_leaf_listen": "7422"}, "bus.hub_leaf_listen"),
         ("router", {}, "role"),
     ],
 )
@@ -76,3 +80,16 @@ def test_a_plan_refuses_settings_no_server_could_run(
 ) -> None:
     with pytest.raises(ValueError, match=match):
         _plan(role, **overrides)
+
+
+@pytest.mark.parametrize("role", ["hub", "leaf"])
+@pytest.mark.parametrize("domain", ["123", "leaf-a"])
+def test_nats_server_accepts_every_rendered_config(tmp_path: Path, role: str, domain: str) -> None:
+    """A name the plan accepts must load, even one NATS config would read as a number."""
+    conf = tmp_path / f"{role}.conf"
+    plan = plan_server(role, replace(BASE, domain=domain, hub_domain="7", store_dir=tmp_path))
+    conf.write_text(NatsBusServer().config(plan))
+    nats_server = shutil.which("nats-server")
+    assert nats_server is not None
+    result = subprocess.run([nats_server, "-t", "-c", str(conf)], capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr.decode()

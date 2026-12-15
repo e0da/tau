@@ -15,8 +15,8 @@ class NatsBusServer:
             else f'leafnodes {{ remotes = [ {{ url: "{plan.hub_url}" }} ] }}'
         )
         return (
-            f"server_name: {plan.name}\n"
+            f'server_name: "{plan.name}"\n'
             f"listen: {plan.listen}\n"
-            f'jetstream {{ store_dir: "{plan.store_dir}", domain: {plan.name} }}\n'
+            f'jetstream {{ store_dir: "{plan.store_dir}", domain: "{plan.name}" }}\n'
             f"{leafnodes}\n"
         )
