@@ -1,3 +1,5 @@
+<!-- As a **<role>**, I can **<capability>**, so that **<benefit>**. -->
+
 ## Summary
 
 <!-- What changed and why in 1–3 plain sentences. Link driving ADR, spec, model, or issue. -->

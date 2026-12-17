@@ -4,6 +4,8 @@ about: Propose a new feature, module, or package in tau
 labels: enhancement
 ---
 
+<!-- As a **<role>**, I can **<capability>**, so that **<benefit>**. -->
+
 ## Outcome
 
 <!-- What consumer behavior or capability should exist when this is done? -->

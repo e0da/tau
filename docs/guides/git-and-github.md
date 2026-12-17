@@ -44,6 +44,7 @@ gh stack sync --prune            # sync trunk and prune merged local branches
 
 ## Pull Request Hygiene
 
+- **Open with a user story:** Start every PR body with a user story in plain sentence-case boilerplate with bold slot contents — e.g. `As a **code reviewer**, I can **see the three drivers at a glance**, so that **I can map intent to implementation**.` (no ALL CAPS, no bold/italic on the boilerplate; per Connextra/Mike Cohn on the three-part template, NN/g on scanning and bolding meaningful keywords, and PlainLanguage.gov/ISO 24495-1 against all caps for readability and screen readers) — unless a repository template or explicit repo rule forbids it.
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/runtime rationale when applicable), Verification (Red → Green), Defenses, and Principles cited.
 - **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for human spot-check or `mise run pr:merge`.
 - Verify no secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets appear in the diff before pushing. tau can't know overlay names, so an overlay may supply its own deny-list (ADR-0001 rule 3; the hook is planned).
@@ -69,7 +70,7 @@ Choose the GitHub template for the issue's kind, or file from the CLI with:
 tau issue create owner/repo --kind <kind> --title "Record title" --body-file record.md
 ```
 
-Valid `--kind` values are `tep`, `adr`, `initiative`, `project`, `concern`, `miss`, `retro-proposal`, `bug`, `enhancement`, and `documentation`. Both paths apply the provisioned GitHub label; the issue body is ordinary prose. Use GitHub to change classifications and search with filters such as `is:issue label:adr` or `is:issue label:tep`.
+Valid `--kind` values are `tep`, `adr`, `initiative`, `project`, `concern`, `miss`, `retro-proposal`, `bug`, `enhancement`, and `documentation`. Both paths apply the provisioned GitHub label; the issue body is ordinary prose. Open every issue body with a user story in the same format (`As a **<role>**, I can **<capability>**, so that **<benefit>**.` — plain sentence-case boilerplate, bold slot contents, no ALL CAPS), unless a repository template or explicit repo rule forbids it. Use GitHub to change classifications and search with filters such as `is:issue label:adr` or `is:issue label:tep`.
 
 - **Citations:**
   - In **GitHub conversations** (issues, PRs, comments), use shorthand: `TEP #375`, `ADR #438`, `PR #450` within the same repository, or `owner/repo#n` (e.g., `e0da/tau#375`) across repositories.

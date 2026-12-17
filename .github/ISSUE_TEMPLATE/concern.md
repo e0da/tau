@@ -4,6 +4,8 @@ about: Track an ongoing risk or responsibility
 labels: concern
 ---
 
+<!-- As a **<role>**, I can **<capability>**, so that **<benefit>**. -->
+
 ## Concern
 
 ## Owner

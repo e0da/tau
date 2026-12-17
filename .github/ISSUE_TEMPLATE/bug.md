@@ -4,6 +4,8 @@ about: Report broken or unexpected behavior
 labels: bug
 ---
 
+<!-- As a **<role>**, I can **<capability>**, so that **<benefit>**. -->
+
 ## Observed Behavior & Reproduction
 
 <!-- Exact command, input, and observed output. -->
