@@ -22,9 +22,9 @@ Write an ADR when a decision binds future work and reversing it would cost a mig
 
 ### Format
 
-**New ADRs** are filed as canonical GitHub issues in the owning repository via `tau issue create owner/repo --kind adr --title "ADR: ..." --body-file adr.md` (see `docs/guides/git-and-github.md#issue-filing`) and are identified by their issue number (`ADR #n`, or `owner/repo#n` across repositories). Do not open a PR to add a new file under `docs/adrs/`.
+**New ADRs** are filed as canonical GitHub issues in the owning repository via `tau issue create owner/repo --kind adr --title "ADR: ..." --body-file adr.md` (see `docs/guides/git-and-github.md#issue-filing`) and are identified by their issue number (`ADR #n`, or `owner/repo#n` across repositories). Do not open a PR to add a new file under `docs/adrs/`. Start the body with a `**Status:** proposed` line; an issue-backed ADR records its status (the values below) in that line, where a legacy ADR uses front matter.
 
-**Legacy ADRs** filed before TEP #375 live in `docs/adrs/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`, until the historical cutover (#385) completes:
+**Legacy ADRs** filed before [TEP #375](https://github.com/e0da/tau/issues/375) live in `docs/adrs/NNNN-slug.md`, with front matter validated by `#ADR` in `schemas/doc-frontmatter.cue`, until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes:
 
 | Field | Required | Meaning |
 | :--- | :--- | :--- |

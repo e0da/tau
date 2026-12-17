@@ -25,11 +25,11 @@ makes_stale:
 
 A **TEP** (Tau Enhancement Proposal) is the place to put an idea for changing tau without getting sidetracked by it. The bar to file is low: a TEP can say "here's an idea" and nothing more. An ADR says "here's what we're doing, because this is expensive to undo or violate"; a TEP comes before that, and most never become one.
 
-A new TEP is a canonical GitHub issue in the owning repository filed via `tau issue create owner/repo --kind tep ...` (see `docs/guides/git-and-github.md#issue-filing`); legacy TEPs under `docs/teps/` remain markdown with YAML front matter validated by `#TEP` in `schemas/doc-frontmatter.cue` until #385 completes. A TEP collects **occurrences** over time, and those are its statistics. It is promoted only through a **check that fails first**, and it must pass the **minimalism test**. Every later TEP cites this one. The name follows PEP, KEP and BIP, and avoids "RFC" so a TEP number never reads as an IETF RFC.
+A new TEP is a canonical GitHub issue in the owning repository filed via `tau issue create owner/repo --kind tep ...` (see `docs/guides/git-and-github.md#issue-filing`); legacy TEPs under `docs/teps/` remain markdown with YAML front matter validated by `#TEP` in `schemas/doc-frontmatter.cue` until [#385](https://github.com/e0da/tau/issues/385) completes. A TEP collects **occurrences** over time, and those are its statistics. It is promoted only through a **check that fails first**, and it must pass the **minimalism test**. Every later TEP cites this one. The name follows PEP, KEP and BIP, and avoids "RFC" so a TEP number never reads as an IETF RFC.
 
 ## Filing: the low bar
 
-File a TEP when an idea would change how tau works (its code, process, tooling or agents) and you don't want to decide it now. Run `tau issue create owner/repo --kind tep --title "TEP: <short name>" --body-file tep.md` with one paragraph saying what the idea is (ordinary prose; no YAML front matter and no `docs/teps/` file). That's enough. Leave it as `draft`.
+File a TEP when an idea would change how tau works (its code, process, tooling or agents) and you don't want to decide it now. Run `tau issue create owner/repo --kind tep --title "TEP: <short name>" --body-file tep.md` with one paragraph saying what the idea is (ordinary prose; no YAML front matter and no `docs/teps/` file). That's enough. Start the body with a `**Status:** draft` line; an issue-backed TEP records its lifecycle status (below) in that line, where a legacy TEP uses front matter.
 
 Don't file a TEP for a single bug, a small fix or a nit: use a lower step (below).
 
@@ -39,7 +39,7 @@ Feedback goes on the **lowest step that holds it**, and climbs only when evidenc
 
 | Step | Holds | Format |
 | :--- | :--- | :--- |
-| 1. Nit | A non-blocking note on a PR. | A harvestable review note, as tau issue #61 defines. Dropped if nobody harvests it. |
+| 1. Nit | A non-blocking note on a PR. | A harvestable review note, as [tau issue #61](https://github.com/e0da/tau/issues/61) defines. Dropped if nobody harvests it. |
 | 2. Comment on an existing issue | Another occurrence of a known problem. | A comment with the date and a link. |
 | 3. New issue | One concrete problem with a fix in sight. | #61's format: *Observed Behavior & Reproduction*, *Expected Behavior*, *Corrective Action*. |
 | 4. TEP | An idea that changes how tau works, or a problem that needs evidence before anyone decides. | This document's schema. |
@@ -51,7 +51,7 @@ Steps link both ways: an issue cites the TEP it supports, and the TEP lists that
 
 ## Front matter (legacy file-backed TEPs)
 
-This section applies only to legacy TEPs stored under `docs/teps/` until the historical cutover (#385) completes. New TEPs are ordinary prose GitHub issues with the `tep` label and do not use YAML front matter or `tep-NNNN` IDs.
+This section applies only to legacy TEPs stored under `docs/teps/` until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes. New TEPs are ordinary prose GitHub issues with the `tep` label and do not use YAML front matter or `tep-NNNN` IDs.
 
 `#TEP` narrows the shared doc fields:
 
@@ -132,7 +132,7 @@ A TEP that adds a step to everyday work without paying for it fails the test, ho
 ## Numbering
 
 - **New TEPs** are filed as canonical GitHub issues in the owning repository via `tau issue create owner/repo --kind tep --title "TEP: ..." --body-file tep.md` (see `docs/guides/git-and-github.md#issue-filing`) and are identified by their issue number (`TEP #n`, or `owner/repo#n` across repositories). Do not open a PR to add a new file under `docs/teps/`.
-- **Legacy TEPs** filed before TEP #375 live in `docs/teps/NNNN-slug.md`, four digits, with id `tep-NNNN`, until the historical cutover (#385) completes. Numbers are never reused, even for a rejected or withdrawn TEP.
+- **Legacy TEPs** filed before [TEP #375](https://github.com/e0da/tau/issues/375) live in `docs/teps/NNNN-slug.md`, four digits, with id `tep-NNNN`, until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes. Numbers are never reused, even for a rejected or withdrawn TEP.
 - `tep-0000` is this process. Changing the process is a new TEP that supersedes it, or an edit to this one while it is `draft`.
 - An overlay files TEPs of the same kind in its own repo. How names stay distinct across an overlay chain is the overlay TEP's to define.
 
