@@ -4,6 +4,8 @@ about: Coordinate an outcome across projects
 labels: initiative
 ---
 
+<!-- As a **<role>**, I can **<capability>**, so that **<benefit>**. -->
+
 ## Outcome
 
 ## Accountable owner

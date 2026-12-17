@@ -4,6 +4,8 @@ about: Record a failure that escaped an existing check or workflow
 labels: miss
 ---
 
+<!-- As a **<role>**, I can **<capability>**, so that **<benefit>**. -->
+
 ## Observed Behavior & Reproduction
 
 ## Expected Behavior
