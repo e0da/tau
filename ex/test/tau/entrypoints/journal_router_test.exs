@@ -3,7 +3,7 @@ defmodule Tau.Entrypoints.JournalRouterTest do
   import Plug.Test
   import Plug.Conn
 
-  alias Tau.App.Journal
+  alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Router
   alias Tau.Test.PgCluster
 

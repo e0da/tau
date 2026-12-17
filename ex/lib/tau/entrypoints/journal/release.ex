@@ -9,7 +9,7 @@ defmodule Tau.Entrypoints.Journal.Release do
         /app/bin/tau eval "Tau.Entrypoints.Journal.Release.migrate!()"
   """
 
-  alias Tau.App.Journal
+  alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Runtime
 
   @spec migrate!(%{optional(String.t()) => String.t()}) :: :ok
