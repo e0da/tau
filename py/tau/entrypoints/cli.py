@@ -8,6 +8,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
+from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
@@ -236,6 +237,7 @@ def _cmd_telemetry(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version('tau')}")
     sub = parser.add_subparsers(dest="command", required=True)
     _add_docs_parser(sub.add_parser("docs", help="Validate governed docs or render generated ones"))
     _add_architecture_parser(
