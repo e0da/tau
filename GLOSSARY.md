@@ -221,8 +221,8 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Merge point** | The stacked PR on which the maintainer sets auto-merge; everything at and below it merges together. It is the highest stacked PR whose downstack is reviewed, green, QA'd and shippable. |
 | **Auto-merge** | GitHub's setting that merges a pull request automatically once its requirements pass; set only by the maintainer. |
 | **Spike** | A branch off trunk holding the whole feature end to end, rough; kept and stabilized rather than thrown away. Starts as a walking skeleton. |
-| **Peel** | Lift a piece of a spike that has reached quality into a stacked PR off trunk. |
-| **Rebase the spike / drop out** | After a peel merges (or onto the peeled stack's tip), rebase the spike so the peeled pieces drop out. |
+| **Peel** | Lift a piece of a spike that has reached quality into a stacked PR off trunk. Delivery sense only; moving a responsibility to a fresh agent is hand off. |
+| **Rebase the spike / drop out** | After a peel merges (or onto the peeled stack's tip), rebase the spike so merged pieces drop out. |
 | **Two-axis review** | Independent PR review evaluating (1) spec/intent alignment and (2) repo standards, boundaries, and deep correctness. |
 | **Conformance fixture** | Language-agnostic golden input/output fixture in `schemas/conformance/`, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema. |
 | **Support matrix** | Living table tracking which repo-wide invariants are enforced, deferred, or n/a across each runtime. |

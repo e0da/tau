@@ -24,13 +24,13 @@ applies_to: repo
 
 ## Stacked PRs
 
-See [docs/guides/stacks.md](stacks.md) for stack coordination, spike and peel, merge-point selection, `gh stack` commands, squash-merge handling, failure modes, and mixed-tool teams. Always-on stack rules live in [AGENTS.md](../../AGENTS.md#stacks).
+See [e0da/tau#494](https://github.com/e0da/tau/issues/494) for stack coordination, spike and peel, merge-point selection, `gh stack` commands, squash-merge handling, failure modes, and mixed-tool teams. Always-on stack rules live in [AGENTS.md](../../AGENTS.md#stacks).
 
 ## Pull Request Hygiene
 
 - **Open with a user story:** Start every PR body with a user story in plain sentence-case boilerplate with bold slot contents — e.g. `As a **code reviewer**, I can **see the three drivers at a glance**, so that **I can map intent to implementation**.` (no ALL CAPS, no bold/italic on the boilerplate; per Connextra/Mike Cohn on the three-part template, NN/g on scanning and bolding meaningful keywords, and PlainLanguage.gov/ISO 24495-1 against all caps for readability and screen readers) — unless a repository template or explicit repo rule forbids it.
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/runtime rationale when applicable), Verification (Red → Green), Defenses, and Principles cited.
-- **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for human spot-check or `mise run pr:merge`.
+- **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for the maintainer to spot-check and set auto-merge on the merge point (agents never merge or set auto-merge).
 - Verify no secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets appear in the diff before pushing. tau can't know overlay names, so an overlay may supply its own deny-list (ADR-0001 rule 3; the hook is planned).
 
 ## Issue label catalog planning

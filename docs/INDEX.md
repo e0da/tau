@@ -17,7 +17,6 @@
 | `guide-model-to-ship` | `guide` | `active` | [Model-to-Ship Delivery Spine](guides/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `guide-pr-review` |
 | `guide-pr-review` | `guide` | `active` | [AI-Driven Pull Request Review Standard](guides/pr-review.md) | `guide-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
 | `guide-releases-and-deprecation` | `guide` | `active` | [Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle](guides/releases-and-deprecation.md) | `adr-0001`, `adr-0003`, `guide-git-and-github` |
-| `guide-stacks` | `guide` | `active` | [Stacked PRs, Spike and Peel, and Stack Operations](guides/stacks.md) | `guide-git-and-github`, `guide-pr-review` |
 | `guide-worktrees` | `guide` | `active` | [Agent Worktree Isolation and Worktrunk Lifecycle](guides/worktrees.md) | `adr-0001`, `guide-git-and-github` |
 | `model-0001-software-channels` | `model` | `active` | [Formal Model of Software Channel Inheritance and Context Precedence](models/0001-software-channels.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0002-release-pipeline` | `model` | `active` | [Formal Model of Flat-Monorepo Release Pipeline and Tag Invariants](models/0002-release-pipeline.md) | `adr-0003`, `guide-model-to-ship`, `guide-releases-and-deprecation` |
