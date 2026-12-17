@@ -22,6 +22,8 @@ import tau.app.ci.telemetry as ci_telemetry
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
+import tau.app.docs.migration as docs_migration
+import tau.app.docs.prose as docs_prose
 import tau.app.gate as gate
 import tau.app.issue as issue
 import tau.app.journal as journal
@@ -52,6 +54,8 @@ from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
+from tau.app.docs.migration import MigrationReport
+from tau.app.docs.prose import NoProseResult
 from tau.app.lane import ControlRequest
 from tau.app.lane import LifecycleReport
 from tau.app.lane import ObserveDeps
@@ -65,6 +69,7 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.docs_migration import DocsIssueStore
 from tau.contracts.forge import IssueLabel
 from tau.contracts.forge import IssueLabelPlan
 from tau.contracts.forge import IssueSnapshot
@@ -253,6 +258,14 @@ def docs_glossary_render(root: Path) -> Path:
 
 def docs_index_render(root: Path) -> DocsResult:
     return docs_index.render(root)
+
+
+def docs_migration_run(root: Path, repo: str, *, dry_run: bool = False, docs_issue_store: DocsIssueStore | None = None) -> MigrationReport:
+    return docs_migration.run(root, repo, dry_run=dry_run, docs_issue_store=docs_issue_store)
+
+
+def docs_prose_check(root: Path) -> NoProseResult:
+    return docs_prose.check(root)
 
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:

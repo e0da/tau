@@ -973,6 +973,8 @@ vocabulary: #Vocabulary & {
 		docs: {plural: "docs"}
 		index: {parent: "docs", plural: "indexes"}
 		glossary: {parent: "docs", plural: "glossaries"}
+		migration: {parent: "docs"}
+		prose: {parent: "docs", plural: "prose"}
 		usage: {plural: "usage"}
 		mail: {}
 		hook: {parent: "mail"}

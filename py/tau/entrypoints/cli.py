@@ -142,6 +142,24 @@ def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     glossary_parser = docs_sub.add_parser("glossary", help="GLOSSARY.md, from the registry")
     glossary_sub = glossary_parser.add_subparsers(dest="glossary_action", required=True)
     glossary_sub.add_parser("render", help="Render GLOSSARY.md from schemas/vocabulary.cue")
+    migration_parser = docs_sub.add_parser(
+        "migration", help="Migrate prose docs to GitHub issues (two-pass, idempotent)"
+    )
+    migration_sub = migration_parser.add_subparsers(dest="migration_action", required=True)
+    migration_run = migration_sub.add_parser(
+        "run", help="Inventory docs and migrate non-core prose docs to GitHub issues"
+    )
+    migration_run.add_argument("--repo", required=True, help="Target GitHub repo (OWNER/REPO)")
+    migration_run.add_argument("--root", type=Path, default=None, help="Target repo root path")
+    migration_run.add_argument(
+        "--dry-run", action="store_true", help="Print inventory and planned actions only"
+    )
+    prose_parser = docs_sub.add_parser("prose", help="Enforce no-prose-docs policy under docs/")
+    prose_sub = prose_parser.add_subparsers(dest="prose_action", required=True)
+    prose_check = prose_sub.add_parser(
+        "check", help="Fail if any non-core file under docs/ is not a one-line pointer"
+    )
+    prose_check.add_argument("--root", type=Path, default=None, help="Target repo root path")
 
 
 def _add_architecture_parser(parser: argparse.ArgumentParser) -> None:
@@ -313,7 +331,42 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_docs(action: str, root: Path) -> int:
+def _cmd_docs_migrate(root: Path, repo: str, *, dry_run: bool) -> int:
+    report = actions.docs_migration_run(root, repo, dry_run=dry_run)
+    inv = report.inventory
+    mode = "DRY-RUN" if dry_run else "MIGRATED"
+    print(
+        f"[{mode}] {repo}: {len(inv.core)} core, {len(inv.to_migrate)} migrate, "
+        f"{len(inv.pointers)} pointers"
+    )
+    for entry in inv.core:
+        refs = f" (refs: {', '.join(entry.referenced_by)})" if entry.referenced_by else ""
+        print(f"  core    {entry.path} [{entry.reason}]{refs}")
+    for entry in inv.to_migrate:
+        num = report.path_to_issue.get(entry.path)
+        issue = f" -> #{num}" if num is not None else ""
+        print(f"  migrate {entry.path} [{entry.issue_kind}]{issue}")
+    for entry in inv.pointers:
+        print(f"  pointer {entry.path} [#{entry.pointer_issue}]")
+    if not dry_run:
+        print(
+            f"index=#{report.index_issue} created={report.created_count} "
+            f"updated_files={len(report.updated_files)}"
+        )
+    return 0
+
+
+def _cmd_docs_no_prose(root: Path) -> int:
+    result = actions.docs_prose_check(root)
+    for violation in result.violations:
+        print(f"ERROR: {violation.path}: {violation.reason}", file=sys.stderr)
+    if not result.ok:
+        return 1
+    print("docs:no-prose passed")
+    return 0
+
+
+def _cmd_docs_governed(action: str, root: Path) -> int:
     if action == "glossary":
         print(f"wrote {actions.docs_glossary_render(root).relative_to(root)}")
         return 0
@@ -331,6 +384,16 @@ def _cmd_docs(action: str, root: Path) -> int:
     else:
         print(f"docs:check passed ({result.doc_count} governed docs validated)")
     return 0
+
+
+def _cmd_docs(args: argparse.Namespace) -> int:
+    action = str(args.action)
+    root = args.root.resolve() if getattr(args, "root", None) else actions.repo_get()
+    if action == "migration":
+        return _cmd_docs_migrate(root, str(args.repo), dry_run=bool(args.dry_run))
+    if action == "prose":
+        return _cmd_docs_no_prose(root)
+    return _cmd_docs_governed(action, root)
 
 
 def _cmd_release(root: Path, args: argparse.Namespace) -> int:
@@ -795,7 +858,7 @@ def _cmd_lane(args: argparse.Namespace) -> int:
 
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
-    "docs": lambda args: _cmd_docs(str(args.action), actions.repo_get()),
+    "docs": _cmd_docs,
     "gate": _cmd_gate,
     "issue": _cmd_issue,
     "lane": _cmd_lane,
