@@ -22,31 +22,15 @@ applies_to: repo
 - **Scopes:** package slug (`tau-core`, `vidcut`), workspace (`py`, `rs`), or repo area (`repo`, `adr`, `docs`, `ci`, `schemas`)
 - **Breaking changes:** append `!` after scope (`feat(tau-core)!: ...`) or include a `BREAKING CHANGE:` footer.
 
-## Stacked PRs (`gh stack`)
+## Stacked PRs
 
-- Plan the stack **before writing code**: foundational/refactoring branches at the bottom, dependent behavior above. Never mix structural refactoring with new features in the same branch.
-- **Restacks keep approvals:** GitHub dismisses a stacked branch's approval when its base moves, even with the same patch. After every restack, run `mise run pr:sync <n>`. For each branch whose own change keeps the same `git patch-id --verbatim`, it re-approves the head as the review App, with a body that links the original review and states both patch-ids. It carries only the review App's approval, and never across a later change request. It exits 0 when every branch was carried or had nothing to carry, 2 when a branch's own change differs from what was approved (it names the branch, both commits and both patch-ids; review that head), and 1 when a branch could not be compared (a git or GitHub failure). A matching patch-id only says the branch's own change is unchanged; it is not evidence about the base or integration. `pr:ready` and `pr:merge` run the same step first, so a forgotten sync costs nothing. It needs `pr.review_token_command` (env `TAU_PR_REVIEW_TOKEN_COMMAND`), a command that prints an installation token for the review App.
-- **Fix on top, never amend a reviewed branch:** When a review, test, or requirement check finds a defect in an unmerged branch of a stack, fix it as a new commit on that branch or a new branch on top (before it has been reviewed, an unreviewed branch may be amended). Never amend or rewrite a branch that has a review: it would cost that review again. Never commit knowingly broken work in a lower branch and leave it for a higher one to patch. Restack the branches above with `gh stack rebase`, then `mise run pr:sync <n>`.
-- **Review and merge a stack as a unit:** Intermediate branches may be unfinished, so review judges the stack's final result, and the whole stack merges once it is reviewed and green. A restack that only rebases carries the approval (see Approval in [GLOSSARY.md](../../GLOSSARY.md)).
-- **Holding means stacking:** When work waits for something else to land, stack it on that work instead of waiting.
-- Target **≤200–300 lines of logic per branch** (excluding lockfiles, generated files, and docs).
-- Use non-interactive flags when driven by agents:
-
-```sh
-gh stack init <branch-1>         # create stack from main
-gh stack add <branch-2>          # add dependent branch on top
-gh stack view --json             # inspect stack state
-gh stack submit --auto           # push all branches and open draft PRs
-gh pr edit <num> --title "..." --body-file ...
-gh stack merge <top-ready-pr> --yes --squash
-gh stack sync --prune            # sync trunk and prune merged local branches
-```
+See [e0da/tau#494](https://github.com/e0da/tau/issues/494) for stack coordination, spike and peel, merge-point selection, `gh stack` commands, squash-merge handling, failure modes, and mixed-tool teams. Always-on stack rules live in [AGENTS.md](../../AGENTS.md#stacks).
 
 ## Pull Request Hygiene
 
 - **Open with a user story:** Start every PR body with a user story in plain sentence-case boilerplate with bold slot contents — e.g. `As a **code reviewer**, I can **see the three drivers at a glance**, so that **I can map intent to implementation**.` (no ALL CAPS, no bold/italic on the boilerplate; per Connextra/Mike Cohn on the three-part template, NN/g on scanning and bolding meaningful keywords, and PlainLanguage.gov/ISO 24495-1 against all caps for readability and screen readers) — unless a repository template or explicit repo rule forbids it.
 - Fill out `.github/PULL_REQUEST_TEMPLATE.md` concisely: Summary (+ stack context/runtime rationale when applicable), Verification (Red → Green), Defenses, and Principles cited.
-- **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for human spot-check or `mise run pr:merge`.
+- **Draft → Ready for Review:** Keep PRs in Draft (`gh stack submit --auto`) until it is ready for merge: the template is filled out, CI checks are green, and the independent cold Two-Axis Review has approved the head as a GitHub review (zero unresolved Blockers). After `gh stack submit --auto` or `gh stack push`, immediately watch CI (`gh pr checks <pr> --watch`) and fix any red checks before handing off. Once green, run `mise run pr:ready <pr>` (which checks GitHub's review decision and the latest run of each check at the head) as the handoff signal for the maintainer to spot-check and set auto-merge on the merge point (agents never merge or set auto-merge).
 - Verify no secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets appear in the diff before pushing. tau can't know overlay names, so an overlay may supply its own deny-list (ADR-0001 rule 3; the hook is planned).
 
 ## Issue label catalog planning
