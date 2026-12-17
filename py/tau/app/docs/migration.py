@@ -64,7 +64,7 @@ def _pass1_create(
     to_migrate: tuple[InventoryEntry, ...],
     texts_by_path: dict[str, str],
     store: DocsIssueStore,
-) -> tuple[dict[str, tuple[int, str]], tuple[int, str], int]:
+) -> _Pass1Result:
     meta = store.repo_metadata(repo)
     existing_by_path, existing_root = _existing_index(store.list_existing_issues(repo))
     path_issues: dict[str, tuple[int, str]] = {}
@@ -107,7 +107,12 @@ def _pass1_create(
         else:
             path_issues[path] = (created_issue.number, created_issue.node_id)
 
-    return path_issues, root_pair, len(created)
+    return _Pass1Result(
+        path_issues=path_issues,
+        root_pair=root_pair,
+        created_count=len(created),
+        existing_by_path=existing_by_path,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +120,7 @@ class _Pass1Result:
     path_issues: dict[str, tuple[int, str]]
     root_pair: tuple[int, str]
     created_count: int
+    existing_by_path: dict[str, ExistingIssue]
 
 
 def _pass2_rewrite(
@@ -140,6 +146,12 @@ def _pass2_rewrite(
         updates.append(UpdateIssueSpec(node_id=node_id, body=rewritten))
         kind: IssueKind = entry.issue_kind or "documentation"
         index_rows.append((entry.path, num, kind, extract_doc_title(entry.path, raw)))
+
+    for entry in inventory.pointers:
+        ex = pass1.existing_by_path.get(entry.path)
+        if ex is not None:
+            pointer_kind: IssueKind = "adr" if "/adrs/" in f"/{entry.path}" else "documentation"
+            index_rows.append((entry.path, ex.number, pointer_kind, ex.title))
 
     updates.append(
         UpdateIssueSpec(node_id=pass1.root_pair[1], body=render_root_index_body(repo, index_rows))
@@ -184,10 +196,7 @@ def run(
             updated_files=(),
         )
     store = docs_issue_store or GhDocsIssueStore()
-    path_issues, root_pair, created_count = _pass1_create(
-        repo, inventory.to_migrate, texts_by_path, store
-    )
-    pass1 = _Pass1Result(path_issues=path_issues, root_pair=root_pair, created_count=created_count)
+    pass1 = _pass1_create(repo, inventory.to_migrate, texts_by_path, store)
     path_to_issue, updated_files = _pass2_rewrite(
         root, repo, inventory, texts_by_path, pass1, store
     )
@@ -196,7 +205,7 @@ def run(
         dry_run=False,
         inventory=inventory,
         path_to_issue=path_to_issue,
-        index_issue=root_pair[0],
-        created_count=created_count,
+        index_issue=pass1.root_pair[0],
+        created_count=pass1.created_count,
         updated_files=updated_files,
     )

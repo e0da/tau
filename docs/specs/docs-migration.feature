@@ -48,11 +48,13 @@ Feature: Big-bang docs migration and no-prose-docs check
       | docs/adrs/0001-arch.md  | # Architecture\n\nSee [Workflow](../guides/workflow.md). |
     When I run docs migration in live mode
     Then 3 issues exist in the issue store
+    And the root index issue lists "docs/guides/workflow.md" and "docs/adrs/0001-arch.md"
     And the file "docs/guides/workflow.md" is a valid one-line pointer
     And the file "docs/adrs/0001-arch.md" is a valid one-line pointer
     And "README.md" links to the migrated issue number
     When I run docs migration in live mode again
     Then 3 issues exist in the issue store
+    And the root index issue lists "docs/guides/workflow.md" and "docs/adrs/0001-arch.md"
 
   Scenario: No-prose-docs check rejects unmigrated prose under docs/
     Given a repository containing:

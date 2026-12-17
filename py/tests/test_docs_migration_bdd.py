@@ -136,6 +136,14 @@ def then_issue_count(ctx: dict[str, object], count: int) -> None:
     assert len(store.issues) == count
 
 
+@then(parsers.parse('the root index issue lists "{path1}" and "{path2}"'))
+def then_root_index_lists(ctx: dict[str, object], path1: str, path2: str) -> None:
+    store = cast(_FakeIssueStore, ctx["store"])
+    root = next(i for i in store.issues.values() if "<!-- tau:docs-index -->" in i.body)
+    assert path1 in root.body
+    assert path2 in root.body
+
+
 @then(parsers.parse('the file "{path}" is a valid one-line pointer'))
 def then_file_is_pointer(ctx: dict[str, object], path: str) -> None:
     root = cast(Path, ctx["root"])
