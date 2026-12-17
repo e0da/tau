@@ -121,6 +121,17 @@
             },
             "default": "nats"
         },
+        "bus_server": {
+            "ambient": false,
+            "drivers": {
+                "nats": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
+                }
+            },
+            "default": "nats"
+        },
         "terminal": {
             "ambient": false,
             "drivers": {

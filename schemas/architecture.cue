@@ -75,6 +75,7 @@ architecture: #Architecture & {
 		config: {ambient: true, drivers: file: {uses: ["env"]}, default: *"file" | _}
 		recorder: {formerly: ["telemetry"], ambient: true, drivers: jsonl: {}, default: *"jsonl" | _}
 		bus: {drivers: nats: {owns: ["nats"]}, default: *"nats" | _}
+		bus_server: {drivers: nats: {}, default: *"nats" | _}
 		terminal: {drivers: rex: {uses: ["process"]}, default: *"rex" | _}
 		browser: {drivers: cdp: {owns: ["httpx", "websockets"], uses: ["process"]}, default: *"cdp" | _}
 		chatgpt: {drivers: web: {uses: ["browser"]}, default: *"web" | _}

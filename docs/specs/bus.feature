@@ -87,3 +87,8 @@ Feature: The Bus
     Given member "alpha" has joined with label "builder"
     When "builder" subscribes to "room.a" while it also subscribes to "room.b"
     Then the subscriptions of "builder" include "room.a" and "room.b"
+
+  Scenario: A host's hub and leaf run from the configs tau renders
+    Given this host's bus settings name the leaf domain "t9"
+    When its hub and leaf start from what "tau bus server render" prints
+    Then a client of the leaf reaches the hub's JetStream domain

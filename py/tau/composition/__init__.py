@@ -10,6 +10,7 @@ from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
 from tau.adapters.bus.nats import BusSettings, connect
+from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.gh_app import app_token
 from tau.adapters.gh_pr import SubprocessGh
@@ -41,6 +42,7 @@ from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
+from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
@@ -70,6 +72,22 @@ def bus_settings() -> BusSettings:
         max_bytes=max_bytes,
         max_msgs=max_msgs,
     )
+
+
+def bus_server_settings() -> ServerSettings:
+    """What this host's bus servers are planned from, from config."""
+    return ServerSettings(
+        domain=config.get("bus.domain"),
+        hub_domain=config.get("bus.hub_domain"),
+        url=config.get("bus.url"),
+        hub_url=config.get("bus.hub_url"),
+        hub_leaf_listen=config.get("bus.hub_leaf_listen"),
+        store_dir=config.get("bus.store_dir"),
+    )
+
+
+def bus_server() -> BusServer:
+    return NatsBusServer()
 
 
 def bus() -> AbstractAsyncContextManager[Bus]:

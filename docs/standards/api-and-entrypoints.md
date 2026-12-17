@@ -113,6 +113,7 @@ Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from
 | `bus.state` | `get`, `update` (Merge Patch + CAS), `list`, `export` (history, JSONL) |
 | `bus.trigger` | `create`, `delete`, `list`, `run` (one trigger run) |
 | `bus.trigger_run` | `list`, `export` (trigger run log, JSONL) |
+| `bus.server` | `render` (this host's hub or leaf server config) |
 | `mail` | `get` (the mailbox) |
 | `mail.hook` | `run` (harness JSON in → decision out) |
 | `mail.hook_decision` | `export` (hook decision log, JSONL) |

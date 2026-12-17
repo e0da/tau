@@ -101,6 +101,12 @@ _BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
             "watch": ("Exit 0 when messages wait, 3 on timeout", ()),
         },
     ),
+    "server": (
+        "This host's bus servers: its leaf, and the hub on the always-on host",
+        {
+            "render": ("Print the server config file for this host's hub or leaf", ("role",)),
+        },
+    ),
     "state": (
         "Tracked values",
         {
@@ -437,10 +443,24 @@ _BUS_COMMANDS: dict[tuple[str, str], Callable[[str, argparse.Namespace], int]] =
 }
 
 
+def _bus_server_render(role: str) -> int:
+    from tau import composition
+
+    try:
+        config = actions.bus_server_render(role, composition.bus_server_settings())
+    except ValueError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 2
+    print(config, end="")
+    return 0
+
+
 def _cmd_bus(args: argparse.Namespace) -> int:
     """Run one bus command; a BusError prints and exits 1."""
     command = (str(args.bus_resource), str(args.bus_action))
     try:
+        if command == ("server", "render"):
+            return _bus_server_render(str(args.role))
         if command == ("state", "get"):
             value = actions.bus_state_get(str(args.key))
             return 1 if value is None else _bus_print(value)

@@ -14,6 +14,7 @@ from typeid.codecs import base32
 from typeid.errors import TypeIDException
 
 from tau.contracts.bus import Envelope
+from tau.contracts.bus_server import ServerPlan, ServerSettings
 
 MAX_HOPS = 4
 
@@ -152,3 +153,49 @@ def state_envelope(key: str, publisher: str, body: str, revision: int) -> Envelo
         body,
         revision=revision,
     )
+
+
+_HOST_PORT_RE = re.compile(r"^(?P<host>[^/:]+):(?P<port>[0-9]+)$")
+HUB_CLIENT_LISTEN = "127.0.0.1:-1"
+
+
+def plan_server(role: str, settings: ServerSettings) -> ServerPlan:
+    """The server `role` runs on this host, from its bus settings; refuses one no server could run.
+
+    Each server's name is its JetStream domain, so a host running both keeps their stores apart.
+    No client connects to the hub (each talks to its own leaf), so its client port is loopback-only.
+    """
+    hub_domain = _require_name("bus.hub_domain", settings.hub_domain)
+    if role == "hub":
+        leaf_listen = _require_host_port("bus.hub_leaf_listen", settings.hub_leaf_listen)
+        store_dir = settings.store_dir / hub_domain
+        return ServerPlan("hub", hub_domain, HUB_CLIENT_LISTEN, store_dir, leaf_listen, None)
+    if role != "leaf":
+        raise ValueError(f"role must be hub or leaf, not {role!r}")
+    domain = _require_name("bus.domain", settings.domain)
+    if domain == hub_domain:
+        raise ValueError(f"bus.domain and bus.hub_domain must differ, both are {domain!r}")
+    listen = _require_url("bus.url", settings.url, "nats://")
+    _require_url("bus.hub_url", settings.hub_url, "nats-leaf://")
+    return ServerPlan("leaf", domain, listen, settings.store_dir / domain, None, settings.hub_url)
+
+
+def _require_name(setting: str, name: str) -> str:
+    if not name:
+        raise ValueError(f"{setting} is not set")
+    if not _LABEL_RE.match(name):
+        raise ValueError(f"{setting} must be lowercase letters, digits and hyphens, not {name!r}")
+    return name
+
+
+def _require_host_port(setting: str, host_port: str) -> str:
+    if not _HOST_PORT_RE.match(host_port):
+        raise ValueError(f"{setting} must be <host>:<port>, not {host_port!r}")
+    return host_port
+
+
+def _require_url(setting: str, url: str, scheme: str) -> str:
+    """The `<host>:<port>` of a `<scheme><host>:<port>` URL."""
+    if not url.startswith(scheme) or not _HOST_PORT_RE.match(url.removeprefix(scheme)):
+        raise ValueError(f"{setting} must be {scheme}<host>:<port>, not {url!r}")
+    return url.removeprefix(scheme)
