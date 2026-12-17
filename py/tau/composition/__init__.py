@@ -46,7 +46,7 @@ from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
-from tau.contracts.lane import LaneState, ObservedPR, ResourceKind, WipPolicy
+from tau.contracts.lane import WipPolicy
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
@@ -158,43 +158,6 @@ def usage_store() -> UsageStore:
     return JsonlUsageStore(config.get("paths.data_dir") / "usage/samples.jsonl")
 
 
-def _resolve_recorded_prs(
-    store: BusLaneStore,
-    repo_label: str,
-    forge: Pulls,
-    seen_pr_refs: set[str],
-) -> list[ObservedPR]:
-    resolved: list[ObservedPR] = []
-    for lane in store.list_lanes():
-        if lane.state == LaneState.RETIRED:
-            continue
-        for ref in lane.resources:
-            if ref.kind != ResourceKind.PR or ref.id in seen_pr_refs or "#" not in ref.id:
-                continue
-            pr_repo, raw_num = ref.id.rsplit("#", 1)
-            if not raw_num.isdigit():
-                continue
-            pr_forge = (
-                pulls(repo=pr_repo)
-                if "/" in pr_repo
-                else (forge if pr_repo == repo_label else None)
-            )
-            if pr_forge is None:
-                continue
-            details = pr_forge.view_pr(int(raw_num))
-            resolved.append(
-                ObservedPR(
-                    repo=pr_repo,
-                    number=int(raw_num),
-                    branch=details.head_ref_name,
-                    state=details.state.lower(),
-                    awaiting_human_review=False,
-                )
-            )
-            seen_pr_refs.add(ref.id)
-    return resolved
-
-
 def _lane_context(
     *,
     hosts: tuple[str, ...] = ("local",),
@@ -208,31 +171,15 @@ def _lane_context(
     terminal_hosts = tuple(RexTerminalHost(h, proc) for h in hosts)
     git_ws = CliGitWorkspace(proc, resolved_root)
     repo_label = repo.split("/")[-1] if repo else Path.cwd().name
-    forge = pulls(repo=repo)
-    open_prs_list: list[ObservedPR] = []
-    for pr in forge.open_prs():
-        awaiting = False
-        if not pr.draft:
-            details = forge.view_pr(pr.number)
-            awaiting = details.review_decision != "APPROVED"
-        open_prs_list.append(
-            ObservedPR(
-                repo=repo_label,
-                number=pr.number,
-                branch=pr.head,
-                state="open",
-                awaiting_human_review=awaiting,
-            )
-        )
     store = BusLaneStore(bus)
-    seen_pr_refs = {pr.ref_id for pr in open_prs_list}
-    open_prs_list.extend(_resolve_recorded_prs(store, repo_label, forge, seen_pr_refs))
     deps = ObserveDeps(
         hosts=terminal_hosts,
         git_workspace=git_ws,
         local_host=local_host,
         classify_screen=classify_any_screen,
-        prs=tuple(open_prs_list),
+        pulls_for_repo=lambda r: pulls(repo=r),
+        repo=repo,
+        repo_label=repo_label,
         harnesses=ALL_HARNESSES,
     )
     return store, deps, policy

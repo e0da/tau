@@ -27,6 +27,7 @@ from tau.contracts.lane import (
     WipPolicy,
 )
 from tau.contracts.lane_store import LaneStore
+from tau.contracts.pr import Pulls
 from tau.contracts.resource_registry import ResourceProvider
 from tau.contracts.terminal import TerminalHost
 from tau.domain.lane import (
@@ -47,6 +48,9 @@ class ObserveDeps:
     local_host: str
     classify_screen: Callable[[str], ScreenState]
     prs: tuple[ObservedPR, ...] = ()
+    pulls_for_repo: Callable[[str | None], Pulls] | None = None
+    repo: str | None = None
+    repo_label: str = ""
     extra_providers: tuple[ResourceProvider, ...] = ()
     harnesses: tuple[Harness, ...] = ()
 
@@ -69,7 +73,73 @@ class TidyReport:
     applied: tuple[PlanAction, ...] = ()
 
 
-def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
+def _resolve_recorded_prs(
+    recorded: tuple[LaneRecord, ...],
+    repo_label: str,
+    forge: Pulls,
+    pulls_for_repo: Callable[[str | None], Pulls],
+    seen_pr_refs: set[str],
+) -> list[ObservedPR]:
+    resolved: list[ObservedPR] = []
+    for lane in recorded:
+        if lane.state == LaneState.RETIRED:
+            continue
+        for ref in lane.resources:
+            if ref.kind != ResourceKind.PR or ref.id in seen_pr_refs or "#" not in ref.id:
+                continue
+            pr_repo, raw_num = ref.id.rsplit("#", 1)
+            if not raw_num.isdigit():
+                continue
+            pr_forge = (
+                pulls_for_repo(pr_repo)
+                if "/" in pr_repo
+                else (forge if pr_repo == repo_label else None)
+            )
+            if pr_forge is None:
+                continue
+            details = pr_forge.view_pr(int(raw_num))
+            resolved.append(
+                ObservedPR(
+                    repo=pr_repo,
+                    number=int(raw_num),
+                    branch=details.head_ref_name,
+                    state=details.state.lower(),
+                    awaiting_human_review=False,
+                )
+            )
+            seen_pr_refs.add(ref.id)
+    return resolved
+
+
+def _observe_prs(deps: ObserveDeps, recorded: tuple[LaneRecord, ...]) -> tuple[ObservedPR, ...]:
+    if deps.pulls_for_repo is None:
+        return deps.prs
+    forge = deps.pulls_for_repo(deps.repo)
+    open_prs_list: list[ObservedPR] = list(deps.prs)
+    for pr in forge.open_prs():
+        awaiting = False
+        if not pr.draft:
+            details = forge.view_pr(pr.number)
+            awaiting = details.review_decision != "APPROVED"
+        open_prs_list.append(
+            ObservedPR(
+                repo=deps.repo_label,
+                number=pr.number,
+                branch=pr.head,
+                state="open",
+                awaiting_human_review=awaiting,
+            )
+        )
+    seen_pr_refs = {pr.ref_id for pr in open_prs_list}
+    open_prs_list.extend(
+        _resolve_recorded_prs(recorded, deps.repo_label, forge, deps.pulls_for_repo, seen_pr_refs)
+    )
+    return tuple(open_prs_list)
+
+
+def _observe_world(
+    deps: ObserveDeps, policy: WipPolicy, recorded: tuple[LaneRecord, ...] = ()
+) -> ObservedWorld:
     panes: list[ObservedPane] = []
     seen_panes: set[tuple[str, str]] = set()
     for terminal_host in deps.hosts:
@@ -129,7 +199,7 @@ def _observe_world(deps: ObserveDeps, policy: WipPolicy) -> ObservedWorld:
         clones=tuple(clones),
         worktrees=tuple(worktrees),
         branches=tuple(branches),
-        prs=deps.prs,
+        prs=_observe_prs(deps, recorded),
         extra_resources=tuple(extra),
     )
 
@@ -209,7 +279,7 @@ def observe(
 ) -> ObserveReport:
     """Run `tau lane observe`, optionally performing the one-time `--adopt` pass."""
     recorded = store.list_lanes()
-    observed = _observe_world(deps, policy)
+    observed = _observe_world(deps, policy, recorded)
     adopted: tuple[LaneRecord, ...] = ()
     if adopt:
         adopted = _adopt_unowned(recorded, observed, store, policy)
@@ -301,7 +371,7 @@ def tidy(
 ) -> TidyReport:
     """Plan safe cleanup (REQ-2 dry-run by default); execute the exact plan when `apply=True`."""
     recorded = store.list_lanes()
-    observed = _observe_world(deps, policy)
+    observed = _observe_world(deps, policy, recorded)
     actions = plan_tidy(recorded, observed, policy)
     if not apply:
         return TidyReport(actions=actions, applied=())
@@ -451,7 +521,7 @@ def retire(
     lane = store.get_lane(lane_id)
     if lane is None:
         raise ValueError(f"lane not found: {lane_id!r}")
-    observed = _observe_world(deps, policy)
+    observed = _observe_world(deps, policy, (lane,))
     actions = plan_retire(lane, observed, policy, hand_off_to=hand_off_to)
     steps = tuple(f"{a.kind}: {a.target} ({a.reason})" for a in actions)
     if not apply:
