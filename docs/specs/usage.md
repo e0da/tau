@@ -6,7 +6,7 @@ title: Local Plan Utilization
 applies_to: repo
 depends_on:
   - standard-api-and-entrypoints
-  - tep-0004
+  - tep-4
   - model-0008-usage
 evidence:
   - docs/specs/usage.feature

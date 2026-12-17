@@ -1,5 +1,5 @@
 ---
-id: tep-0000
+id: tep-11
 kind: tep
 status: draft
 title: The TEP Process
@@ -19,7 +19,7 @@ makes_stale:
   - guide-git-and-github
 ---
 
-# TEP-0000: The TEP Process
+# TEP-11: The TEP Process
 
 ## Summary
 
@@ -57,11 +57,11 @@ This section applies only to legacy TEPs stored under `docs/teps/` until the his
 
 | Field | Required | Meaning |
 | :--- | :--- | :--- |
-| `id` | yes | `tep-NNNN`. |
+| `id` | yes | `tep-N` (unpadded integer, no leading zeros). |
 | `kind` | yes | `tep`. |
 | `status` | yes | See the lifecycle. |
 | `title` | yes | A short name. |
-| `applies_to`, `depends_on`, `supersedes`, `evidence` | no | As for every governed doc. `depends_on` cites `tep-0000` and anything the TEP builds on. |
+| `applies_to`, `depends_on`, `supersedes`, `evidence` | no | As for every governed doc. `depends_on` cites `tep-11` and anything the TEP builds on. |
 | `occurrences` | no | A list of `{date, ref, note?}`: each time the problem or the value was observed. |
 | `check` | while `accepted` | The test or command that failed before the change and gates after it. |
 | `superseded_by` | when `superseded` | The TEP or ADR that replaced it. |
@@ -96,6 +96,7 @@ draft ──> proposed ──> accepted ──> superseded
 
 | Status | Means | To enter it |
 | :--- | :--- | :--- |
+| `active` | Living entrypoint (e.g. `TEP-0`), not a one-time proposal. | Maintained continuously as a routing map. |
 | `draft` | Filed. Collecting occurrences. | File it. |
 | `proposed` | Asking for a decision. | The text says what changes and passes the minimalism test. |
 | `accepted` | Decided; work may start. | `check` is named, and a run of it **fails** on `main` (link the red run in `evidence`). The work is done when the same check passes in a gate (link the green run). |
@@ -132,8 +133,8 @@ A TEP that adds a step to everyday work without paying for it fails the test, ho
 ## Numbering
 
 - **New TEPs** are filed as canonical GitHub issues in the owning repository via `tau issue create owner/repo --kind tep --title "TEP: ..." --body-file tep.md` (see `docs/guides/git-and-github.md#issue-filing`) and are identified by their issue number (`TEP #n`, or `owner/repo#n` across repositories). Do not open a PR to add a new file under `docs/teps/`.
-- **Legacy TEPs** filed before [TEP #375](https://github.com/e0da/tau/issues/375) live in `docs/teps/NNNN-slug.md`, four digits, with id `tep-NNNN`, until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes. Numbers are never reused, even for a rejected or withdrawn TEP.
-- `tep-0000` is this process. Changing the process is a new TEP that supersedes it, or an edit to this one while it is `draft`.
+- **Legacy TEPs** filed before [TEP #375](https://github.com/e0da/tau/issues/375) live in `docs/teps/N-slug.md` (unpadded integer, no leading zeros), with id `tep-N`, until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes. If filenames need numeric sorting, that is a tooling concern, not part of the id. Numbers are never reused, even for a rejected or withdrawn TEP.
+- `tep-11` is this process. Changing the process is a new TEP that supersedes it, or an edit to this one while it is `draft`.
 - An overlay files TEPs of the same kind in its own repo. How names stay distinct across an overlay chain is the overlay TEP's to define.
 
 ## TEPs and ADRs

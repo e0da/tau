@@ -1,4 +1,4 @@
-"""The terminal port's conformance suite (TEP-0004): every driver and `FakeTerminal` must pass it.
+"""The terminal port's conformance suite (TEP-4): every driver and `FakeTerminal` must pass it.
 
 Subclass `TerminalConformance` as `Test<Driver>Terminal`; `open()` returns a terminal with a pane.
 """

@@ -13,7 +13,7 @@ depends_on:
 
 # Retro 0004: PR Handoff Gates Miss (PR #48 / ADR-0004)
 
-> Terms updated by TEP-0003 (#209): receipts → evidence, review receipt → review, `docs/adr/` → `docs/adrs/`.
+> Terms updated by TEP-3 (#209): receipts → evidence, review receipt → review, `docs/adr/` → `docs/adrs/`.
 
 ## What Happened
 

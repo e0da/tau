@@ -2,7 +2,7 @@ package schemas
 
 import "strings"
 
-// The architecture registry (TEP-0004). `layers` is a TEP-0002 constraint: no
+// The architecture registry (TEP-4). `layers` is a TEP-2 constraint: no
 // overlay changes it. `ports` and `programs` are registries: an overlay adds
 // entries, and replaces a port's default driver by registering its own.
 #Layer: "contracts" | "domain" | "app" | "adapters" | "composition" | "entrypoints"
@@ -20,7 +20,7 @@ import "strings"
 	// `contracts`, and nothing in the package imports it. Fixed, like the layers.
 	testing: may_import: ["contracts"]
 
-	// TEP-0004's layout table: where each thing lives, relative to the root
+	// TEP-4's layout table: where each thing lives, relative to the root
 	// package. The checks derive every folder name from it. Fixed, like the
 	// layers, and each path starts in a layer or in `testing`.
 	paths: {

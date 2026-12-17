@@ -1,1 +1,1 @@
-"""Drivers of the bus port (TEP-0004): `nats`."""
+"""Drivers of the bus port (TEP-4): `nats`."""

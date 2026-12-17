@@ -1,4 +1,4 @@
-"""Pure domain reconciler and planner for agent lanes (TEP-0346).
+"""Pure domain reconciler and planner for agent lanes (TEP-346).
 
 Zero I/O: takes immutable snapshots of recorded lanes, observed reality, and policy,
 and returns drift findings and dry-run plans.
@@ -50,7 +50,7 @@ class RetireRefusedError(ValueError):
 
 
 def can_transition(current: LaneState, target: LaneState) -> bool:
-    """Return True iff moving from `current` to `target` is legal per TEP-0346."""
+    """Return True iff moving from `current` to `target` is legal per TEP-346."""
     return target in _LEGAL_TRANSITIONS[current]
 
 

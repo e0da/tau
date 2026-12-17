@@ -1,4 +1,4 @@
-"""`architecture.check`: TEP-0004's contract and layout counts for one checkout (TEP-0010)."""
+"""`architecture.check`: TEP-4's contract and layout counts for one checkout (TEP-10)."""
 
 from __future__ import annotations
 

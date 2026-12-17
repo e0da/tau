@@ -1,4 +1,4 @@
-"""A terminal with a fixed pane id that records each label it is given (TEP-0004)."""
+"""A terminal with a fixed pane id that records each label it is given (TEP-4)."""
 
 from __future__ import annotations
 

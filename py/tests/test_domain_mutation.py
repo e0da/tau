@@ -15,7 +15,7 @@ def test_changed_domain_modules_filters_to_domain_python_files() -> None:
         "py/tau/domain/__init__.py",
         "tau/domain/coverage.py",
         "py/tau/app/pr/bookkeeping.py",
-        "docs/teps/0010-grammar.md",
+        "docs/teps/10-grammar.md",
     ]
     assert changed_domain_modules(paths) == (
         "py/tau/domain/bookkeeping.py",

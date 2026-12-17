@@ -1,4 +1,4 @@
-"""The import_graph port (TEP-0010): the direct imports of each module in one package."""
+"""The import_graph port (TEP-10): the direct imports of each module in one package."""
 
 from __future__ import annotations
 

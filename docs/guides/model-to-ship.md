@@ -13,7 +13,7 @@ depends_on:
 
 # Model-to-Ship Delivery Spine
 
-> Terms updated by TEP-0003 (#209): archetype → package kind, substrate → runtime, `docs/adr/` → `docs/adrs/`.
+> Terms updated by TEP-3 (#209): archetype → package kind, substrate → runtime, `docs/adr/` → `docs/adrs/`.
 
 Every non-trivial feature, package, or infrastructure change follows this causal spine:
 

@@ -1,11 +1,11 @@
 ---
-id: tep-0002
+id: tep-2
 kind: tep
 status: draft
 title: Overlays
 applies_to: repo
 depends_on:
-  - tep-0000
+  - tep-11
   - adr-0001
   - standard-api-and-entrypoints
   - guide-releases-and-deprecation
@@ -39,13 +39,13 @@ glossary:
   - term: Deny-list
     definition: "Terms an overlay forbids in the base, supplied as a config level that the base's leak check reads. Holds only where the overlay is installed."
   - term: Qualified id
-    definition: "A doc id prefixed with the distribution name of the repo that owns it, <repo>:<doc-id>[#<anchor>], such as tau:tep-0001. Used only to cite a repo beneath; a bare id always means the citing repo's own doc."
+    definition: "A doc id prefixed with the distribution name of the repo that owns it, <repo>:<doc-id>[#<anchor>], such as tau:tep-1. Used only to cite a repo beneath; a bare id always means the citing repo's own doc."
   - term: Namespace
     definition: "A folder grouping two or more coupled resources, or resources whose nouns would collide (chatgpt.conversation, bus.inbox). One level only: app/<namespace>/<resource>.py. Never called a 'domain'. Claimed by exactly one repo in an overlay chain, for its actions, topics, CloudEvent types and config keys."
 makes_stale:
-  - tep-0001
+  - tep-1
   - adr-0001
-  - tep-0000
+  - tep-11
   - guide-git-and-github
   - guide-pr-review
   - guide-releases-and-deprecation
@@ -54,11 +54,11 @@ makes_stale:
   - model-0001-software-channels
 ---
 
-# TEP-0002: Overlays
+# TEP-2: Overlays
 
-> Terms updated by TEP-0003 (#209): config layer → config level, `max_layer_lines` → `max_pr_lines`, private overlay → overlay.
+> Terms updated by TEP-3 (#209): config layer → config level, `max_layer_lines` → `max_pr_lines`, private overlay → overlay.
 
-> Terms updated by TEP-0004: contract suite → conformance suite.
+> Terms updated by TEP-4: contract suite → conformance suite.
 
 ## Summary
 
@@ -72,7 +72,7 @@ Three mechanisms carry every extension point:
 2. **Register.** At run time, an overlay's entry point returns one **registration**: its namespaces, actions, drivers, topics and config. tau merges registrations in chain order.
 3. **Sync.** At tool time, `tau overlay sync` writes the exported files from the pinned package into the overlay, and generates the top overlay's user-level files. `--check` reports drift.
 
-The assurance rules at the overlay boundary (what an overlay may assume, and what it must test) are TEP-0001's OV1 to OV5.
+The assurance rules at the overlay boundary (what an overlay may assume, and what it must test) are TEP-1's OV1 to OV5.
 
 ## Motivation
 
@@ -120,7 +120,7 @@ Any repo in the chain may declare a guarantee, the base included, and no overlay
 
 ### Ownership
 
-A guarantee or a registry entry leaves its assurance with the repo that declared it, because no overlay above it can change it. A policy override, or a replaced driver, moves that assurance to the overlay that made it (TEP-0001 OV1).
+A guarantee or a registry entry leaves its assurance with the repo that declared it, because no overlay above it can change it. A policy override, or a replaced driver, moves that assurance to the overlay that made it (TEP-1 OV1).
 
 ### Rules are contributions too
 
@@ -132,7 +132,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 
 - An overlay pins **exactly one** repo beneath it, with the native command (`uv add "<repo> @ git+<url>@<tag-or-sha>#subdirectory=py"`) and a committed lockfile. The lockfile's commit is the pin; a tag is only a name for it.
 - The chain's order is the dependency order. Nothing else declares it.
-- Everything a repo exports to overlays is its **export surface**: the modules it lists as exported, the files under `<package>/export/`, and its `testing` extra (conformance suites, TEP-0001 OV2). A test builds the wheel and asserts every exported path is in it.
+- Everything a repo exports to overlays is its **export surface**: the modules it lists as exported, the files under `<package>/export/`, and its `testing` extra (conformance suites, TEP-1 OV2). A test builds the wheel and asserts every exported path is in it.
 
 ### Register
 
@@ -153,7 +153,7 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 | Extension point | What an overlay does | Mechanism | Kinds |
 | --- | --- | --- | --- |
 | **Actions** | Adds `<namespace>.<resource>.<verb>` actions. The CLI derives `tau <namespace> <resource> <verb>` from them (API standard), so an overlay needs no binary. A new registered verb meets tau's bar ("names a real-world transition CRUD would hide") and goes in the overlay's glossary | Register | Registry; tau's verbs and the exit-code table are guarantees |
-| **Drivers** | Implements a tau port with its own driver, and runs tau's conformance suite for that port against it (TEP-0001 OV2) | Pin, register | Registry; replacing tau's driver is a policy override |
+| **Drivers** | Implements a tau port with its own driver, and runs tau's conformance suite for that port against it (TEP-1 OV2) | Pin, register | Registry; replacing tau's driver is a policy override |
 | **Schemas** | Unifies its own `.cue` files with `.tau/*.cue`: narrows tau's shapes and adds registry entries | Pin, sync | Guarantee, registry |
 | **Lint configuration** | Extends tau's ruff configuration (`extend = ".tau/ruff.toml"`), instantiates tau's import-linter contract *types* for its own root package, and adds ast-grep rules from `.tau/` | Sync; import-linter loads contract types by dotted path, no file needed | Guarantee; a relaxation is an override with a reason |
 | **Gate stages** | Its tasks and hooks call `tau gate` stages rather than copying them, and add stages of its own. CI, where an overlay has it, runs the same gate | Pin | Registry (stages); budgets are policies |
@@ -164,14 +164,14 @@ Every rule in tau's governed docs has an id at rule granularity (`<doc-id>#<rule
 
 ### Doc ids across a chain
 
-TEP-0000 has each repo number its own TEPs and ADRs, so `tep-0001` can exist in tau and in every overlay. Numbers are never coordinated across repos: tau can't know an overlay's numbers (ADR-0001 rule 1), and a shared range would have to name them.
+TEP-11 has each repo number its own TEPs and ADRs, so `tep-1` can exist in tau and in every overlay. Numbers are never coordinated across repos: tau can't know an overlay's numbers (ADR-0001 rule 1), and a shared range would have to name them.
 
-- **Bare ids are local.** Within a repo an id is bare (`tep-0001`) and always means that repo's own doc. A bare id never falls through to a repo beneath it, so an overlay that later files its own `tep-0001` can't silently rebind an earlier citation.
-- **Qualified ids cross the chain.** A citation of another repo's doc is qualified by that repo's distribution name: `tau:tep-0001`. A rule adds its anchor: `tau:guide-git-and-github#stack-first`. Distribution names are already unique within one lockfile, so the qualifier needs no registry of its own. Harness items use the same qualifier (`overrides: tau:<name>`).
-- **Qualified ids point down.** The named repo must be in the citing repo's lock. `docs:check` resolves the id against that repo's synced docs index at the pinned commit (TEP-0001 OV3). An id that names a repo above or beside, or a doc missing at the pin, fails.
+- **Bare ids are local.** Within a repo an id is bare (`tep-1`) and always means that repo's own doc. A bare id never falls through to a repo beneath it, so an overlay that later files its own `tep-1` can't silently rebind an earlier citation.
+- **Qualified ids cross the chain.** A citation of another repo's doc is qualified by that repo's distribution name: `tau:tep-1`. A rule adds its anchor: `tau:guide-git-and-github#stack-first`. Distribution names are already unique within one lockfile, so the qualifier needs no registry of its own. Harness items use the same qualifier (`overrides: tau:<name>`).
+- **Qualified ids point down.** The named repo must be in the citing repo's lock. `docs:check` resolves the id against that repo's synced docs index at the pinned commit (TEP-1 OV3). An id that names a repo above or beside, or a doc missing at the pin, fails.
 - **tau writes no qualifiers.** Its own ids stay bare, and it never cites a repo above it.
-- **Grammar.** `[<repo>:]<doc-id>[#<anchor>]`, each part `[a-z0-9]+(-[a-z0-9]+)*`. As a CUE pattern it accepts `tau:tep-0001` and `adr-0003#rule-2`, and refuses `Tau:tep-0001`, `tau::tep-0001`, `tau:tep_0001` and `tau:`.
-- **In prose**, name the repo when it isn't obvious: "tau's TEP-0002".
+- **Grammar.** `[<repo>:]<doc-id>[#<anchor>]`, each part `[a-z0-9]+(-[a-z0-9]+)*`. As a CUE pattern it accepts `tau:tep-1` and `adr-0003#rule-2`, and refuses `Tau:tep-1`, `tau::tep-1`, `tau:tep_0001` and `tau:`.
+- **In prose**, name the repo when it isn't obvious: "tau's TEP-2".
 
 ### What agents read
 
@@ -191,11 +191,11 @@ tau's leak check must refuse terms tau can't know (ADR-0001 rule 3). Each overla
 
 ## Breaking changes
 
-- An overlay sees nothing until it bumps its pin. A bump is: change the pin, `tau overlay sync`, `tau overlay check`, the type check, and the conformance suites whose contract changed (TEP-0001 OV4).
+- An overlay sees nothing until it bumps its pin. A bump is: change the pin, `tau overlay sync`, `tau overlay check`, the type check, and the conformance suites whose contract changed (TEP-1 OV4).
 - What fails, at the cheapest rung: the type checker (a driver no longer satisfies a port's `Protocol`); `tau overlay check` (an override names a removed id, a registration no longer validates); a conformance suite (behavior changed).
 - tau can't see an overlay's call sites, so the deprecation workflow's caller audit can't cross the boundary. Instead, a diff of tau's **export surface** that the commit doesn't mark breaking (`!`) fails tau's commit check.
 - No compatibility shims (REQ-6). The bump and its fixes land together in the overlay.
-- A break on a bump that tau didn't mark breaking is a miss filed against tau, naming no overlay (TEP-0001 OV5).
+- A break on a bump that tau didn't mark breaking is a miss filed against tau, naming no overlay (TEP-1 OV5).
 
 ## Diagrams
 
@@ -238,7 +238,7 @@ The merge is a pure function over the chain and its contributions, so it lives i
 
 ## Rollout
 
-One `gh stack` in tau, on TEP-0000:
+One `gh stack` in tau, on TEP-11:
 
 1. This TEP, with the glossary entries in its front matter.
 2. The export surface: `py/tau/export/`, the `testing` extra, and a test that the built wheel holds every exported path.
@@ -254,9 +254,9 @@ Each step is red-green, and the first overlay that adopts each step is its accep
 
 - **Value.** It removes observed failures: a pinned package that can carry only code, so an overlay would copy every rule, schema and config, and the copies would drift (the installed wheel holds only `py/tau/`, Motivation 2); harness files of the same name replacing each other with no report (Motivation 3); and an override that left agents reading two answers to one question, a review Blocker on ADR-0001's own amendment (Motivation 4).
 - **No added steps.** tau's routine work gains none: the export-surface diff runs inside the existing commit check. An overlay's routine work gains none: sync runs in its setup task, `--check` runs inside its gate, and `tau overlay check` runs in the gate and at a pin bump, which is already a deliberate step. Copying tau's files by hand at every bump, and reconciling the copies, goes away.
-- **Removable.** Each check names what to delete if it never catches anything, judged from TEP-0001's run records:
+- **Removable.** Each check names what to delete if it never catches anything, judged from TEP-1's run records:
   - `tau overlay check`: if a year of gate runs and pin bumps across every overlay shows it never refused a contribution that the type checker, `cue vet` or a conformance suite didn't also refuse, delete it and keep those.
-  - The export-surface diff: if a year passes in which it never fails a commit and no miss is filed against tau for a break on a bump (TEP-0001 OV5), delete it. Misses filed under OV5 then remain the only signal.
+  - The export-surface diff: if a year passes in which it never fails a commit and no miss is filed against tau for a break on a bump (TEP-1 OV5), delete it. Misses filed under OV5 then remain the only signal.
   - `tau overlay sync --check`: if a year shows no drift, drop it from the gate. Sync itself stays: it is how the exported files reach an overlay.
   - The deny-list config key: if no overlay sets `leaks.deny` within a year of this TEP's acceptance, delete the key and its read in the leak check.
 
@@ -274,12 +274,12 @@ The governed docs this TEP makes stale are listed in `makes_stale`. These other 
 What changes in each governed doc:
 
 - `adr-0001`: "How an overlay plugs in is not settled yet" (this TEP settles it) and rule 3's "No hook for that exists yet" (the deny-list config key). Also the naming (D2), rule 2's polarity (D1), the `tau-gov` pin and the `tau-*` packages row: PR #135 carries those fixes, so if it merges first they are already done; if it doesn't, this TEP's first rollout step makes them.
-- `tep-0000` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
+- `tep-11` (Numbering): "How names stay distinct across an overlay chain is the overlay TEP's to define" can point to this TEP's "Doc ids across a chain".
 - `guide-git-and-github`: lines 25-32 call stacked PRs "layers", against the glossary's **Stacked PR**; lines 20-21 use `tau-core` as a scope example.
 - `guide-pr-review`: line 28 calls a stacked PR a "layer".
 - `guide-releases-and-deprecation`: the Deprecation Lifecycle gains the export-surface diff.
 - `standard-api-and-entrypoints`: actions may come from overlays.
-- `standard-testing-and-ci`: conformance suites ship in the `testing` extra (with TEP-0001).
+- `standard-testing-and-ci`: conformance suites ship in the `testing` extra (with TEP-1).
 - `model-0001-software-channels`: line 16 names `tau-core`.
 
 ## Decisions
@@ -294,7 +294,7 @@ What changes in each governed doc:
   - agent permissions.
 - **D2** Names: tau is the base, the repos above it are overlays, the ordered set is the overlay chain; never "layer" for a repo (a hexagonal code layer) or "stack" (a PR stack). The code-level case is a registration, not a "plugin". **Layer** and **Channel** keep their meanings and are never used for repos or the bus.
 - **D3** tau's planning records live outside tau, because they quote private sessions. tau holds only what it publishes: TEPs and ADRs.
-- **D4** Doc ids across a chain: each repo numbers its own (TEP-0000), bare ids are local, and a citation down the chain is qualified by the owning repo's distribution name. Rejected: a repo prefix inside the number (`<repo>-tep-0001`), which breaks TEP-0000's `tep-NNNN` id and must change if a repo is renamed; and number ranges per repo, which the base would have to allocate, naming its overlays.
+- **D4** Doc ids across a chain: each repo numbers its own (TEP-11), bare ids are local, and a citation down the chain is qualified by the owning repo's distribution name. Rejected: a repo prefix inside the number (`<repo>-tep-1`), which breaks TEP-11's `tep-N` id and must change if a repo is renamed; and number ranges per repo, which the base would have to allocate, naming its overlays.
 
 ## References
 

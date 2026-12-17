@@ -14,7 +14,7 @@ evidence:
 
 # Spec: The Bus
 
-> Terms updated by TEP-0003 (#209): `tau bus join|leave` → `tau bus member join|leave`, `subscribe|unsubscribe|subscriptions` → `subscription create|delete|list`, `send|publish` → `message send|publish`, `drain|watch` → `inbox drain|watch`, `set|get` → `state update|get`, NATS subject → topic.
+> Terms updated by TEP-3 (#209): `tau bus join|leave` → `tau bus member join|leave`, `subscribe|unsubscribe|subscriptions` → `subscription create|delete|list`, `send|publish` → `message send|publish`, `drain|watch` → `inbox drain|watch`, `set|get` → `state update|get`, NATS subject → topic.
 
 `tau bus` is publish/subscribe for agents and tools across machines, on NATS JetStream (ADR-0006). Every client talks only to its own machine's NATS leaf. Agent mail is one use: a direct message is a publish to the recipient's own topic.
 

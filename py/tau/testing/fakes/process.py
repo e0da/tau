@@ -1,4 +1,4 @@
-"""A process port that runs no programs: each argv[0] names a Python function (TEP-0004)."""
+"""A process port that runs no programs: each argv[0] names a Python function (TEP-4)."""
 
 from __future__ import annotations
 

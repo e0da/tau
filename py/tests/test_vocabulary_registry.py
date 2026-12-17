@@ -1,4 +1,4 @@
-"""The vocabulary registry (TEP-0003) vets, and refuses each overlay its fixtures name."""
+"""The vocabulary registry (TEP-3) vets, and refuses each overlay its fixtures name."""
 
 from __future__ import annotations
 

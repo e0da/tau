@@ -1,4 +1,4 @@
-"""The layout checks TEP-0004 lists under "The check": what imports alone can't see."""
+"""The layout checks TEP-4 lists under "The check": what imports alone can't see."""
 
 from pathlib import Path
 from typing import Any

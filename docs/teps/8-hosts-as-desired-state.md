@@ -1,15 +1,15 @@
 ---
-id: tep-0008
+id: tep-8
 kind: tep
 status: draft
 title: Hosts as Desired State
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0002
-  - tep-0003
-  - tep-0004
-  - tep-0007
+  - tep-11
+  - tep-2
+  - tep-3
+  - tep-4
+  - tep-7
 occurrences:
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/296
@@ -23,7 +23,7 @@ glossary:
     definition: "A task that needs administrator rights. It runs only in an apply a person starts, which prompts for the password; it is never stored. Until then, `tau host check` reports it as drift."
 ---
 
-# TEP-0008: Hosts as Desired State
+# TEP-8: Hosts as Desired State
 
 ## Summary
 
@@ -59,7 +59,7 @@ macOS gaps it found, and how each is handled:
 - **REQ-4** Hosts and roles are many-to-many: a host's roles are the roles of every inventory group it is in. A role may depend on other roles; an aggregate role is a role whose content is its dependencies.
 - **REQ-5** A task that needs administrator rights runs only in an apply a person starts, which prompts for the password (`--ask-become-pass`). The password is never stored or piped. The plan reads without it, so the task shows as drift until it is applied.
 - **REQ-6** tau holds the wrapper and the rules below. It names no host. The overlay holds the roles, the inventory and any modules.
-- **REQ-7** A role that sets a key another of the host's roles also sets is refused unless it declares an override with a reason, and a key a role marks as guaranteed can't be overridden (TEP-0002). See Merge rules for how this is checked.
+- **REQ-7** A role that sets a key another of the host's roles also sets is refused unless it declares an override with a reason, and a key a role marks as guaranteed can't be overridden (TEP-2). See Merge rules for how this is checked.
 
 ## Mapping onto Ansible
 
@@ -77,7 +77,7 @@ macOS gaps it found, and how each is handled:
 
 ## Merge rules
 
-Ansible has no conflict rule between roles: two roles that set the same setting both run, and the last one wins. On a real host that shows up as a plan that changes every run, which `tau host check` already fails on. That is enough at first. The explicit rule, a lint that reads each role's declared keys and refuses one set by two of a host's roles unless one declares an override with a reason, and refuses any override of a guaranteed key, is added only when a conflict actually happens (TEP-0007's evidence test).
+Ansible has no conflict rule between roles: two roles that set the same setting both run, and the last one wins. On a real host that shows up as a plan that changes every run, which `tau host check` already fails on. That is enough at first. The explicit rule, a lint that reads each role's declared keys and refuses one set by two of a host's roles unless one declares an override with a reason, and refuses any override of a guaranteed key, is added only when a conflict actually happens (TEP-7's evidence test).
 
 ## Placement
 
@@ -86,7 +86,7 @@ Ansible has no conflict rule between roles: two roles that set the same setting 
 - **OpenTofu** stays the tool for cloud and API resources. Ansible covers what runs on a host.
 - **First consumer:** the private-CI host, in the `server` group.
 
-## Rigor (TEP-0007)
+## Rigor (TEP-7)
 
 The nightly `tau host check` is a new check, so it declares the four tests:
 
@@ -99,7 +99,7 @@ Not every setting earns a role. A setting joins desired state when losing it has
 
 ## Considered
 
-- **Build tau's own drivers and merge** (this TEP's first draft): a `host` and `role` model in CUE, a driver port per kind of state, and TEP-0002's merge. Rejected: it rebuilds what Ansible already provides (idempotent tasks, check and diff, roles, dependencies and inventory), and the spike showed Ansible's gaps on macOS are small enough to fill with one module and one pattern.
+- **Build tau's own drivers and merge** (this TEP's first draft): a `host` and `role` model in CUE, a driver port per kind of state, and TEP-2's merge. Rejected: it rebuilds what Ansible already provides (idempotent tasks, check and diff, roles, dependencies and inventory), and the spike showed Ansible's gaps on macOS are small enough to fill with one module and one pattern.
 - **Terraform or OpenTofu for hosts:** the right tool for cloud and API resources, and kept for those. There is no good provider for a macOS host's own settings.
 - **pyinfra:** Python-native and agentless, and close to what's needed, but smaller, with fewer macOS modules, so more of its gaps would be filled by hand.
 - **nix-darwin:** complete, declarative and reproducible, but it adds Nix (a second package manager, its language and its store) for a handful of settings on a few hosts. Revisit it when several machines need many packages and many system defaults kept in step.

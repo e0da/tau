@@ -40,14 +40,14 @@ _docFields: {
 	evidence?: [...(string & strings.MinRunes(1))]
 }
 
-// Front matter for a Tau Enhancement Proposal (docs/teps/NNNN-slug.md).
-// TEP-0000 defines the process; this narrows the shared doc fields for kind "tep".
+// Front matter for a Tau Enhancement Proposal (docs/teps/N-slug.md).
+// TEP-11 defines the process; this narrows the shared doc fields for kind "tep".
 #TEP: {
 	_docFields
 
-	id:     =~"^tep-[0-9]{4}$"
+	id:     =~"^tep-(0|[1-9][0-9]*)$"
 	kind:   "tep"
-	status: "draft" | "proposed" | "accepted" | "shelved" | "rejected" | "withdrawn" | "superseded"
+	status: "active" | "draft" | "proposed" | "accepted" | "shelved" | "rejected" | "withdrawn" | "superseded"
 
 	// Each time the problem or the idea's value was observed. The count, first and
 	// last dates are the TEP's statistics; they are derived, never stored.
@@ -65,7 +65,7 @@ _docFields: {
 		check: string & strings.MinRunes(1)
 	}
 	if status == "superseded" {
-		superseded_by: =~"^(tep|adr)-[0-9]{4}$"
+		superseded_by: =~"^(tep-(0|[1-9][0-9]*)|adr-[0-9]{4})$"
 	}
 }
 

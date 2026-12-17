@@ -5,8 +5,8 @@ status: active
 title: Agent Lanes and Reconciliation Specification
 applies_to: py
 depends_on:
-  - tep-0346
-  - tep-0004
+  - tep-346
+  - tep-4
   - model-0008-waits
 evidence:
   - docs/specs/lane.feature

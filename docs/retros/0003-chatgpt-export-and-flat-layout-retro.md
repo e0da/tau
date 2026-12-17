@@ -12,7 +12,7 @@ depends_on:
 
 # Retro 0003: `chatgpt-export` Build & Flat `py/tau/` Pivot
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action, archetype → package kind, receipts → evidence.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action, archetype → package kind, receipts → evidence.
 
 ## What Worked
 

@@ -12,10 +12,10 @@ depends_on:
 
 # Retro 0001: Tau Monorepo Bootstrap (Phases 0–7)
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action, review receipt → review, private overlay → overlay, kept private.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action, review receipt → review, private overlay → overlay, kept private.
 > Amended 2026-12-09: overlay and private names redacted to keep tau's one-way visibility (ADR-0001 rule 1). The original text is in git history before PR #135; nothing redacted was sensitive.
 
-> Terms updated by TEP-0004: contract tests → conformance suites.
+> Terms updated by TEP-4: contract tests → conformance suites.
 
 **Window:** `2026-12-06T11:21` → `2026-12-06T18:58` (-07:00)
 

@@ -1,4 +1,4 @@
-"""The source_tree port's conformance suite (TEP-0004): every driver and `FakeSourceTree` must pass.
+"""The source_tree port's conformance suite (TEP-4): every driver and `FakeSourceTree` must pass.
 
 Subclass `SourceTreeConformance` with `open(files, root)`, a source tree holding `files` (POSIX
 paths relative to `root`, mapped to their text).

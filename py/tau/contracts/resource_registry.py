@@ -1,4 +1,4 @@
-"""ResourceProvider port (TEP-0346 REQ-6): overlay-registered lane resource kinds."""
+"""ResourceProvider port (TEP-346 REQ-6): overlay-registered lane resource kinds."""
 
 from __future__ import annotations
 

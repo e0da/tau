@@ -1,4 +1,4 @@
-"""The source_tree port (TEP-0010): read a package's Python sources and a checkout's text files."""
+"""The source_tree port (TEP-10): read a package's Python sources and a checkout's text files."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The git conformance suite (TEP-0004), run against the git CLI driver and `FakeGit`."""
+"""The git conformance suite (TEP-4), run against the git CLI driver and `FakeGit`."""
 
 from collections.abc import Sequence
 from pathlib import Path

@@ -4,7 +4,7 @@ Feature: Assurance gate planning
   So that docs-only or workflow-only changes skip unrelated checks while unknown or infra changes widen safely.
 
   Scenario: Docs-only change runs only docs:check
-    Given changed files "docs/teps/0001-assurance-by-composition.md"
+    Given changed files "docs/teps/1-assurance-by-composition.md"
     When I plan the gate for tier "T1"
     Then the planned checks are "docs:check"
     And the skipped checks include "lint", "typecheck", "boundaries", "test", "ci:lint", "mutate"

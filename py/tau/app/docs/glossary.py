@@ -9,7 +9,7 @@ from tau.adapters.vocabulary import load_glossary
 from tau.domain.glossary import forbidden, lint, render_glossary
 
 LISTS_RETIRED_WORDS = frozenset(
-    {"schemas/vocabulary.cue", "GLOSSARY.md", "docs/teps/0003-vocabulary.md"}
+    {"schemas/vocabulary.cue", "GLOSSARY.md", "docs/teps/3-vocabulary.md"}
 )
 
 

@@ -192,15 +192,15 @@ def test_sections_follow_canonical_order_with_unknowns_alphabetical_after() -> N
 def test_records_section_lists_ids_and_flags_provisional_first() -> None:
     text = records_section(
         [
-            Record("tep-0347", "docs/teps/0347-pr-state.md", "modified", False),
+            Record("tep-347", "docs/teps/347-pr-state.md", "modified", False),
             Record("r-new-collisions", "docs/records/r-new-collisions.md", "added", True),
         ]
     )
     assert "### Records" in text
     assert "`r-new-collisions`" in text
     assert "needs number before review" in text
-    assert "`tep-0347`" in text
-    assert text.index("r-new-collisions") < text.index("tep-0347")
+    assert "`tep-347`" in text
+    assert text.index("r-new-collisions") < text.index("tep-347")
 
 
 def test_no_records_says_so() -> None:
@@ -209,11 +209,11 @@ def test_no_records_says_so() -> None:
 
 def test_update_writes_the_records_section_from_the_forge_in_order() -> None:
     pulls = Pulls([PRRef(7, "main", "b7")])
-    pulls.files = [{"path": "docs/teps/0347-pr-state.md", "changeType": "ADDED"}]
+    pulls.files = [{"path": "docs/teps/347-pr-state.md", "changeType": "ADDED"}]
     forge = Thread([])
     update(7, {"architecture": "arch"}, pulls=pulls, thread=forge)
     body = forge.store[1]
-    assert "`tep-0347`" in body
+    assert "`tep-347`" in body
     assert (
         body.index("tau:section stack")
         < body.index("tau:section checks")
@@ -229,7 +229,7 @@ def test_the_gh_driver_requests_changed_files_in_view_pr() -> None:
         seen.append(argv)
         if argv[:3] == ["gh", "pr", "view"]:
             return subprocess.CompletedProcess(
-                argv, 0, json.dumps({"files": [{"path": "docs/teps/0010-grammar.md"}]}), ""
+                argv, 0, json.dumps({"files": [{"path": "docs/teps/10-grammar.md"}]}), ""
             )
         graphql: dict[str, object] = {
             "data": {
@@ -246,7 +246,7 @@ def test_the_gh_driver_requests_changed_files_in_view_pr() -> None:
     view_args = seen[0]
     fields = view_args[view_args.index("--json") + 1].split(",")
     assert "files" in fields
-    assert payload["files"] == [{"path": "docs/teps/0010-grammar.md"}]
+    assert payload["files"] == [{"path": "docs/teps/10-grammar.md"}]
 
 
 def test_coverage_section_lists_uncovered_files_first_with_ranges_and_run_link() -> None:

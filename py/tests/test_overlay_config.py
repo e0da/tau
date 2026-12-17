@@ -1,4 +1,4 @@
-"""TEP-0002's config merge: keys are a registry, tau's values are defaults an overlay overrides
+"""TEP-2's config merge: keys are a registry, tau's values are defaults an overlay overrides
 only by declaring it with a reason."""
 
 from __future__ import annotations

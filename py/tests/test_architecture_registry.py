@@ -1,4 +1,4 @@
-"""The architecture registry (TEP-0004) vets, and refuses each seeded bug its fixtures name."""
+"""The architecture registry (TEP-4) vets, and refuses each seeded bug its fixtures name."""
 
 from __future__ import annotations
 

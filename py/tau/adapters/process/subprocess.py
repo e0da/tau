@@ -1,4 +1,4 @@
-"""The process port on `subprocess`, its one owner (TEP-0004)."""
+"""The process port on `subprocess`, its one owner (TEP-4)."""
 
 from __future__ import annotations
 

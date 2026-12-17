@@ -1,4 +1,4 @@
-"""Harness adapters (TEP-0346): Claude Code, Codex, and Antigravity."""
+"""Harness adapters (TEP-346): Claude Code, Codex, and Antigravity."""
 
 from __future__ import annotations
 

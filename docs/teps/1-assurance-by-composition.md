@@ -1,11 +1,11 @@
 ---
-id: tep-0001
+id: tep-1
 kind: tep
 status: draft
 title: Assurance by Composition
 applies_to: repo
 depends_on:
-  - tep-0000
+  - tep-11
   - adr-0003
   - model-0005-causal-graph
   - standard-testing-and-ci
@@ -24,15 +24,15 @@ occurrences:
     ref: https://github.com/e0da/tau/pull/136
     note: The gh fake returned its own view_pr dict and the real adapter cast gh JSON, so a base-SHA bug passed every test.
   - date: 2026-12-10
-    ref: tep-0001 branch, local commit 1af5516 (docs only)
+    ref: tep-1 branch, local commit 1af5516 (docs only)
     note: The pre-commit hook ran the whole check for a docs-only commit; its test stage took 444 s, over the 300 s T1 limit. Measured before the temp-root fix, while the shared root was still being cleared; a pre-fix data point, not a baseline.
   - date: 2026-12-10
-    ref: tep-0002 branch, local docs-only commit (lefthook summary)
+    ref: tep-2 branch, local docs-only commit (lefthook summary)
     note: A docs-only commit's pre-commit repo-check took 480 s; gitleaks took 0.65 s. Also before the temp-root fix; a pre-fix data point, not a baseline.
 check: py/tests/test_architecture.py::test_every_fake_has_a_contract_suite
 glossary:
   - term: Guarantee
-    definition: A property an artifact must have, catalogued with an id (G-, C-, OV-) in TEP-0001.
+    definition: A property an artifact must have, catalogued with an id (G-, C-, OV-) in TEP-1.
   - term: Owner
     definition: The rung and tier that establish a guarantee. Every other rung and tier assumes it.
   - term: Rung
@@ -40,7 +40,7 @@ glossary:
   - term: Tier
     definition: "When evidence runs: T1 commit, T2 change, T3 merge, T4 nightly, T5 release, each with a time budget."
   - term: Budget parameter
-    definition: A named, tunable time limit with a starting value, in schemas/assurance.cue. A TEP-0002 default bounded by its starting value, so overlays may only tighten it.
+    definition: A named, tunable time limit with a starting value, in schemas/assurance.cue. A TEP-2 default bounded by its starting value, so overlays may only tighten it.
   - term: Deferral
     definition: Work a change selects that won't fit its tier's budget, recorded as deferred to a named later tier.
   - term: Telemetry store
@@ -73,11 +73,11 @@ makes_stale:
   - standard-formats
 ---
 
-# TEP-0001: Assurance by Composition
+# TEP-1: Assurance by Composition
 
-> Terms updated by TEP-0003 (#209): tier run → gate run, `tau ci stats` → `tau ci telemetry list`.
+> Terms updated by TEP-3 (#209): tier run → gate run, `tau ci stats` → `tau ci telemetry list`.
 
-> Terms updated by TEP-0004: contract suite → conformance suite.
+> Terms updated by TEP-4: contract suite → conformance suite.
 
 ## Summary
 
@@ -85,7 +85,7 @@ Every guarantee tau makes has one **owner**: the cheapest rung of evidence, at t
 
 The per-commit tier starts with a budget of under 1 minute, and never more than 5, measured on the machine as it is really used: busy with parallel agents. Every budget is a named parameter that can be tuned.
 
-This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make verdicts checkable. The rules of structural conformance belong to TEP-0004, planned and not yet filed. The overlay mechanism is TEP-0002.
+This TEP defines the evidence ladder, the tiers and their budgets, the guarantee catalog and its owners, the contract-suite rule, the refinement rule for models, the conformance class, the assurance rules at the overlay boundary, the audit loop, and the records that make verdicts checkable. The rules of structural conformance belong to TEP-4, planned and not yet filed. The overlay mechanism is TEP-2.
 
 ## Motivation
 
@@ -180,7 +180,7 @@ Every limit in this TEP is a named parameter with a starting value. Retuning one
 | `t4.hard_s` | 3600 | T4 limit for the nightly run |
 | `select.trigger_s` | 30 | Build test selection when the T1 test stage's median exceeds this |
 
-- **One config, schema'd in CUE.** `schemas/assurance.cue` defines `#Budgets`, and its values sit in the same file. A budget is a TEP-0002 *default* whose bound is its starting value: `hard_s: *300 | (int & >0 & <=300)`, so an overlay can only tighten it. Checked with `cue export`: an overlay value of 120 unifies, and 400 fails ("out of bound <=300").
+- **One config, schema'd in CUE.** `schemas/assurance.cue` defines `#Budgets`, and its values sit in the same file. A budget is a TEP-2 *default* whose bound is its starting value: `hard_s: *300 | (int & >0 & <=300)`, so an overlay can only tighten it. Checked with `cue export`: an overlay value of 120 unifies, and 400 fails ("out of bound <=300").
 - **Evidence for a retune.** A retune commit cites a query over the run records for the window: the run count (at least `min_runs`), the median, p90 and maximum per stage, and the load distribution. Because each run record carries the budget values in force, a later audit judges each run against the budget of its day.
 - **Tightening is the default direction.** Loosening a value is allowed, but the commit says which stage's measured cost justifies it, so a slow build isn't absorbed by raising the limit (REQ-7).
 
@@ -250,26 +250,26 @@ Corollary: scenarios that run against a real service at T1 move to the fake, and
 
 ### Architecture and design conformance (a guarantee class)
 
-Conformance is the class of guarantees that the code and docs keep the architecture's shapes, boundaries and decisions. Its rules will be TEP-0004, planned and not yet filed; until then the existing rung-2 checks stand. This TEP fixes the owners:
+Conformance is the class of guarantees that the code and docs keep the architecture's shapes, boundaries and decisions. Its rules will be TEP-4, planned and not yet filed; until then the existing rung-2 checks stand. This TEP fixes the owners:
 
 | Id | Guarantee | Owner |
 | --- | --- | --- |
 | C1 | Every shape that crosses a boundary has one canonical CUE schema. A boundary is a process (bus, mail), the disk (run records, result-cache entries, verdict records, plan records, front matter), a language (`py` now, `ex` and `rs` later) or a repo (what tau publishes to overlays) | Rung 1. A formats check fails a boundary shape with no schema |
 | C2 | Language types at a boundary are generated from the exported JSON Schema, not written by hand, so the fake, the real adapter and every runtime share one definition | Rung 1, plus a freshness check (rung 2): regenerating them produces no diff |
 | C3 | Generated types keep the schema's strictness | Rung 4: each schema has conformance fixtures (`schemas/conformance/`) with valid documents and one refusal per constraint, run against every generated binding |
-| C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-0004 (planned) |
+| C4 | Layering, fences, naming and patterns hold | Rung 2 (import-linter, ruff, ast-grep); rules to be gathered in TEP-4 (planned) |
 | C5 | Design converges: a doc that extends, overrides or supersedes another names that doc's id, and `docs:check` resolves it | Rung 2 |
 
 A probe of C2 and C3, run for this TEP: a closed CUE definition (a pattern, an enum, an integer bound, a non-empty list, a non-empty string), exported with `cue export --out jsonschema`, generated into Pydantic v2 with `datamodel-codegen` (strict types, forbidden extras, frozen models). It refused all 9 invalid fixtures, and the models are immutable, with one condition. CUE's `!=""` exports as `not: {const: ""}`, which the generator silently drops. Written as `strings.MinRunes(1)`, it exports as `minLength: 1`, and the generated model enforces it. So C3's refusal fixtures are required, not optional: a constraint can vanish between the schema and the language without any error.
 
 ## The assurance rules at the overlay boundary
 
-TEP-0002 owns the overlay mechanism: what an overlay may extend or override, and how. This TEP adds only the assurance rules on top. They are provisional until TEP-0002 settles the mechanism.
+TEP-2 owns the overlay mechanism: what an overlay may extend or override, and how. This TEP adds only the assurance rules on top. They are provisional until TEP-2 settles the mechanism.
 
-- **OV1** An overlay pins tau to a commit (by tag or SHA; TEP-0002 sets the pin format). It rests on tau's CI having been green at the pinned commit **for everything it does not override**, and never re-runs tau's own tests. The CI lookup reads the commit SHA from the overlay's lock file, never a tag name. Of TEP-0002's contribution kinds, a *guarantee* (fixed by the repo that declares it for every overlay above it) and a *registry* entry leave ownership with the declaring repo, because no overlay above it can change them. A *policy* override, or a replaced driver, moves that ownership to the overlay that made it.
-- **OV2** An overlay that implements a tau port runs **tau's** conformance suite for that port against its adapter and any fake it writes. The suites ship inside tau's package, as an optional extra (TEP-0002's export surface), so test tools stay out of tau's runtime dependencies.
-- **OV3** An overlay's override names the qualified id of the tau doc it overrides (C5), such as `tau:tep-0001`, in TEP-0002's form. Its `docs:check` resolves that id at the pinned commit, so an undeclared shadow fails.
-- **OV4** Bumping the tau pin is a pin bump (G20). It selects what the change reaches, and runs the conformance suites whose contract changed. The bump's diff of the files TEP-0002 syncs from the pinned package, together with the contract-suite files, is the "contract changed" signal.
+- **OV1** An overlay pins tau to a commit (by tag or SHA; TEP-2 sets the pin format). It rests on tau's CI having been green at the pinned commit **for everything it does not override**, and never re-runs tau's own tests. The CI lookup reads the commit SHA from the overlay's lock file, never a tag name. Of TEP-2's contribution kinds, a *guarantee* (fixed by the repo that declares it for every overlay above it) and a *registry* entry leave ownership with the declaring repo, because no overlay above it can change them. A *policy* override, or a replaced driver, moves that ownership to the overlay that made it.
+- **OV2** An overlay that implements a tau port runs **tau's** conformance suite for that port against its adapter and any fake it writes. The suites ship inside tau's package, as an optional extra (TEP-2's export surface), so test tools stay out of tau's runtime dependencies.
+- **OV3** An overlay's override names the qualified id of the tau doc it overrides (C5), such as `tau:tep-1`, in TEP-2's form. Its `docs:check` resolves that id at the pinned commit, so an undeclared shadow fails.
+- **OV4** Bumping the tau pin is a pin bump (G20). It selects what the change reaches, and runs the conformance suites whose contract changed. The bump's diff of the files TEP-2 syncs from the pinned package, together with the contract-suite files, is the "contract changed" signal.
 - **OV5** A miss whose root is in tau is filed against tau.
 
 ## The audit loop
@@ -336,7 +336,7 @@ Ordered by dependency. Each step is red-green, and each is measured against the 
 8. **Function-scoped mutation with closure-key reuse** at T1, and the full run at T4.
 9. **T4 nightly:** real halves, flake reruns, the audit, filing misses. Then drop the coverage-percentage gate (REQ-10), once function-scoped mutation (step 8) owns adequacy.
 10. **The refinement check** (G14) and the "enforced by" check (G18).
-11. **The overlay assurance rules** (OV1 to OV5), once TEP-0002 lands.
+11. **The overlay assurance rules** (OV1 to OV5), once TEP-2 lands.
 12. **Test selection**, only if K4's trigger fires.
 
 ## Minimalism test

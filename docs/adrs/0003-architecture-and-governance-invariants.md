@@ -8,7 +8,7 @@ applies_to: repo
 
 # ADR-0003: Architecture, Verification, Telemetry, Channels, and Release Invariants
 
-> Terms updated by TEP-0003 (#209): archetype → package kind, capability matrix → support matrix.
+> Terms updated by TEP-3 (#209): archetype → package kind, capability matrix → support matrix.
 
 ## Decision
 

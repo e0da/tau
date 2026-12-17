@@ -1,4 +1,4 @@
-"""Model obligations VI1 to VI3 for TEP-0003's derivation (C4), as Hypothesis properties."""
+"""Model obligations VI1 to VI3 for TEP-3's derivation (C4), as Hypothesis properties."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def _distinct(values: list[str]) -> bool:
     return len(set(values)) == len(values)
 
 
-# TEP-0003's seeded VI1 bug: namespace and resource joined with `_` make a_b.c and a.b_c collide.
+# TEP-3's seeded VI1 bug: namespace and resource joined with `_` make a_b.c and a.b_c collide.
 COLLIDING = Vocabulary(
     resources={
         "a": Resource(name="a"),

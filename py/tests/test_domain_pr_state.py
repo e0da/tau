@@ -51,12 +51,12 @@ def test_a_pr_missing_from_the_open_list_stands_alone() -> None:
 
 def test_records_reads_teps_adrs_planning_records_and_provisional_ids() -> None:
     files = [
-        {"path": "docs/teps/0010-grammar.md", "changeType": "MODIFIED"},
+        {"path": "docs/teps/10-grammar.md", "changeType": "MODIFIED"},
         {"path": "docs/adrs/0003-architecture.md", "changeType": "ADDED"},
         {"path": "docs/records/r-0342.1-slug.md", "changeType": "ADDED"},
         {"path": "docs/records/r-new-fix-collisions.md", "changeType": "ADDED"},
         {"path": "docs/teps/new-bookkeeping.md", "changeType": "ADDED"},
-        {"path": "docs/teps/tep-0347-pr-state.md", "changeType": "MODIFIED"},
+        {"path": "docs/teps/tep-347-pr-state.md", "changeType": "MODIFIED"},
         {"path": "docs/models/0001-software-channels.md", "changeType": "MODIFIED"},
         {"path": "docs/retros/0010-agent-first-slicing-retro.md", "changeType": "ADDED"},
         {"path": "docs/specs/bus-new-api.md", "changeType": "MODIFIED"},
@@ -70,8 +70,8 @@ def test_records_reads_teps_adrs_planning_records_and_provisional_ids() -> None:
         Record("tep-new-bookkeeping", "docs/teps/new-bookkeeping.md", "added", True),
         Record("adr-0003", "docs/adrs/0003-architecture.md", "added", False),
         Record("r-0342.1", "docs/records/r-0342.1-slug.md", "added", False),
-        Record("tep-0010", "docs/teps/0010-grammar.md", "modified", False),
-        Record("tep-0347", "docs/teps/tep-0347-pr-state.md", "modified", False),
+        Record("tep-10", "docs/teps/10-grammar.md", "modified", False),
+        Record("tep-347", "docs/teps/tep-347-pr-state.md", "modified", False),
     ]
 
 

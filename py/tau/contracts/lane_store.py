@@ -1,4 +1,4 @@
-"""LaneStore port (TEP-0346 D4): persists lane records and handoffs in Bus KV."""
+"""LaneStore port (TEP-346 D4): persists lane records and handoffs in Bus KV."""
 
 from __future__ import annotations
 

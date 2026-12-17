@@ -1,4 +1,4 @@
-"""The bus conformance suite (TEP-0004), run against the NATS driver and `FakeBus`."""
+"""The bus conformance suite (TEP-4), run against the NATS driver and `FakeBus`."""
 
 from collections.abc import AsyncGenerator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager

@@ -2,7 +2,7 @@
 
 # Glossary
 
-Canonical vocabulary for tau and its overlays. Use one exact term per concept across code, ADRs, specs, and PRs. A term is a primitive, a qualifier plus a primitive, or a domain noun (TEP-0003). Sections run in the order a reader needs them: the primitives, how code is shaped, how it is called, what it runs on, the bus, how it ships, and how work is checked.
+Canonical vocabulary for tau and its overlays. Use one exact term per concept across code, ADRs, specs, and PRs. A term is a primitive, a qualifier plus a primitive, or a domain noun (TEP-3). Sections run in the order a reader needs them: the primitives, how code is shaped, how it is called, what it runs on, the bus, how it ships, and how work is checked.
 
 ## Primitives
 
@@ -18,18 +18,18 @@ Canonical vocabulary for tau and its overlays. Use one exact term per concept ac
 | **store** | A durable place where records or values live, and the authority for them. | Data store |
 | **cache** | Values derived from a source and reused while their key is unchanged. Discardable; never the only copy. | Bazel action cache |
 | **source** | What a derived thing is taken from: the code a build compiles, the store a cache copies, the document a quote cites. Kept with its digests, so the derivation can be checked. | Build and archival usage |
-| **pin** | A reference fixed to one exact version: a commit, or a tool's exact version. A tag only names a pin; a pin bump moves one. | Lockfiles; TEP-0002 |
+| **pin** | A reference fixed to one exact version: a commit, or a tool's exact version. A tag only names a pin; a pin bump moves one. | Lockfiles; TEP-2 |
 | **sync** | Make a target match its source, idempotently. `--check` reports drift without writing. | Kubernetes reconcile loop |
 | **run** | One execution of a named unit of work, always named by its unit: trigger run, gate run. | GitHub Actions workflow run |
 | **check** | A read-only validation that ends in pass or fail, with a report. | tau verb check |
 | **gate** | A check that blocks a transition (commit, push, ready, merge) until it passes. | Quality gate |
-| **tier** | When a gate runs, one of `T1` to `T5` (TEP-0001), each with a budget. | CI presubmit, postsubmit, nightly and release stages; TEP-0001 |
+| **tier** | When a gate runs, one of `T1` to `T5` (TEP-1), each with a budget. | CI presubmit, postsubmit, nightly and release stages; TEP-1 |
 | **owner** | The one party accountable for a named thing, always written with that thing: guarantee owner, namespace owner. | RACI accountable |
 | **miss** | An escaped defect: a defect a later check or a person caught that an earlier gate should have. Its fix is a corrective action. | QA escaped defect; ISO 9001 §10.2 |
 | **resource** | A singular domain noun with its own lifecycle (`conversation`, `subscription`, `state`), registered once across tau and every overlay. One module per resource in `app/`. | Google AIP-121; Google AIP-122 |
 | **verb** | The action on a resource, drawn only from the verb registry. | Google AIP-131 to AIP-136 |
 | **namespace** | The parent resource of a child resource (AIP-122), one level deep: `app/<namespace>/<resource>.py`. Never called a domain. | Google AIP-122 |
-| **registry** | A CUE map of named entries that grows only by new entries under an owned name (TEP-0002); an existing entry never changes. | CUE; TEP-0002 |
+| **registry** | A CUE map of named entries that grows only by new entries under an owned name (TEP-2); an existing entry never changes. | CUE; TEP-2 |
 
 ## Architecture (hexagonal)
 
@@ -37,7 +37,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Layer** | One of TEP-0004's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level. |
+| **Layer** | One of TEP-4's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level. |
 | **`contracts/`** | The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau. |
 | **`domain/`** | The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`. |
 | **`app/`** | The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`. |
@@ -46,7 +46,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
 | **Port** | A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema. |
 | **Driver** | One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |
-| **Conformance suite** | The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-0001 OV2). *Contract* names only the `contracts` layer. |
+| **Conformance suite** | The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-1 OV2). *Contract* names only the `contracts` layer. |
 | **tau_dev** | The Python package beside `tau` that holds tau's own development tools: the architecture model's contract and layout checks, their burn-down report and the composition renderer. Nothing in `tau` imports it. |
 | **Architecture registry** | `schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it. |
 | **Owned library** | A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import. |
@@ -213,7 +213,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Corrective action** | Converting a bug or miss into a durable regression test, lint rule, gate, or doc fix. |
 | **Red-green / Green-red-green** | Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`). |
 | **Stack** | Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom). |
-| **Stacked PR** | One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-0004). |
+| **Stacked PR** | One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-4). |
 | **Two-axis review** | Independent PR review evaluating (1) spec/intent alignment and (2) repo standards, boundaries, and deep correctness. |
 | **Conformance fixture** | Language-agnostic golden input/output fixture in `schemas/conformance/`, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema. |
 | **Support matrix** | Living table tracking which repo-wide invariants are enforced, deferred, or n/a across each runtime. |

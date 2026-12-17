@@ -1,4 +1,4 @@
-"""Overlay actions (`overlay.sync`): generate the chain's user-level files (TEP-0002)."""
+"""Overlay actions (`overlay.sync`): generate the chain's user-level files (TEP-2)."""
 
 from __future__ import annotations
 

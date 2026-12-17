@@ -42,7 +42,7 @@ class RexTerminal:
 
 
 class RexTerminalHost:
-    """Fleet-wide TerminalHost backed by `rex -S <server>` (TEP-0346).
+    """Fleet-wide TerminalHost backed by `rex -S <server>` (TEP-346).
 
     Resolves the canonical server `host_id` via `rex [-S <server>] whoami --json`
     so any selector (local, alias, Tailscale name, or address) targeting the same

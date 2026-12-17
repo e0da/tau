@@ -1,4 +1,4 @@
-"""Pure assurance gate planner: maps changed files to the deterministic check plan (TEP-0001)."""
+"""Pure assurance gate planner: maps changed files to the deterministic check plan (TEP-1)."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def plan_gate(changed_files: Sequence[str], *, tier: GateTier = "T1") -> GatePla
     """Select the minimal sound set of checks for `changed_files` at `tier`.
 
     Infra (`mise.toml`, `lefthook.yml`, `.gitleaks.toml`) and unrecognized paths widen
-    conservatively to all core checks (TEP-0001).
+    conservatively to all core checks (TEP-1).
     """
     normalized = tuple(f.strip().removeprefix("./") for f in changed_files if f.strip())
     buckets = _classify(normalized)

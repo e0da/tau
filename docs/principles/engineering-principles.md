@@ -11,7 +11,7 @@ depends_on:
 
 # Engineering Principles
 
-> Terms updated by TEP-0003 (#209): computational impedance matching → risk-proportionate effort.
+> Terms updated by TEP-3 (#209): computational impedance matching → risk-proportionate effort.
 
 Every non-trivial decision in `tau` cites which principles shaped it and what choice changed.
 

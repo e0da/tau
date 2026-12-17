@@ -14,7 +14,7 @@ depends_on:
 
 # Retro 0006: Semantic Typed Config Surface, Async Policy & Hermetic Test Gates
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action, review receipt → review.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action, review receipt → review.
 
 ## Misses Converted into Durable Gates (Corrective Actions)
 

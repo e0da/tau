@@ -1,4 +1,4 @@
-"""TEP-0003's derivation (C4): one resource noun derives every name, and every name parses back."""
+"""TEP-3's derivation (C4): one resource noun derives every name, and every name parses back."""
 
 from __future__ import annotations
 

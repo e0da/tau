@@ -8,7 +8,7 @@ applies_to: repo
 
 # ADR-0001: Repository Charter, Overlay Boundaries, and Distribution
 
-> Terms updated by TEP-0003 (#209): private overlay → overlay, kept private.
+> Terms updated by TEP-3 (#209): private overlay → overlay, kept private.
 
 ## Decision
 

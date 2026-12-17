@@ -1,4 +1,4 @@
-"""`architecture.check` counts one checkout by its own registry, through its ports (TEP-0010)."""
+"""`architecture.check` counts one checkout by its own registry, through its ports (TEP-10)."""
 
 import json
 import os
@@ -168,4 +168,4 @@ def test_a_base_without_the_registry_shows_only_this_change() -> None:
 
 def test_a_rising_count_is_warned() -> None:
     _, warnings = report(Counts(contract=61, layout=77), Counts(contract=60, layout=77))
-    assert warnings == ["::warning title=TEP-0004 burn-down::contract breaks rose from 60 to 61"]
+    assert warnings == ["::warning title=TEP-4 burn-down::contract breaks rose from 60 to 61"]

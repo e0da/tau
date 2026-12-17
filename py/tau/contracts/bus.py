@@ -1,4 +1,4 @@
-"""The bus port (TEP-0004): its Protocol, the envelope every message travels in, its errors."""
+"""The bus port (TEP-4): its Protocol, the envelope every message travels in, its errors."""
 
 from __future__ import annotations
 

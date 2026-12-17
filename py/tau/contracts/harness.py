@@ -1,4 +1,4 @@
-"""Harness port (TEP-0346): launch commands and screen classification per agent harness."""
+"""Harness port (TEP-346): launch commands and screen classification per agent harness."""
 
 from __future__ import annotations
 

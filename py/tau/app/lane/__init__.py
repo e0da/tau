@@ -1,4 +1,4 @@
-"""`tau lane observe` use case (TEP-0346): read-only observation, drift report, and `--adopt`."""
+"""`tau lane observe` use case (TEP-346): read-only observation, drift report, and `--adopt`."""
 
 from __future__ import annotations
 

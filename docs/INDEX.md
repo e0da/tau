@@ -26,7 +26,7 @@
 | `model-0006-agent-mail` | `model` | `active` | [Formal Model of Agent Mail, Steering, and Lost-Wakeup Freedom](models/0006-agent-mail.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0007-bus` | `model` | `active` | [Formal Model of the Bus, At-Most-Once Taking and Lossless State](models/0007-bus.md) | `adr-0003`, `guide-model-to-ship`, `model-0006-agent-mail` |
 | `model-0008-usage` | `model` | `active` | [Plan Usage Window Model](models/0008-usage.md) | `guide-model-to-ship` |
-| `model-0008-waits` | `model` | `active` | [Formal Model of Operational Waits](models/0008-waits.md) | `guide-model-to-ship`, `tep-0001`, `tep-0346` |
+| `model-0008-waits` | `model` | `active` | [Formal Model of Operational Waits](models/0008-waits.md) | `guide-model-to-ship`, `tep-1`, `tep-346` |
 | `model-0010-member-naming` | `model` | `draft` | [Formal Model of One Member Name Across the Harness, the Terminal and the Bus](models/0010-member-naming.md) | `adr-0003`, `guide-model-to-ship`, `model-0007-bus` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
@@ -42,22 +42,23 @@
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
-| `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-0346`, `tep-0004`, `model-0008-waits` |
+| `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
-| `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-0004`, `model-0008-usage` |
+| `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-4`, `model-0008-usage` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
-| `tep-0000` | `tep` | `draft` | [The TEP Process](teps/0000-tep-process.md) | `adr-0000`, `standard-formats` |
-| `tep-0001` | `tep` | `draft` | [Assurance by Composition](teps/0001-assurance-by-composition.md) | `tep-0000`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `guide-model-to-ship` |
-| `tep-0002` | `tep` | `draft` | [Overlays](teps/0002-overlays.md) | `tep-0000`, `adr-0001`, `standard-api-and-entrypoints`, `guide-releases-and-deprecation` |
-| `tep-0003` | `tep` | `accepted` | [Vocabulary](teps/0003-vocabulary.md) | `tep-0000`, `tep-0001`, `tep-0002`, `standard-api-and-entrypoints` |
-| `tep-0004` | `tep` | `accepted` | [Architecture Model](teps/0004-architecture.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0003`, `adr-0003`, `standard-api-and-entrypoints` |
-| `tep-0005` | `tep` | `draft` | [Miss Routing and Repair](teps/0005-miss-routing.md) | `tep-0000`, `tep-0001`, `tep-0002`, `tep-0003` |
-| `tep-0006` | `tep` | `shelved` | [A Minimal-Dependency Zone](teps/0006-minimal-dependency-zone.md) | `tep-0000`, `tep-0004` |
-| `tep-0007` | `tep` | `draft` | [Burn-Downs and Derived Verification Structure](teps/0007-burn-downs-and-verification-structure.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
-| `tep-0008` | `tep` | `draft` | [Hosts as Desired State](teps/0008-hosts-as-desired-state.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0007` |
-| `tep-0009` | `tep` | `draft` | [Reactive Event Router and Job Runners](teps/0009-event-router.md) | `tep-0000`, `tep-0001`, `tep-0003`, `tep-0004` |
-| `tep-0010` | `tep` | `draft` | [The Grammar](teps/0010-grammar.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004` |
-| `tep-0346` | `tep` | `accepted` | [Agent Lanes and Their Lifecycle](teps/0346-agent-lanes.md) | `tep-0000`, `tep-0002`, `tep-0003`, `tep-0004`, `tep-0010` |
+| `tep-0` | `tep` | `active` | [Effective Tau](teps/0-effective-tau.md) | `adr-0001`, `tep-2`, `tep-11` |
+| `tep-1` | `tep` | `draft` | [Assurance by Composition](teps/1-assurance-by-composition.md) | `tep-11`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `guide-model-to-ship` |
+| `tep-10` | `tep` | `draft` | [The Grammar](teps/10-grammar.md) | `tep-11`, `tep-2`, `tep-3`, `tep-4` |
+| `tep-11` | `tep` | `draft` | [The TEP Process](teps/11-tep-process.md) | `adr-0000`, `standard-formats` |
+| `tep-2` | `tep` | `draft` | [Overlays](teps/2-overlays.md) | `tep-11`, `adr-0001`, `standard-api-and-entrypoints`, `guide-releases-and-deprecation` |
+| `tep-3` | `tep` | `accepted` | [Vocabulary](teps/3-vocabulary.md) | `tep-11`, `tep-1`, `tep-2`, `standard-api-and-entrypoints` |
+| `tep-346` | `tep` | `accepted` | [Agent Lanes and Their Lifecycle](teps/346-agent-lanes.md) | `tep-11`, `tep-2`, `tep-3`, `tep-4`, `tep-10` |
+| `tep-4` | `tep` | `accepted` | [Architecture Model](teps/4-architecture.md) | `tep-11`, `tep-1`, `tep-2`, `tep-3`, `adr-0003`, `standard-api-and-entrypoints` |
+| `tep-5` | `tep` | `draft` | [Miss Routing and Repair](teps/5-miss-routing.md) | `tep-11`, `tep-1`, `tep-2`, `tep-3` |
+| `tep-6` | `tep` | `shelved` | [A Minimal-Dependency Zone](teps/6-minimal-dependency-zone.md) | `tep-11`, `tep-4` |
+| `tep-7` | `tep` | `draft` | [Burn-Downs and Derived Verification Structure](teps/7-burn-downs-and-verification-structure.md) | `tep-11`, `tep-1`, `tep-3`, `tep-4` |
+| `tep-8` | `tep` | `draft` | [Hosts as Desired State](teps/8-hosts-as-desired-state.md) | `tep-11`, `tep-2`, `tep-3`, `tep-4`, `tep-7` |
+| `tep-9` | `tep` | `draft` | [Reactive Event Router and Job Runners](teps/9-event-router.md) | `tep-11`, `tep-1`, `tep-3`, `tep-4` |

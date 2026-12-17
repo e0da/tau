@@ -12,7 +12,7 @@ depends_on:
 
 # Retro 0007: Resource-Oriented API (`app/`), Declarative Entrypoints & Corrective Actions
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action.
 
 ## What Worked
 

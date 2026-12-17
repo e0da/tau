@@ -1,4 +1,4 @@
-"""BusLaneStore adapter (TEP-0346 D4): persists lane records atomically in Bus KV."""
+"""BusLaneStore adapter (TEP-346 D4): persists lane records atomically in Bus KV."""
 
 from __future__ import annotations
 

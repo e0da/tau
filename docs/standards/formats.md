@@ -10,7 +10,7 @@ depends_on:
 
 # Canonical Formats & Schema Pipeline
 
-> Terms updated by TEP-0003 (#209): substrate → runtime.
+> Terms updated by TEP-3 (#209): substrate → runtime.
 
 Favor **consistency across `tau`** wherever we own the format. Deviate only when an external tool mandates a specific format (`package.json`, `mix.exs`, `.github/workflows/*.yml`).
 
