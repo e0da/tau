@@ -146,10 +146,10 @@ def update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Th
     pr = pulls.view_pr(pr_number)
     sections = {
         "stack": stack_section(pr_number, stack_of(pr_number, pulls.open_prs())),
-        "checks": checks_section(checks(pr.get("statusCheckRollup"))),
-        "records": records_section(records(pr.get("files"))),
+        "checks": checks_section(checks(list(pr.status_check_rollup))),
+        "records": records_section(records(list(pr.files))),
     }
-    if (rev := agent_review(pr.get("reviews"), pr.get("headRefOid"))) is not None:
+    if (rev := agent_review(list(pr.reviews), pr.head_ref_oid)) is not None:
         sections["review"] = review_section(rev)
     sections.update(given)
     found = next((c for c in thread.comments(pr_number) if is_bookkeeping(c.body)), None)

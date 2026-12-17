@@ -12,7 +12,7 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import merge, ready
-from tau.contracts.pr import Review
+from tau.contracts.pr import PullRequest, Review
 from tau.domain.pr_gate import approved_commits, evaluate_pr, merge_state_error
 from tau.testing.fakes.git import Committed, FakeGit
 
@@ -41,25 +41,25 @@ def payload(
     draft: bool = False,
     checks: list[dict[str, object]] | None = None,
     merge_state: str = "CLEAN",
-) -> dict[str, object]:
-    return {
-        "baseRefName": "main",
-        "unresolvedThreads": 0,
-        "headRefOid": SHA_A,
-        "isDraft": draft,
-        "mergeStateStatus": merge_state,
-        "reviewDecision": decision,
-        "statusCheckRollup": GREEN if checks is None else checks,
-    }
+) -> PullRequest:
+    return PullRequest(
+        base_ref_name="main",
+        unresolved_threads=0,
+        head_ref_oid=SHA_A,
+        is_draft=draft,
+        merge_state_status=merge_state,
+        review_decision=decision,
+        status_check_rollup=tuple(GREEN if checks is None else checks),
+    )
 
 
 def test_an_approved_green_ready_pr_passes() -> None:
     assert evaluate_pr(payload(), allow_draft=False) == []
 
 
-@pytest.mark.parametrize("decision", ["REVIEW_REQUIRED", "CHANGES_REQUESTED", "", None])
-def test_anything_but_a_current_approval_is_refused(decision: str | None) -> None:
-    errors = evaluate_pr({**payload(), "reviewDecision": decision}, allow_draft=False)
+@pytest.mark.parametrize("decision", ["REVIEW_REQUIRED", "CHANGES_REQUESTED", ""])
+def test_anything_but_a_current_approval_is_refused(decision: str) -> None:
+    errors = evaluate_pr(replace(payload(), review_decision=decision), allow_draft=False)
     assert any("review" in e.lower() for e in errors)
 
 
@@ -88,7 +88,6 @@ def test_the_latest_run_of_a_check_decides_even_when_it_fails() -> None:
     ("checks", "needle"),
     [
         ([], "no CI checks"),
-        (["bogus", 123], "no CI checks"),
         ([run("Lint", "FAILURE")], "Lint"),
         ([run("Lint", "CANCELLED")], "Lint"),
         ([run("Lint", "TIMED_OUT")], "Lint"),
@@ -98,8 +97,10 @@ def test_the_latest_run_of_a_check_decides_even_when_it_fails() -> None:
         ([{"context": "ci/ext", "state": "ERROR"}], "ci/ext"),
     ],
 )
-def test_checks_that_are_not_green_are_refused(checks: list[object], needle: str) -> None:
-    errors = evaluate_pr({**payload(), "statusCheckRollup": checks}, allow_draft=False)
+def test_checks_that_are_not_green_are_refused(
+    checks: list[dict[str, object]], needle: str
+) -> None:
+    errors = evaluate_pr(replace(payload(), status_check_rollup=tuple(checks)), allow_draft=False)
     assert any(needle in e for e in errors)
 
 
@@ -137,17 +138,17 @@ class FakeGh:
     def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
         return 0
 
-    def view_pr(self, pr_number: int) -> dict[str, object]:
+    def view_pr(self, pr_number: int) -> PullRequest:
         pr = self.prs[pr_number]
-        return {
-            "baseRefName": "main",
-            "unresolvedThreads": 0,
-            "headRefOid": pr.head_sha,
-            "isDraft": pr.is_draft,
-            "mergeStateStatus": pr.merge_state,
-            "reviewDecision": pr.decision,
-            "statusCheckRollup": [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")],
-        }
+        return PullRequest(
+            base_ref_name="main",
+            unresolved_threads=0,
+            head_ref_oid=pr.head_sha,
+            is_draft=pr.is_draft,
+            merge_state_status=pr.merge_state,
+            review_decision=pr.decision,
+            status_check_rollup=(run("Repo Checks", "SUCCESS" if pr.green else "FAILURE"),),
+        )
 
     def stack_prs(self, pr_number: int) -> list[int]:
         if self.fail_stack_lookup:
@@ -178,27 +179,27 @@ def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one
     assert ready(2, gh=gh, git=NO_GIT) == 1 and unapproved.is_draft
 
 
-@pytest.mark.parametrize("state", ["BLOCKED", "DIRTY", "BEHIND", "UNSTABLE", "UNKNOWN", "", None])
-def test_anything_but_clean_merge_state_is_refused(state: str | None) -> None:
-    err = merge_state_error({**payload(), "mergeStateStatus": state})
+@pytest.mark.parametrize("state", ["BLOCKED", "DIRTY", "BEHIND", "UNSTABLE", "UNKNOWN", ""])
+def test_anything_but_clean_merge_state_is_refused(state: str) -> None:
+    err = merge_state_error(replace(payload(), merge_state_status=state))
     assert err is not None and "clean" in err.lower()
 
 
 def test_draft_merge_state_allowed_only_for_draft_and_evaluate_pr_ignores_unstable() -> None:
     assert (
         merge_state_error(
-            {**payload(draft=True), "mergeStateStatus": "DRAFT"}, allow_draft_state=True
+            replace(payload(draft=True), merge_state_status="DRAFT"), allow_draft_state=True
         )
         is None
     )
     assert (
         merge_state_error(
-            {**payload(draft=False), "mergeStateStatus": "DRAFT"}, allow_draft_state=True
+            replace(payload(draft=False), merge_state_status="DRAFT"), allow_draft_state=True
         )
         is not None
     )
-    assert merge_state_error({**payload(draft=True), "mergeStateStatus": "DRAFT"}) is not None
-    assert evaluate_pr({**payload(), "mergeStateStatus": "UNSTABLE"}, allow_draft=False) == []
+    assert merge_state_error(replace(payload(draft=True), merge_state_status="DRAFT")) is not None
+    assert evaluate_pr(replace(payload(), merge_state_status="UNSTABLE"), allow_draft=False) == []
 
 
 def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upstack(
@@ -373,24 +374,25 @@ def test_status_contexts_are_ordered_by_created_at() -> None:
     assert any("ci/ext" in e for e in evaluate_pr(payload(checks=checks), allow_draft=False))
 
 
-@pytest.mark.parametrize("head", ["", None])
-def test_a_payload_without_a_head_sha_is_refused(head: str | None) -> None:
-    errors = evaluate_pr({**payload(), "headRefOid": head}, allow_draft=False)
+def test_a_payload_without_a_head_sha_is_refused() -> None:
+    errors = evaluate_pr(replace(payload(), head_ref_oid=""), allow_draft=False)
     assert any("head" in e.lower() for e in errors)
 
 
-def review(login: str, state: str, sha: str = SHA_A, at: str = "2026-12-10T02:00:00Z") -> object:
+def review(
+    login: str, state: str, sha: str = SHA_A, at: str = "2026-12-10T02:00:00Z"
+) -> dict[str, object]:
     return {"author": {"login": login}, "state": state, "commit": {"oid": sha}, "submittedAt": at}
 
 
-def stacked(*reviews: object) -> dict[str, object]:
+def stacked(*reviews: dict[str, object]) -> PullRequest:
     """A layer whose base is another branch: GitHub computes no review decision for it."""
-    return {
-        **payload(decision=""),
-        "baseRefName": "lower-layer",
-        "author": {"login": "owner"},
-        "reviews": list(reviews),
-    }
+    return replace(
+        payload(decision=""),
+        base_ref_name="lower-layer",
+        author_login="owner",
+        reviews=tuple(reviews),
+    )
 
 
 def test_a_stacked_layer_passes_on_an_approval_at_its_head() -> None:
@@ -413,7 +415,7 @@ def test_a_stacked_layer_passes_on_an_approval_at_its_head() -> None:
     ],
 )
 def test_a_stacked_layer_without_a_standing_approval_at_its_head_is_refused(
-    reviews: list[object],
+    reviews: list[dict[str, object]],
 ) -> None:
     errors = evaluate_pr(stacked(*reviews), allow_draft=False)
     assert any("review" in e.lower() for e in errors)
@@ -429,14 +431,14 @@ def test_a_later_approval_clears_the_same_reviewers_change_request() -> None:
 
 
 def test_a_main_based_pr_never_falls_back_to_reading_reviews() -> None:
-    on_main = {**stacked(review("bot", "APPROVED")), "baseRefName": "main"}
+    on_main = replace(stacked(review("bot", "APPROVED")), base_ref_name="main")
     assert any("review" in e.lower() for e in evaluate_pr(on_main, allow_draft=True))
 
 
 @pytest.mark.parametrize("base", ["main", "lower-layer"])
 def test_an_unresolved_review_thread_is_refused_on_any_base(base: str) -> None:
-    approved = {**stacked(review("bot", "APPROVED")), "reviewDecision": "APPROVED"}
-    pr = {**approved, "baseRefName": base, "unresolvedThreads": 1}
+    approved = replace(stacked(review("bot", "APPROVED")), review_decision="APPROVED")
+    pr = replace(approved, base_ref_name=base, unresolved_threads=1)
     assert any("thread" in e for e in evaluate_pr(pr, allow_draft=True))
 
 
@@ -465,11 +467,11 @@ def test_approved_commits_skip_the_author_and_reviews_without_a_commit() -> None
 
 
 class OnePR:
-    def __init__(self, payload: dict[str, object]) -> None:
+    def __init__(self, payload: PullRequest) -> None:
         self.payload = payload
         self.readied = False
 
-    def view_pr(self, pr_number: int) -> dict[str, object]:
+    def view_pr(self, pr_number: int) -> PullRequest:
         return self.payload
 
     def stack_prs(self, pr_number: int) -> list[int]:
@@ -489,13 +491,13 @@ class OnePR:
         return 0
 
 
-def restacked(base: str = "lower-layer") -> dict[str, object]:
-    return {
-        **stacked(review("bot", "APPROVED", SHA_B)),
-        "baseRefName": base,
-        "baseRefOid": "d" * 40,
-        "commits": [{"oid": SHA_A}],
-    }
+def restacked(base: str = "lower-layer") -> PullRequest:
+    return replace(
+        stacked(review("bot", "APPROVED", SHA_B)),
+        base_ref_name=base,
+        base_ref_oid="d" * 40,
+        commit_count=1,
+    )
 
 
 UPPER = {"upper.txt": "upper\n"}
@@ -538,16 +540,14 @@ BASE_MOVED_ON = FakeGit(
 @pytest.mark.parametrize(
     ("git", "commits"),
     [
-        (_restack(UPPER), [{"oid": SHA_A}]),
-        (TWO_COMMITS, [{"oid": "1" * 40}, {"oid": SHA_A}]),
-        (BASE_MOVED_ON, [{"oid": SHA_A}]),
+        (_restack(UPPER), 1),
+        (TWO_COMMITS, 2),
+        (BASE_MOVED_ON, 1),
     ],
     ids=["one commit", "two commits", "the base moved on"],
 )
-def test_ready_keeps_a_stacked_approval_across_a_restack(
-    git: FakeGit, commits: list[object]
-) -> None:
-    gh = OnePR({**restacked(), "commits": commits})
+def test_ready_keeps_a_stacked_approval_across_a_restack(git: FakeGit, commits: int) -> None:
+    gh = OnePR(replace(restacked(), commit_count=commits))
     assert ready(1, gh=gh, git=git) == 0
     assert gh.readied
 
@@ -555,17 +555,15 @@ def test_ready_keeps_a_stacked_approval_across_a_restack(
 @pytest.mark.parametrize(
     ("git", "commits"),
     [
-        (_restack({"upper.txt": "upper, edited\n"}), [{"oid": SHA_A}]),
-        (_restack(UPPER), []),
-        (_restack({}, reviewed={}), [{"oid": SHA_A}]),
-        (FakeGit(()), [{"oid": SHA_A}]),
+        (_restack({"upper.txt": "upper, edited\n"}), 1),
+        (_restack(UPPER), 0),
+        (_restack({}, reviewed={}), 1),
+        (FakeGit(()), 1),
     ],
     ids=["an edit", "no commits", "an empty change", "git cannot compare"],
 )
-def test_ready_refuses_a_stacked_approval_of_another_change(
-    git: FakeGit, commits: list[object]
-) -> None:
-    gh = OnePR({**restacked(), "commits": commits})
+def test_ready_refuses_a_stacked_approval_of_another_change(git: FakeGit, commits: int) -> None:
+    gh = OnePR(replace(restacked(), commit_count=commits))
     assert ready(1, gh=gh, git=git) == 1
     assert not gh.readied
 
@@ -578,7 +576,7 @@ class Untouched(FakeGit):
 
 
 def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
-    gh = OnePR({**restacked("main"), "reviewDecision": "REVIEW_REQUIRED"})
+    gh = OnePR(replace(restacked("main"), review_decision="REVIEW_REQUIRED"))
     assert ready(1, gh=gh, git=Untouched(_restack(UPPER).history)) == 1
 
 
@@ -592,7 +590,7 @@ def test_ready_fetches_a_reviewed_commit_origin_alone_holds() -> None:
 
 def test_a_comparison_git_refuses_does_not_end_the_search() -> None:
     lost = review("bot", "APPROVED", "c" * 40, "2026-12-10T01:00:00Z")
-    gh = OnePR({**restacked(), "reviews": [lost, review("bot", "APPROVED", SHA_B)]})
+    gh = OnePR(replace(restacked(), reviews=(lost, review("bot", "APPROVED", SHA_B))))
     assert ready(1, gh=gh, git=_restack(UPPER)) == 0
 
 

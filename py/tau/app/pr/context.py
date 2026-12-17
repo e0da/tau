@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tau.contracts.pr import PRCheck, PRPayload, ReviewContext
+from tau.contracts.pr import PRCheck, ReviewContext
 from tau.domain.pr_context import parse_repo
 from tau.domain.pr_context import render as render_context
 
@@ -19,6 +19,6 @@ def get(repo: str, pr_number: int, *, review_context: ReviewContext) -> str:
     return render_context(payload, checks)
 
 
-def render(payload: PRPayload, checks: Sequence[PRCheck] | None = None) -> str:
+def render(payload: dict[str, object], checks: Sequence[PRCheck] | None = None) -> str:
     """Render a saved GraphQL PR context payload without calling GitHub."""
     return render_context(payload, checks)

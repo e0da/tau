@@ -5,7 +5,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-PRPayload = dict[str, object]
+
+@dataclass(frozen=True, slots=True)
+class PullRequest:
+    """Typed pull request snapshot returned by `Forge.view_pr` and `Pulls.view_pr`."""
+
+    author_login: str = ""
+    base_ref_name: str = ""
+    base_ref_oid: str = ""
+    head_ref_name: str = ""
+    head_ref_oid: str = ""
+    is_draft: bool = False
+    merge_state_status: str = ""
+    review_decision: str = ""
+    state: str = "OPEN"
+    unresolved_threads: int | None = 0
+    commit_count: int | None = 0
+    reviews: tuple[dict[str, object], ...] = ()
+    files: tuple[dict[str, object], ...] = ()
+    status_check_rollup: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +68,7 @@ class Review:
 class Forge(Protocol):
     """Port for the GitHub CLI calls the PR ready and merge actions make."""
 
-    def view_pr(self, pr_number: int) -> PRPayload: ...
+    def view_pr(self, pr_number: int) -> PullRequest: ...
     def stack_prs(self, pr_number: int) -> list[int]: ...
     def reviews(self, pr_number: int) -> list[Review]: ...
     def approve(self, pr_number: int, *, head_sha: str, body: str) -> int: ...
@@ -101,11 +119,11 @@ class Pulls(Protocol):
     """Port for the repository's open pull requests and each one's state."""
 
     def open_prs(self) -> list[PRRef]: ...
-    def view_pr(self, pr_number: int) -> PRPayload: ...
+    def view_pr(self, pr_number: int) -> PullRequest: ...
 
 
 class ReviewContext(Protocol):
     """Port for fetching a pull request's whole review context and check buckets."""
 
-    def pr_context_graphql(self, repo: str, pr_number: int) -> PRPayload: ...
+    def pr_context_graphql(self, repo: str, pr_number: int) -> dict[str, object]: ...
     def pr_checks(self, repo: str, pr_number: int) -> list[PRCheck]: ...

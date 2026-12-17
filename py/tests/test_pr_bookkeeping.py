@@ -7,7 +7,7 @@ import pytest
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr.bookkeeping import update
-from tau.contracts.pr import Comment, PRRef
+from tau.contracts.pr import Comment, PRRef, PullRequest
 from tau.domain.bookkeeping import (
     MARKER,
     checks_section,
@@ -34,13 +34,13 @@ class Pulls:
     def open_prs(self) -> list[PRRef]:
         return self.prs
 
-    def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {
-            "statusCheckRollup": self.rollup,
-            "files": self.files,
-            "reviews": self.reviews,
-            "headRefOid": self.head_sha,
-        }
+    def view_pr(self, pr_number: int) -> PullRequest:
+        return PullRequest(
+            status_check_rollup=tuple(self.rollup),
+            files=tuple(self.files),
+            reviews=tuple(self.reviews),
+            head_ref_oid=self.head_sha,
+        )
 
 
 ALONE = Pulls([PRRef(7, "main", "b7")])
@@ -246,7 +246,7 @@ def test_the_gh_driver_requests_changed_files_in_view_pr() -> None:
     view_args = seen[0]
     fields = view_args[view_args.index("--json") + 1].split(",")
     assert "files" in fields
-    assert payload["files"] == [{"path": "docs/teps/10-grammar.md"}]
+    assert payload.files == ({"path": "docs/teps/10-grammar.md"},)
 
 
 def test_coverage_section_lists_uncovered_files_first_with_ranges_and_run_link() -> None:

@@ -13,7 +13,7 @@ from urllib.parse import quote
 from tau.adapters.config import config, subprocess_env
 from tau.adapters.issue_label import decode_label
 from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
-from tau.contracts.pr import Comment, PRCheck, PRContextError, PRPayload, PRRef, Review
+from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
 
 NOT_IN_STACK_EXIT = 2
 _ISSUES = "repos/{owner}/{repo}/issues"
@@ -98,6 +98,41 @@ def _issue_snapshot(value: object) -> IssueSnapshot:
     return IssueSnapshot(number, url, body or "", _issue_label_names(fields.get("labels")))
 
 
+def _dict_tuple(value: object) -> tuple[dict[str, object], ...]:
+    if not isinstance(value, list):
+        return ()
+    return tuple(
+        cast(dict[str, object], item)
+        for item in cast(list[object], value)
+        if isinstance(item, dict)
+    )
+
+
+def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> PullRequest:
+    author = raw.get("author")
+    author_login = (
+        str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
+    )
+    commits = raw.get("commits")
+    commit_count = len(cast(list[object], commits)) if isinstance(commits, list) else None
+    return PullRequest(
+        author_login=author_login,
+        base_ref_name=str(raw.get("baseRefName") or ""),
+        base_ref_oid=str(raw.get("baseRefOid") or ""),
+        head_ref_name=str(raw.get("headRefName") or ""),
+        head_ref_oid=str(raw.get("headRefOid") or ""),
+        is_draft=bool(raw.get("isDraft")),
+        merge_state_status=str(raw.get("mergeStateStatus") or ""),
+        review_decision=str(raw.get("reviewDecision") or ""),
+        state=str(raw.get("state") or "OPEN"),
+        unresolved_threads=unresolved_threads,
+        commit_count=commit_count,
+        reviews=_dict_tuple(raw.get("reviews")),
+        files=_dict_tuple(raw.get("files")),
+        status_check_rollup=_dict_tuple(raw.get("statusCheckRollup")),
+    )
+
+
 class SubprocessGh:
     """Default Forge backed by the `gh` CLI."""
 
@@ -113,7 +148,7 @@ class SubprocessGh:
     def _repo_args(self) -> list[str]:
         return ["-R", self._repo] if self._repo else []
 
-    def view_pr(self, pr_number: int) -> PRPayload:
+    def view_pr(self, pr_number: int) -> PullRequest:
         fields = (
             "author,baseRefName,baseRefOid,commits,files,headRefName,headRefOid,isDraft,"
             "mergeStateStatus,reviewDecision,reviews,state,statusCheckRollup"
@@ -125,9 +160,8 @@ class SubprocessGh:
             env=_gh_env(),
             check=True,
         )
-        payload = cast(PRPayload, json.loads(result.stdout))
-        payload["unresolvedThreads"] = self._unresolved_threads(pr_number)
-        return payload
+        raw = cast(dict[str, object], json.loads(result.stdout))
+        return _parse_pull_request(raw, unresolved_threads=self._unresolved_threads(pr_number))
 
     def _unresolved_threads(self, pr_number: int) -> int:
         query = (
@@ -395,7 +429,7 @@ class SubprocessGh:
             if not r.get("isCrossRepository")
         ]
 
-    def pr_context_graphql(self, repo: str, pr_number: int) -> PRPayload:
+    def pr_context_graphql(self, repo: str, pr_number: int) -> dict[str, object]:
         owner, name = repo.split("/", 1)
         result = self._run(
             [
@@ -416,7 +450,7 @@ class SubprocessGh:
             env=_gh_env(),
             check=True,
         )
-        return cast(PRPayload, json.loads(result.stdout))
+        return cast(dict[str, object], json.loads(result.stdout))
 
     def pr_checks(self, repo: str, pr_number: int) -> list[PRCheck]:
         result = self._run(
