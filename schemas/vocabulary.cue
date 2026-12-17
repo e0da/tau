@@ -717,6 +717,13 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Repository and delivery"
 		}
+		"Effective tau": {
+			definition: "tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `<repo> only` to name a single repository without overlay resolution."
+			source: ["Maven effective POM", "Kubernetes / git effective config"]
+			never: [{pattern: "\\btau stacks?\\b", use: "effective tau (stack is reserved for PR stacks)"}]
+			head:  "domain"
+			group: "Repository and delivery"
+		}
 		"Schema": {
 			definition: "Canonical versioned schema authored in CUE (`schemas/*.cue`) and exported deterministically to JSON Schema 2020-12 for cross-runtime validation and code generation."
 			source: ["tep-0003", "JSON Schema 2020-12"]
