@@ -2,7 +2,7 @@
 
 `e0da/tau` is a **public** polyglot personal monorepo and the base: overlays may extend or override it, and tau never names them ([ADR-0001](docs/adrs/0001-repo-charter-and-ecosystem.md)).
 
-Start here for overlay resolution and progressive disclosure: [TEP-0: Effective Tau](docs/teps/0-effective-tau.md).
+Start here for overlay resolution and progressive disclosure: [TEP-0: tau + overlays](docs/teps/0-tau-and-overlays.md).
 
 ## Hard Guardrails
 

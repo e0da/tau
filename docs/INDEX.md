@@ -49,7 +49,7 @@
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
-| `tep-0` | `tep` | `active` | [Effective Tau](teps/0-effective-tau.md) | `adr-0001`, `tep-2`, `tep-11` |
+| `tep-0` | `tep` | `active` | [tau + overlays](teps/0-tau-and-overlays.md) | `adr-0001`, `tep-2`, `tep-11` |
 | `tep-1` | `tep` | `draft` | [Assurance by Composition](teps/1-assurance-by-composition.md) | `tep-11`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `guide-model-to-ship` |
 | `tep-10` | `tep` | `draft` | [The Grammar](teps/10-grammar.md) | `tep-11`, `tep-2`, `tep-3`, `tep-4` |
 | `tep-11` | `tep` | `draft` | [The TEP Process](teps/11-tep-process.md) | `adr-0000`, `standard-formats` |

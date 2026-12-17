@@ -2,7 +2,7 @@
 id: tep-0
 kind: tep
 status: active
-title: Effective Tau
+title: tau + overlays
 applies_to: repo
 depends_on:
   - adr-0001
@@ -10,14 +10,14 @@ depends_on:
   - tep-11
 ---
 
-# TEP-0: Effective Tau
+# TEP-0: tau + overlays
 
 > **Living entrypoint** (modeled on PEP 0 / PEP 1). This document is not a one-time proposal to be accepted and frozen; it is the standing routing map for any agent or contributor starting work in `tau` or in an overlay built on `tau`.
 
-## What "effective tau" means
+## What "tau + overlays" means
 
-- **Effective tau** is `tau` as resolved from where you stand, walking up your overlays bottom-up. Inside `tau` itself, effective tau is just `tau`.
-- **`<repo> only`** means a single repository alone, without overlay resolution.
+- **tau + overlays** is `tau` as resolved from where you stand, walking up your overlays bottom-up. Inside `tau` itself, `tau + overlays` is just `tau`.
+- **`<repo> only`** means a single repository alone, without overlay resolution. See [GLOSSARY.md](../../GLOSSARY.md) for rejected alternatives.
 
 `tau` is always the public base and never names any overlay ([ADR-0001](../adrs/0001-repo-charter-and-ecosystem.md)). Each overlay declares only its parent and contributes its own delta ([TEP-2](2-overlays.md)).
 
@@ -54,7 +54,7 @@ open deeper docs on demand:  only for the surface your task touches
 
 ## Overlay contract
 
-An overlay participating in effective tau:
+An overlay participating in `tau + overlays`:
 
 - Declares only its parent (never sibling or child overlays).
 - Contributes only its own config, state, and domain extensions; it reuses `tau`'s plumbing rather than reimplementing it.
