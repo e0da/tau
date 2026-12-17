@@ -19,6 +19,16 @@ Start here for overlay resolution and progressive disclosure: [TEP-0: tau + over
 - **Worktree & stack-first delivery:** Never edit canonical `~/src/tau` on `main` as an agent. Create an isolated worktree off `~/src/agents/tau` via `wt` ([worktrees.md](docs/guides/worktrees.md)), plan a `gh stack` (≤200–300 logic lines per branch) before writing code ([git-and-github.md](docs/guides/git-and-github.md)), and follow [model-to-ship.md](docs/guides/model-to-ship.md) through independent review ([pr-review.md](docs/guides/pr-review.md)) and `mise run pr:merge`.
 - **User story first on issues and PRs:** Every issue and PR opens with a user story in plain sentence-case boilerplate with bold slot contents (`As a **<role>**, I can **<capability>**, so that **<benefit>**.` — no ALL CAPS, no bold/italic on the boilerplate; per Connextra/Mike Cohn on the three-part template, NN/g on scanning and bolding meaningful keywords, and PlainLanguage.gov/ISO 24495-1 against all caps for readability and screen readers), unless a repository template or explicit repo rule forbids it.
 
+## Stacks
+
+A **stack** is a chain of dependent **stacked PRs** off **trunk** (foundations **downstack**, dependents **upstack**). A **spike** holds the whole feature end to end; **peel** ready pieces into stacked PRs, then **rebase the spike** so peeled commits **drop out**. A **shippable** PR leaves trunk working; the **merge point** is the highest stacked PR whose downstack is reviewed, green, QA'd and shippable.
+
+- **Never restack or push after a merge below:** the stack service (GitHub native stacks) rebases and retargets upstack PRs automatically. Sync your local copy only.
+- **Only the maintainer sets auto-merge**, and only on the merge point. Agents never merge or set auto-merge.
+- **Order urgent, small, risky work downstack**, so it can merge first.
+- **Builders commit; the integrator pushes.**
+- Full guide (Coordinator and Integrator sections): [docs/guides/stacks.md](docs/guides/stacks.md).
+
 ## Zen of Tau
 
 1. **What isn't written doesn't exist.** Your memory and a session's memory don't count.
@@ -64,6 +74,7 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 - Architectural decisions & proposals: new ADRs/TEPs are GitHub issues ([git-and-github.md](docs/guides/git-and-github.md#issue-filing)); legacy file-backed records live in [docs/adrs/](docs/adrs/) and [docs/teps/](docs/teps/) during the transition.
 - Model-to-ship spine: [docs/guides/model-to-ship.md](docs/guides/model-to-ship.md)
 - Git & GitHub workflow: [docs/guides/git-and-github.md](docs/guides/git-and-github.md)
+- Stacked PRs & spike-and-peel guide: [docs/guides/stacks.md](docs/guides/stacks.md)
 - AI PR review standard: [docs/guides/pr-review.md](docs/guides/pr-review.md)
 - Agent worktrees (`wt`): [docs/guides/worktrees.md](docs/guides/worktrees.md)
 - Running a team of agents: [docs/guides/agent-operations.md](docs/guides/agent-operations.md)

@@ -876,16 +876,70 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
+		"Trunk": {
+			definition: "The branch everything merges into."
+			source: ["Graphite", "gh stack", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
 		"Stack": {
-			definition: "Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom)."
-			source: ["guide-git-and-github"]
+			definition: "An ordered linear chain of dependent stacked PRs, each based on the one below; foundations at the bottom."
+			source: ["guide-stacks", "gh stack", "Graphite"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Stacked PR": {
 			definition: "One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-4)."
-			source: ["guide-git-and-github", "gh stack", "Graphite"]
+			source: ["guide-stacks", "gh stack", "Graphite"]
 			never: [{pattern: "\\b(stack|downstack|upstack) layers?\\b", use: "branch"}]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Downstack / upstack": {
+			definition: "The stacked PRs below (downstack) or above (upstack) a given stacked PR."
+			source: ["Graphite", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Restack": {
+			definition: "Rebase the stacked PRs above onto their new parent; done by the tool or the stack service, never by hand after a merge below."
+			source: ["Graphite", "gh stack", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Shippable": {
+			definition: "Merging it leaves trunk working and it stands alone for users and reviewers."
+			source: ["Scrum potentially shippable increment", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Merge point": {
+			definition: "The stacked PR on which the maintainer sets auto-merge; everything at and below it merges together. It is the highest stacked PR whose downstack is reviewed, green, QA'd and shippable."
+			source: ["guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Auto-merge": {
+			definition: "GitHub's setting that merges a pull request automatically once its requirements pass; set only by the maintainer."
+			source: ["GitHub", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Spike": {
+			definition: "A branch off trunk holding the whole feature end to end, rough; kept and stabilized rather than thrown away. Starts as a walking skeleton."
+			source: ["Dan North, Spike and Stabilize", "Alistair Cockburn, Walking Skeleton", "e0da/tau#411", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Peel": {
+			definition: "Lift a piece of a spike that has reached quality into a stacked PR off trunk."
+			source: ["e0da/tau#411", "guide-stacks"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Rebase the spike / drop out": {
+			definition: "After a peel merges (or onto the peeled stack's tip), rebase the spike so the peeled pieces drop out."
+			source: ["Linux distro carried-patch practice", "guide-stacks"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}

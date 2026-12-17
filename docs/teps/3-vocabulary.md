@@ -219,6 +219,8 @@ A namespace is the parent resource (AIP-122), one level deep: a child resource h
 
 **C10. A kind is a field value, not a head noun.** Kinds of one record go in its `kind` field: a miss record's kind is `unsafe_selection`, `contract_gap` or `flaky_test`. The record's name ends in its primitive; its kinds needn't.
 
+**C11. Review a section when it moves; otherwise log friction.** When a change adds or renames a term, or when observations accumulate on one, review that term's whole section: overlap, overload, a better organization. Otherwise use the vocabulary and log friction as an observation (a GitHub issue labelled `vocabulary`), one line, no fix. Refine on a pattern (two observations, or one miss), never by fishing.
+
 ## Collisions resolved
 
 Each word keeps the one meaning in this table, and every other sense gets the new name shown.
@@ -345,7 +347,7 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 | **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix | `id_prefixes` |
 | **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote and the three files that list every forbidden word: `schemas/vocabulary.cue`, GLOSSARY.md and this TEP; GLOSSARY.md out of date | the whole registry |
 
-The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. C7 stays a review rule, not a lint: no check can tell *run* the noun from *runs* the verb in a heading, and a field may drop its unit when its record supplies it. When a quoted word is confusing, annotate it next to the quote rather than edit it.
+The derivation lives in `domain/vocabulary.py` as one pure function, `derive(resource, verb)`, over the loaded registry; the resource's entry supplies its namespace and plural. The CLI derivation and the checks both call it, so there is one implementation. Quotations are exempt from the glossary lint because a quotation is a record of what was said. C7 and C11 stay review rules, not lints: no check can tell *run* the noun from *runs* the verb in a heading, a field may drop its unit when its record supplies it, and deciding whether a section needs reorganization is a human/review judgment. When a quoted word is confusing, annotate it next to the quote rather than edit it.
 
 ## Provenance of renamed docs
 

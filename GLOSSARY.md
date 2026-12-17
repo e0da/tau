@@ -212,8 +212,17 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Maintainer** | The person who approves and merges a change (GitHub's word). |
 | **Corrective action** | Converting a bug or miss into a durable regression test, lint rule, gate, or doc fix. |
 | **Red-green / Green-red-green** | Causal test discipline: observe a failing test before fixing (`red-green`), or pin legacy behavior then verify breakage (`green-red-green`). |
-| **Stack** | Ordered linear chain of dependent stacked PRs managed by `gh stack` (foundational at bottom). |
+| **Trunk** | The branch everything merges into. |
+| **Stack** | An ordered linear chain of dependent stacked PRs, each based on the one below; foundations at the bottom. |
 | **Stacked PR** | One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-4). |
+| **Downstack / upstack** | The stacked PRs below (downstack) or above (upstack) a given stacked PR. |
+| **Restack** | Rebase the stacked PRs above onto their new parent; done by the tool or the stack service, never by hand after a merge below. |
+| **Shippable** | Merging it leaves trunk working and it stands alone for users and reviewers. |
+| **Merge point** | The stacked PR on which the maintainer sets auto-merge; everything at and below it merges together. It is the highest stacked PR whose downstack is reviewed, green, QA'd and shippable. |
+| **Auto-merge** | GitHub's setting that merges a pull request automatically once its requirements pass; set only by the maintainer. |
+| **Spike** | A branch off trunk holding the whole feature end to end, rough; kept and stabilized rather than thrown away. Starts as a walking skeleton. |
+| **Peel** | Lift a piece of a spike that has reached quality into a stacked PR off trunk. |
+| **Rebase the spike / drop out** | After a peel merges (or onto the peeled stack's tip), rebase the spike so the peeled pieces drop out. |
 | **Two-axis review** | Independent PR review evaluating (1) spec/intent alignment and (2) repo standards, boundaries, and deep correctness. |
 | **Conformance fixture** | Language-agnostic golden input/output fixture in `schemas/conformance/`, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema. |
 | **Support matrix** | Living table tracking which repo-wide invariants are enforced, deferred, or n/a across each runtime. |
