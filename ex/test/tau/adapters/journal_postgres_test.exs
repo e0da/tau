@@ -1,7 +1,7 @@
 defmodule Tau.Adapters.JournalPostgresTest do
   use ExUnit.Case, async: false
 
-  alias Tau.App.Journal
+  alias Tau.Composition.Journal
   alias Tau.Test.PgCluster
 
   @fixture_path Path.expand("../../../../schemas/conformance/journal.json", __DIR__)

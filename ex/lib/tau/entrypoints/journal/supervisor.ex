@@ -5,7 +5,7 @@ defmodule Tau.Entrypoints.Journal.Supervisor do
 
   use Supervisor
 
-  alias Tau.App.Journal
+  alias Tau.Composition.Journal
 
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(opts) do

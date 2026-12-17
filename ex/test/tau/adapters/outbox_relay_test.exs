@@ -1,7 +1,7 @@
 defmodule Tau.Adapters.OutboxRelayTest do
   use ExUnit.Case, async: false
 
-  alias Tau.App.Journal
+  alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Supervisor, as: JournalSupervisor
   alias Tau.Test.PgCluster
 

@@ -9,7 +9,7 @@ defmodule Tau.Entrypoints.Journal.Router do
 
   use Plug.Router
 
-  alias Tau.App.Journal
+  alias Tau.Composition.Journal
 
   plug(:match)
   plug(:dispatch)
