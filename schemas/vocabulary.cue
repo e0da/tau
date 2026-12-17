@@ -717,10 +717,14 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Repository and delivery"
 		}
-		"Effective tau": {
+		"tau + overlays": {
 			definition: "tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `<repo> only` to name a single repository without overlay resolution."
-			source: ["Maven effective POM", "Kubernetes / git effective config"]
-			never: [{pattern: "\\btau stacks?\\b", use: "effective tau (stack is reserved for PR stacks)"}]
+			source: ["tep-0002"]
+			replaces: ["effective tau", "tau stack"]
+			never: [
+				{pattern: "\\btau stacks?\\b", use: "tau + overlays (stack is reserved for PR stacks)"},
+				{pattern: "\\beffective tau\\b", use: "tau + overlays (rejected alternative)"},
+			]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
