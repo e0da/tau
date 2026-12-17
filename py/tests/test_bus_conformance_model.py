@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -16,6 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from conftest import free_port, serve, write_server_configs
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
@@ -34,46 +33,19 @@ _TEST_ACK_WAIT_S = 0.5
 _RECOVERY_DEADLINE_S = 2.5
 
 
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-def _serve(conf: Path, port: int) -> subprocess.Popen[bytes]:
-    proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf)])
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                return proc
-        time.sleep(0.05)
-    proc.kill()
-    raise RuntimeError(f"nats-server on {port} did not start")
-
-
 class _LocalNatsCluster:
     """Shared throwaway localhost hub + leaf for fast stateful conformance testing."""
 
     def __init__(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name)
-        hub_port, leaf_link, leaf_port = _port(), _port(), _port()
-        (root / "hub.conf").write_text(
-            f"listen: 127.0.0.1:{hub_port}\nserver_name: hub\n"
-            f'jetstream {{ store_dir: "{root}/hub", domain: hub }}\n'
-            f"leafnodes {{ listen: 127.0.0.1:{leaf_link} }}\n"
+        leaf_link, leaf_port = free_port(), free_port()
+        self._hub_conf, leaf_conf = write_server_configs(
+            root, leaf_port=leaf_port, link_port=leaf_link
         )
-        (root / "leaf.conf").write_text(
-            f"listen: 127.0.0.1:{leaf_port}\nserver_name: t1\n"
-            f'jetstream {{ store_dir: "{root}/leaf", domain: t1 }}\n'
-            f'leafnodes {{ remotes = [ {{ url: "nats-leaf://127.0.0.1:{leaf_link}" }} ] }}\n'
-        )
-        self._hub_conf = root / "hub.conf"
-        self._hub_port = hub_port
-        self._hub = _serve(self._hub_conf, hub_port)
+        self._hub = serve(self._hub_conf)
         self.hub_up = True
-        self._leaf = _serve(root / "leaf.conf", leaf_port)
+        self._leaf = serve(leaf_conf)
         self.url = f"nats://127.0.0.1:{leaf_port}"
         self.settings = BusSettings(
             url=self.url,
@@ -95,7 +67,7 @@ class _LocalNatsCluster:
     def start_hub(self) -> None:
         if self.hub_up:
             return
-        self._hub = _serve(self._hub_conf, self._hub_port)
+        self._hub = serve(self._hub_conf)
         self.hub_up = True
 
         async def wait_for_link() -> None:

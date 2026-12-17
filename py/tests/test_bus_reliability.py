@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -13,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from conftest import free_port, serve, write_server_configs
 from typeid import TypeID
 
 from tau import composition
@@ -21,24 +20,6 @@ from tau.adapters.bus.nats import HUB_STREAM, PREFIX, connect
 from tau.composition import actions
 from tau.contracts.bus import Envelope
 from tau.domain.bus import new_message_id
-
-
-def _port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-def _serve(conf: Path, port: int) -> subprocess.Popen[bytes]:
-    proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf)])
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                return proc
-        time.sleep(0.05)
-    proc.kill()
-    raise RuntimeError(f"nats-server on {port} did not start")
 
 
 async def _wait_until(pred: Callable[[], Awaitable[bool]], *, timeout_s: float = 5.0) -> None:
@@ -53,20 +34,10 @@ async def _wait_until(pred: Callable[[], Awaitable[bool]], *, timeout_s: float =
 @pytest.fixture
 def leaf(tmp_path: Path) -> Iterator[str]:
     """A throwaway hub and leaf on localhost."""
-    hub_port, leaf_link, leaf_port = _port(), _port(), _port()
-    hub_conf, leaf_conf = tmp_path / "hub.conf", tmp_path / "leaf.conf"
-    hub_conf.write_text(
-        f"listen: 127.0.0.1:{hub_port}\nserver_name: hub\n"
-        f'jetstream {{ store_dir: "{tmp_path}/hub", domain: hub }}\n'
-        f"leafnodes {{ listen: 127.0.0.1:{leaf_link} }}\n"
-    )
-    leaf_conf.write_text(
-        f"listen: 127.0.0.1:{leaf_port}\nserver_name: t1\n"
-        f'jetstream {{ store_dir: "{tmp_path}/leaf", domain: t1 }}\n'
-        f'leafnodes {{ remotes = [ {{ url: "nats-leaf://127.0.0.1:{leaf_link}" }} ] }}\n'
-    )
-    hub = _serve(hub_conf, hub_port)
-    node = _serve(leaf_conf, leaf_port)
+    leaf_link, leaf_port = free_port(), free_port()
+    hub_conf, leaf_conf = write_server_configs(tmp_path, leaf_port=leaf_port, link_port=leaf_link)
+    hub = serve(hub_conf)
+    node = serve(leaf_conf)
     time.sleep(1.0)
     try:
         with env.scope({"TAU_BUS_URL": f"nats://127.0.0.1:{leaf_port}", "TAU_BUS_DOMAIN": "t1"}):

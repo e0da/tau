@@ -93,6 +93,7 @@ def free_port() -> int:
 def serve(conf: Path) -> subprocess.Popen[bytes]:
     """Start `nats-server -c conf` and return once its log says it is ready."""
     log = conf.with_suffix(".log")
+    log.unlink(missing_ok=True)  # a restart must not read the previous run's ready line
     proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf), "-l", str(log)])
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
