@@ -61,11 +61,21 @@ when dispatched manually on `main`.
 
 ## Issue filing
 
-Choose the GitHub template for the issue's kind, or file an issue with
-`tau issue create owner/repo --kind adr --title "Decision title" --body-file decision.md`.
-Both paths use the provisioned GitHub label. The issue body is ordinary prose.
-Use GitHub to change classifications and search with filters such as
-`is:issue label:adr`.
+New TEPs, ADRs, initiatives, projects, concerns, misses, retro proposals, and work items are filed as **one canonical GitHub issue in the owning repository** (never as new files in `docs/teps/` or `docs/adrs/`). Keep public records free of overlay details; an overlay files in its own repository and may cite permitted upstream records.
+
+Choose the GitHub template for the issue's kind, or file from the CLI with:
+
+```sh
+tau issue create owner/repo --kind <kind> --title "Record title" --body-file record.md
+```
+
+Valid `--kind` values are `tep`, `adr`, `initiative`, `project`, `concern`, `miss`, `retro-proposal`, `bug`, `enhancement`, and `documentation`. Both paths apply the provisioned GitHub label; the issue body is ordinary prose. Use GitHub to change classifications and search with filters such as `is:issue label:adr` or `is:issue label:tep`.
+
+- **Citations:**
+  - In **GitHub conversations** (issues, PRs, comments), use shorthand: `TEP #375`, `ADR #438`, `PR #450` within the same repository, or `owner/repo#n` (e.g., `e0da/tau#375`) across repositories.
+  - In **versioned docs** (committed specs, guides, models), use direct GitHub URLs so references stay clickable outside GitHub (e.g., `[TEP #375](https://github.com/e0da/tau/issues/375)`).
+  - Existing file-backed records (`TEP-0003`, `ADR-0001`) remain valid references to `docs/teps/` and `docs/adrs/` until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes.
+- **When to open a PR:** Code, executable rules, schemas, models, specs, and tests live in Git and ship via PRs. Proposals, decisions, and implementation PRs stay independently linkable — never open a PR solely to add a new TEP or ADR markdown file.
 
 ### Enable catalog reconciliation in another repository
 
