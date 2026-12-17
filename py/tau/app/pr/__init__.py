@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
-from tau.contracts.pr import Forge, NewPR, PRCreator, PRPayload, Pulls, Review, WipCapError
+from tau.contracts.pr import Forge, NewPR, PRCreator, PullRequest, Pulls, Review, WipCapError
 from tau.domain.pr_gate import (
     PROTECTED_BASE,
     approved_commits,
@@ -50,19 +49,21 @@ def _same_patch(git: Git, *, base: str, head: str, reviewed: str, commits: int) 
     return bool(head_id) and head_id == reviewed_id
 
 
-def _same_change(payload: PRPayload, git: Git) -> frozenset[str]:
+def _same_change(pr: PullRequest, git: Git) -> frozenset[str]:
     """Approved commits of a stacked layer whose change equals the head's, so a restack keeps
     its approval. On main, GitHub's own stale-review dismissal already decides this."""
-    head = str(payload.get("headRefOid") or "")
-    base = str(payload.get("baseRefOid") or "")
-    raw = payload.get("commits")
-    if payload.get("baseRefName") == PROTECTED_BASE or not base or not isinstance(raw, list):
+    if pr.base_ref_name == PROTECTED_BASE or not pr.base_ref_oid or pr.commit_count is None:
         return frozenset()
-    commits = len(cast(list[object], raw))
     same: set[str] = set()
-    for reviewed in [c for c in dict.fromkeys(approved_commits(payload)) if c != head]:
+    for reviewed in [c for c in dict.fromkeys(approved_commits(pr)) if c != pr.head_ref_oid]:
         try:
-            if _same_patch(git, base=base, head=head, reviewed=reviewed, commits=commits):
+            if _same_patch(
+                git,
+                base=pr.base_ref_oid,
+                head=pr.head_ref_oid,
+                reviewed=reviewed,
+                commits=pr.commit_count,
+            ):
                 same.add(reviewed)
         except GitError:
             continue
@@ -73,37 +74,33 @@ class _Undecided(Exception):
     """A layer's change could not be compared, so whether its approval carries is unknown."""
 
 
-def _layer_change_ids(payload: PRPayload, git: Git, review: Review) -> tuple[str, str]:
+def _layer_change_ids(pr: PullRequest, git: Git, review: Review) -> tuple[str, str]:
     """Patch-ids of the layer's change as approved and at its head."""
-    head = str(payload.get("headRefOid") or "")
-    raw = payload.get("commits")
-    if not head or not isinstance(raw, list):
+    if not pr.head_ref_oid or pr.commit_count is None:
         raise _Undecided(f"could not compare {review.url}: GitHub sent no head or commits.")
     try:
         return _change_ids(
             git,
-            base=str(payload.get("baseRefOid") or ""),
-            head=head,
+            base=pr.base_ref_oid,
+            head=pr.head_ref_oid,
             reviewed=review.commit,
-            commits=len(cast(list[object], raw)),
+            commits=pr.commit_count,
         )
     except GitError as err:
-        raise _Undecided(f"could not compare {review.commit} with {head}: {err}") from err
+        raise _Undecided(
+            f"could not compare {review.commit} with {pr.head_ref_oid}: {err}"
+        ) from err
 
 
 def _carry(pr_number: int, gh: Forge, git: Git) -> int:
     """Re-approve an unchanged layer at its head, so GitHub itself sees a current approval."""
-    payload = gh.view_pr(pr_number)
-    head = str(payload.get("headRefOid") or "")
-    author = payload.get("author")
-    login = (
-        str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
-    )
-    review = carry_candidate(gh.reviews(pr_number), author=login, head=head)
+    pr = gh.view_pr(pr_number)
+    head = pr.head_ref_oid
+    review = carry_candidate(gh.reviews(pr_number), author=pr.author_login, head=head)
     if review is None:
         return 0
     try:
-        reviewed_id, head_id = _layer_change_ids(payload, git, review)
+        reviewed_id, head_id = _layer_change_ids(pr, git, review)
     except _Undecided as err:
         _report(pr_number, [str(err)])
         return FAILED
@@ -133,8 +130,8 @@ def sync(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     return FAILED if FAILED in codes else NEEDS_REVIEW if NEEDS_REVIEW in codes else 0
 
 
-def _evaluate(payload: PRPayload, git: Git, *, allow_draft: bool) -> list[str]:
-    return evaluate_pr(payload, allow_draft=allow_draft, same_change=_same_change(payload, git))
+def _evaluate(pr: PullRequest, git: Git, *, allow_draft: bool) -> list[str]:
+    return evaluate_pr(pr, allow_draft=allow_draft, same_change=_same_change(pr, git))
 
 
 def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
@@ -190,11 +187,11 @@ def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     failed = False
     for num in prs:
         _carry(num, port, git)
-        payload = port.view_pr(num)
-        errors = _evaluate(payload, git, allow_draft=False)
+        pr = port.view_pr(num)
+        errors = _evaluate(pr, git, allow_draft=False)
         _report(num, errors)
         failed = failed or bool(errors)
-        pinned.append((num, str(payload.get("headRefOid") or "")))
+        pinned.append((num, pr.head_ref_oid))
     if failed:
         return 1
     merged: list[int] = []

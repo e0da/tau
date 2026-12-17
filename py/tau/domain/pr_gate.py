@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from tau.contracts.pr import Review
+from tau.contracts.pr import PullRequest, Review
 from tau.domain.pr_state import latest_runs
 
 PROTECTED_BASE = "main"
@@ -33,8 +33,8 @@ def _check_error(check: dict[str, object]) -> tuple[str | None, bool]:
     return None, conclusion != "SKIPPED"
 
 
-def _check_errors(payload: dict[str, object]) -> list[str]:
-    checks = latest_runs(payload.get("statusCheckRollup"))
+def _check_errors(pr: PullRequest) -> list[str]:
+    checks = latest_runs(list(pr.status_check_rollup))
     if not checks:
         return ["CI checks: no CI checks reported on this head."]
     errors: list[str] = []
@@ -57,21 +57,21 @@ def author_login(item: dict[str, object]) -> str:
     )
 
 
-def _approved_at_head(payload: dict[str, object], head: str, same_change: frozenset[str]) -> bool:
+def _approved_at_head(pr: PullRequest, head: str, same_change: frozenset[str]) -> bool:
     """GitHub's decision, recomputed for a layer whose base isn't protected.
 
     Each reviewer other than the author counts by their latest approve or change request.
     The PR passes when one of them approved the head, or a commit whose change equals the
     head's (`same_change`, Gerrit's TRIVIAL_REBASE), and none still requests changes.
     """
-    raw = payload.get("reviews")
-    items = cast(list[object], raw) if isinstance(raw, list) else []
-    reviews = [cast(dict[str, object], r) for r in items if isinstance(r, dict)]
-    author = author_login(payload)
     latest: dict[str, dict[str, object]] = {}
-    for item in sorted(reviews, key=lambda r: str(r.get("submittedAt") or "")):
+    for item in sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or "")):
         login = author_login(item)
-        if login and login != author and item.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
+        if (
+            login
+            and login != pr.author_login
+            and item.get("state") in ("APPROVED", "CHANGES_REQUESTED")
+        ):
             latest[login] = item
     states = [
         (r.get("state"), cast(dict[str, object], r.get("commit") or {})) for r in latest.values()
@@ -81,16 +81,12 @@ def _approved_at_head(payload: dict[str, object], head: str, same_change: frozen
     )
 
 
-def approved_commits(payload: dict[str, object]) -> list[str]:
+def approved_commits(pr: PullRequest) -> list[str]:
     """Commits that non-author reviewers approved, for the caller to compare with the head."""
-    raw = payload.get("reviews")
-    items = cast(list[object], raw) if isinstance(raw, list) else []
-    author = author_login(payload)
-    reviews = [cast(dict[str, object], i) for i in items if isinstance(i, dict)]
     oids = [
         str(cast(dict[str, object], r.get("commit") or {}).get("oid") or "")
-        for r in reviews
-        if r.get("state") == "APPROVED" and author_login(r) not in ("", author)
+        for r in pr.reviews
+        if r.get("state") == "APPROVED" and author_login(r) not in ("", pr.author_login)
     ]
     return [oid for oid in oids if oid]
 
@@ -130,19 +126,17 @@ def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id:
     )
 
 
-def merge_state_error(payload: dict[str, object], *, allow_draft_state: bool = False) -> str | None:
+def merge_state_error(pr: PullRequest, *, allow_draft_state: bool = False) -> str | None:
     """Return an error if GitHub's `mergeStateStatus` is not CLEAN (or DRAFT when allowed)."""
-    state = str(payload.get("mergeStateStatus") or "").upper()
-    allowed = (
-        {"CLEAN", "DRAFT"} if allow_draft_state and bool(payload.get("isDraft")) else {"CLEAN"}
-    )
+    state = pr.merge_state_status.upper()
+    allowed = {"CLEAN", "DRAFT"} if allow_draft_state and pr.is_draft else {"CLEAN"}
     if state not in allowed:
         return f"Merge state is {state or 'UNKNOWN'}; must be CLEAN."
     return None
 
 
 def evaluate_pr(
-    payload: dict[str, object],
+    pr: PullRequest,
     *,
     allow_draft: bool,
     same_change: frozenset[str] = frozenset(),
@@ -155,24 +149,24 @@ def evaluate_pr(
     instead; the ruleset still judges each layer when it merges into main. Unresolved review
     threads block on any base, so "ready" means ready for a human.
     """
-    head = str(payload.get("headRefOid") or "").strip()
+    head = pr.head_ref_oid.strip()
     if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]
     errors: list[str] = []
-    decision = str(payload.get("reviewDecision") or "").upper()
-    stacked = str(payload.get("baseRefName") or "") != PROTECTED_BASE
+    decision = pr.review_decision.upper()
+    stacked = pr.base_ref_name != PROTECTED_BASE
     approved = decision == "APPROVED" or (
-        stacked and not decision and _approved_at_head(payload, head, same_change)
+        stacked and not decision and _approved_at_head(pr, head, same_change)
     )
     if not approved:
         errors.append(
             f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
             "(GitHub can report NONE while a review thread is unresolved)."
         )
-    threads = payload.get("unresolvedThreads")
+    threads = pr.unresolved_threads
     if not isinstance(threads, int) or threads:
         errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
-    errors.extend(_check_errors(payload))
-    if not allow_draft and bool(payload.get("isDraft")):
+    errors.extend(_check_errors(pr))
+    if not allow_draft and pr.is_draft:
         errors.append("PR is still a draft; mark it ready for review before merging.")
     return errors

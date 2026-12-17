@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ from tau.adapters.config import reload_config
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import FAILED, NEEDS_REVIEW, sync
 from tau.contracts.git import GitError
-from tau.contracts.pr import Dismissal, Review
+from tau.contracts.pr import Dismissal, PullRequest, Review
 from tau.domain.pr_gate import REVIEW_APP, carried_review_body, carry_candidate
 from tau.testing.fakes.git import FakeGit
 
@@ -101,14 +101,14 @@ class FakeGh:
     reviews_by_pr: dict[int, list[Review]]
     approvals: list[tuple[int, str, str]] = field(default_factory=list)
 
-    def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {
-            "author": {"login": AUTHOR},
-            "headRefOid": HEAD,
-            "baseRefOid": "d" * 40,
-            "baseRefName": "lower",
-            "commits": [{"oid": HEAD}],
-        }
+    def view_pr(self, pr_number: int) -> PullRequest:
+        return PullRequest(
+            author_login=AUTHOR,
+            head_ref_oid=HEAD,
+            base_ref_oid="d" * 40,
+            base_ref_name="lower",
+            commit_count=1,
+        )
 
     def stack_prs(self, pr_number: int) -> list[int]:
         return sorted(self.reviews_by_pr)
@@ -213,8 +213,8 @@ def test_sync_fails_when_github_sends_no_head_for_a_layer_with_a_stale_approval(
 ) -> None:
     @dataclass
     class NoCommits(FakeGh):
-        def view_pr(self, pr_number: int) -> dict[str, object]:
-            return {**super().view_pr(pr_number), "commits": None}
+        def view_pr(self, pr_number: int) -> PullRequest:
+            return replace(super().view_pr(pr_number), commit_count=None)
 
     gh = NoCommits({1: [review(REVIEW_APP, "APPROVED", OLD, "t1")]})
     assert sync(1, gh=gh, git=PatchIds((), reviewed_id="p1", head_id="p1")) == FAILED

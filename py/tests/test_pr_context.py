@@ -8,7 +8,7 @@ import pytest
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr.context import get, render
-from tau.contracts.pr import PRCheck, PRContextError, PRPayload
+from tau.contracts.pr import PRCheck, PRContextError
 from tau.domain.pr_context import parse_repo
 from tau.domain.pr_context import render as render_domain
 from tau.entrypoints.cli import main
@@ -25,7 +25,7 @@ def _comment(login: str | None, at: str, body: str) -> Json:
     return {"author": author, "createdAt": at, "body": body}
 
 
-def _pr(**overrides: object) -> PRPayload:
+def _pr(**overrides: object) -> Json:
     pr: Json = {
         "number": 12345,
         "title": "feat: a field",
@@ -75,12 +75,12 @@ def _pr(**overrides: object) -> PRPayload:
 
 
 class FakeReviewContext:
-    def __init__(self, payload: PRPayload, checks: list[PRCheck]) -> None:
+    def __init__(self, payload: Json, checks: list[PRCheck]) -> None:
         self.payload = payload
         self.checks = checks
         self.calls: list[tuple[str, int]] = []
 
-    def pr_context_graphql(self, repo: str, pr_number: int) -> PRPayload:
+    def pr_context_graphql(self, repo: str, pr_number: int) -> Json:
         self.calls.append((repo, pr_number))
         return self.payload
 

@@ -186,8 +186,8 @@ def _resolve_recorded_prs(
                 ObservedPR(
                     repo=pr_repo,
                     number=int(raw_num),
-                    branch=str(details.get("headRefName", "")),
-                    state=str(details.get("state", "OPEN")).lower(),
+                    branch=details.head_ref_name,
+                    state=details.state.lower(),
                     awaiting_human_review=False,
                 )
             )
@@ -214,7 +214,7 @@ def _lane_context(
         awaiting = False
         if not pr.draft:
             details = forge.view_pr(pr.number)
-            awaiting = str(details.get("reviewDecision", "")) != "APPROVED"
+            awaiting = details.review_decision != "APPROVED"
         open_prs_list.append(
             ObservedPR(
                 repo=repo_label,

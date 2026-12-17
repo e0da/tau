@@ -88,7 +88,6 @@ from tau.contracts.pr import Forge
 from tau.contracts.pr import NewPR
 from tau.contracts.pr import PRCheck
 from tau.contracts.pr import PRCreator
-from tau.contracts.pr import PRPayload
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import Thread
@@ -372,7 +371,7 @@ def pr_context_get(repo: str, pr_number: int, *, review_context: ReviewContext) 
     return pr_context.get(repo, pr_number, review_context=review_context)
 
 
-def pr_context_render(payload: PRPayload, checks: Sequence[PRCheck] | None = None) -> str:
+def pr_context_render(payload: dict[str, object], checks: Sequence[PRCheck] | None = None) -> str:
     return pr_context.render(payload, checks)
 
 

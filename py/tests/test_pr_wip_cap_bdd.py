@@ -13,7 +13,7 @@ from tau.adapters.config import config
 from tau.app import mail
 from tau.app import pr as pr_app
 from tau.app.pr import wip as pr_wip
-from tau.contracts.pr import NewPR, PRRef, WipCapError
+from tau.contracts.pr import NewPR, PRRef, PullRequest, WipCapError
 from tau.domain.pr_state import WipStatus
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -27,16 +27,16 @@ class FakePulls:
     def open_prs(self) -> list[PRRef]:
         return self.prs
 
-    def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {}
+    def view_pr(self, pr_number: int) -> PullRequest:
+        return PullRequest()
 
 
 class FakeForge:
     def __init__(self) -> None:
         self.created: list[str] = []
 
-    def view_pr(self, pr_number: int) -> dict[str, object]:
-        return {}
+    def view_pr(self, pr_number: int) -> PullRequest:
+        return PullRequest()
 
     def stack_prs(self, pr_number: int) -> list[int]:
         return [pr_number]
