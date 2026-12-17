@@ -1,4 +1,4 @@
-"""The terminal conformance suite (TEP-0004), run against the Rex driver and `FakeTerminal`."""
+"""The terminal conformance suite (TEP-4), run against the Rex driver and `FakeTerminal`."""
 
 from uuid import UUID
 

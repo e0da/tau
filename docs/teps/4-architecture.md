@@ -1,14 +1,14 @@
 ---
-id: tep-0004
+id: tep-4
 kind: tep
 status: accepted
 title: Architecture Model
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0001
-  - tep-0002
-  - tep-0003
+  - tep-11
+  - tep-1
+  - tep-2
+  - tep-3
   - adr-0003
   - standard-api-and-entrypoints
 occurrences:
@@ -40,25 +40,25 @@ makes_stale:
   - adr-0003
   - standard-api-and-entrypoints
   - standard-testing-and-ci
-  - tep-0001
+  - tep-1
 ---
 
-# TEP-0004: Architecture Model
+# TEP-4: Architecture Model
 
-> Terms updated by TEP-0003 (#209): `pr.ready_pr_guarded` → `pr.ready`, `merge_stack_guarded` → `pr.merge`.
+> Terms updated by TEP-3 (#209): `pr.ready_pr_guarded` → `pr.ready`, `merge_stack_guarded` → `pr.merge`.
 
 ## Summary
 
-This TEP models the code tau needs before it is built, so each new module has a place already. It is meant to be revisited as the code grows. It fixes six layers and who may import whom, puts all driver selection in one **composition root**, gives each port and driver a derived path, and records all of it in a CUE **architecture registry**. One import-linter contract type reads the registry and replaces today's nine hand-written contracts. Overlays extend the registry the way TEP-0002 extends any registry: they add ports, drivers and programs. The layers are a guarantee, and no overlay can change them.
+This TEP models the code tau needs before it is built, so each new module has a place already. It is meant to be revisited as the code grows. It fixes six layers and who may import whom, puts all driver selection in one **composition root**, gives each port and driver a derived path, and records all of it in a CUE **architecture registry**. One import-linter contract type reads the registry and replaces today's nine hand-written contracts. Overlays extend the registry the way TEP-2 extends any registry: they add ports, drivers and programs. The layers are a guarantee, and no overlay can change them.
 
-It carries out TEP-0001's conformance guarantee C4 ("layering, fences, naming and patterns hold"), and it uses TEP-0003's derivation for every name.
+It carries out TEP-1's conformance guarantee C4 ("layering, fences, naming and patterns hold"), and it uses TEP-3's derivation for every name.
 
 ## Motivation
 
 Each failure below is in `occurrences`. To measure the target, write the contracts **The check** derives into a TOML file, one `forbidden` contract per layer with `allow_indirect_imports = true` (leave out `composition`, which doesn't exist yet), and run `uv --directory py run lint-imports --no-cache <file>`. On this TEP's base, the PR gate redesign at `5953ba8`, that reports 38 broken imports: 18 from `app/` into 15 adapter modules, 11 from `adapters/` into `domain/`, and 9 from `entrypoints/` into `app/`.
 
 1. **`app/` is the composition root by accident.** It imports 15 adapter modules (18 imports). Every action builds its own drivers, so a test replaces one only through keyword parameters every caller sees (`pr.ready`'s `gh` and `patches`).
-2. **Adapters decide things.** 11 imports from `adapters/` into `domain/`: config precedence is merged in the config adapter, and the Homebrew formula is rendered in the release adapter. A driver swapped in under TEP-0002 would have to repeat that logic, and a conformance suite can't tell whether it did.
+2. **Adapters decide things.** 11 imports from `adapters/` into `domain/`: config precedence is merged in the config adapter, and the Homebrew formula is rendered in the release adapter. A driver swapped in under TEP-2 would have to repeat that logic, and a conformance suite can't tell whether it did.
 3. **Fences are cases, not a rule.** `os` only in `adapters.env`, `adapters.env` only from `adapters.config`, and `adapters.terminal_rex` only from `app.bus` are three special cases of one missing rule: only the composition root picks drivers, and each library has one owner.
 4. **An inbound surface in the outbound layer.** `adapters/control_socket.py` serves requests. The glossary calls a control socket an entrypoint.
 
@@ -66,10 +66,10 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 
 - **REQ-1** Every module has a layer, and its imports obey the layer table.
 - **REQ-2** Exactly one module picks drivers: the composition root.
-- **REQ-3** Every name in the layout is derived (TEP-0003 C4): from a resource noun for actions, and from a port and a driver for adapters.
+- **REQ-3** Every name in the layout is derived (TEP-3 C4): from a resource noun for actions, and from a port and a driver for adapters.
 - **REQ-4** The model is data (CUE), and every check reads it. Nothing restates it by hand.
 - **REQ-5** The model holds in every runtime (`py/` now; `ex/`, `rs/`, `js/` later), with each runtime's own fence tool reading the same table.
-- **REQ-6** Overlays add ports, drivers and programs. They never change the layers, which are a TEP-0002 guarantee.
+- **REQ-6** Overlays add ports, drivers and programs. They never change the layers, which are a TEP-2 guarantee.
 - **REQ-7** No shims: the move happens in one stack.
 
 ## Layers
@@ -91,7 +91,7 @@ Each failure below is in `occurrences`. To measure the target, write the contrac
 
 What changes from ADR-0003:
 
-- `app/` no longer imports `adapters/`, and adapters no longer import `domain/`. A shape both need is a contract type, generated from its CUE schema (TEP-0001 C1, C2).
+- `app/` no longer imports `adapters/`, and adapters no longer import `domain/`. A shape both need is a contract type, generated from its CUE schema (TEP-1 C1, C2).
 - `composition` is new: the composition root, where the whole object graph is wired. It reads config and channel, picks one driver per port, loads config, flags and telemetry sinks into the **Context**, and binds each action's port parameters. An entrypoint gets its bound actions from it: `composition/actions.py` is generated from `app/`, one typed sync function per action with its port parameters dropped, and a test fails when it is stale. Python's types can't drop a keyword parameter from a signature, so a generic binder would leave every entrypoint call untyped.
 - Adapters never import each other. A driver that needs another port (the config driver needs the env port) receives it from the composition root. That rule replaces today's two env fences and the Rex fence.
 - The control socket moves to `entrypoints/`.
@@ -106,17 +106,17 @@ What changes from ADR-0003:
 | Port payloads | `schemas/<port>.cue` → `contracts/generated/<port>.py` | the CUE definitions' names |
 | Driver | `adapters/<port>/<driver>.py` | `class <Driver><Port>` (`RexTerminal`, `NatsBus`) |
 | Fake | `tau/testing/fakes/<port>.py` | `class Fake<Port>` |
-| Conformance suite | `tau/testing/conformance/<port>.py` | runs against every driver and the fake (TEP-0001 G6, OV2) |
-| Action | TEP-0003 C4 | `<ns>.<resource>.<verb>` |
+| Conformance suite | `tau/testing/conformance/<port>.py` | runs against every driver and the fake (TEP-1 G6, OV2) |
+| Action | TEP-3 C4 | `<ns>.<resource>.<verb>` |
 | Domain module | `domain/<ns>.py`, or `domain/<ns>/<resource>.py` once it grows | the namespace it serves |
 | Program | `entrypoints/<program>.py`, `[project.scripts]` | the binary's name |
-| Tests | `tests/models/`, `tests/specs/`, `tests/unit/<layer>/` | `test_<module>.py`; TEP-0001 decides each one's tier |
+| Tests | `tests/models/`, `tests/specs/`, `tests/unit/<layer>/` | `test_<module>.py`; TEP-1 decides each one's tier |
 
-`tau/testing/` is the `testing` extra on TEP-0002's export surface. It sits outside the six layers, may import `contracts` and the test tools, and is never imported by `tau` itself.
+`tau/testing/` is the `testing` extra on TEP-2's export surface. It sits outside the six layers, may import `contracts` and the test tools, and is never imported by `tau` itself.
 
 ## Ports and drivers now
 
-The current adapters, mapped onto ports. Each port and driver name is a TEP-0003 term. A port is named for its role, singular. Where its noun would collide with a resource's (`docs`, `telemetry`) or a TEP's own term (`registry`), it takes a role noun, and the model records the former name in `formerly`. Rollout step 3 settles them with their conformance suites.
+The current adapters, mapped onto ports. Each port and driver name is a TEP-3 term. A port is named for its role, singular. Where its noun would collide with a resource's (`docs`, `telemetry`) or a TEP's own term (`registry`), it takes a role noun, and the model records the former name in `formerly`. Rollout step 3 settles them with their conformance suites.
 
 | Today | Port / driver | Owns |
 | :--- | :--- | :--- |
@@ -144,7 +144,7 @@ A driver owns only a library that does IO. A parser such as `json` or `tomllib` 
 
 ## The architecture registry
 
-`schemas/architecture.cue` is the model. In TEP-0002's terms, `layers` is a guarantee, and `ports` and `programs` are registries.
+`schemas/architecture.cue` is the model. In TEP-2's terms, `layers` is a guarantee, and `ports` and `programs` are registries.
 
 ```cue
 #Layer: "contracts" | "domain" | "app" | "adapters" | "composition" | "entrypoints"
@@ -189,7 +189,7 @@ _single: {for lib, o in _owners {(lib): len(o) & 1}} // AI3
 programs: [#Identifier]: {entrypoint: string, kind: "script" | "tool" | "service"}
 ```
 
-tau's entries set each port's default as a CUE default, `default: *"nats" | _`, so an overlay replaces tau's driver by registering its own and naming it, which TEP-0002 calls a policy override. This was run with CUE v0.18.0 (`cue vet -c`), with `env/os`, `config/file` and `bus/nats` as entries. The base vets. An overlay adding a port vets, and so does one that adds a `bus` driver and makes it the default. Each seeded bug below is refused, AI1 and AI3 also as standalone fixtures, so the invariant refuses them and not only a list conflict with the base. `schemas:export` writes the registry to `schemas/generated/architecture.json` for the tools.
+tau's entries set each port's default as a CUE default, `default: *"nats" | _`, so an overlay replaces tau's driver by registering its own and naming it, which TEP-2 calls a policy override. This was run with CUE v0.18.0 (`cue vet -c`), with `env/os`, `config/file` and `bus/nats` as entries. The base vets. An overlay adding a port vets, and so does one that adds a `bus` driver and makes it the default. Each seeded bug below is refused, AI1 and AI3 also as standalone fixtures, so the invariant refuses them and not only a list conflict with the base. `schemas:export` writes the registry to `schemas/generated/architecture.json` for the tools.
 
 ## The check
 
@@ -199,7 +199,7 @@ One import-linter contract type, `tau_architecture`, reads `architecture.json` a
 - for each owned library, a `forbidden` contract from all of `tau` except its owner;
 - an `independence` contract over `adapters/<port>/` packages, and another over `programs`.
 
-`py/pyproject.toml` then holds one contract entry in place of nine. The type is exported in a `lint` extra, so an overlay instantiates it for its own root package with its own registry entries (TEP-0002's lint configuration extension point).
+`py/pyproject.toml` then holds one contract entry in place of nine. The type is exported in a `lint` extra, so an overlay instantiates it for its own root package with its own registry entries (TEP-2's lint configuration extension point).
 
 Architecture tests in `py/tests/test_architecture.py` cover what imports can't:
 
@@ -212,7 +212,7 @@ The named `check` is `mise run boundaries`. With the `tau_architecture` contract
 
 ## Model obligations (before building)
 
-The registry is small and closed, so CUE checks AI1 to AI3 and AI5 at T1, with a refusal fixture seeding each bug (TEP-0001 C3). AI4's cycle half is a Python architecture test, because CUE can't follow a path of any length.
+The registry is small and closed, so CUE checks AI1 to AI3 and AI5 at T1, with a refusal fixture seeding each bug (TEP-1 C3). AI4's cycle half is a Python architecture test, because CUE can't follow a path of any length.
 
 | Id | Invariant | Seeded bug the fixture must catch |
 | :--- | :--- | :--- |
@@ -228,16 +228,16 @@ The model changes when the code needs it to, and the change is in the open:
 
 - A PR that needs a new port, driver, library or program adds its registry entry in the same PR. The checks then hold it to the model.
 - A PR that needs a different layer table amends this TEP first. A layer change moves every module's fence, so it gets its own decision.
-- Every reconcile pass (TEP-0000) compares the registry with the tree. A registered port with no driver, or a driver nobody binds, is deleted, or the TEP explains why it stays.
+- Every reconcile pass (TEP-11) compares the registry with the tree. A registered port with no driver, or a driver nobody binds, is deleted, or the TEP explains why it stays.
 
 ## Rollout
 
-On the stack above TEP-0003's rename branch:
+On the stack above TEP-3's rename branch:
 
 1. This TEP.
 2. `schemas/architecture.cue`, its export, the `tau_architecture` contract type, its refusal fixtures and the layout checks. They report without gating: `mise run architecture:check -- --report` counts the contract's breaks and the layout problems, and CI prints both counts on every pull request against its base, with a warning when either rises. The base is measured by its own checker and registry, so a change that renames a folder or the tools is compared with the rules the base had, not judged by the new ones. The nine contracts in `pyproject.toml` stay the gate meanwhile. Once both counts reach zero, CI drops `--report` and `architecture:check` gates, failing on any count. Red: 38 imports, plus every driver path.
 3. The `tau/composition/` package. Actions take ports as keyword-only parameters, and the CLI derivation drops them. Adapters move to `adapters/<port>/<driver>.py`, and their domain logic moves to `domain/`. The control socket moves to `entrypoints/`. Fakes and conformance suites go in `tau/testing/`. Green. Split by namespace if the branch is too large to review; each split lowers the counts. The split that brings both to zero makes the checks required: the contract replaces the nine in `pyproject.toml`, the layout checks join `mise run check`, and the burn-down report is deleted.
-4. ADR-0003's section 1 is superseded by an ADR recording this model, per TEP-0000, because a layer change is expensive to reverse.
+4. ADR-0003's section 1 is superseded by an ADR recording this model, per TEP-11, because a layer change is expensive to reverse.
 
 ## Minimalism test
 

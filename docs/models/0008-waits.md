@@ -6,8 +6,8 @@ title: Formal Model of Operational Waits
 applies_to: repo
 depends_on:
   - guide-model-to-ship
-  - tep-0001
-  - tep-0346
+  - tep-1
+  - tep-346
 evidence:
   - py/tests/test_waits_model.py
 ---
@@ -21,7 +21,7 @@ the relevant PR head.
 
 ## Record and projection
 
-The source of truth is the append-only CloudEvents JSONL record in TEP-0001's
+The source of truth is the append-only CloudEvents JSONL record in TEP-1's
 `ops/date=/host=/` partitions. DuckDB queries that record to reconstruct the
 graph. A live transport may deliver copies or trigger reevaluation. Given the
 same recorded facts and evaluation time, replay produces the same graph and

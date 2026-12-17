@@ -13,7 +13,7 @@ depends_on:
 
 # Retro 0002: Delivery Workflow Miss (Unbranched Edit on `main`)
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action.
 
 ## What Happened
 

@@ -1,6 +1,6 @@
 package schemas
 
-// The vocabulary registry (TEP-0003). Every section is a TEP-0002 registry: an
+// The vocabulary registry (TEP-3). Every section is a TEP-2 registry: an
 // overlay adds entries and never changes one, which CUE enforces by unification.
 #Word:       =~"^[a-z]+$"
 #Identifier: =~"^[a-z][a-z0-9]*(_[a-z0-9]+)*$"
@@ -109,7 +109,7 @@ vocabulary: #Vocabulary & {
 		}
 		pin: {
 			definition: "A reference fixed to one exact version: a commit, or a tool's exact version. A tag only names a pin; a pin bump moves one."
-			source: ["Lockfiles", "TEP-0002"]
+			source: ["Lockfiles", "TEP-2"]
 		}
 		sync: {
 			definition: "Make a target match its source, idempotently. `--check` reports drift without writing."
@@ -129,8 +129,8 @@ vocabulary: #Vocabulary & {
 			source: ["Quality gate"]
 		}
 		tier: {
-			definition: "When a gate runs, one of `T1` to `T5` (TEP-0001), each with a budget."
-			source: ["CI presubmit, postsubmit, nightly and release stages", "TEP-0001"]
+			definition: "When a gate runs, one of `T1` to `T5` (TEP-1), each with a budget."
+			source: ["CI presubmit, postsubmit, nightly and release stages", "TEP-1"]
 			never: [{pattern: "\\bconfig tiers?\\b", use: "config level"}, {pattern: "\\b(complexity|package) tiers?\\b", use: "package kind"}]
 		}
 		owner: {
@@ -156,8 +156,8 @@ vocabulary: #Vocabulary & {
 			source: ["Google AIP-122"]
 		}
 		registry: {
-			definition: "A CUE map of named entries that grows only by new entries under an owned name (TEP-0002); an existing entry never changes."
-			source: ["CUE", "TEP-0002"]
+			definition: "A CUE map of named entries that grows only by new entries under an owned name (TEP-2); an existing entry never changes."
+			source: ["CUE", "TEP-2"]
 			plural: "registries"
 		}
 	}
@@ -178,84 +178,84 @@ vocabulary: #Vocabulary & {
 	}
 	terms: {
 		"Layer": {
-			definition: "One of TEP-0004's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level."
-			source: ["tep-0004"]
+			definition: "One of TEP-4's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level."
+			source: ["tep-4"]
 			never: [{pattern: "\\bconfig layers?\\b", use: "config level"}, {pattern: "\\bmax_layer_lines\\b", use: "max_pr_lines"}]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"contracts/": {
 			definition: "The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"domain/": {
 			definition: "The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"app/": {
 			definition: "The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"adapters/": {
 			definition: "The `adapters` layer, the hexagon's driven adapters: how tau calls out. One folder per port and one driver file each, `adapters/<port>/<driver>.py`. A driver imports `contracts` and the libraries it owns, and decides nothing."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"entrypoints/": {
 			definition: "The `entrypoints` layer, the hexagon's driving adapters: how the outside calls in (CLI, harness hooks, git hooks, control socket, HTTP, MCP). Each parses input, calls the composition root's bound actions, renders output and maps errors to exit codes. It imports `composition` and `contracts`."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Composition root": {
 			definition: "`tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			replaces: ["tau.bootstrap", "tau/bootstrap", "bootstrap layer", "bootstrap:render", "import bootstrap"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Port": {
 			definition: "A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Driver": {
 			definition: "One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Conformance suite": {
-			definition: "The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-0001 OV2). *Contract* names only the `contracts` layer."
-			source: ["tep-0004", "tep-0001"]
+			definition: "The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-1 OV2). *Contract* names only the `contracts` layer."
+			source: ["tep-4", "tep-1"]
 			replaces: ["contract suite", "contract suites", "contract test", "contract tests", "tau.testing.contracts", "testing/contracts"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"tau_dev": {
 			definition: "The Python package beside `tau` that holds tau's own development tools: the architecture model's contract and layout checks, their burn-down report and the composition renderer. Nothing in `tau` imports it."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			replaces: ["tau_lint"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
 		"Architecture registry": {
 			definition: "`schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "registry"
 			group: "Architecture (hexagonal)"
 		}
 		"Owned library": {
 			definition: "A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import."
-			source: ["tep-0004"]
+			source: ["tep-4"]
 			head:  "domain"
 			group: "Architecture (hexagonal)"
 		}
@@ -321,31 +321,31 @@ vocabulary: #Vocabulary & {
 		}
 		"Primitive": {
 			definition: "One of the words every other term is built from. A term is a primitive, a qualifier plus a primitive, or a domain noun. The primitives are registered in `schemas/vocabulary.cue`."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			head:  "domain"
 			group: "Vocabulary"
 		}
 		"Head noun": {
 			definition: "A term's last word: the primitive it is. A term inherits its head noun's definition and rules (C1)."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			head:  "domain"
 			group: "Vocabulary"
 		}
 		"Derivation": {
 			definition: "The fixed mapping from a resource noun to every name derived from it: module, action, CLI, TypeID prefix, CUE definition, CloudEvent type, topic, collection, message (C4)."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			head:  "domain"
 			group: "Vocabulary"
 		}
 		"Event word": {
 			definition: "A registered past participle naming what happened to a resource (`created`, `updated`, `deleted`, `changed`). The last segment of a CloudEvent type. No event word is a resource noun."
-			source: ["tep-0003", "CloudEvents"]
+			source: ["tep-3", "CloudEvents"]
 			head:  "domain"
 			group: "Vocabulary"
 		}
 		"Package kind": {
 			definition: "A package's shape: `script` (flat POSIX or single file), `tool` (library and CLI) or `service` (long-running app with control plane, telemetry and channels)."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			replaces: ["archetype"]
 			head:  "domain"
 			group: "Runtime"
@@ -364,7 +364,7 @@ vocabulary: #Vocabulary & {
 		}
 		"Config level": {
 			definition: "One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Context`)."
-			source: ["tep-0003", "model-0004-config-precedence"]
+			source: ["tep-3", "model-0004-config-precedence"]
 			replaces: ["config layer", "config tier"]
 			head:  "domain"
 			group: "Runtime"
@@ -473,7 +473,7 @@ vocabulary: #Vocabulary & {
 		}
 		"Reserved topic": {
 			definition: "A topic tau owns, derived as `<resource>.<id-or-key>`: `member.<member-id>` and `label.<label>` (addresses), `state.<key>` (changes)."
-			source: ["model-0007-bus", "tep-0003"]
+			source: ["model-0007-bus", "tep-3"]
 			head:  "domain"
 			group: "Bus messages"
 		}
@@ -509,7 +509,7 @@ vocabulary: #Vocabulary & {
 		}
 		"At-most-once processing": {
 			definition: "A member takes each message id at most once, even when the transport redelivers after its dedupe window (model-0007 invariant 1)."
-			source: ["tep-0003", "model-0007-bus"]
+			source: ["tep-3", "model-0007-bus"]
 			replaces: ["take once", "take-once"]
 			head:  "domain"
 			group: "Bus messages"
@@ -558,13 +558,13 @@ vocabulary: #Vocabulary & {
 		}
 		"Trigger run": {
 			definition: "One run of a trigger's command for one message. Identified by a `trigger_run` TypeID."
-			source: ["model-0007-bus", "tep-0003"]
+			source: ["model-0007-bus", "tep-3"]
 			head:  "run"
 			group: "Bus reactions"
 		}
 		"Trigger run log": {
 			definition: "Each trigger run: trigger, message id, trace, start, duration, exit code, output tail. Kept in the host's leaf stream and sourced to the hub, so one export covers every host. `bus.trigger_run.export` writes it as JSONL."
-			source: ["model-0007-bus", "tep-0003"]
+			source: ["model-0007-bus", "tep-3"]
 			head:  "log"
 			group: "Bus reactions"
 		}
@@ -588,7 +588,7 @@ vocabulary: #Vocabulary & {
 		}
 		"Hook decision": {
 			definition: "One harness hook's outcome (`inject`, `block` or `allow`), identified by a `hook_decision` TypeID."
-			source: ["model-0006-agent-mail", "tep-0003"]
+			source: ["model-0006-agent-mail", "tep-3"]
 			head:  "domain"
 			group: "Agent attention"
 		}
@@ -674,7 +674,7 @@ vocabulary: #Vocabulary & {
 		}
 		"Runtime": {
 			definition: "A language and its toolchain, one workspace each (`py/`, `rs/`, `ex/`, `js/`)."
-			source: ["tep-0003", "adr-0002"]
+			source: ["tep-3", "adr-0002"]
 			replaces: ["substrate"]
 			head:  "domain"
 			group: "Repository and delivery"
@@ -705,21 +705,21 @@ vocabulary: #Vocabulary & {
 		}
 		"Metapackage": {
 			definition: "A Homebrew formula that installs a curated set of artifacts for a seat or role."
-			source: ["tep-0003", "Debian", "Homebrew"]
+			source: ["tep-3", "Debian", "Homebrew"]
 			replaces: ["formula bundle"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"Overlay": {
 			definition: "A repo layered on tau that extends it only through tau's extension points and consumes tag-pinned tau without duplicating its guidance or config."
-			source: ["tep-0002"]
+			source: ["tep-2"]
 			replaces: ["private overlay"]
 			head:  "domain"
 			group: "Repository and delivery"
 		}
 		"tau + overlays": {
 			definition: "tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `<repo> only` to name a single repository without overlay resolution."
-			source: ["tep-0002"]
+			source: ["tep-0", "tep-2"]
 			replaces: ["effective tau", "tau stack"]
 			never: [
 				{pattern: "\\btau stacks?\\b", use: "tau + overlays (stack is reserved for PR stacks)"},
@@ -730,7 +730,7 @@ vocabulary: #Vocabulary & {
 		}
 		"Schema": {
 			definition: "Canonical versioned schema authored in CUE (`schemas/*.cue`) and exported deterministically to JSON Schema 2020-12 for cross-runtime validation and code generation."
-			source: ["tep-0003", "JSON Schema 2020-12"]
+			source: ["tep-3", "JSON Schema 2020-12"]
 			replaces: ["interchange IR"]
 			head:  "domain"
 			group: "Repository and delivery"
@@ -761,7 +761,7 @@ vocabulary: #Vocabulary & {
 		}
 		"TEP": {
 			definition: "Tau Enhancement Proposal: a governed design doc for a change that spans the repo."
-			source: ["tep-0000"]
+			source: ["tep-11"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
@@ -816,50 +816,50 @@ vocabulary: #Vocabulary & {
 		}
 		"Review": {
 			definition: "A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy."
-			source: ["tep-0003", "GitHub pull request reviews"]
+			source: ["tep-3", "GitHub pull request reviews"]
 			replaces: ["review receipt"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Review verdict": {
 			definition: "A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9)."
-			source: ["tep-0003", "GitHub review states"]
+			source: ["tep-3", "GitHub review states"]
 			head:  "verdict"
 			group: "Process, modeling and verification"
 		}
 		"Approval": {
 			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Change kind": {
 			definition: "Gerrit's classification of how a commit differs from a reviewed one: `NO_CHANGE`, `NO_CODE_CHANGE`, `TRIVIAL_REBASE` or `REWORK`. On a stacked pull request, tau's gate tells `REWORK` from the rest by comparing `git patch-id --verbatim`."
-			source: ["tep-0003", "Gerrit"]
+			source: ["tep-3", "Gerrit"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Nit": {
 			definition: "A non-blocking review finding, filed as a `nit` issue. A review ranks each finding Blocker or Nit."
-			source: ["tep-0003", "tep-0000"]
+			source: ["tep-3", "tep-11"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Gate run": {
 			definition: "One run of a gate at a tier. Its record is a gate run record."
-			source: ["tep-0003", "tep-0001"]
+			source: ["tep-3", "tep-1"]
 			head:  "run"
 			group: "Process, modeling and verification"
 		}
 		"Operator": {
 			definition: "The person who runs tau and controls its stores and config."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Maintainer": {
 			definition: "The person who approves and merges a change (GitHub's word)."
-			source: ["tep-0003", "GitHub"]
+			source: ["tep-3", "GitHub"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
@@ -883,7 +883,7 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Stacked PR": {
-			definition: "One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-0004)."
+			definition: "One pull request in a stack, called a branch (the gh stack and Graphite term). Never called a layer: a layer is an architecture layer (TEP-4)."
 			source: ["guide-git-and-github", "gh stack", "Graphite"]
 			never: [{pattern: "\\b(stack|downstack|upstack) layers?\\b", use: "branch"}]
 			head:  "domain"
@@ -897,13 +897,13 @@ vocabulary: #Vocabulary & {
 		}
 		"Conformance fixture": {
 			definition: "Language-agnostic golden input/output fixture in `schemas/conformance/`, shared across runtimes to verify behavioral parity, or a valid or refused document for a schema."
-			source: ["tep-0001"]
+			source: ["tep-1"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Support matrix": {
 			definition: "Living table tracking which repo-wide invariants are enforced, deferred, or n/a across each runtime."
-			source: ["tep-0003"]
+			source: ["tep-3"]
 			replaces: ["capability matrix"]
 			head:  "domain"
 			group: "Process, modeling and verification"
@@ -916,7 +916,7 @@ vocabulary: #Vocabulary & {
 		}
 		"Risk-proportionate effort": {
 			definition: "Spending reasoning effort, execution scope and verification depth in proportion to risk: high at consequential boundaries, and fast external evidence over speculation."
-			source: ["tep-0003", "ISTQB risk-based testing"]
+			source: ["tep-3", "ISTQB risk-based testing"]
 			replaces: ["computational impedance matching"]
 			head:  "domain"
 			group: "Process, modeling and verification"

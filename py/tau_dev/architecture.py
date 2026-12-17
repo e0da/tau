@@ -1,6 +1,6 @@
 """`tau_architecture`: one import-linter contract type built from the architecture registry.
 
-TEP-0004 "The check". It reads `schemas/generated/architecture.json` and judges every direct
+TEP-4 "The check". It reads `schemas/generated/architecture.json` and judges every direct
 import inside one root package. A layer reaches the rest through the layers it may import, so
 indirect imports are allowed.
 """

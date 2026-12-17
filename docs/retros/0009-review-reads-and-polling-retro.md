@@ -11,7 +11,7 @@ depends_on:
 
 # Retro 0009: Whole Review Reads, Polling That Fails Loudly, and Force Flags on Sync
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action.
 
 The cross-runtime lessons from a session that took a two-PR stack through review and a merge queue in a private repo. The repo-specific misses and their gates live in that repo's own retro; these rows hold only what applies to any agent working on any PR.
 

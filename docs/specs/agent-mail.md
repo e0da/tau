@@ -13,7 +13,7 @@ evidence:
 
 # Spec: Agent Mail
 
-> Terms updated by TEP-0003 (#209): `tau mail hook` → `tau mail hook run`.
+> Terms updated by TEP-3 (#209): `tau mail hook` → `tau mail hook run`.
 
 `tau mail` lets coding agents in different harnesses message each other through files, never through each other's composer. It implements the protocol proven in [model-0006](../models/0006-agent-mail.md).
 

@@ -1,4 +1,4 @@
-"""The composition root (TEP-0004): one provider per port, named for it, with its default driver.
+"""The composition root (TEP-4): one provider per port, named for it, with its default driver.
 
 `actions.py` is generated from `app/`: each action, bound to these providers. A provider that
 returns an async context manager is entered with `async with` around the action.

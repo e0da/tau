@@ -1,4 +1,4 @@
-"""The `tau_architecture` import-linter contract type (TEP-0004, "The check")."""
+"""The `tau_architecture` import-linter contract type (TEP-4, "The check")."""
 
 import json
 from pathlib import Path

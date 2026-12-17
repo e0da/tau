@@ -1,4 +1,4 @@
-"""Antigravity harness adapter (TEP-0346)."""
+"""Antigravity harness adapter (TEP-346)."""
 
 from __future__ import annotations
 

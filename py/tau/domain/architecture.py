@@ -1,7 +1,7 @@
-"""TEP-0004's architecture rules, as pure functions over the exported registry.
+"""TEP-4's architecture rules, as pure functions over the exported registry.
 
 `breaks` judges the direct imports inside one root package; `problems` judges what the import
-graph can't see: the layout. Each reads only what it is given (TEP-0010, "One check, every repo").
+graph can't see: the layout. Each reads only what it is given (TEP-10, "One check, every repo").
 """
 
 import ast
@@ -273,7 +273,7 @@ def problems(registry: Mapping[str, Any], sources: Sources) -> list[str]:
 
 @dataclass(frozen=True)
 class Counts:
-    """One checkout's two TEP-0004 counts."""
+    """One checkout's two TEP-4 counts."""
 
     contract: int
     layout: int
@@ -289,7 +289,7 @@ NAMES = {"contract": "Contract breaks", "layout": "Layout problems"}
 def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
     """A Markdown table of both counts against the base, and a warning for each that rose."""
     rows = [
-        "### TEP-0004 burn-down",
+        "### TEP-4 burn-down",
         "",
         "Counts only: the check gates once both counts reach zero.",
         "",
@@ -307,14 +307,14 @@ def report(head: Counts, base: Counts | None) -> tuple[str, list[str]]:
         rows.append(f"| {name} | {now} | {then} | {change} |")
         if now > then:
             warnings.append(
-                f"::warning title=TEP-0004 burn-down::{name.lower()} rose from {then} to {now}"
+                f"::warning title=TEP-4 burn-down::{name.lower()} rose from {then} to {now}"
             )
     return "\n".join(rows) + "\n", warnings
 
 
 @dataclass(frozen=True)
 class Contribution:
-    """One repo's part of the architecture model, in chain order (TEP-0010 rollout step 3).
+    """One repo's part of the architecture model, in chain order (TEP-10 rollout step 3).
 
     `registry` holds the entries it adds to each part of the model (`ports`, `programs`, `layers`,
     `roots`, `paths`, ...), every part a registry of named entries. `overrides` names each entry

@@ -12,14 +12,14 @@ depends_on:
 
 # AI-Driven PR Review Standard
 
-> Terms updated by TEP-0003 (#209): human owner → maintainer.
+> Terms updated by TEP-3 (#209): human owner → maintainer.
 
 Deterministic gates catch mechanical errors; AI review catches intent drift, boundary erosion, and logic bugs.
 
 ## Core Rules
 
 1. **Independent Reviewer Context:** Never rely on the authoring agent session as the sole reviewer (avoids *agreeableness bias*). Run review in a fresh, independent context (or different model) inspecting the **live PR body**, **all PR comments**, **any diff changes since the last review**, and the driving ADR/spec cold. Submit the review as a GitHub review from the shared reviewer App, never from the PR author's account, at the head SHA (`commit_id`), with the reviewer named on the body's first line (`Reviewer: <model>`). The review's state is the verdict: `APPROVE`, or `REQUEST_CHANGES` while any Blocker stands. The `main` ruleset requires one current approval, green required checks and resolved threads. GitHub dismisses an approval when the PR's diff changes and keeps it across a rebase that leaves the diff unchanged.
-2. **Deterministic Gates First:** Do not spend review attention on formatting, imports, types, or secrets. Those belong in `lefthook` and CI. CI owns check results (TEP-0001 REQ-1): the reviewer treats green required checks as established and never reruns the suite, lint, types or `mise run check`. A red check is reported, not re-diagnosed. The reviewer runs a command only to probe one specific claim no check covers, such as whether a new test fails without the fix, and names that claim in the review. A review brief asks for judgment on the diff (design, correctness, naming, test quality, fit with the TEPs), never for check runs.
+2. **Deterministic Gates First:** Do not spend review attention on formatting, imports, types, or secrets. Those belong in `lefthook` and CI. CI owns check results (TEP-1 REQ-1): the reviewer treats green required checks as established and never reruns the suite, lint, types or `mise run check`. A red check is reported, not re-diagnosed. The reviewer runs a command only to probe one specific claim no check covers, such as whether a new test fails without the fix, and names that claim in the review. A review brief asks for judgment on the diff (design, correctness, naming, test quality, fit with the TEPs), never for check runs.
 3. **Harvest Every Note:** A non-blocking note is filed as an issue labelled `nit`, linked to its PR, and never left only in a review or a chat.
 4. **Two-Axis Review:**
    - **Axis 1 — Spec & Intent Alignment:** Does the diff deliver the stated outcome without unsolicited scope expansion? Are the stack's branches properly scoped (≤200–300 lines of logic, refactoring separated from features)?

@@ -11,7 +11,7 @@ depends_on:
 
 # Standard: Resource-Oriented APIs & Declarative Entrypoints
 
-> Terms updated by TEP-0003 (#209): `ci.run` and `ci.stats` → `ci.telemetry`, `chatgpt.auth` → `chatgpt.session`, `app/<resource>.py` → `app/<resource>/__init__.py`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
+> Terms updated by TEP-3 (#209): `ci.run` and `ci.stats` → `ci.telemetry`, `chatgpt.auth` → `chatgpt.session`, `app/<resource>.py` → `app/<resource>/__init__.py`, `bus.run` → `bus.trigger_run`, `hook` → `mail.hook`, run log → trigger run log.
 
 Every `tool` and `service` in `tau` exposes a **library-first, transport-agnostic API** in `app/` and wires inbound surfaces (CLI, TUI, HTTP, MCP, control socket) as thin, declarative files in `entrypoints/`.
 
@@ -90,7 +90,7 @@ def _cmd_list(args: argparse.Namespace) -> int:
 
 ## 6. The tau API Model
 
-Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically (`tau <namespace> <resource> <verb>`, TEP-0003 C4), with no alias for any other form. Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
+Every action in tau, as `<namespace>.<resource>.<verb>`. The CLI is derived from it mechanically (`tau <namespace> <resource> <verb>`, TEP-3 C4), with no alias for any other form. Every log exports as JSONL. Every `export` of a log takes the same log query: `--since/--until` or `--after/--through` (span), `--topic <pattern>`, `--trace <id>` (everything one event set off), `--jq <expr>` (per-entry filter or projection, as in `gh --jq`), and `--follow`.
 
 | Namespace.resource | Verbs |
 | :--- | :--- |

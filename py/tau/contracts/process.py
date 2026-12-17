@@ -1,4 +1,4 @@
-"""The process port (TEP-0004): run another program. The one owner of `subprocess` drives it."""
+"""The process port (TEP-4): run another program. The one owner of `subprocess` drives it."""
 
 from __future__ import annotations
 

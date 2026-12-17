@@ -1,18 +1,18 @@
 ---
-id: tep-0007
+id: tep-7
 kind: tep
 status: draft
 title: Burn-Downs and Derived Verification Structure
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0001
-  - tep-0003
-  - tep-0004
+  - tep-11
+  - tep-1
+  - tep-3
+  - tep-4
 occurrences:
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/263
-    note: "TEP-0004's rollout needed a report-only count of contract breaks and layout problems on every PR. It was built as a one-off for one TEP."
+    note: "TEP-4's rollout needed a report-only count of contract breaks and layout problems on every PR. It was built as a one-off for one TEP."
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/229
     note: "A check that every app module is a registered resource found one unregistered module. Rules like it start with debt and need a way in that isn't an ignore list."
@@ -26,11 +26,11 @@ glossary:
   - term: Rigor tests
     definition: "The four tests a new check or burn-down declares it meets: evidence, deterministic and cheap, low false positives, stable domain."
 makes_stale:
-  - tep-0001
-  - tep-0004
+  - tep-1
+  - tep-4
 ---
 
-# TEP-0007: Burn-Downs and Derived Verification Structure
+# TEP-7: Burn-Downs and Derived Verification Structure
 
 ## Summary
 
@@ -40,7 +40,7 @@ The maintainer's framing: the vocabulary's rigor can be brought to everything, b
 
 ## Motivation
 
-1. **Debt gets one-off machinery.** TEP-0004's rollout needed a report-only count on every PR, so #263 built `architecture:burndown` for that TEP alone: its own module, task and CI job. The next rule with debt (TEP-0003's vocabulary checks, the resource registration check in #229) would build another.
+1. **Debt gets one-off machinery.** TEP-4's rollout needed a report-only count on every PR, so #263 built `architecture:burndown` for that TEP alone: its own module, task and CI job. The next rule with debt (TEP-3's vocabulary checks, the resource registration check in #229) would build another.
 2. **Exemptions are scattered and silent.** Today an exemption is an ignore entry in one of several formats, and nothing counts them or asks for a reason. On `main` at the time of writing:
 
    ```sh
@@ -51,7 +51,7 @@ The maintainer's framing: the vocabulary's rigor can be brought to everything, b
 
    Ruff's `per-file-ignores` and import-linter's `ignore_imports` hold more, each in its own format.
 3. **Checks are added for tidiness.** Nothing asks a new check to show it would have caught a real miss, so a check can cost more in false positives and upkeep than it saves.
-4. **Test placement is per author.** TEP-0004 places tests under `tests/unit/<layer>/` with no rule for which kind a module needs. That invites a unit test per module, which mostly re-asserts the implementation, while ports lack conformance suites and CLI commands lack scenarios.
+4. **Test placement is per author.** TEP-4 places tests under `tests/unit/<layer>/` with no rule for which kind a module needs. That invites a unit test per module, which mostly re-asserts the implementation, while ports lack conformance suites and CLI commands lack scenarios.
 
 ## Requirements
 
@@ -60,12 +60,12 @@ The maintainer's framing: the vocabulary's rigor can be brought to everything, b
 - **REQ-3** One CI report lists every burn-down's count on each PR, with its change from the base, and flags any rise. It never fails on a count.
 - **REQ-4** A burn-down at zero turns its check into a required gate in the same change, and its registry entry is deleted.
 - **REQ-5** New debt enters only as a burn-down. A new ignore list, or a new entry in an existing one, without a registered burn-down is refused.
-- **REQ-6** A new check or burn-down declares how it meets each rigor test, in the registry, the way an override declares its reason (TEP-0002). The registry check refuses an entry that leaves one undeclared.
-- **REQ-7** Each test kind maps to one tier (TEP-0001) and one folder (TEP-0004), and is required by the architecture, not by module count.
+- **REQ-6** A new check or burn-down declares how it meets each rigor test, in the registry, the way an override declares its reason (TEP-2). The registry check refuses an entry that leaves one undeclared.
+- **REQ-7** Each test kind maps to one tier (TEP-1) and one folder (TEP-4), and is required by the architecture, not by module count.
 
 ## The burn-down registry
 
-`schemas/burndowns.cue` is a TEP-0002 registry: entries are added under owned names and never edited in place by an overlay.
+`schemas/burndowns.cue` is a TEP-2 registry: entries are added under owned names and never edited in place by an overlay.
 
 ```cue
 #Burndown: {
@@ -92,7 +92,7 @@ A count only falls. The report compares each count with the base's, so a PR that
 A check that fails any of these costs more than it earns, so it is not added:
 
 1. **Evidence.** It catches a real miss (cite it) or a costly one (say what it costs). Tidiness alone is not evidence.
-2. **Deterministic and cheap.** Same input, same result, within its tier's budget (TEP-0001).
+2. **Deterministic and cheap.** Same input, same result, within its tier's budget (TEP-1).
 3. **Low false positives.** A finding is almost always worth fixing. A check whose findings are routinely exempted fails this test.
 4. **Stable domain.** What it checks changes slowly. A check over a domain still being designed waits until the design settles.
 
@@ -111,17 +111,17 @@ Which tests exist follows from the architecture, so a new port or command brings
 | Unit test | Not mandated. Written where coverage or mutation on a hotspot shows a gap | T1 | `tests/unit/<layer>/` |
 | Coverage and mutation | Hotspots: modules ranked by churn and defects | T2 (coverage); T4 (mutation) | (reports) |
 
-This amends TEP-0001's tier table (each tier's contents are derived from this table) and TEP-0004's layout (tests are placed by kind, and `tests/unit/` holds only tests a hotspot earned).
+This amends TEP-1's tier table (each tier's contents are derived from this table) and TEP-4's layout (tests are placed by kind, and `tests/unit/` holds only tests a hotspot earned).
 
 ## Initial burn-downs
 
 | Burn-down | Counts | Target | Gates at zero |
 | :--- | :--- | :--- | :--- |
-| `architecture` | TEP-0004's contract breaks and layout problems (`architecture:check --report`, today #263's `architecture:burndown`) | 0 | yes |
+| `architecture` | TEP-4's contract breaks and layout problems (`architecture:check --report`, today #263's `architecture:burndown`) | 0 | yes |
 | `exemptions` | Check exemptions (`noqa`, type-checker ignores, per-file ignores, import-linter ignores) without a reason | 0 | yes |
 | `nits` | Open issues labelled `nit` | budget, owner-set | no |
 | `decision-guidance` | Standing decisions that name no guidance file, or name one that doesn't exist | 0 | yes |
-| `vocabulary` | Identifiers and defined terms that break TEP-0003's derivation. Prose is never counted | 0 | yes |
+| `vocabulary` | Identifiers and defined terms that break TEP-3's derivation. Prose is never counted | 0 | yes |
 | `open-pr-age` | Days the oldest open PR has been open | report only | never |
 | `slow-tests` | Tests over their tier's per-test budget | report only | never |
 
@@ -131,7 +131,7 @@ The vocabulary burn-down is limited to identifiers and defined terms on purpose:
 
 - **`architecture:burndown` (#263)** becomes the first registry entry, run as `architecture:check --report`. Its module, task and CI job fold into the one report.
 - **Ignore lists** stop being a place debt can hide: each becomes a counted burn-down or is emptied.
-- **TEP-0004's `tests/unit/<layer>/`** no longer implies a unit test per module.
+- **TEP-4's `tests/unit/<layer>/`** no longer implies a unit test per module.
 
 ## Rollout
 
@@ -139,7 +139,7 @@ The vocabulary burn-down is limited to identifiers and defined terms on purpose:
 2. The one CI report, replacing #263's job.
 3. The `exemptions` burn-down, and REQ-5's refusal of an unregistered new ignore.
 4. The remaining initial burn-downs, one per change.
-5. TEP-0001's tier table and TEP-0004's layout updated to point at the derived structure.
+5. TEP-1's tier table and TEP-4's layout updated to point at the derived structure.
 
 ## Minimalism test
 

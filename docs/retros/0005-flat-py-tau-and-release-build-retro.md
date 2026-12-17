@@ -16,7 +16,7 @@ depends_on:
 
 # Retro 0005: Flat `py/tau/`, Executable Model+BDD Chain & `release:build`
 
-> Terms updated by TEP-0003 (#209): hill-climb → corrective action, private overlay → overlay, kept private, `tau ci stats` → `tau ci telemetry list`.
+> Terms updated by TEP-3 (#209): hill-climb → corrective action, private overlay → overlay, kept private, `tau ci stats` → `tau ci telemetry list`.
 > Amended 2026-12-09: overlay and private names redacted to keep tau's one-way visibility (ADR-0001 rule 1). The original text is in git history before PR #135; nothing redacted was sensitive.
 
 ## Misses Converted into Durable Gates (Corrective Actions)

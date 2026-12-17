@@ -1,23 +1,23 @@
 ---
-id: tep-0006
+id: tep-6
 kind: tep
 status: shelved
 title: A Minimal-Dependency Zone
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0004
+  - tep-11
+  - tep-4
 occurrences:
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/pull/269
     note: "An agent wanted a scripts/ directory for low-level commands. Asking why raised the question of whether tau needs a mode that runs with no installed dependencies."
 ---
 
-# TEP-0006: A Minimal-Dependency Zone
+# TEP-6: A Minimal-Dependency Zone
 
 ## Summary
 
-A **minimal-dependency zone** would be a fenced part of `py/tau/` whose modules import only the Python standard library, enforced by an import-linter contract. Build-critical, low-level commands (setting up the toolchain, checking a lockfile, recovering a broken environment) would live there and run with whatever Python is on the machine, outside the main layer hierarchy (TEP-0004) and before any dependency is installed.
+A **minimal-dependency zone** would be a fenced part of `py/tau/` whose modules import only the Python standard library, enforced by an import-linter contract. Build-critical, low-level commands (setting up the toolchain, checking a lockfile, recovering a broken environment) would live there and run with whatever Python is on the machine, outside the main layer hierarchy (TEP-4) and before any dependency is installed.
 
 This TEP is **shelved**: the idea is recorded so it isn't proposed again from scratch, and it is not being pursued.
 
@@ -28,7 +28,7 @@ The question came from an agent asking for a `scripts/` directory. The reason be
 A zone would answer that without a separate `scripts/` tree:
 
 - Its modules could import only the standard library and each other. An import-linter `forbidden` contract would refuse anything else, so the rule holds without review.
-- It would sit beside the layers TEP-0004 defines, not inside them, so the zone's commands depend on nothing the layers build.
+- It would sit beside the layers TEP-4 defines, not inside them, so the zone's commands depend on nothing the layers build.
 - A command in it could run as `python -m tau.<zone>.<command>` with any Python of the supported version.
 
 ## Why it is shelved

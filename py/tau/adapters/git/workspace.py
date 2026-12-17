@@ -1,4 +1,4 @@
-"""CliGitWorkspace adapter (TEP-0346): git clones, worktrees, and branches under agent_root."""
+"""CliGitWorkspace adapter (TEP-346): git clones, worktrees, and branches under agent_root."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""A repository held as a list of commits, oldest first, with HEAD at the last (TEP-0004).
+"""A repository held as a list of commits, oldest first, with HEAD at the last (TEP-4).
 
 Each commit follows the one before it, or the commit tagged `on`, so a history can branch and a
 change can be replayed onto a moved base. Its id is its position, as 40 hex digits. A commit whose

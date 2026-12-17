@@ -1,4 +1,4 @@
-"""The layout checks of TEP-0004 "The check", read from one package directory.
+"""The layout checks of TEP-4 "The check", read from one package directory.
 
 The rules live in `tau.domain.architecture`; this reads the package's sources for them.
 """

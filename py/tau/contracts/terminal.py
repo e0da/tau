@@ -31,7 +31,7 @@ class Terminal(Protocol):
 
 
 class TerminalHost(Protocol):
-    """Fleet-wide terminal host port (TEP-0346): observe and control panes on a host."""
+    """Fleet-wide terminal host port (TEP-346): observe and control panes on a host."""
 
     @property
     def host(self) -> str:

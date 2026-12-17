@@ -1,4 +1,4 @@
-"""An in-memory bus: what the NATS server and driver decide, simulated (TEP-0004).
+"""An in-memory bus: what the NATS server and driver decide, simulated (TEP-4).
 
 Each subscription is a queue of the messages published to a matching topic since it was made,
 as a NATS consumer is. A member takes each message once across its subscriptions.

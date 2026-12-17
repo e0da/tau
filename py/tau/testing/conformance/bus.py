@@ -1,4 +1,4 @@
-"""The bus port's conformance suite (TEP-0004): every driver and `FakeBus` must pass it.
+"""The bus port's conformance suite (TEP-4): every driver and `FakeBus` must pass it.
 
 Subclass `BusConformance` as `Test<Driver>Bus` with `open()`, an async context manager on a fresh,
 empty bus; pytest collects the checks through the subclass. A driver may deliver a message some

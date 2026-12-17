@@ -1,14 +1,14 @@
 ---
-id: tep-0005
+id: tep-5
 kind: tep
 status: draft
 title: Miss Routing and Repair
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0001
-  - tep-0002
-  - tep-0003
+  - tep-11
+  - tep-1
+  - tep-2
+  - tep-3
 occurrences:
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/issues/61
@@ -31,11 +31,11 @@ glossary:
     definition: "Moving a miss's fix one or more rings outward, after its cause recurs in a ring the current fix cannot reach. Proposed by a check, decided by a person, never inward."
 ---
 
-# TEP-0005: Miss Routing and Repair
+# TEP-5: Miss Routing and Repair
 
 ## Summary
 
-A **miss** (TEP-0003: an escaped defect) is repaired in the **outermost ring** where its cause can be fixed, so the fix reaches every ring inside it. Each miss has one **miss record**, a GitHub issue in that ring's repo, and its fix is a check that fails first. Guidance composes through the overlay chain (TEP-0002): outer rings set rules, inner rings narrow or add and never contradict. A periodic check promotes a miss outward when its cause recurs in a ring its fix doesn't reach.
+A **miss** (TEP-3: an escaped defect) is repaired in the **outermost ring** where its cause can be fixed, so the fix reaches every ring inside it. Each miss has one **miss record**, a GitHub issue in that ring's repo, and its fix is a check that fails first. Guidance composes through the overlay chain (TEP-2): outer rings set rules, inner rings narrow or add and never contradict. A periodic check promotes a miss outward when its cause recurs in a ring its fix doesn't reach.
 
 ## Motivation
 
@@ -49,10 +49,10 @@ Today a miss is fixed where it was noticed, which is usually the innermost ring:
 
 ## Requirements
 
-- **REQ-1** Each miss is repaired in the outermost ring whose code can hold its check, once every private value is moved to config (TEP-0002). Each value stays in the ring its own litmus test picks.
+- **REQ-1** Each miss is repaired in the outermost ring whose code can hold its check, once every private value is moved to config (TEP-2). Each value stays in the ring its own litmus test picks.
 - **REQ-2** Each miss has exactly one miss record, in the ring that holds its fix. Other rings link to it and never copy it.
-- **REQ-3** A miss record closes only when its check exists, failed first, and runs in a gate (TEP-0000's red-green rule). A rule in prose alone never closes a miss.
-- **REQ-4** Guidance composes outer to inner. An inner ring may narrow a constraint or add a rule; it never contradicts an outer constraint and overrides only a declared default (TEP-0002).
+- **REQ-3** A miss record closes only when its check exists, failed first, and runs in a gate (TEP-11's red-green rule). A rule in prose alone never closes a miss.
+- **REQ-4** Guidance composes outer to inner. An inner ring may narrow a constraint or add a rule; it never contradicts an outer constraint and overrides only a declared default (TEP-2).
 - **REQ-5** A miss is promoted outward when its cause recurs in a ring its fix doesn't reach. A check proposes the promotion; a person decides it, because moving guidance changes what every agent reads. A fix never moves inward.
 - **REQ-7** Misses and harvested review notes use one label scheme in every ring's repo: `miss`, `nit`, and `promotion`.
 - **REQ-6** A miss record in the base names no overlay and quotes no private words (the public boundary). Private context lives in the inner ring's linking record.
@@ -80,15 +80,15 @@ A GitHub issue in the owning ring's repo, labelled `miss`, in #61's format plus 
 - **Expected behavior.**
 - **Stage that let it through**, and **why its check didn't fire.**
 - **Ring decision**: the three litmus answers, and where each config value lives.
-- **Corrective action**: the check, at the lowest rung of TEP-0001's ladder that would have caught it, named so it can fail first.
-- **Evidence**: `red_run` (link and timestamp of the named check failing before the fix) and `green_run` (link and timestamp of the check passing after the fix), required before the record closes (cf. TEP-0000's `evidence`).
-- **Occurrences**: appended, never edited (TEP-0000).
+- **Corrective action**: the check, at the lowest rung of TEP-1's ladder that would have caught it, named so it can fail first.
+- **Evidence**: `red_run` (link and timestamp of the named check failing before the fix) and `green_run` (link and timestamp of the check passing after the fix), required before the record closes (cf. TEP-11's `evidence`).
+- **Occurrences**: appended, never edited (TEP-11).
 
 Any other ring that saw the miss keeps at most a short linking record carrying the same `fingerprint` and a `canonical: <owner/repo#number>` pointer to the owning record (omitting the ring decision and corrective action), holding only its own private context and its config values.
 
 ## Composition
 
-Agent guidance is a TEP-0002 contribution at the agent-harness extension point. `tau overlay sync` generates each machine's guidance from the chain, outer to inner:
+Agent guidance is a TEP-2 contribution at the agent-harness extension point. `tau overlay sync` generates each machine's guidance from the chain, outer to inner:
 
 1. The base: principles and constraints for every project.
 2. The personal overlay: the owner's preferences, narrowing the base or adding to it.
@@ -98,11 +98,11 @@ An agent working in a ring reads that ring's chain, so a fix placed further out 
 
 ## Promotion
 
-A periodic check (`miss:check`, nightly) reads every open and recently closed miss record across the repos listed in the active TEP-0002 overlay chain config (supplied locally or on a private CI host; public base CI knows no overlays and holds no private deny-lists under TEP-0002 `OI4`, so cross-ring checks and deny-list checks run per configured chain rather than in public base CI alone):
+A periodic check (`miss:check`, nightly) reads every open and recently closed miss record across the repos listed in the active TEP-2 overlay chain config (supplied locally or on a private CI host; public base CI knows no overlays and holds no private deny-lists under TEP-2 `OI4`, so cross-ring checks and deny-list checks run per configured chain rather than in public base CI alone):
 
 - It ranks open misses by **occurrences** and by **reach**: the number of rings whose agents could repeat the miss. The top of the list is the next corrective-action work.
 - It **proposes a promotion** for a miss whose cause recurs in a ring outside its fix's reach: a new occurrence filed in, or linked from, a ring the fix can't see. The proposal is an issue labelled `promotion` in the outer ring. It never moves a rule itself. Once a person accepts it, the record opens in the outer ring, the inner record becomes a link, and the inner copy of the rule is removed.
-- It fails on a miss record with no named check, on a closed record whose `red_run` is missing or does not precede its `green_run`, and on a TEP-0002 rule ID (`<doc-id>#<rule>`) defined in more than one ring.
+- It fails on a miss record with no named check, on a closed record whose `red_run` is missing or does not precede its `green_run`, and on a TEP-2 rule ID (`<doc-id>#<rule>`) defined in more than one ring.
 
 ## Worked examples
 
@@ -128,13 +128,13 @@ Twelve of the thirteen belong in the base. Fixed where they were noticed, each w
 
 ## Model obligations (before building)
 
-Invariants for `miss:check`, as properties over generated chains and records (checked per configured TEP-0002 overlay chain; cross-ring and deny-list invariants `M1`, `M3`, `M5` hold locally or in private chain CI, not in public base CI alone):
+Invariants for `miss:check`, as properties over generated chains and records (checked per configured TEP-2 overlay chain; cross-ring and deny-list invariants `M1`, `M3`, `M5` hold locally or in private chain CI, not in public base CI alone):
 
 - **M1** Every open miss record has exactly one owning ring, and no other ring holds a record with the same `fingerprint` that lacks a `canonical` link to that owning record.
 - **M2** Promotion only moves outward: a record's ring index never increases.
-- **M3** A base record names no overlay (the deny-list check of TEP-0002, run against the chain's deny-list).
+- **M3** A base record names no overlay (the deny-list check of TEP-2, run against the chain's deny-list).
 - **M4** A record is closed only if its `evidence.red_run` precedes its `evidence.green_run`.
-- **M5** A TEP-0002 rule ID (`<doc-id>#<rule>`) is defined in at most one ring of a chain.
+- **M5** A TEP-2 rule ID (`<doc-id>#<rule>`) is defined in at most one ring of a chain.
 
 ## Rollout
 
@@ -160,5 +160,5 @@ Invariants for `miss:check`, as properties over generated chains and records (ch
 ## References
 
 - ISO 9001:2015 §10.2, nonconformity and corrective action.
-- TEP-0000 (filing, occurrences, red-green promotion), TEP-0001 (the corrective-action ladder, REQ-9), TEP-0002 (overlays, contributions, deny-lists), TEP-0003 (miss, record).
+- TEP-11 (filing, occurrences, red-green promotion), TEP-1 (the corrective-action ladder, REQ-9), TEP-2 (overlays, contributions, deny-lists), TEP-3 (miss, record).
 - #61: the harvestable note format.

@@ -1,13 +1,13 @@
 ---
-id: tep-0003
+id: tep-3
 kind: tep
 status: accepted
 title: Vocabulary
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0001
-  - tep-0002
+  - tep-11
+  - tep-1
+  - tep-2
   - standard-api-and-entrypoints
 occurrences:
   - date: 2026-12-10
@@ -15,12 +15,12 @@ occurrences:
     note: GLOSSARY.md promised a test that fails when a public app/ function's name is not a registered verb. No such test existed, and 17 functions broke the rule.
   - date: 2026-12-10
     ref: py/tau/domain/config.py, py/tau/adapters/config.py, docs/models/0004-config-precedence.md
-    note: Config precedence is called "layers" and "tiers", but the glossary gives layer to hexagonal code and TEP-0001 gives tier to gate timing.
+    note: Config precedence is called "layers" and "tiers", but the glossary gives layer to hexagonal code and TEP-1 gives tier to gate timing.
   - date: 2026-12-10
     ref: GLOSSARY.md (Bus; Agent Mail)
     note: Mailbox means the store of every agent's inbox in agent mail, and a member's reserved topics on the bus.
   - date: 2026-12-10
-    ref: tep-0001 review
+    ref: tep-1 review
     note: Receipt, review receipt and claim were three names for one record. A run record and a run TypeID name different units.
 check: py/tests/test_architecture.py::test_public_app_functions_are_registered_verbs
 glossary:
@@ -53,9 +53,9 @@ glossary:
   - term: Change kind
     definition: "Gerrit's classification of how a commit differs from a reviewed one: NO_CHANGE, NO_CODE_CHANGE, TRIVIAL_REBASE or REWORK. In tau, GitHub's ruleset applies it on main; on a stacked pull request, tau's gate tells REWORK from the rest by comparing `git patch-id --verbatim`."
   - term: Tier
-    definition: "When a gate runs, one of T1 to T5 (TEP-0001), each with a budget."
+    definition: "When a gate runs, one of T1 to T5 (TEP-1), each with a budget."
   - term: Registry
-    definition: "A CUE map of named entries that grows only by new entries under an owned name (TEP-0002); an existing entry never changes."
+    definition: "A CUE map of named entries that grows only by new entries under an owned name (TEP-2); an existing entry never changes."
   - term: Event word
     definition: "A registered past participle naming what happened to a resource (created, updated, deleted, changed). The last segment of a CloudEvent type. No event word is a resource noun."
   - term: Store
@@ -89,15 +89,15 @@ glossary:
   - term: At-most-once processing
     definition: "A member takes each message id at most once, even when the transport redelivers after its dedupe window. Formerly take once."
   - term: Gate run
-    definition: "One run of a gate at a tier. Its record is a gate run record. Formerly TEP-0001's tier run."
+    definition: "One run of a gate at a tier. Its record is a gate run record. Formerly TEP-1's tier run."
   - term: Nit
     definition: "A non-blocking review finding. A review ranks each finding Blocker or Nit. Formerly Note."
   - term: Runtime
     definition: "A language and its toolchain, one workspace each (py/, rs/, ex/). Formerly substrate."
 makes_stale:
-  - tep-0000
-  - tep-0001
-  - tep-0002
+  - tep-11
+  - tep-1
+  - tep-2
   - adr-0003
   - standard-testing-and-ci
   - standard-api-and-entrypoints
@@ -110,7 +110,7 @@ makes_stale:
   - principle-engineering
 ---
 
-# TEP-0003: Vocabulary
+# TEP-3: Vocabulary
 
 ## Summary
 
@@ -123,7 +123,7 @@ The vocabulary moves out of hand-kept prose into a typed registry, `schemas/voca
 Each failure below is in `occurrences`. To re-run the counts on `main`: `git grep -i -w -c <word> origin/main -- py docs GLOSSARY.md .github`.
 
 1. **A rule with no check.** GLOSSARY.md says "A test fails when a public `app/` function's name is not a registered verb." No test did, and 17 functions break the rule (`subscribe`, `set_state`, `stats`, `emit`, `formula`, `find_root`, `ready_pr_guarded` and ten more). The CLI follows them: `tau bus get <key>` names no resource. PR #143 adds the check, red on `main`.
-2. **One word, two meanings.** *Layer* means a hexagonal code layer in the glossary and a config precedence level in `config.py` (9 uses). *Tier* means TEP-0001's gate timing and also config precedence (5 uses) and a package's "complexity tier". *Mailbox* means agent mail's store of inboxes and a bus member's reserved topics (11 files). *Run* names a trigger run in the TypeID prefix `run` and a tier run in TEP-0001.
+2. **One word, two meanings.** *Layer* means a hexagonal code layer in the glossary and a config precedence level in `config.py` (9 uses). *Tier* means TEP-1's gate timing and also config precedence (5 uses) and a package's "complexity tier". *Mailbox* means agent mail's store of inboxes and a bus member's reserved topics (11 files). *Run* names a trigger run in the TypeID prefix `run` and a tier run in TEP-1.
 3. **One meaning, several words.** *Receipt*, *review receipt* and *claim* were all one record (48 uses of *receipt* on `main`). The PR gate redesign replaces it with GitHub's own **review**, so tau keeps no record of its own. Abbreviated TypeID prefixes (`msg`, `rev`) sit beside full ones (`member`, `trace`).
 4. **Metaphors where standard words exist.** *Hill-climb* (ISO 9001's corrective action) and *silent stop* (the lost-wakeup problem), both renamed in the branch beneath this TEP; *take once* (at-most-once processing), *substrate* (runtime), *computational impedance matching* (risk-based testing).
 
@@ -136,7 +136,7 @@ Nothing in tau stops any of these from recurring: the glossary is prose, and not
 - **REQ-3** Every rule here that can be checked is checked by a gate. None is a reminder.
 - **REQ-4** Every term cites its source: the standard it follows, or the doc that coined it.
 - **REQ-5** A rename keeps its provenance: the old name stays traceable, and it can't come back by accident.
-- **REQ-6** Overlays extend the vocabulary as a registry (TEP-0002): they add terms and verbs, and never change tau's.
+- **REQ-6** Overlays extend the vocabulary as a registry (TEP-2): they add terms and verbs, and never change tau's.
 - **REQ-7** No shims. A rename migrates code, docs, CLI and stored ids in one stack.
 
 ## Primitives
@@ -162,12 +162,12 @@ Twenty-two primitives. Their definitions are in this TEP's `glossary`, or in GLO
 
 | Primitive | Source | A term with this head noun must |
 | :--- | :--- | :--- |
-| **pin** | Lockfiles; TEP-0002 | Name one exact version; a *pin bump* moves it |
+| **pin** | Lockfiles; TEP-2 | Name one exact version; a *pin bump* moves it |
 | **sync** | Kubernetes reconcile loop | Be idempotent and offer `--check` |
 | **run** | GitHub Actions *workflow run* | Name its unit (C7) |
 | **check** | tau verb `check` | Be read-only and end in pass or fail |
 | **gate** | Quality gate | Block a named transition until it passes |
-| **tier** | CI presubmit, postsubmit, nightly and release stages; TEP-0001 | Be one of T1 to T5, each with a budget |
+| **tier** | CI presubmit, postsubmit, nightly and release stages; TEP-1 | Be one of T1 to T5, each with a budget |
 | **owner** | RACI *accountable* | Be written with what it owns (C7); the person who runs tau is the **operator**, and the one who merges is the **maintainer** |
 | **miss** | QA *escaped defect*; ISO 9001 §10.2 | Get a corrective action |
 
@@ -176,7 +176,7 @@ Twenty-two primitives. Their definitions are in this TEP's `glossary`, or in GLO
 | Primitive | Source | A term with this head noun must |
 | :--- | :--- | :--- |
 | **resource**, **verb**, **namespace** | Google AIP-121, 122, 131–136 | Follow the derivation (C4): a singular resource noun, a verb from the registry, at most one namespace level |
-| **registry** | CUE; TEP-0002 | Grow only by new entries under an owned namespace; an existing entry never changes |
+| **registry** | CUE; TEP-2 | Grow only by new entries under an owned namespace; an existing entry never changes |
 
 ### Relations
 
@@ -225,15 +225,15 @@ Each word keeps the one meaning in this table, and every other sense gets the ne
 
 | Word | Its one meaning | Other sense → new name |
 | :--- | :--- | :--- |
-| **tier** | Gate timing, T1 to T5 (TEP-0001) | Config precedence → **config level**; package "complexity tier" → **package kind** |
-| **layer** | A hexagonal code layer | Config layer → **config level**; `max_layer_lines` (a PR) → `max_pr_lines`; never a repo (TEP-0002) |
+| **tier** | Gate timing, T1 to T5 (TEP-1) | Config precedence → **config level**; package "complexity tier" → **package kind** |
+| **layer** | A hexagonal code layer | Config layer → **config level**; `max_layer_lines` (a PR) → `max_pr_lines`; never a repo (TEP-2) |
 | **owner** | Accountable party, always qualified | The person running tau → **operator**; "the human owner" in review → **maintainer** |
-| **run** | One execution of a named unit | TEP-0001's tier run → **gate run** (`#GateRunRecord`); TypeID `run` → `trigger_run`; *run log* → **trigger run log** |
-| **conformance** | An implementation meets a named spec | TEP-0001's class C → **architecture conformance**; *conformance fixtures* keep their name (cross-runtime parity) |
+| **run** | One execution of a named unit | TEP-1's tier run → **gate run** (`#GateRunRecord`); TypeID `run` → `trigger_run`; *run log* → **trigger run log** |
+| **conformance** | An implementation meets a named spec | TEP-1's class C → **architecture conformance**; *conformance fixtures* keep their name (cross-runtime parity) |
 | **mailbox** | Agent mail's store of inboxes | The bus sense → **address** (renamed in the branch beneath this TEP) |
-| **note** | (no review sense) | Review severity *Note* → **Nit**, matching TEP-0000 step 1 |
+| **note** | (no review sense) | Review severity *Note* → **Nit**, matching TEP-11 step 1 |
 | **archetype** | (retired) | Package archetype → **package kind** (C10: a `kind` field) |
-| **verdict** | See Primitives | Receipt and review receipt → GitHub's **review**, whose verdict is a review state (the PR gate redesign beneath this TEP). *Verdict record* keeps only TEP-0001's sense: a judged result outside a pull request |
+| **verdict** | See Primitives | Receipt and review receipt → GitHub's **review**, whose verdict is a review state (the PR gate redesign beneath this TEP). *Verdict record* keeps only TEP-1's sense: a judged result outside a pull request |
 
 ## Renames
 
@@ -247,7 +247,7 @@ Every other rename this TEP makes:
 | formula bundle | metapackage | Debian and Homebrew |
 | capability matrix | support matrix | Common usage |
 | computational impedance matching | risk-proportionate effort | ISTQB risk-based testing |
-| private overlay | overlay | TEP-0002 |
+| private overlay | overlay | TEP-2 |
 | TypeID `msg`, `rev`, `hook`, `run` | `message`, `revision`, `hook_decision`, `trigger_run` | C4, C8: the prefix is the full noun of what it names |
 | `docs/adr/` | `docs/adrs/` | C4: every other collection directory is plural |
 | `chatgpt.auth` | `chatgpt.session` | C8: `auth` abbreviates two words; the resource is the authenticated browser session |
@@ -267,13 +267,13 @@ And the 17 functions the verb check catches on `main`, renamed by derivation. Th
 | `repo.find_root` | `repo.get` |
 | `chatgpt.conversation.bundle` | `chatgpt.bundle.create` |
 | `chatgpt.conversation.export_with_evaluator` | folded into `chatgpt.conversation.export`, or private if nothing outside calls it |
-| `pr.ready_pr_guarded`, `pr.merge_stack_guarded` | folded into `pr.ready` and `pr.merge`, which take the forge port as a keyword-only parameter (TEP-0004); `pr.verify_pr_merge_gates` was deleted by the PR gate redesign beneath this TEP |
+| `pr.ready_pr_guarded`, `pr.merge_stack_guarded` | folded into `pr.ready` and `pr.merge`, which take the forge port as a keyword-only parameter (TEP-4); `pr.verify_pr_merge_gates` was deleted by the PR gate redesign beneath this TEP |
 
 `bus.get` and the verbs `join`, `leave`, `publish`, `send`, `drain` and `watch` already pass and move with their resources: `bus.state.get`, `bus.member.join`, `bus.message.publish`, `bus.inbox.drain`.
 
 ## The registry
 
-`schemas/vocabulary.cue` holds the vocabulary. Each section is a TEP-0002 registry:
+`schemas/vocabulary.cue` holds the vocabulary. Each section is a TEP-2 registry:
 
 ```cue
 _entry: {
@@ -341,7 +341,7 @@ This was run with CUE v0.18.0 (`cue vet -c`). The base vets. An overlay adding a
 | Check | What fails it | Reads |
 | :--- | :--- | :--- |
 | **Verb check** (PR #143) | A public `app/` function named by a word that isn't a registered verb | `verbs` |
-| **Derivation check** | An `app/` module, CLI command, TypeID prefix or CloudEvent type literal that differs from C4's derivation of its resource noun; a command with no action; an action whose resource isn't registered. A resource's CUE definition joins the check when TEP-0004's port schemas (`schemas/<port>.cue`) give a resource one: none has one yet | `resources`, `verbs`, `events`, `id_prefixes` |
+| **Derivation check** | An `app/` module, CLI command, TypeID prefix or CloudEvent type literal that differs from C4's derivation of its resource noun; a command with no action; an action whose resource isn't registered. A resource's CUE definition joins the check when TEP-4's port schemas (`schemas/<port>.cue`) give a resource one: none has one yet | `resources`, `verbs`, `events`, `id_prefixes` |
 | **TypeID prefix check** | A `TypeID(prefix=…)` naming an unregistered prefix | `id_prefixes` |
 | **Glossary lint** | A forbidden word (from `replaces` or `never`) in a tracked file outside a Markdown blockquote and the three files that list every forbidden word: `schemas/vocabulary.cue`, GLOSSARY.md and this TEP; GLOSSARY.md out of date | the whole registry |
 
@@ -349,7 +349,7 @@ The derivation lives in `domain/vocabulary.py` as one pure function, `derive(res
 
 ## Provenance of renamed docs
 
-The rename branch updates every governed doc to the current terms, retrospectives included. Each doc it rewrites gets one blockquote line under its title: `> Terms updated by TEP-0003 (#<PR>): <old> → <new>, …`. The pull request number survives a squash merge, and git keeps the original. This replaces the "Written before the glossary renames" notes the term-renames branch beneath this TEP added to older retrospectives: those retrospectives are rewritten too, and their old words go. Frozen quotations are never rewritten.
+The rename branch updates every governed doc to the current terms, retrospectives included. Each doc it rewrites gets one blockquote line under its title: `> Terms updated by TEP-3 (#<PR>): <old> → <new>, …`. The pull request number survives a squash merge, and git keeps the original. This replaces the "Written before the glossary renames" notes the term-renames branch beneath this TEP added to older retrospectives: those retrospectives are rewritten too, and their old words go. Frozen quotations are never rewritten.
 
 ## Model obligations (before building)
 
@@ -378,7 +378,7 @@ On the TEP stack, above the PR gate redesign:
 
 ## Decisions
 
-- **D1** The registry is CUE, not Markdown: overlays extend it by unification (TEP-0002), and a redefinition fails without new code. GLOSSARY.md stays as the rendered view people read.
+- **D1** The registry is CUE, not Markdown: overlays extend it by unification (TEP-2), and a redefinition fails without new code. GLOSSARY.md stays as the rendered view people read.
 - **D2** A namespace is a parent resource (AIP-122), so a namespace's own actions and its children's derive the same way. Rejected: a namespace as a folder only, which leaves `release.plan` and `release.formula` with no rule between them.
 - **D3** Former names are recorded on the new term (`replaces`), not in a separate rename log, so provenance and enforcement are one fact.
 - **D4** TypeID prefixes are full nouns, and stored ids are rewritten once. Rejected: readers that accept both prefixes, a shim with no outside consumer (REQ-7).

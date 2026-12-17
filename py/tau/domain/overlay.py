@@ -1,4 +1,4 @@
-"""The overlay chain's config merge (TEP-0002, config and flags).
+"""The overlay chain's config merge (TEP-2, config and flags).
 
 Keys form a registry: a repo adds keys, and setting a key that a repo beneath it already
 holds, tau's included, is a default override it must declare with a reason. tau's own

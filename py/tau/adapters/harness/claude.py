@@ -1,4 +1,4 @@
-"""Claude Code harness adapter (TEP-0346)."""
+"""Claude Code harness adapter (TEP-346)."""
 
 from __future__ import annotations
 

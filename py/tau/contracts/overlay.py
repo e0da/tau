@@ -1,4 +1,4 @@
-"""Types for overlay contributions (TEP-0002)."""
+"""Types for overlay contributions (TEP-2)."""
 
 from __future__ import annotations
 

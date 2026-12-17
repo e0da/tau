@@ -1,4 +1,4 @@
-"""The import_graph port's conformance suite (TEP-0004): every driver and the fake pass it.
+"""The import_graph port's conformance suite (TEP-4): every driver and the fake pass it.
 
 Subclass `ImportGraphConformance` with `open(package, modules)`, an import graph of an importable
 package named `package` whose modules (dotted names under it) hold the given source.

@@ -10,11 +10,11 @@ depends_on:
 
 # ADR-0000: The ADR Standard
 
-> Terms updated by TEP-0003 (#209): `docs/adr/` → `docs/adrs/`.
+> Terms updated by TEP-3 (#209): `docs/adr/` → `docs/adrs/`.
 
 ## Decision
 
-An **ADR** (Architecture Decision Record) records a decision that is expensive to undo or to violate, with just enough context to keep it. Every other ADR follows this standard and may cite it. A cheaper idea, or one that still needs evidence, is a TEP (TEP-0000) instead.
+An **ADR** (Architecture Decision Record) records a decision that is expensive to undo or to violate, with just enough context to keep it. Every other ADR follows this standard and may cite it. A cheaper idea, or one that still needs evidence, is a TEP (TEP-11) instead.
 
 ### When to write one
 
@@ -56,7 +56,7 @@ New ADRs take their GitHub issue number (`ADR #n`). Legacy file-backed ADRs use 
 
 ## Rationale
 
-The existing ADRs already share most of this shape; writing it down lets the docs check enforce it and gives TEP-0000 a fixed point to promote into.
+The existing ADRs already share most of this shape; writing it down lets the docs check enforce it and gives TEP-11 a fixed point to promote into.
 
 ## Consequences
 

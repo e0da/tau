@@ -8,7 +8,7 @@ applies_to: repo
 
 # Git & GitHub Workflow
 
-> Terms updated by TEP-0003 (#209): substrate → runtime.
+> Terms updated by TEP-3 (#209): substrate → runtime.
 
 ## Commit Messages & PR Titles (Conventional Commits)
 

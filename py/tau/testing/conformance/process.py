@@ -1,4 +1,4 @@
-"""The process port's conformance suite (TEP-0004): every driver and `FakeProcess` must pass it.
+"""The process port's conformance suite (TEP-4): every driver and `FakeProcess` must pass it.
 
 Subclass `ProcessConformance` as `Test<Driver>Process` with `open()`, a process port, and
 `program(name, *args)`, the argv of one of the suite's programs:

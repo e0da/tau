@@ -10,7 +10,7 @@ depends_on:
 
 # Testing, Static Analysis & CI Standard
 
-> Terms updated by TEP-0003 (#209): capability matrix → support matrix.
+> Terms updated by TEP-3 (#209): capability matrix → support matrix.
 
 ## Causal Testing, BDD & Seam Selection
 

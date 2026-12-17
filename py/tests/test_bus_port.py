@@ -1,4 +1,4 @@
-"""The NATS driver satisfies the bus port (TEP-0004): basedpyright checks `_as_bus` structurally."""
+"""The NATS driver satisfies the bus port (TEP-4): basedpyright checks `_as_bus` structurally."""
 
 import inspect
 

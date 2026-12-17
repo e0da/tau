@@ -1,4 +1,4 @@
-"""GLOSSARY.md as a view of the vocabulary registry (TEP-0003), and the lint for retired words."""
+"""GLOSSARY.md as a view of the vocabulary registry (TEP-3), and the lint for retired words."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ HEADER = (
 PREAMBLE = (
     "Canonical vocabulary for tau and its overlays. Use one exact term per concept across code, "
     "ADRs, specs, and PRs. A term is a primitive, a qualifier plus a primitive, or a domain noun "
-    "(TEP-0003). Sections run in the order a reader needs them: the primitives, how code is "
+    "(TEP-3). Sections run in the order a reader needs them: the primitives, how code is "
     "shaped, how it is called, what it runs on, the bus, how it ships, and how work is checked."
 )
 VERBS_INTRO = (

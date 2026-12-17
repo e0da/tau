@@ -67,8 +67,8 @@ jobs:
             --section "mutation=$RUNNER_TEMP/mutation.section"
 
   burndown:
-    # TEP-0004 rollout: report only. Keep it out of the required checks until both counts reach zero.
-    name: TEP-0004 burn-down
+    # TEP-4 rollout: report only. Keep it out of the required checks until both counts reach zero.
+    name: TEP-4 burn-down
     runs-on: ubuntu-latest
     permissions:
       contents: read

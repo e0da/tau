@@ -1,4 +1,4 @@
-"""The merged model across an overlay chain (TEP-0010 rollout step 3, TEP-0002 OI1-OI4)."""
+"""The merged model across an overlay chain (TEP-10 rollout step 3, TEP-2 OI1-OI4)."""
 
 from itertools import permutations
 

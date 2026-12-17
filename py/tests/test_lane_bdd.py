@@ -1,4 +1,4 @@
-"""Executable BDD tests for docs/specs/lane.feature (TEP-0346)."""
+"""Executable BDD tests for docs/specs/lane.feature (TEP-346)."""
 
 from __future__ import annotations
 

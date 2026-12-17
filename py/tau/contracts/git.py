@@ -1,4 +1,4 @@
-"""The git port (TEP-0004): the repository this process works in, read and changed through git.
+"""The git port (TEP-4): the repository this process works in, read and changed through git.
 
 A revision is a commit id, a tag or `HEAD`, optionally followed by `~<n>` for its n-th parent.
 """
@@ -70,7 +70,7 @@ class BranchInfo:
 
 
 class GitWorkspace(Protocol):
-    """Port for inspecting and managing agent clones, worktrees, and branches (TEP-0346)."""
+    """Port for inspecting and managing agent clones, worktrees, and branches (TEP-346)."""
 
     def list_clones(self, root: str) -> tuple[str, ...]:
         """Return repository clone paths directly under `root`."""

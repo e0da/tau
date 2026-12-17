@@ -1,4 +1,4 @@
-"""The import_graph port, built by grimp, the parser import-linter uses (TEP-0010 D6)."""
+"""The import_graph port, built by grimp, the parser import-linter uses (TEP-10 D6)."""
 
 from __future__ import annotations
 

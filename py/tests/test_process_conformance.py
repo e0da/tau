@@ -1,4 +1,4 @@
-"""The process conformance suite (TEP-0004), run against the subprocess driver and `FakeProcess`."""
+"""The process conformance suite (TEP-4), run against the subprocess driver and `FakeProcess`."""
 
 import os
 import sys

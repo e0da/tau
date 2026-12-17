@@ -1,32 +1,32 @@
 ---
-id: tep-0009
+id: tep-9
 kind: tep
 status: draft
 title: Reactive Event Router and Job Runners
 applies_to: repo
 depends_on:
-  - tep-0000
-  - tep-0001
-  - tep-0003
-  - tep-0004
+  - tep-11
+  - tep-1
+  - tep-3
+  - tep-4
 occurrences:
   - date: 2026-12-10
     ref: https://github.com/e0da/tau/issues/308
     note: "Agent slips (an unread review report for an hour, work held for a merge, a branch idle with open PRs) were caught only by a person reading terminal panes. The signals already existed in hooks, GitHub and the review mailbox, but nothing joined them."
 glossary:
   - term: Event
-    definition: "A fact that happened, carried as a bus Message with a CloudEvents 1.0 envelope, a TEP-0003 C4 topic (`tau.[<ns>.]<resource>.<happened>`), a source, causation and correlation IDs, and data checked by its versioned wire contract."
+    definition: "A fact that happened, carried as a bus Message with a CloudEvents 1.0 envelope, a TEP-3 C4 topic (`tau.[<ns>.]<resource>.<happened>`), a source, causation and correlation IDs, and data checked by its versioned wire contract."
   - term: Sensor
     definition: "An inbound entrypoint (or poller calling a driven adapter) that turns a raw signal (a harness hook, a GitHub webhook or poll, a mailbox file, a git hook) into events on the bus. It holds no rules."
   - term: Binding
-    definition: "Declarative config that maps a pattern over events and state, in a mode, to an action. tau ships defaults; an overlay contributes its own as policies (TEP-0002)."
+    definition: "Declarative config that maps a pattern over events and state, in a mode, to an action. tau ships defaults; an overlay contributes its own as policies (TEP-2)."
   - term: Gesture
     definition: "A temporal pattern a binding matches: hold (a state lasting past a duration), repeat (N events in a window), chord (several events joined within a window) and mode (the context that selects the active bindings)."
   - term: Job
     definition: "A typed request for work, sent as an event on a work queue, run once by a runner and acknowledged. Its contract is language-neutral, so which runtime runs it is a routing choice."
 ---
 
-# TEP-0009: Reactive Event Router and Job Runners
+# TEP-9: Reactive Event Router and Job Runners
 
 ## Summary
 
@@ -34,13 +34,13 @@ tau gets one event fabric and a reactive router on it. Sensors publish raw signa
 
 ## Motivation
 
-The signals that show an agent has slipped already exist: hook calls, pushes, PR events, review reports. Each is read by hand, late. A watcher written as one script would hard-code its thresholds and actions, and the next watcher would copy it. The input stack of a game engine is the better shape: a sensor reads raw device state, a model maps it to declarative input state, bindings map that state to actions by context. Mapped onto TEP-0004, every part has an existing home.
+The signals that show an agent has slipped already exist: hook calls, pushes, PR events, review reports. Each is read by hand, late. A watcher written as one script would hard-code its thresholds and actions, and the next watcher would copy it. The input stack of a game engine is the better shape: a sensor reads raw device state, a model maps it to declarative input state, bindings map that state to actions by context. Mapped onto TEP-4, every part has an existing home.
 
 ## Requirements
 
 - **REQ-1.** Every event and job has one wire contract, written in CUE, versioned in its contract schema, and listed in one registry. Python and Elixir use code generated from it; nothing redefines it.
 - **REQ-2.** Sensors hold no rules, and rules touch no IO. A rule can be tested by replaying recorded events with no bus, harness or network.
-- **REQ-3.** Bindings are config. A threshold, window or action changes without a code change, and an overlay contributes bindings under TEP-0002's rules.
+- **REQ-3.** Bindings are config. A threshold, window or action changes without a code change, and an overlay contributes bindings under TEP-2's rules.
 - **REQ-4.** An action never acts outside its declared scope. The first action, reflect, only sends one prompt and records the answer.
 - **REQ-5.** Every event carries causation and correlation IDs, so any action traces back to the events that caused it.
 - **REQ-6.** Handlers are idempotent and stateless; state lives in one store. A redelivered event changes nothing twice.
@@ -48,11 +48,11 @@ The signals that show an agent has slipped already exist: hook calls, pushes, PR
 
 ## The five parts
 
-| Part | TEP-0004 layer | What it is |
+| Part | TEP-4 layer | What it is |
 | --- | --- | --- |
 | Sensor | entrypoints (pollers call driven adapters) | Harness hooks, GitHub webhooks/pollers, the review mailbox, git hooks. Each publishes raw signals as events. |
 | State model | domain | Pure folds from events to per-resource state (an agent's mode, its open PRs, its last report read). |
-| Binding | config (TEP-0002) | Pattern + mode → action, with thresholds and windows. |
+| Binding | config (TEP-2) | Pattern + mode → action, with thresholds and windows. |
 | Gesture | domain | The temporal patterns bindings use. |
 | Action | app | Use cases: reflect, hand off, brief a reviewer, flag the coordinator. Each emits events. |
 

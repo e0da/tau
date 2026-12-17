@@ -1,4 +1,4 @@
-"""Data shapes for agent lanes, observations, drift, and reconciliation plans (TEP-0346)."""
+"""Data shapes for agent lanes, observations, drift, and reconciliation plans (TEP-346)."""
 
 from __future__ import annotations
 

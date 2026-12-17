@@ -160,7 +160,7 @@
         },
         "TEP": {
             "type": "object",
-            "description": "Front matter for a Tau Enhancement Proposal (docs/teps/NNNN-slug.md).\nTEP-0000 defines the process; this narrows the shared doc fields for kind \"tep\".",
+            "description": "Front matter for a Tau Enhancement Proposal (docs/teps/N-slug.md).\nTEP-11 defines the process; this narrows the shared doc fields for kind \"tep\".",
             "properties": {
                 "check": {
                     "type": "string",
@@ -176,7 +176,7 @@
                 },
                 "id": {
                     "type": "string",
-                    "pattern": "^tep-[0-9]{4}$"
+                    "pattern": "^tep-(0|[1-9][0-9]*)$"
                 },
                 "kind": {
                     "const": "tep"
@@ -197,6 +197,7 @@
                 },
                 "status": {
                     "enum": [
+                        "active",
                         "draft",
                         "proposed",
                         "accepted",

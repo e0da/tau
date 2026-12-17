@@ -213,7 +213,7 @@ def test_type_id_walk_finds_the_minted_prefixes() -> None:
 
 
 def test_every_type_id_prefix_is_a_registered_constant() -> None:
-    """TEP-0003's TypeID prefix check: each `TypeID(...)` names a prefix in `id_prefixes`."""
+    """TEP-3's TypeID prefix check: each `TypeID(...)` names a prefix in `id_prefixes`."""
     registered = load_vocabulary(REGISTRY).type_id_prefixes
     violations = [(site, p) for site, p in _type_id_calls() if p not in registered]
     assert violations == [], "TypeID calls naming an unregistered or non-constant prefix"
@@ -223,7 +223,7 @@ APP = REPO_ROOT / "py" / "tau" / "app"
 
 
 def test_every_app_module_is_derived_from_a_registered_resource() -> None:
-    """TEP-0003's derivation check: each app/ module sits where C4 derives its resource's."""
+    """TEP-3's derivation check: each app/ module sits where C4 derives its resource's."""
     vocabulary = load_vocabulary(REGISTRY)
     violations: list[str] = []
     for path in sorted(APP.rglob("*.py")):
@@ -261,7 +261,7 @@ def test_cli_walk_finds_nested_commands() -> None:
 
 
 def test_every_cli_command_is_derived_from_an_action() -> None:
-    """TEP-0003's derivation check: each command parses by C4 and names an app/ action."""
+    """TEP-3's derivation check: each command parses by C4 and names an app/ action."""
     vocabulary = load_vocabulary(REGISTRY)
     violations: list[str] = []
     for command in _cli_commands():
@@ -298,7 +298,7 @@ def test_string_walk_keeps_literals_sharing_a_line() -> None:
 
 
 def test_every_cloudevent_type_literal_is_derived() -> None:
-    """TEP-0003's derivation check: a `tau.<...>.<event>` literal parses as a CloudEvent type."""
+    """TEP-3's derivation check: a `tau.<...>.<event>` literal parses as a CloudEvent type."""
     vocabulary = load_vocabulary(REGISTRY)
     shaped = {
         site: text

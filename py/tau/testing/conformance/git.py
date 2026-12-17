@@ -1,4 +1,4 @@
-"""The git port's conformance suite (TEP-0004): every driver and `FakeGit` must pass it.
+"""The git port's conformance suite (TEP-4): every driver and `FakeGit` must pass it.
 
 Subclass `GitConformance` as `Test<Driver>Git` with:
 
