@@ -972,6 +972,13 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         help="Merge a stack whose every layer is approved, green and ready",
     )
     merge_parser.add_argument("pr_number", type=int)
+    check_parser = pr_sub.add_parser(
+        "check",
+        help="Validate a PR body against the user-story opener and required template sections",
+    )
+    check_parser.add_argument("pr_number", type=int, nargs="?", default=None)
+    check_parser.add_argument("--body", default=None)
+    check_parser.add_argument("--body-file", type=Path, default=None)
     pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
         "pr_number", type=int
     )
@@ -1204,8 +1211,28 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_pr_check(args: argparse.Namespace) -> int:
+    sources = sum(1 for item in (args.pr_number, args.body, args.body_file) if item is not None)
+    if sources != 1:
+        print("error: pass exactly one of PR_NUMBER, --body, or --body-file", file=sys.stderr)
+        return 2
+    if args.body_file is not None and not args.body_file.is_file():
+        print(f"error: --body-file not found: {args.body_file}", file=sys.stderr)
+        return 2
+    body = (
+        args.body_file.read_text(encoding="utf-8")
+        if args.body_file is not None
+        else str(args.body)
+        if args.body is not None
+        else None
+    )
+    pr_number = int(args.pr_number) if args.pr_number is not None else None
+    return actions.pr_check(pr_number, body=body)
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
+        "check": _cmd_pr_check,
         "merge": lambda a: actions.pr_merge(int(a.pr_number)),
         "ready": lambda a: actions.pr_ready(int(a.pr_number)),
         "sync": lambda a: actions.pr_sync(int(a.pr_number)),

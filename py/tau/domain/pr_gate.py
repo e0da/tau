@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import cast
 
 from tau.contracts.pr import PullRequest, Review
@@ -10,6 +11,54 @@ from tau.domain.pr_state import latest_runs
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
+REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
+_USER_STORY_RE = re.compile(
+    r"^As a \*\*(?P<role>[^*\n]+?)\*\*, I can \*\*(?P<capability>[^*\n]+?)\*\*, "
+    r"so that \*\*(?P<outcome>[^*\n]+?)\*\*\.$"
+)
+_HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _section_has_content(lines: list[str]) -> bool:
+    cleaned = _HTML_COMMENT_RE.sub("", "\n".join(lines))
+    for line in cleaned.splitlines():
+        stripped = line.strip()
+        if stripped and stripped != "-":
+            return True
+    return False
+
+
+def pr_body_errors(body: str) -> list[str]:
+    """Validate that a PR body opens with a bold-slot 'I can' user story and required sections."""
+    lines = body.replace("\r\n", "\n").splitlines()
+    first_line = next((line.strip() for line in lines if line.strip()), "")
+    errors: list[str] = []
+    match = _USER_STORY_RE.fullmatch(first_line)
+    if match is None or any(
+        not slot.strip() or slot.strip() == "..."
+        for slot in (match.group("role"), match.group("capability"), match.group("outcome"))
+    ):
+        errors.append(
+            "PR body must open with 'As a **...**, I can **...**, so that **...**.' "
+            "(plain sentence-case boilerplate, bold slot contents, no ALL CAPS, no 'I want')."
+        )
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in lines:
+        heading = _HEADING_RE.match(line)
+        if heading is not None:
+            title = heading.group(1)
+            current = title
+            sections.setdefault(title, [])
+        elif current is not None:
+            sections[current].append(line)
+    for section in REQUIRED_PR_SECTIONS:
+        if section not in sections:
+            errors.append(f"PR body is missing required section '## {section}'.")
+        elif not _section_has_content(sections[section]):
+            errors.append(f"PR body section '## {section}' must not be empty.")
+    return errors
 
 
 def _check_key(check: dict[str, object]) -> tuple[str, str]:
@@ -167,6 +216,7 @@ def evaluate_pr(
     if not isinstance(threads, int) or threads:
         errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
     errors.extend(_check_errors(pr))
+    errors.extend(pr_body_errors(pr.body))
     if not allow_draft and pr.is_draft:
         errors.append("PR is still a draft; mark it ready for review before merging.")
     return errors

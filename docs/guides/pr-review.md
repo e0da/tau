@@ -24,6 +24,9 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
 4. **Two-Axis Review:**
    - **Axis 1 — Spec & Intent Alignment:** Does the diff deliver the stated outcome without unsolicited scope expansion? Are the stack's branches properly scoped (≤200–300 lines of logic, refactoring separated from features)?
    - **Axis 2 — Standards & Deep Correctness:** Verify hexagonal boundaries, audit the PR's **Defenses** section (cut any unrequested catch, guard, default, optional, or fallback), check deep-module cohesion, verify Red→Green evidence, and check the public-repo boundary (`tau` must never contain any overlay's names, internals or secrets; an overlay may supply its own deny-list, since tau can't know those names; the hook is planned, ADR-0001 rule 3).
+   - **Pre-`APPROVE` Completeness Checklist:** Before issuing `APPROVE`, explicitly verify:
+     1. **PR template completeness:** The live PR body opens with `As a **...**, I can **...**, so that **...**.` (sentence-case boilerplate, bold slot contents, no ALL CAPS, no `"I want"`) and includes substantive `## Summary`, `## Verification`, `## Defenses`, and `## Principles Cited` sections matching `.github/PULL_REQUEST_TEMPLATE.md`.
+     2. **`model-to-ship.md` procedure evidence:** Non-trivial changes cite their driving model/invariants (or property tests), BDD spec (`Given/When/Then`), observed Red→Green test evidence, and cited engineering principles per `docs/guides/model-to-ship.md`. If any of these are missing or fabricated, issue `REQUEST_CHANGES` as a **Blocker**.
 5. **High-Precision Findings Only:**
    - Every finding cites `path:line`, names the concrete failure mode or violated invariant, and is ranked strictly as **Blocker** (must fix before merge) or **Note** (filed as a `nit` issue, rule 3).
    - Drop style nitpicks and speculative refactors—low-precision noise degrades trust.

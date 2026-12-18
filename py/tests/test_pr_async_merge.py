@@ -23,6 +23,13 @@ def _view_payload(pr_num: int) -> dict[str, object]:
         "author": {"login": "alice"},
         "baseRefName": "main" if pr_num == 481 else "branch-1",
         "baseRefOid": "0" * 40,
+        "body": (
+            "As a **maintainer**, I can **merge stacks asynchronously**, "
+            "so that **stacked PRs land cleanly**.\n\n"
+            "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
+            "## Defenses\n\n- Defense: none added\n\n"
+            "## Principles Cited\n\n- **Prove It Works:** tested end-to-end.\n"
+        ),
         "commits": [{"oid": sha}],
         "files": [],
         "headRefName": "branch-1" if pr_num == 481 else "branch-2",
