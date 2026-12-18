@@ -17,6 +17,7 @@ class PullRequest:
     head_ref_oid: str = ""
     is_draft: bool = False
     merge_state_status: str = ""
+    mergeable: str = "MERGEABLE"
     review_decision: str = ""
     state: str = "OPEN"
     unresolved_threads: int | None = 0

@@ -26,6 +26,7 @@ import tau.app.docs.migration as docs_migration
 import tau.app.docs.prose as docs_prose
 import tau.app.gate as gate
 import tau.app.git.peel as git_peel
+import tau.app.harness_hook as harness_hook
 import tau.app.issue as issue
 import tau.app.journal as journal
 import tau.app.lane as lane
@@ -103,6 +104,8 @@ from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
+from tau.domain.hook import DEFAULT_HARNESS
+from tau.domain.hook import HookResult
 from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
@@ -291,6 +294,10 @@ def git_peel_status(*, peel_git: GitPeelPort, trunk: str | None = None, base: st
 
 def git_peel_sync(*, peel_git: GitPeelPort, top_merged_peel: str, trunk: str | None = None, base: str | None = None) -> PeelSyncResult:
     return git_peel.sync(peel_git=peel_git, top_merged_peel=top_merged_peel, trunk=trunk, base=base)
+
+
+def harness_hook_run(event: str, stdin: bytes, *, harness: str = DEFAULT_HARNESS) -> HookResult:
+    return harness_hook.run(event, stdin, harness=harness, process=composition.process())
 
 
 def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:
