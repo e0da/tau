@@ -176,7 +176,12 @@ def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id:
 
 
 def merge_state_error(pr: PullRequest, *, allow_draft_state: bool = False) -> str | None:
-    """Return an error if GitHub's `mergeStateStatus` is not CLEAN (or DRAFT when allowed)."""
+    """Return an error if `mergeable` is not MERGEABLE or `mergeStateStatus` is not CLEAN."""
+    mergeable = pr.mergeable.upper()
+    if mergeable == "CONFLICTING":
+        return "PR has merge conflicts (mergeable is CONFLICTING); resolve conflicts first."
+    if mergeable != "MERGEABLE":
+        return f"PR mergeability is {mergeable or 'UNKNOWN'}; must be MERGEABLE."
     state = pr.merge_state_status.upper()
     allowed = {"CLEAN", "DRAFT"} if allow_draft_state and pr.is_draft else {"CLEAN"}
     if state not in allowed:

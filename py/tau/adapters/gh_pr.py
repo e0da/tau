@@ -138,6 +138,7 @@ def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> P
         head_ref_oid=str(raw.get("headRefOid") or ""),
         is_draft=bool(raw.get("isDraft")),
         merge_state_status=str(raw.get("mergeStateStatus") or ""),
+        mergeable=str(raw.get("mergeable") or ""),
         review_decision=str(raw.get("reviewDecision") or ""),
         state=str(raw.get("state") or "OPEN"),
         unresolved_threads=unresolved_threads,
@@ -174,7 +175,7 @@ class SubprocessGh:
     def view_pr(self, pr_number: int) -> PullRequest:
         fields = (
             "author,baseRefName,baseRefOid,body,commits,files,headRefName,headRefOid,isDraft,"
-            "mergeStateStatus,reviewDecision,reviews,state,statusCheckRollup"
+            "mergeStateStatus,mergeable,reviewDecision,reviews,state,statusCheckRollup"
         )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],

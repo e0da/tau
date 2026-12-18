@@ -29,6 +29,24 @@ from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
 
 
+def _add_usage_parser(usage_parser: argparse.ArgumentParser) -> None:
+    usage_sub = usage_parser.add_subparsers(dest="usage_action", required=True)
+    for action_name, action_help in (
+        ("sample", "Read local harness quotas and append active readings"),
+        ("project", "Project burn and exhaustion from recorded readings"),
+        ("status", "Show the latest active recorded readings"),
+    ):
+        usage_cmd = usage_sub.add_parser(action_name, help=action_help)
+        usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+
+def _add_harness_hook_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="harness_hook_action", required=True)
+    run_parser = sub.add_parser("run", help="Run lefthook for an agent harness hook event")
+    run_parser.add_argument("event", help="Hook event name (e.g. pre-tool-use)")
+    run_parser.add_argument("--harness", default="claude", help="Harness name (default: claude)")
+
+
 def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
     actions = parser.add_subparsers(dest="issue_action", required=True)
     create = actions.add_parser("create", help="File an issue with a declared kind")
@@ -274,18 +292,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_architecture_parser(
         sub.add_parser("architecture", help="Judge a checkout against the grammar (TEP-10)")
     )
-    usage_parser = sub.add_parser("usage", help="Read and project local plan utilization")
-    usage_sub = usage_parser.add_subparsers(dest="usage_action", required=True)
-    for action_name, action_help in (
-        ("sample", "Read local harness quotas and append active readings"),
-        ("project", "Project burn and exhaustion from recorded readings"),
-        ("status", "Show the latest active recorded readings"),
-    ):
-        usage_cmd = usage_sub.add_parser(action_name, help=action_help)
-        usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+    _add_usage_parser(sub.add_parser("usage", help="Read and project local plan utilization"))
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_gate_parser(sub.add_parser("gate", help="Assurance gates (TEP-1)"))
     _add_git_parser(sub.add_parser("git", help="Git workflow commands (e.g. spike-trunk peel)"))
+    _add_harness_hook_parser(
+        sub.add_parser("harness-hook", help="Bridge an agent harness hook event to lefthook")
+    )
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
@@ -955,11 +968,25 @@ def _cmd_git(args: argparse.Namespace) -> int:
         return 1
 
 
+def _cmd_harness_hook(args: argparse.Namespace) -> int:
+    result = actions.harness_hook_run(
+        str(args.event),
+        sys.stdin.buffer.read(),
+        harness=str(args.harness),
+    )
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+    return result.exit_code
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
     "docs": _cmd_docs,
     "gate": _cmd_gate,
     "git": _cmd_git,
+    "harness-hook": _cmd_harness_hook,
     "issue": _cmd_issue,
     "lane": _cmd_lane,
 }

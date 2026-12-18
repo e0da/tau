@@ -1057,6 +1057,7 @@ vocabulary: #Vocabulary & {
 		trace: {}
 		architecture: {}
 		gate: {}
+		harness_hook: {}
 		lane: {plural: "lanes"}
 	}
 	events: {
