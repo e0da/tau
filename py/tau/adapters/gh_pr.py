@@ -6,6 +6,8 @@ import json
 import re
 import shlex
 import subprocess
+import sys
+import time
 from collections.abc import Callable
 from typing import cast
 from urllib.parse import quote
@@ -16,6 +18,8 @@ from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, I
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
 
 NOT_IN_STACK_EXIT = 2
+_MERGE_POLL_INTERVAL = 1.0
+_MERGE_MAX_POLLS = 60
 _ISSUES = "repos/{owner}/{repo}/issues"
 _LIST_OPEN = ("gh", "pr", "list", "--state", "open", "--limit", "1000")
 _CONTEXT_QUERY = """
@@ -70,6 +74,17 @@ def _walk_chain(
         seen.add(nxt)
         chain.append(nxt)
         cur = nxt
+
+
+def _async_merge_terminal(pr_number: int, data: dict[str, object]) -> int | None:
+    status = str(data.get("status") or "")
+    if status in ("merged", "enqueued"):
+        return 0
+    if status == "failed":
+        msg = str(data.get("failure_message") or data.get("message") or "merge failed")
+        print(f"ERROR: PR #{pr_number}: async merge failed: {msg}", file=sys.stderr)
+        return 1
+    return None
 
 
 def _gh_env() -> dict[str, str]:
@@ -141,12 +156,19 @@ class SubprocessGh:
         run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         *,
         repo: str | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        max_merge_polls: int = _MERGE_MAX_POLLS,
     ) -> None:
         self._run = run
         self._repo = repo
+        self._sleep = sleep
+        self._max_merge_polls = max_merge_polls
 
     def _repo_args(self) -> list[str]:
         return ["-R", self._repo] if self._repo else []
+
+    def _repo_slug(self) -> str:
+        return self._repo or "{owner}/{repo}"
 
     def view_pr(self, pr_number: int) -> PullRequest:
         fields = (
@@ -353,21 +375,59 @@ class SubprocessGh:
         return res.returncode
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
-        res = subprocess.run(
+        path = f"repos/{self._repo_slug()}/pulls/{pr_number}/merge-async"
+        res = self._run(
             [
                 "gh",
-                "pr",
-                "merge",
-                str(pr_number),
-                "--squash",
-                "--delete-branch",
-                "--match-head-commit",
-                head_sha,
+                "api",
+                "-X",
+                "PUT",
+                path,
+                "-f",
+                "merge_method=squash",
+                "-f",
+                f"sha={head_sha}",
             ],
+            text=True,
+            capture_output=True,
             env=_gh_env(),
             check=False,
         )
-        return res.returncode
+        if res.returncode != 0:
+            if res.stderr:
+                print(res.stderr.strip(), file=sys.stderr)
+            return res.returncode
+        data = cast(dict[str, object], json.loads(res.stdout))
+        if (terminal := _async_merge_terminal(pr_number, data)) is not None:
+            return terminal
+        uuid = data.get("uuid")
+        if not isinstance(uuid, str) or not uuid:
+            print(f"ERROR: PR #{pr_number}: async merge returned no uuid.", file=sys.stderr)
+            return 1
+        return self._poll_async_merge(pr_number, f"{path}/{uuid}")
+
+    def _poll_async_merge(self, pr_number: int, poll_path: str) -> int:
+        for _ in range(self._max_merge_polls):
+            res = self._run(
+                ["gh", "api", poll_path],
+                text=True,
+                capture_output=True,
+                env=_gh_env(),
+                check=False,
+            )
+            if res.returncode != 0:
+                if res.stderr:
+                    print(res.stderr.strip(), file=sys.stderr)
+                return res.returncode
+            data = cast(dict[str, object], json.loads(res.stdout))
+            if (terminal := _async_merge_terminal(pr_number, data)) is not None:
+                return terminal
+            self._sleep(_MERGE_POLL_INTERVAL)
+        print(
+            f"ERROR: PR #{pr_number}: async merge timed out after {self._max_merge_polls} polls.",
+            file=sys.stderr,
+        )
+        return 1
 
     def comments(self, pr_number: int) -> list[Comment]:
         result = self._run(
