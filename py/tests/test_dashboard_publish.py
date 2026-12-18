@@ -125,6 +125,35 @@ def test_publish_rejects_decision_with_more_than_3_rows(tmp_path: Path) -> None:
         publish(json.dumps(bad), state_dir=tmp_path)
 
 
+def test_publish_snapshot_isolates_by_source_and_handles_empty_stdin(tmp_path: Path) -> None:
+    pr_a1 = {**_load_fixture("pr-valid.json"), "key": "pr/e0da__tau__541", "source": "source-a"}
+    pr_a2 = {**pr_a1, "key": "pr/e0da__tau__542", "source": "source-a"}
+    pr_b1 = {**pr_a1, "key": "pr/e0da__tau__999", "source": "source-b"}
+    decision = _load_fixture("decision-valid.json")
+    publish("\n".join(json.dumps(r) for r in (pr_a1, pr_a2, pr_b1, decision)), state_dir=tmp_path)
+
+    # Snapshot source-a/pr with pr_a1 -> pr_a2 deleted; source-b and decision stay untouched.
+    res = publish(json.dumps(pr_a1), state_dir=tmp_path, snapshot="source-a/pr")
+    assert res.written == 1
+    assert res.deleted == 1
+    assert (tmp_path / "pr" / "e0da__tau__541.json").exists()
+    assert not (tmp_path / "pr" / "e0da__tau__542.json").exists()
+    assert (tmp_path / "pr" / "e0da__tau__999.json").exists()
+    assert (tmp_path / "decision" / "dec-001.json").exists()
+
+    # Empty stdin clears all remaining source-a/pr records while keeping source-b/pr untouched.
+    res_empty = publish("", state_dir=tmp_path, snapshot="source-a/pr")
+    assert res_empty.written == 0
+    assert res_empty.deleted == 1
+    assert not (tmp_path / "pr" / "e0da__tau__541.json").exists()
+    assert (tmp_path / "pr" / "e0da__tau__999.json").exists()
+
+    # Source mismatch in batch is rejected without mutating state.
+    with pytest.raises(DashboardPublishError, match="does not match --snapshot source"):
+        publish(json.dumps(pr_b1), state_dir=tmp_path, snapshot="source-a/pr")
+    assert (tmp_path / "pr" / "e0da__tau__999.json").exists()
+
+
 def test_cli_dashboard_publish_reads_stdin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

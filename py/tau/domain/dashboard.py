@@ -9,6 +9,17 @@ from typing import cast
 from tau.contracts.dashboard import DashboardPublishError
 
 _KEY_RE = re.compile(r"^(decision|pr|bug)/([A-Za-z0-9._-]+)$")
+_VALID_KINDS = frozenset({"decision", "pr", "bug"})
+
+
+def parse_snapshot(spec: str) -> tuple[str, str]:
+    """Parse `<source>/<kind>` for `--snapshot`."""
+    source, sep, kind = spec.rpartition("/")
+    if not sep or not source or kind not in _VALID_KINDS:
+        raise DashboardPublishError(
+            f"invalid --snapshot {spec!r}: expected '<source>/<decision|pr|bug>'"
+        )
+    return source, kind
 
 
 def parse_key(key: object) -> tuple[str, str]:

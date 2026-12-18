@@ -256,8 +256,8 @@ def ci_telemetry_list(*, repo: str = 'e0da/tau', limit: int = 30, journal_client
     return ci_telemetry.list(repo=repo, limit=limit, journal_client=journal_client, journal_url=journal_url)
 
 
-def dashboard_publish(raw: str, *, state_dir: Path | None = None, validator: DashboardRecordValidator | None = None, writer: DashboardStateWriter | None = None) -> PublishResult:
-    return dashboard.publish(raw, state_dir=state_dir, validator=validator, writer=writer)
+def dashboard_publish(raw: str, *, state_dir: Path | None = None, snapshot: str | None = None, validator: DashboardRecordValidator | None = None, writer: DashboardStateWriter | None = None) -> PublishResult:
+    return dashboard.publish(raw, state_dir=state_dir, snapshot=snapshot, validator=validator, writer=writer)
 
 
 def docs_check(root: Path) -> DocsResult:

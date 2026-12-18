@@ -79,6 +79,12 @@ class FsDashboardStateWriter:
             return None
         return cast(dict[str, object], parsed)
 
+    def list_keys(self, kind: str) -> list[str]:
+        kind_dir = self._state_dir / kind
+        if not kind_dir.is_dir():
+            return []
+        return sorted(f"{kind}/{path.stem}" for path in kind_dir.glob("*.json"))
+
     def write(self, key: str, record: Mapping[str, object]) -> None:
         kind, record_id = parse_key(key)
         target_dir = self._state_dir / kind

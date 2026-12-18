@@ -110,11 +110,21 @@ def _add_dashboard_parser(dashboard_parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Override TAU_DASHBOARD_STATE_DIR",
     )
+    publish_parser.add_argument(
+        "--snapshot",
+        metavar="SOURCE/KIND",
+        default=None,
+        help="Replace all stored records matching <source>/<kind> with the stdin batch",
+    )
 
 
 def _cmd_dashboard(args: argparse.Namespace) -> int:
     try:
-        result = actions.dashboard_publish(sys.stdin.read(), state_dir=args.state_dir)
+        result = actions.dashboard_publish(
+            sys.stdin.read(),
+            state_dir=args.state_dir,
+            snapshot=args.snapshot,
+        )
     except DashboardPublishError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
