@@ -83,6 +83,7 @@ architecture: #Architecture & {
 		doc_store: {formerly: ["docs"], drivers: fs: {uses: ["process"]}, default: *"fs" | _}
 		forge: {drivers: gh: {uses: ["process"]}, default: *"gh" | _}
 		git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
+		peel_git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
 		quota_source: {drivers: local: {}, default: *"local" | _}
 		usage_store: {drivers: jsonl: {owns: ["fcntl"]}, default: *"jsonl" | _}
 		mail_store: {drivers: fs: {}, default: *"fs" | _}
@@ -100,5 +101,6 @@ architecture: #Architecture & {
 	programs: {
 		tau: {entrypoint: "tau.entrypoints.cli:main", kind: "tool"}
 		chatgpt_export: {entrypoint: "tau.entrypoints.chatgpt_export:main", kind: "tool"}
+		git_peel: {entrypoint: "tau.entrypoints.git_peel:main", kind: "script"}
 	}
 }

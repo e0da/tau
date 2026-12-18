@@ -1009,6 +1009,8 @@ vocabulary: #Vocabulary & {
 		retire: {kind: "registered", semantics: "Plan or execute handoff-first retirement of a lane and release of its resources."}
 		recycle: {kind: "registered", semantics: "Retire a lane with a handoff and provision a fresh pane for the same task."}
 		control: {kind: "registered", semantics: "Plan or send a control action (pause, answer prompt, or send text) to a lane's pane."}
+		new: {kind: "registered", semantics: "Extract a new peel branch from a spike trunk and re-base the trunk onto it."}
+		fix: {kind: "registered", semantics: "Restore review-fix paths from a spike trunk onto an existing peel branch and amend it."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1036,6 +1038,8 @@ vocabulary: #Vocabulary & {
 		release: {}
 		formula: {parent: "release"}
 		repo: {}
+		git: {}
+		peel: {parent: "git"}
 		git_hook: {parent: "repo"}
 		issue_label: {parent: "repo"}
 		journal: {}
