@@ -6,5 +6,5 @@ defmodule Tau.App do
   use Boundary,
     top_level?: true,
     deps: [Tau.Contracts, Tau.Domain],
-    exports: [Journal]
+    exports: [DataAccess.Pipeline, Journal]
 end
