@@ -6,5 +6,5 @@ defmodule Tau.Adapters do
   use Boundary,
     top_level?: true,
     deps: [Tau.Contracts],
-    exports: [DashboardState.Fs, Journal.Postgres, Journal.OutboxRelay]
+    exports: [DashboardState.Fs, DashboardViews.Fs, Journal.Postgres, Journal.OutboxRelay]
 end
