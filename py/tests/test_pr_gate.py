@@ -33,6 +33,12 @@ def run(name: str, conclusion: str, started: str = "2026-12-10T01:00:00Z") -> di
 
 
 GREEN = [run("Repo Checks", "SUCCESS")]
+VALID_BODY = (
+    "As a **maintainer**, I can **rely on PR checks**, so that **merges stay safe**.\n\n"
+    "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
+    "## Defenses\n\n- Defense: none added\n\n"
+    "## Principles Cited\n\n- **Prove It Works:** tested end-to-end.\n"
+)
 
 
 def payload(
@@ -41,6 +47,7 @@ def payload(
     draft: bool = False,
     checks: list[dict[str, object]] | None = None,
     merge_state: str = "CLEAN",
+    body: str = VALID_BODY,
 ) -> PullRequest:
     return PullRequest(
         base_ref_name="main",
@@ -50,6 +57,7 @@ def payload(
         merge_state_status=merge_state,
         review_decision=decision,
         status_check_rollup=tuple(GREEN if checks is None else checks),
+        body=body,
     )
 
 
@@ -148,6 +156,7 @@ class FakeGh:
             merge_state_status=pr.merge_state,
             review_decision=pr.decision,
             status_check_rollup=(run("Repo Checks", "SUCCESS" if pr.green else "FAILURE"),),
+            body=VALID_BODY,
         )
 
     def stack_prs(self, pr_number: int) -> list[int]:

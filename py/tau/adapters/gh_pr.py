@@ -145,6 +145,7 @@ def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> P
         reviews=_dict_tuple(raw.get("reviews")),
         files=_dict_tuple(raw.get("files")),
         status_check_rollup=_dict_tuple(raw.get("statusCheckRollup")),
+        body=str(raw.get("body") or ""),
     )
 
 
@@ -172,7 +173,7 @@ class SubprocessGh:
 
     def view_pr(self, pr_number: int) -> PullRequest:
         fields = (
-            "author,baseRefName,baseRefOid,commits,files,headRefName,headRefOid,isDraft,"
+            "author,baseRefName,baseRefOid,body,commits,files,headRefName,headRefOid,isDraft,"
             "mergeStateStatus,reviewDecision,reviews,state,statusCheckRollup"
         )
         result = self._run(

@@ -361,6 +361,10 @@ def overlay_sync(*, check: bool = False, validate: bool = False, store: OverlayP
     return overlay.sync(check=check, validate=validate, store=store)
 
 
+def pr_check(pr_number: int | None = None, *, body: str | None = None, gh: Forge | None = None) -> int:
+    return pr.check(pr_number, body=body, gh=gh)
+
+
 def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:
     return pr.create(spec, cap=cap, pulls=pulls, creator=creator)
 

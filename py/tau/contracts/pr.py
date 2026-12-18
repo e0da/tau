@@ -24,6 +24,7 @@ class PullRequest:
     reviews: tuple[dict[str, object], ...] = ()
     files: tuple[dict[str, object], ...] = ()
     status_check_rollup: tuple[dict[str, object], ...] = ()
+    body: str = ""
 
 
 @dataclass(frozen=True, slots=True)

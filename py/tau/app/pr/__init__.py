@@ -15,6 +15,7 @@ from tau.domain.pr_gate import (
     carry_candidate,
     evaluate_pr,
     merge_state_error,
+    pr_body_errors,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 
@@ -132,6 +133,29 @@ def sync(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
 
 def _evaluate(pr: PullRequest, git: Git, *, allow_draft: bool) -> list[str]:
     return evaluate_pr(pr, allow_draft=allow_draft, same_change=_same_change(pr, git))
+
+
+def check(
+    pr_number: int | None = None,
+    *,
+    body: str | None = None,
+    gh: Forge | None = None,
+) -> int:
+    """Validate a PR body from an explicit string or by fetching `pr_number` from the forge."""
+    if body is None:
+        if pr_number is None:
+            raise ValueError("pass either pr_number or body")
+        port = gh or SubprocessGh()
+        body = port.view_pr(pr_number).body
+    errors = pr_body_errors(body)
+    if errors:
+        if pr_number is not None:
+            _report(pr_number, errors)
+        else:
+            for err in errors:
+                print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
