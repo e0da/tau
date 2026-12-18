@@ -296,6 +296,10 @@ def git_peel_sync(*, peel_git: GitPeelPort, top_merged_peel: str, trunk: str | N
     return git_peel.sync(peel_git=peel_git, top_merged_peel=top_merged_peel, trunk=trunk, base=base)
 
 
+def harness_hook_check(gate: str, raw: str) -> HookResult:
+    return harness_hook.check(gate, raw, process=composition.process())
+
+
 def harness_hook_run(event: str, stdin: bytes, *, harness: str = DEFAULT_HARNESS) -> HookResult:
     return harness_hook.run(event, stdin, harness=harness, process=composition.process())
 
