@@ -7,6 +7,19 @@ import "strings"
 // entries, and replaces a port's default driver by registering its own.
 #Layer: "contracts" | "domain" | "app" | "adapters" | "composition" | "entrypoints"
 
+// Fixed canonical middleware stages for composable async data access (CI6, CI10).
+#MiddlewareStage:
+	"logical_span" |
+	"deadline" |
+	"memo" |
+	"read_cache" |
+	"single_flight" |
+	"batch" |
+	"concurrency_rate_budget" |
+	"retry" |
+	"attempt_timeout_wire_span" |
+	"driver"
+
 #Architecture: {
 	layers: close({[#Layer]: {
 		rank: int & >=0
@@ -19,6 +32,21 @@ import "strings"
 	// tau/testing/, the `testing` extra, sits outside the layers: it may import
 	// `contracts`, and nothing in the package imports it. Fixed, like the layers.
 	testing: may_import: ["contracts"]
+
+	// CI6 & CI10: fixed canonical middleware order; `retry` is permitted only
+	// directly above `attempt_timeout_wire_span` -> `driver`.
+	middleware_pipeline: [
+		"logical_span",
+		"deadline",
+		"memo",
+		"read_cache",
+		"single_flight",
+		"batch",
+		"concurrency_rate_budget",
+		"retry",
+		"attempt_timeout_wire_span",
+		"driver",
+	] & [...#MiddlewareStage]
 
 	// TEP-4's layout table: where each thing lives, relative to the root
 	// package. The checks derive every folder name from it. Fixed, like the
