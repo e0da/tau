@@ -22,6 +22,7 @@ from tau.composition import (
     peel_git,
 )
 from tau.contracts.bus import BusError, Envelope
+from tau.contracts.dashboard import DashboardPublishError
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
@@ -95,6 +96,30 @@ def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
 
 def _cmd_overlay(args: argparse.Namespace) -> int:
     return actions.overlay_sync(check=bool(args.check), validate=bool(args.validate))
+
+
+def _add_dashboard_parser(dashboard_parser: argparse.ArgumentParser) -> None:
+    publish_parser = dashboard_parser.add_subparsers(
+        dest="dashboard_action", required=True
+    ).add_parser(
+        "publish", help="Validate JSON/JSONL records on stdin and write to dashboard state"
+    )
+    publish_parser.add_argument(
+        "--state-dir",
+        type=Path,
+        default=None,
+        help="Override TAU_DASHBOARD_STATE_DIR",
+    )
+
+
+def _cmd_dashboard(args: argparse.Namespace) -> int:
+    try:
+        result = actions.dashboard_publish(sys.stdin.read(), state_dir=args.state_dir)
+    except DashboardPublishError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    print(json.dumps({"written": result.written, "deleted": result.deleted}))
+    return 0
 
 
 _BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
@@ -306,6 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
+    _add_dashboard_parser(sub.add_parser("dashboard", help="Live Dashboard state publishing"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -1344,12 +1370,13 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
-    if args.command in ("mail", "bus", "repo", "overlay"):
+    if args.command in ("mail", "bus", "repo", "overlay", "dashboard"):
         handlers = {
             "mail": _cmd_mail,
             "bus": _cmd_bus,
             "repo": _cmd_repo,
             "overlay": _cmd_overlay,
+            "dashboard": _cmd_dashboard,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":

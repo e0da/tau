@@ -1054,6 +1054,7 @@ vocabulary: #Vocabulary & {
 		wip: {parent: "pr", plural: "wip"}
 		review: {parent: "pr"}
 		overlay: {plural: "overlays"}
+		dashboard: {plural: "dashboards"}
 		trace: {}
 		architecture: {}
 		gate: {}

@@ -1,0 +1,31 @@
+{
+  "schema_version": "1",
+  "key": "pr/e0da__tau__541",
+  "kind": "pr",
+  "updated_at": "2026-12-18T22:45:00Z",
+  "source": "forge-sensor",
+  "visibility": "public",
+  "data": {
+    "repo": "e0da/tau",
+    "number": 541,
+    "title": "feat(pr): add ready-gate and main-push-gate jobs",
+    "url": "https://github.com/e0da/tau/pull/541",
+    "state": "open",
+    "draft": false,
+    "stack_id": "e0da/tau#542",
+    "stack_position": 2,
+    "is_merge_point": true,
+    "ci": "failure",
+    "checks": ["test / py-unit", "lint / ruff"],
+    "review_decision": "approved",
+    "mergeable": "mergeable",
+    "unresolved_threads": 1,
+    "author": "e0da",
+    "owner": "tau-543-dashboard",
+    "review_owed_by": [],
+    "needs_look": true,
+    "needs_look_reason": "Blocks merge: test / py-unit failed",
+    "weight": 80,
+    "weight_reason": "Blocks merge: test / py-unit failed"
+  }
+}

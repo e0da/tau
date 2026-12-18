@@ -1,0 +1,61 @@
+{
+  "schema_version": "1",
+  "id": "needs-maintainer",
+  "title": "Needs the Maintainer",
+  "sections": [
+    {
+      "id": "catch-up",
+      "title": "Catch-up Stack",
+      "component": "catch_up_stack",
+      "bands": [
+        {
+          "id": "decisions",
+          "title": "Decisions",
+          "query": { "kind": "decision", "where": { "status": "open" } },
+          "sort": [{ "field": "weight", "dir": "desc" }]
+        },
+        {
+          "id": "pr-stacks",
+          "title": "PR Stacks Needing a Look",
+          "query": { "kind": "pr", "where": { "state": "open", "needs_look": true } },
+          "group_by": "stack_id",
+          "sort": [{ "field": "weight", "dir": "desc" }]
+        },
+        {
+          "id": "bugs",
+          "title": "Open Bugs",
+          "query": { "kind": "bug", "where": { "status": "open" } },
+          "sort": [{ "field": "weight", "dir": "desc" }]
+        }
+      ]
+    },
+    {
+      "id": "decisions",
+      "title": "Decision Cards",
+      "component": "decision_card_list",
+      "query": { "kind": "decision", "where": { "status": "open" } },
+      "sort": [{ "field": "tier", "dir": "asc" }, { "field": "updated_at", "dir": "desc" }]
+    },
+    {
+      "id": "pr-stacks",
+      "title": "Ready PR Stacks",
+      "component": "pr_stack_table",
+      "query": { "kind": "pr", "where": { "state": "open", "draft": false } },
+      "group_by": "stack_id",
+      "sort": [{ "field": "stack_position", "dir": "asc" }]
+    },
+    {
+      "id": "reviews-owed",
+      "title": "Reviews Owed",
+      "component": "pr_table",
+      "query": { "kind": "pr", "where": { "state": "open", "draft": false, "review_owed_by_contains": "maintainer" } }
+    },
+    {
+      "id": "open-bugs",
+      "title": "Open Bugs",
+      "component": "bug_table",
+      "query": { "kind": "bug", "where": { "status": "open" } },
+      "sort": [{ "field": "priority", "dir": "asc" }]
+    }
+  ]
+}

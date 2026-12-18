@@ -220,3 +220,15 @@ def codex_home() -> Path:
 def journal_token() -> str | None:
     """Return the bearer token for the durable journal from `TAU_JOURNAL_TOKEN`."""
     return get_env("TAU_JOURNAL_TOKEN") or None
+
+
+def dashboard_state_dir() -> Path | None:
+    """Return the local tracked-state directory from `TAU_DASHBOARD_STATE_DIR`."""
+    configured = get_env("TAU_DASHBOARD_STATE_DIR")
+    return Path(configured).expanduser() if configured else None
+
+
+def schemas_dir() -> Path | None:
+    """Return an explicit CUE schemas directory override from `TAU_SCHEMAS_DIR`."""
+    configured = get_env("TAU_SCHEMAS_DIR")
+    return Path(configured).expanduser() if configured else None

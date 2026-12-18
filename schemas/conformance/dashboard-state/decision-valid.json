@@ -1,0 +1,28 @@
+{
+  "schema_version": "1",
+  "key": "decision/dec-001",
+  "kind": "decision",
+  "updated_at": "2026-12-18T22:45:00Z",
+  "source": "coordinator",
+  "visibility": "public",
+  "data": {
+    "tier": "Sign",
+    "headline": "Approve stack #542 merge point",
+    "why": "Unblocks hook rollout across repos",
+    "cost": "10s review",
+    "status": "open",
+    "weight": 100,
+    "weight_reason": "Blocks downstream release",
+    "rows": [
+      {
+        "label": "Merge point",
+        "value": "e0da/tau#541",
+        "url": "https://github.com/e0da/tau/pull/541"
+      }
+    ],
+    "answer_keys": [
+      { "key": "y", "label": "Approve & merge" },
+      { "key": "n", "label": "Hold" }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "schema_version": "1",
+  "key": "bug/linear__ENG-101",
+  "kind": "bug",
+  "updated_at": "2026-12-18T22:45:00Z",
+  "source": "issue-sensor",
+  "visibility": "public",
+  "data": {
+    "id": "ENG-101",
+    "title": "PRs reach ready without bot approval",
+    "url": "https://github.com/e0da/tau/issues/535",
+    "tracker": "linear",
+    "priority": "Urgent",
+    "severity": "high",
+    "status": "open",
+    "state": "In Progress",
+    "owner": "tau-coordinator",
+    "weight": 90,
+    "weight_reason": "Prod bug, urgent"
+  }
+}

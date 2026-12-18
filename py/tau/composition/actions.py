@@ -19,6 +19,7 @@ import tau.app.chatgpt.session as chatgpt_session
 import tau.app.ci as ci
 import tau.app.ci.check_run as ci_check_run
 import tau.app.ci.telemetry as ci_telemetry
+import tau.app.dashboard as dashboard
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
@@ -71,6 +72,9 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.dashboard import DashboardRecordValidator
+from tau.contracts.dashboard import DashboardStateWriter
+from tau.contracts.dashboard import PublishResult
 from tau.contracts.docs_migration import DocsIssueStore
 from tau.contracts.forge import IssueLabel
 from tau.contracts.forge import IssueLabelPlan
@@ -250,6 +254,10 @@ def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/
 
 def ci_telemetry_list(*, repo: str = 'e0da/tau', limit: int = 30, journal_client: JournalClient | None = None, journal_url: str | None = None) -> tuple[JobSummary, ...]:
     return ci_telemetry.list(repo=repo, limit=limit, journal_client=journal_client, journal_url=journal_url)
+
+
+def dashboard_publish(raw: str, *, state_dir: Path | None = None, validator: DashboardRecordValidator | None = None, writer: DashboardStateWriter | None = None) -> PublishResult:
+    return dashboard.publish(raw, state_dir=state_dir, validator=validator, writer=writer)
 
 
 def docs_check(root: Path) -> DocsResult:
