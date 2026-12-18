@@ -148,7 +148,7 @@ def _assert_ready_marked(ctx: _Ctx) -> None:
 
 @given(parsers.parse('lefthook exits {status:d} with stderr "{stderr}" for "{hook_name}"'))
 def _lefthook_stderr(ctx: _Ctx, status: int, stderr: str, hook_name: str) -> None:
-    ctx.proc = _FakeProcess(status, stderr=stderr)
+    ctx.proc = _FakeProcess(status, stderr=stderr.replace('\\"', '"'))
     ctx.expected_hook_name = hook_name
 
 
@@ -191,3 +191,13 @@ def _assert_bridge_ok(ctx: _Ctx, code: int, stdout: str) -> None:
         ("lefthook", "run", ctx.expected_hook_name),
         ctx.sent_stdin.encode(),
     )
+
+
+@then(parsers.parse('the bridge fails open with exit 0 and stderr containing "{needle}"'))
+def _assert_bridge_fail_open(ctx: _Ctx, needle: str) -> None:
+    assert ctx.hook_result is not None
+    assert ctx.proc is not None
+    assert ctx.hook_result.exit_code == 0
+    assert ctx.hook_result.stdout == ""
+    assert needle in ctx.hook_result.stderr
+    assert ctx.proc.calls[0][0] == ("lefthook", "run", ctx.expected_hook_name)
