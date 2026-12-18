@@ -1,0 +1,7 @@
+claude-pre-tool-use:
+  parallel: true
+  jobs:
+    - name: ready-gate
+      run: tau harness-hook check ready
+    - name: main-push-gate
+      run: tau harness-hook check main-push

@@ -45,6 +45,8 @@ def _add_harness_hook_parser(parser: argparse.ArgumentParser) -> None:
     run_parser = sub.add_parser("run", help="Run lefthook for an agent harness hook event")
     run_parser.add_argument("event", help="Hook event name (e.g. pre-tool-use)")
     run_parser.add_argument("--harness", default="claude", help="Harness name (default: claude)")
+    check_parser = sub.add_parser("check", help="Run one named PreToolUse gate check")
+    check_parser.add_argument("gate", help="Gate name (ready or main-push)")
 
 
 def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
@@ -969,11 +971,14 @@ def _cmd_git(args: argparse.Namespace) -> int:
 
 
 def _cmd_harness_hook(args: argparse.Namespace) -> int:
-    result = actions.harness_hook_run(
-        str(args.event),
-        sys.stdin.buffer.read(),
-        harness=str(args.harness),
-    )
+    if args.harness_hook_action == "check":
+        result = actions.harness_hook_check(str(args.gate), sys.stdin.read())
+    else:
+        result = actions.harness_hook_run(
+            str(args.event),
+            sys.stdin.buffer.read(),
+            harness=str(args.harness),
+        )
     if result.stdout:
         sys.stdout.write(result.stdout)
     if result.stderr:
