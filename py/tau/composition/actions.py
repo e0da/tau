@@ -25,6 +25,7 @@ import tau.app.docs.index as docs_index
 import tau.app.docs.migration as docs_migration
 import tau.app.docs.prose as docs_prose
 import tau.app.gate as gate
+import tau.app.git.peel as git_peel
 import tau.app.issue as issue
 import tau.app.journal as journal
 import tau.app.lane as lane
@@ -84,6 +85,11 @@ from tau.contracts.mail import MailStore
 from tau.contracts.mail import Message
 from tau.contracts.mail import WatchResult
 from tau.contracts.overlay import OverlayPort
+from tau.contracts.peel_git import GitPeelPort
+from tau.contracts.peel_git import PeelFixResult
+from tau.contracts.peel_git import PeelNewResult
+from tau.contracts.peel_git import PeelStatus
+from tau.contracts.peel_git import PeelSyncResult
 from tau.contracts.pr import Forge
 from tau.contracts.pr import NewPR
 from tau.contracts.pr import PRCheck
@@ -269,6 +275,22 @@ def docs_prose_check(root: Path) -> NoProseResult:
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
+
+
+def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None) -> PeelFixResult:
+    return git_peel.fix(peel_git=peel_git, branch=branch, paths=paths, trunk=trunk)
+
+
+def git_peel_new(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], message: str, trunk: str | None = None, base: str | None = None) -> PeelNewResult:
+    return git_peel.new(peel_git=peel_git, branch=branch, paths=paths, message=message, trunk=trunk, base=base)
+
+
+def git_peel_status(*, peel_git: GitPeelPort, trunk: str | None = None, base: str | None = None) -> PeelStatus:
+    return git_peel.status(peel_git=peel_git, trunk=trunk, base=base)
+
+
+def git_peel_sync(*, peel_git: GitPeelPort, top_merged_peel: str, trunk: str | None = None, base: str | None = None) -> PeelSyncResult:
+    return git_peel.sync(peel_git=peel_git, top_merged_peel=top_merged_peel, trunk=trunk, base=base)
 
 
 def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:

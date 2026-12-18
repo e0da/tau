@@ -259,6 +259,8 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `release` | — | `releases` |
 | `formula` | `release` | `formulas` |
 | `repo` | — | `repos` |
+| `git` | — | `gits` |
+| `peel` | `git` | `peels` |
 | `git_hook` | `repo` | `git_hooks` |
 | `issue_label` | `repo` | `issue_labels` |
 | `journal` | — | `journals` |
@@ -315,6 +317,8 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `retire` | Registered | Plan or execute handoff-first retirement of a lane and release of its resources. |
 | `recycle` | Registered | Retire a lane with a handoff and provision a fresh pane for the same task. |
 | `control` | Registered | Plan or send a control action (pause, answer prompt, or send text) to a lane's pane. |
+| `new` | Registered | Extract a new peel branch from a spike trunk and re-base the trunk onto it. |
+| `fix` | Registered | Restore review-fix paths from a spike trunk onto an existing peel branch and amend it. |
 
 ## Event words
 

@@ -230,6 +230,19 @@
             },
             "default": "cli"
         },
+        "peel_git": {
+            "ambient": false,
+            "drivers": {
+                "cli": {
+                    "owns": [],
+                    "data": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "cli"
+        },
         "quota_source": {
             "ambient": false,
             "drivers": {
@@ -361,6 +374,10 @@
         "chatgpt_export": {
             "entrypoint": "tau.entrypoints.chatgpt_export:main",
             "kind": "tool"
+        },
+        "git_peel": {
+            "entrypoint": "tau.entrypoints.git_peel:main",
+            "kind": "script"
         }
     }
 }

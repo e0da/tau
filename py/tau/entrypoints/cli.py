@@ -14,9 +14,16 @@ from typing import cast
 
 from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
-from tau.composition import actions, issue_body, issue_label_declarations, issue_label_read_plan
+from tau.composition import (
+    actions,
+    issue_body,
+    issue_label_declarations,
+    issue_label_read_plan,
+    peel_git,
+)
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.forge import IssueLabelError
+from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
@@ -278,6 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
         usage_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_gate_parser(sub.add_parser("gate", help="Assurance gates (TEP-1)"))
+    _add_git_parser(sub.add_parser("git", help="Git workflow commands (e.g. spike-trunk peel)"))
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
@@ -856,10 +864,102 @@ def _cmd_lane(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_git_parser(git_parser: argparse.ArgumentParser) -> None:
+    git_sub = git_parser.add_subparsers(dest="git_resource", required=True)
+    peel_parser = git_sub.add_parser("peel", help="Spike-trunk peel workflow")
+    peel_sub = peel_parser.add_subparsers(dest="peel_action", required=True)
+
+    peel_new = peel_sub.add_parser("new", help="Extract a peel branch from trunk and re-base trunk")
+    peel_new.add_argument("branch", help="New peel branch name")
+    peel_new.add_argument("-m", "--message", required=True, help="Commit message for the peel")
+    peel_new.add_argument("--trunk", default=None, help="Spike trunk branch (default: current)")
+    peel_new.add_argument("--base", default=None, help="Base branch (default: repo default)")
+    peel_new.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+    peel_new.add_argument("paths", nargs="+", help="Paths to restore from trunk")
+
+    peel_fix = peel_sub.add_parser("fix", help="Restore review-fix paths from trunk onto a peel")
+    peel_fix.add_argument("branch", help="Existing peel branch name")
+    peel_fix.add_argument("--trunk", default=None, help="Spike trunk branch (default: current)")
+    peel_fix.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+    peel_fix.add_argument("paths", nargs="+", help="Paths to restore from trunk")
+
+    peel_sync = peel_sub.add_parser(
+        "sync", help="Rebase trunk onto base after a peel or stack merges"
+    )
+    peel_sync.add_argument("top_merged_peel", help="Top merged peel branch or commit")
+    peel_sync.add_argument("--trunk", default=None, help="Spike trunk branch (default: current)")
+    peel_sync.add_argument("--base", default=None, help="Base branch (default: repo default)")
+    peel_sync.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    peel_status = peel_sub.add_parser("status", help="Show peel chain and remaining unpeeled paths")
+    peel_status.add_argument("--trunk", default=None, help="Spike trunk branch (default: current)")
+    peel_status.add_argument("--base", default=None, help="Base branch (default: repo default)")
+    peel_status.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+
+def _render_peel_status(status: PeelStatus, *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(asdict(status), indent=2))
+        return
+    chain = " -> ".join((status.base, *status.peels, status.trunk))
+    print(f"chain: {chain}")
+    if status.remaining_paths:
+        print("remaining:")
+        for path in status.remaining_paths:
+            print(f"  {path}")
+    else:
+        print("remaining: (none)")
+
+
+def _run_git_peel(args: argparse.Namespace) -> None:
+    port = peel_git()
+    if args.peel_action == "new":
+        res = actions.git_peel_new(
+            peel_git=port,
+            branch=args.branch,
+            paths=tuple(args.paths),
+            message=args.message,
+            trunk=args.trunk,
+            base=args.base,
+        )
+        msg = f"peeled {res.branch} ({res.peel_sha[:8]}) from {res.trunk} onto {res.base}"
+        print(json.dumps(asdict(res), indent=2) if args.as_json else msg)
+        return
+    if args.peel_action == "fix":
+        res_fix = actions.git_peel_fix(
+            peel_git=port, branch=args.branch, paths=tuple(args.paths), trunk=args.trunk
+        )
+        msg = f"fixed {res_fix.branch} ({res_fix.peel_sha[:8]}) from {res_fix.trunk}"
+        print(json.dumps(asdict(res_fix), indent=2) if args.as_json else msg)
+        return
+    if args.peel_action == "sync":
+        res_sync = actions.git_peel_sync(
+            peel_git=port, top_merged_peel=args.top_merged_peel, trunk=args.trunk, base=args.base
+        )
+        msg = f"synced {res_sync.trunk} ({res_sync.trunk_sha[:8]}) onto {res_sync.base}"
+        print(json.dumps(asdict(res_sync), indent=2) if args.as_json else msg)
+        return
+    status = actions.git_peel_status(peel_git=port, trunk=args.trunk, base=args.base)
+    _render_peel_status(status, as_json=bool(args.as_json))
+
+
+def _cmd_git(args: argparse.Namespace) -> int:
+    try:
+        _run_git_peel(args)
+        return 0
+    except InvalidPeelInputError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except PeelError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
     "docs": _cmd_docs,
     "gate": _cmd_gate,
+    "git": _cmd_git,
     "issue": _cmd_issue,
     "lane": _cmd_lane,
 }

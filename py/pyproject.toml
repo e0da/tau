@@ -14,6 +14,7 @@ dependencies = [
 [project.scripts]
 tau = "tau.entrypoints.cli:main"
 chatgpt-export = "tau.entrypoints.chatgpt_export:main"
+git-peel = "tau.entrypoints.git_peel:main"
 
 [project.optional-dependencies]
 lint = [
@@ -148,6 +149,7 @@ type = "independence"
 modules = [
     "tau.entrypoints.cli",
     "tau.entrypoints.chatgpt_export",
+    "tau.entrypoints.git_peel",
 ]
 
 [tool.pytest.ini_options]

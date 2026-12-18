@@ -21,6 +21,7 @@ from tau.adapters.harness import ALL_HARNESSES, classify_any_screen
 from tau.adapters.import_graph.grimp import GrimpImportGraph
 from tau.adapters.issue_label import declarations, read_issue_body, read_plan
 from tau.adapters.lane_store.bus import BusLaneStore
+from tau.adapters.peel_git.cli import CliGitPeel
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
@@ -47,6 +48,7 @@ from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.import_graph import ImportGraph
 from tau.contracts.lane import WipPolicy
+from tau.contracts.peel_git import GitPeelPort
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
@@ -291,3 +293,27 @@ def lane_control(
 def pr_review_ports() -> ReviewPorts:
     """Wire production review-App token and GitHub review poster ports."""
     return ReviewPorts(reviews=GhPrReviews(), token=app_token)
+
+
+def peel_git() -> GitPeelPort:
+    """Wire the spike-trunk peel git adapter for the current working directory."""
+    return CliGitPeel(process(), Path.cwd())
+
+
+def exec_tau_git(subcommand: str, argv: list[str]) -> int:
+    """Delegate a `git-<subcommand>` wrapper directly to `tau git <subcommand>`."""
+    import shutil
+    import sys
+
+    tau_bin = shutil.which("tau")
+    cmd = (
+        [tau_bin, "git", subcommand, *argv]
+        if tau_bin
+        else [sys.executable, "-m", "tau.entrypoints.cli", "git", subcommand, *argv]
+    )
+    done = process().run(cmd, cwd=Path.cwd())
+    if done.stdout:
+        sys.stdout.buffer.write(done.stdout)
+    if done.stderr:
+        sys.stderr.buffer.write(done.stderr)
+    return done.status
