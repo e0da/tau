@@ -3,5 +3,5 @@ defmodule Tau.Contracts do
   Hexagonal boundary for pure, Sans-IO contracts (`ex/lib/tau/contracts/`).
   """
 
-  use Boundary, top_level?: true, deps: [], exports: [Journal]
+  use Boundary, top_level?: true, deps: [], exports: [DataAccess, Journal]
 end

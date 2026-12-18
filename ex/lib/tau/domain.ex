@@ -4,5 +4,5 @@ defmodule Tau.Domain do
   Depends only on `Tau.Contracts`.
   """
 
-  use Boundary, top_level?: true, deps: [Tau.Contracts], exports: [Journal]
+  use Boundary, top_level?: true, deps: [Tau.Contracts], exports: [Journal, Stepper]
 end
