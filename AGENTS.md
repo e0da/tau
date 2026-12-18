@@ -24,6 +24,8 @@ Start here for overlay resolution and progressive disclosure: [TEP-0: tau + over
 A **stack** is a chain of dependent **stacked PRs** off **trunk** (foundations **downstack**, dependents **upstack**). A **spike** holds the whole feature end to end; **peel** ready pieces into stacked PRs, then **rebase the spike** so peeled commits **drop out**. A **shippable** PR leaves trunk working; the **merge point** is the highest stacked PR whose downstack is reviewed, green, QA'd and shippable.
 
 - **Never restack or push after a merge below:** the stack service (GitHub native stacks) rebases and retargets upstack PRs automatically. Sync your local copy only.
+- **Stack hygiene:** Every PR is standalone (`base=<default>`) or a real `gh stack` (verified with `gh stack view`); never merge a branch into a branch. Rebasing is normal and desirable.
+- **Spike-trunk peel:** Follow [docs/guides/stacks.md](docs/guides/stacks.md) or run `tau git peel {new,fix,sync,status}` (`git peel`).
 - **Only the maintainer sets auto-merge**, and only on the merge point. Agents never merge or set auto-merge.
 - **Order urgent, small, risky work downstack**, so it can merge first.
 - **Builders commit; the integrator pushes.**

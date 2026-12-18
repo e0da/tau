@@ -24,7 +24,9 @@ applies_to: repo
 
 ## Stacked PRs
 
-See [e0da/tau#494](https://github.com/e0da/tau/issues/494) for stack coordination, spike and peel, merge-point selection, `gh stack` commands, squash-merge handling, failure modes, and mixed-tool teams. Always-on stack rules live in [AGENTS.md](../../AGENTS.md#stacks).
+- **Stack hygiene:** Every PR is standalone (`base=<default>`) or a real `gh stack` (verified with `gh stack view`); never merge a branch into a branch. Rebasing unmerged branches is normal and desirable.
+- **Spike-trunk peel:** Follow [docs/guides/stacks.md](stacks.md) or run `tau git peel {new,fix,sync,status}` (`git peel`).
+- See [e0da/tau#494](https://github.com/e0da/tau/issues/494) for stack coordination, spike and peel, merge-point selection, `gh stack` commands, squash-merge handling, failure modes, and mixed-tool teams. Always-on stack rules live in [AGENTS.md](../../AGENTS.md#stacks).
 
 ## Pull Request Hygiene
 
