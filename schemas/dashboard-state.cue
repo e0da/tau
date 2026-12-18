@@ -31,7 +31,7 @@ import "list"
 	more?:          [...#DecisionRow]
 	answer_keys:    [...#DecisionAnswerKey]
 	weight?:        int
-	weight_reason?: string
+	weight_reason?: string | null
 }
 
 #DecisionRecord: {
@@ -55,7 +55,7 @@ import "list"
 	stack_id?:           string & !=""
 	stack_position?:     int & >=1
 	is_merge_point?:     bool
-	ci:                  "success" | "failure" | "pending" | "neutral" | "unknown"
+	ci:                  "success" | "failure" | "pending" | "neutral" | "none" | "unknown"
 	checks?:             [...string]
 	review_decision:     "approved" | "changes_requested" | "review_required" | "none"
 	mergeable?:          "mergeable" | "conflicting" | "unknown"
@@ -66,7 +66,7 @@ import "list"
 	needs_look?:         bool
 	needs_look_reason?:  string | null
 	weight?:             int
-	weight_reason?:      string
+	weight_reason?:      string | null
 }
 
 #PrRecord: {
@@ -94,7 +94,7 @@ import "list"
 	state?:         string & !=""
 	owner?:         (string & !="") | null
 	weight?:        int
-	weight_reason?: string
+	weight_reason?: string | null
 }
 
 #BugRecord: {

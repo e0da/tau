@@ -166,3 +166,38 @@ def test_cli_dashboard_publish_reads_stdin(
     out = json.loads(capsys.readouterr().out)
     assert out == {"written": 1, "deleted": 0}
     assert (tmp_path / "decision" / "dec-001.json").exists()
+
+
+def test_publish_accepts_private_scoped_visibility(tmp_path: Path) -> None:
+    decision = {**_load_fixture("decision-valid.json"), "visibility": "private:personal"}
+    pr = {**_load_fixture("pr-valid.json"), "visibility": "private:demo"}
+    jsonl = "\n".join(json.dumps(r) for r in (decision, pr))
+
+    result = publish(jsonl, state_dir=tmp_path)
+    assert result.written == 2
+    assert (tmp_path / "decision" / "dec-001.json").exists()
+    assert (tmp_path / "pr" / "e0da__tau__541.json").exists()
+
+
+def test_publish_accepts_null_weight_reason_on_pr(tmp_path: Path) -> None:
+    pr = _load_fixture("pr-valid.json")
+    raw_data = pr["data"]
+    assert isinstance(raw_data, dict)
+    pr["data"] = {**raw_data, "weight_reason": None}
+
+    result = publish(json.dumps(pr), state_dir=tmp_path)
+    assert result.written == 1
+    loaded = json.loads((tmp_path / "pr" / "e0da__tau__541.json").read_text(encoding="utf-8"))
+    assert loaded["data"]["weight_reason"] is None
+
+
+def test_publish_accepts_none_ci_on_pr(tmp_path: Path) -> None:
+    pr = _load_fixture("pr-valid.json")
+    raw_data = pr["data"]
+    assert isinstance(raw_data, dict)
+    pr["data"] = {**raw_data, "ci": "none"}
+
+    result = publish(json.dumps(pr), state_dir=tmp_path)
+    assert result.written == 1
+    loaded = json.loads((tmp_path / "pr" / "e0da__tau__541.json").read_text(encoding="utf-8"))
+    assert loaded["data"]["ci"] == "none"
