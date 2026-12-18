@@ -22,6 +22,11 @@ Feature: Ready gate and main-push gate jobs in lefthook-tau.yml
     When the "ready" gate checks the call
     Then the gate allows with exit 0
 
+  Scenario: ready-gate allows gh pr create --draft when quoted body contains shell operators
+    Given a PreToolUse Bash call "gh pr create --title 'a & b' --body 'x; y | z' --draft" in repo "git@github.com:e0da/tau.git" on branch "feat/x"
+    When the "ready" gate checks the call
+    Then the gate allows with exit 0
+
   Scenario: ready-gate allows gh pr ready in a non-e0da repo
     Given a PreToolUse Bash call "gh pr ready 12" in repo "https://github.com/other/repo.git" on branch "feat/x"
     When the "ready" gate checks the call

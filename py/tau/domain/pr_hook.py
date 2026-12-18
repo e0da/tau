@@ -49,7 +49,7 @@ def split_shell_commands(command: str) -> tuple[tuple[str, ...], ...]:
     segments: list[tuple[str, ...]] = []
     current: list[str] = []
     for token in tokens:
-        if token in _SEGMENT_SEPS or any(ch in token for ch in ";|&"):
+        if token in _SEGMENT_SEPS or all(ch in ";|&\n" for ch in token):
             if current:
                 segments.append(tuple(current))
                 current = []
