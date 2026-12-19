@@ -33,6 +33,9 @@ module defect_short_circuit_validation {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 }
@@ -63,6 +66,9 @@ module defect_optional_edge_fails_validation {
     stack_unit' = stack_unit,
     rendered_stack_cards' = rendered_stack_cards,
     component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
   }
 }
 
@@ -92,6 +98,9 @@ module defect_toggle_mutates_my_order {
     stack_unit' = stack_unit,
     rendered_stack_cards' = rendered_stack_cards,
     component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
   }
 }
 
@@ -123,6 +132,9 @@ module defect_reweight_reorders_my_order {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 }
@@ -156,6 +168,9 @@ module defect_answer_without_ledger {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 }
@@ -189,6 +204,9 @@ module defect_ledger_truncation {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     },
   }
 }
@@ -219,6 +237,9 @@ module defect_duplicate_folded_bug {
     carry_forward_deficit' = carry_forward_deficit,
     stack_unit' = stack_unit,
     component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
   }
 }
 
@@ -248,6 +269,9 @@ module defect_two_merge_points {
     carry_forward_deficit' = carry_forward_deficit,
     fold_linked_entities' = fold_linked_entities,
     component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
   }
 }
 
@@ -276,5 +300,144 @@ module defect_missing_component_551 {
     fold_linked_entities' = fold_linked_entities,
     stack_unit' = stack_unit,
     rendered_stack_cards' = rendered_stack_cards,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
+  }
+}
+
+// Defect 10: Card missing required evidence remains in the deck.
+// Target: inv_card_policy_rules
+module defect_missing_required_evidence_in_deck {
+  import live_dashboard.* from "./live_dashboard"
+
+  action defect_step: bool = {
+    val updated_cards = raw_cards.map(c =>
+      if (c.id == "c1") { ...c, has_evidence: false } else c
+    )
+    all {
+      raw_cards' = updated_cards,
+      validation_errors' = compute_validation_errors(updated_cards),
+      // Bug: c1 remains in my_order despite missing required evidence.
+      my_order' = my_order,
+      prev_my_order' = my_order,
+      recommended' = recommended,
+      last_action' = "evidence_bug",
+      active_channel' = active_channel,
+      changed_cards' = changed_cards,
+      answered_cards' = answered_cards,
+      ledger' = ledger,
+      prev_ledger' = ledger,
+      active_concern' = active_concern,
+      budget' = budget,
+      actual' = actual,
+      carry_forward_deficit' = carry_forward_deficit,
+      fold_linked_entities' = fold_linked_entities,
+      stack_unit' = stack_unit,
+      rendered_stack_cards' = rendered_stack_cards,
+      component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
+    }
+  }
+}
+
+// Defect 11: Pre-card policy settled item still creates a card in the deck.
+// Target: inv_card_policy_rules
+module defect_settled_item_creates_card {
+  import live_dashboard.* from "./live_dashboard"
+
+  action defect_step: bool = {
+    val ev = { kind: "policy.settled", card_id: "c2", concern: "ops", amount: 0, answer: "" }
+    all {
+      // Bug: c2 is settled by policy yet remains in my_order.
+      settled_items' = settled_items.union(Set("c2")),
+      ledger' = ledger.append(ev),
+      prev_ledger' = ledger,
+      last_action' = "policy_settle_bug",
+      raw_cards' = raw_cards,
+      validation_errors' = validation_errors,
+      active_channel' = active_channel,
+      my_order' = my_order,
+      prev_my_order' = my_order,
+      recommended' = recommended,
+      changed_cards' = changed_cards,
+      answered_cards' = answered_cards,
+      active_concern' = active_concern,
+      budget' = budget,
+      actual' = actual,
+      carry_forward_deficit' = carry_forward_deficit,
+      fold_linked_entities' = fold_linked_entities,
+      stack_unit' = stack_unit,
+      rendered_stack_cards' = rendered_stack_cards,
+      component_registry' = component_registry,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
+    }
+  }
+}
+
+// Defect 12: Forbidden card kind enters the deck.
+// Target: inv_card_policy_rules
+module defect_forbidden_kind_in_deck {
+  import live_dashboard.* from "./live_dashboard"
+
+  action defect_step: bool = all {
+    // Bug: c4 has kind "forbidden_kind" yet enters my_order.
+    my_order' = my_order.append("c4"),
+    prev_my_order' = my_order,
+    last_action' = "forbidden_kind_bug",
+    raw_cards' = raw_cards,
+    validation_errors' = validation_errors,
+    active_channel' = active_channel,
+    recommended' = recommended,
+    changed_cards' = changed_cards,
+    answered_cards' = answered_cards,
+    ledger' = ledger,
+    prev_ledger' = ledger,
+    active_concern' = active_concern,
+    budget' = budget,
+    actual' = actual,
+    carry_forward_deficit' = carry_forward_deficit,
+    fold_linked_entities' = fold_linked_entities,
+    stack_unit' = stack_unit,
+    rendered_stack_cards' = rendered_stack_cards,
+    component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
+  }
+}
+
+// Defect 13: Outbound item posted without a recorded 'y' answer on a draft-yes card.
+// Target: inv_card_policy_rules
+module defect_outbound_post_without_draft_yes {
+  import live_dashboard.* from "./live_dashboard"
+
+  action defect_step: bool = all {
+    // Bug: posts c1 outbound without an explicit 'y' card_answered ledger entry.
+    posted_outbound' = posted_outbound.union(Set("c1")),
+    last_action' = "outbound_post_bug",
+    raw_cards' = raw_cards,
+    validation_errors' = validation_errors,
+    active_channel' = active_channel,
+    my_order' = my_order,
+    prev_my_order' = my_order,
+    recommended' = recommended,
+    changed_cards' = changed_cards,
+    answered_cards' = answered_cards,
+    ledger' = ledger,
+    prev_ledger' = ledger,
+    active_concern' = active_concern,
+    budget' = budget,
+    actual' = actual,
+    carry_forward_deficit' = carry_forward_deficit,
+    fold_linked_entities' = fold_linked_entities,
+    stack_unit' = stack_unit,
+    rendered_stack_cards' = rendered_stack_cards,
+    component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
   }
 }

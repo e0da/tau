@@ -79,6 +79,10 @@ def test_live_dashboard_model_invariants_hold() -> None:
         ("defect_duplicate_folded_bug", "inv_stack_as_unit_and_folding"),
         ("defect_two_merge_points", "inv_stack_as_unit_and_folding"),
         ("defect_missing_component_551", "inv_completeness_551"),
+        ("defect_missing_required_evidence_in_deck", "inv_card_policy_rules"),
+        ("defect_settled_item_creates_card", "inv_card_policy_rules"),
+        ("defect_forbidden_kind_in_deck", "inv_card_policy_rules"),
+        ("defect_outbound_post_without_draft_yes", "inv_card_policy_rules"),
     ],
 )
 def test_live_dashboard_seeded_defects_fail(module_name: str, invariant: str) -> None:

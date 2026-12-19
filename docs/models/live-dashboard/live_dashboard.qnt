@@ -6,6 +6,7 @@
 //   3. inv_atomic_answer_and_append_only_ledger
 //   4. inv_stack_as_unit_and_folding
 //   5. inv_completeness_551
+//   6. inv_card_policy_rules
 
 module live_dashboard {
   type CardId = str
@@ -15,6 +16,9 @@ module live_dashboard {
 
   type RawCard = {
     id: CardId,
+    kind: str,
+    requires_evidence: bool,
+    has_evidence: bool,
     has_title: bool,
     has_url: bool,
     has_ticket: bool,
@@ -37,6 +41,7 @@ module live_dashboard {
     card_id: CardId,
     concern: Concern,
     amount: int,
+    answer: str,
   }
 
   type StackUnit = {
@@ -69,6 +74,7 @@ module live_dashboard {
   )
 
   pure val CONCERNS: Set[Concern] = Set("review", "build", "ops")
+  pure val FORBIDDEN_KINDS: Set[str] = Set("forbidden_kind")
 
   pure def max_int(a: int, b: int): int = if (a >= b) a else b
 
@@ -78,7 +84,8 @@ module live_dashboard {
     cards.fold(Set(), (acc, c) => {
       val e1 = if (not(c.has_title)) Set({ card_id: c.id, field: "title" }) else Set()
       val e2 = if (not(c.has_url)) Set({ card_id: c.id, field: "url" }) else Set()
-      acc.union(e1).union(e2)
+      val e3 = if (c.requires_evidence and not(c.has_evidence)) Set({ card_id: c.id, field: "evidence" }) else Set()
+      acc.union(e1).union(e2).union(e3)
     })
 
   // Effective weight for recommended ordering: active slot concern gets a priority boost,
@@ -90,7 +97,8 @@ module live_dashboard {
   pure def card_by_id(cards: Set[RawCard], cid: CardId): RawCard =
     cards.fold(
       {
-        id: cid, has_title: true, has_url: true, has_ticket: false, has_pr: false,
+        id: cid, kind: "review", requires_evidence: false, has_evidence: true,
+        has_title: true, has_url: true, has_ticket: false, has_pr: false,
         has_owner: false, concern: "review", weight: 0, closed: true, is_draft: false,
         review_kind: "direct",
       },
@@ -98,7 +106,10 @@ module live_dashboard {
     )
 
   pure def is_eligible_for_deck(c: RawCard): bool =
-    not(c.closed) and not(c.is_draft)
+    not(c.closed)
+    and not(c.is_draft)
+    and not(FORBIDDEN_KINDS.contains(c.kind))
+    and (not(c.requires_evidence) or c.has_evidence)
 
   // Compute recommended order over open, non-draft cards: active concern first, then weight desc.
   pure def compute_recommended(
@@ -160,21 +171,33 @@ module live_dashboard {
   var stack_unit: StackUnit
   var rendered_stack_cards: Set[RenderedCard]
   var component_registry: Set[str]
+  var settled_items: Set[CardId]
+  var refused_cards: Set[CardId]
+  var posted_outbound: Set[CardId]
 
   pure val INITIAL_CARDS: Set[RawCard] = Set(
     {
-      id: "c1", has_title: true, has_url: true, has_ticket: false, has_pr: true,
+      id: "c1", kind: "draft-yes", requires_evidence: true, has_evidence: true,
+      has_title: true, has_url: true, has_ticket: false, has_pr: true,
       has_owner: false, concern: "review", weight: 5, closed: false, is_draft: false,
       review_kind: "direct",
     },
     {
-      id: "c2", has_title: true, has_url: true, has_ticket: true, has_pr: false,
+      id: "c2", kind: "build", requires_evidence: false, has_evidence: true,
+      has_title: true, has_url: true, has_ticket: true, has_pr: false,
       has_owner: false, concern: "build", weight: 8, closed: false, is_draft: false,
       review_kind: "team",
     },
     {
-      id: "c3", has_title: true, has_url: true, has_ticket: false, has_pr: true,
+      id: "c3", kind: "ops", requires_evidence: false, has_evidence: true,
+      has_title: true, has_url: true, has_ticket: false, has_pr: true,
       has_owner: true, concern: "ops", weight: 3, closed: false, is_draft: true,
+      review_kind: "direct",
+    },
+    {
+      id: "c4", kind: "forbidden_kind", requires_evidence: false, has_evidence: true,
+      has_title: true, has_url: true, has_ticket: false, has_pr: false,
+      has_owner: false, concern: "ops", weight: 1, closed: false, is_draft: false,
       review_kind: "direct",
     },
   )
@@ -210,6 +233,9 @@ module live_dashboard {
     stack_unit' = INITIAL_STACK,
     rendered_stack_cards' = render_stack_and_bug(INITIAL_STACK, true),
     component_registry' = CANONICAL_COMPONENTS,
+    settled_items' = Set(),
+    refused_cards' = Set(),
+    posted_outbound' = Set(),
   }
 
   // Action 1: Toggle between my_order and recommended (strictly non-destructive).
@@ -233,6 +259,9 @@ module live_dashboard {
     stack_unit' = stack_unit,
     rendered_stack_cards' = rendered_stack_cards,
     component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
   }
 
   // Action 2: Live re-weighting of a card — reorders recommended immediately,
@@ -260,6 +289,9 @@ module live_dashboard {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 
@@ -285,6 +317,9 @@ module live_dashboard {
     stack_unit' = stack_unit,
     rendered_stack_cards' = rendered_stack_cards,
     component_registry' = component_registry,
+    settled_items' = settled_items,
+    refused_cards' = refused_cards,
+    posted_outbound' = posted_outbound,
   }
 
   // Action 4: Answer a card (swipe-right / button / answer key) —
@@ -293,7 +328,13 @@ module live_dashboard {
     val c = card_by_id(raw_cards, cid)
     val next_my = my_order.select(x => x != cid)
     val updated_cards = raw_cards.map(x => if (x.id == cid) { ...x, closed: true } else x)
-    val ev = { kind: "card_answered", card_id: cid, concern: c.concern, amount: 1 }
+    val ev = {
+      kind: "card_answered",
+      card_id: cid,
+      concern: c.concern,
+      amount: 1,
+      answer: if (c.kind == "draft-yes") "y" else "ack",
+    }
     all {
       my_order.select(x => x == cid).length() > 0,
       not(answered_cards.contains(cid)),
@@ -316,6 +357,9 @@ module live_dashboard {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 
@@ -344,12 +388,15 @@ module live_dashboard {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 
   // Action 6: Interrupt borrow — debits a named concern and logs interrupt_borrow.
   action interrupt_borrow(concern: Concern): bool = {
-    val ev = { kind: "interrupt_borrow", card_id: "", concern: concern, amount: 1 }
+    val ev = { kind: "interrupt_borrow", card_id: "", concern: concern, amount: 1, answer: "" }
     all {
       CONCERNS.contains(concern),
       budget.get(concern) > 0,
@@ -372,6 +419,9 @@ module live_dashboard {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 
@@ -381,7 +431,7 @@ module live_dashboard {
     val deficit = if (raw_deficit > 0) raw_deficit else 0
     val ev_kind = if (forgive) "reconcile_forgive" else "reconcile_repay"
     val next_carry = if (forgive) 0 else carry_forward_deficit.get(concern) + deficit
-    val ev = { kind: ev_kind, card_id: "", concern: concern, amount: deficit }
+    val ev = { kind: ev_kind, card_id: "", concern: concern, amount: deficit, answer: "" }
     all {
       CONCERNS.contains(concern),
       carry_forward_deficit' = carry_forward_deficit.set(concern, next_carry),
@@ -403,6 +453,9 @@ module live_dashboard {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 
@@ -429,6 +482,9 @@ module live_dashboard {
       carry_forward_deficit' = carry_forward_deficit,
       stack_unit' = stack_unit,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
     }
   }
 
@@ -459,6 +515,109 @@ module live_dashboard {
       stack_unit' = stack_unit,
       rendered_stack_cards' = rendered_stack_cards,
       component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
+    }
+  }
+
+  // Action 10: Pre-card policy settlement — logs policy.settled and never creates a deck card.
+  action settle_by_policy(item_id: CardId): bool = {
+    val ev = { kind: "policy.settled", card_id: item_id, concern: "ops", amount: 0, answer: "" }
+    all {
+      not(settled_items.contains(item_id)),
+      my_order.select(x => x == item_id).length() == 0,
+      recommended.select(x => x == item_id).length() == 0,
+      settled_items' = settled_items.union(Set(item_id)),
+      ledger' = ledger.append(ev),
+      prev_ledger' = ledger,
+      last_action' = "policy_settle",
+      raw_cards' = raw_cards,
+      validation_errors' = validation_errors,
+      active_channel' = active_channel,
+      my_order' = my_order,
+      prev_my_order' = my_order,
+      recommended' = recommended,
+      changed_cards' = changed_cards,
+      answered_cards' = answered_cards,
+      active_concern' = active_concern,
+      budget' = budget,
+      actual' = actual,
+      carry_forward_deficit' = carry_forward_deficit,
+      fold_linked_entities' = fold_linked_entities,
+      stack_unit' = stack_unit,
+      rendered_stack_cards' = rendered_stack_cards,
+      component_registry' = component_registry,
+      refused_cards' = refused_cards,
+      posted_outbound' = posted_outbound,
+    }
+  }
+
+  // Action 11: Refuse forbidden card kind — logs card.refused and never admits it to the deck.
+  action refuse_forbidden_card(cid: CardId): bool = {
+    val c = card_by_id(raw_cards, cid)
+    val ev = { kind: "card.refused", card_id: cid, concern: c.concern, amount: 0, answer: "" }
+    all {
+      FORBIDDEN_KINDS.contains(c.kind),
+      not(refused_cards.contains(cid)),
+      refused_cards' = refused_cards.union(Set(cid)),
+      ledger' = ledger.append(ev),
+      prev_ledger' = ledger,
+      last_action' = "refuse_forbidden",
+      raw_cards' = raw_cards,
+      validation_errors' = validation_errors,
+      active_channel' = active_channel,
+      my_order' = my_order,
+      prev_my_order' = my_order,
+      recommended' = recommended,
+      changed_cards' = changed_cards,
+      answered_cards' = answered_cards,
+      active_concern' = active_concern,
+      budget' = budget,
+      actual' = actual,
+      carry_forward_deficit' = carry_forward_deficit,
+      fold_linked_entities' = fold_linked_entities,
+      stack_unit' = stack_unit,
+      rendered_stack_cards' = rendered_stack_cards,
+      component_registry' = component_registry,
+      settled_items' = settled_items,
+      posted_outbound' = posted_outbound,
+    }
+  }
+
+  // Action 12: Post outbound item — requires a draft-yes card with explicit 'y' answer in ledger.
+  action post_outbound(cid: CardId): bool = {
+    val c = card_by_id(raw_cards, cid)
+    all {
+      c.kind == "draft-yes",
+      not(posted_outbound.contains(cid)),
+      ledger.indices().exists(i =>
+        ledger[i].kind == "card_answered"
+        and ledger[i].card_id == cid
+        and ledger[i].answer == "y"
+      ),
+      posted_outbound' = posted_outbound.union(Set(cid)),
+      last_action' = "post_outbound",
+      raw_cards' = raw_cards,
+      validation_errors' = validation_errors,
+      active_channel' = active_channel,
+      my_order' = my_order,
+      prev_my_order' = my_order,
+      recommended' = recommended,
+      changed_cards' = changed_cards,
+      answered_cards' = answered_cards,
+      ledger' = ledger,
+      prev_ledger' = ledger,
+      active_concern' = active_concern,
+      budget' = budget,
+      actual' = actual,
+      carry_forward_deficit' = carry_forward_deficit,
+      fold_linked_entities' = fold_linked_entities,
+      stack_unit' = stack_unit,
+      rendered_stack_cards' = rendered_stack_cards,
+      component_registry' = component_registry,
+      settled_items' = settled_items,
+      refused_cards' = refused_cards,
     }
   }
 
@@ -479,6 +638,9 @@ module live_dashboard {
     period_reconcile(c, f),
     toggle_folding,
     corrupt_required_fields,
+    settle_by_policy("item-settled"),
+    refuse_forbidden_card("c4"),
+    post_outbound("c1"),
   }
 
   // -------------------------------------------------------------------------
@@ -489,7 +651,7 @@ module live_dashboard {
   //    optional missing edges never fail validation.
   val inv_batch_validation_and_optional_edges: bool = and {
     validation_errors == compute_validation_errors(raw_cards),
-    validation_errors.forall(e => e.field == "title" or e.field == "url"),
+    validation_errors.forall(e => e.field == "title" or e.field == "url" or e.field == "evidence"),
   }
 
   // 2. Two-channel non-destructive semantics:
@@ -546,11 +708,56 @@ module live_dashboard {
   val inv_completeness_551: bool =
     component_registry == CANONICAL_COMPONENTS
 
+  // 6. Generic card policy rules:
+  //    (1) Evidence travels with the card (no card in deck missing required evidence)
+  //    (2) Pre-card policy settlement logs policy.settled and NEVER enters the deck
+  //    (3) Forbidden card kinds NEVER enter the deck (refused and logged as card.refused)
+  //    (4) Outbound posts require a draft-yes card with explicit 'y' answer in ledger
+  val inv_card_policy_rules: bool = and {
+    my_order.indices().forall(i => {
+      val c = card_by_id(raw_cards, my_order[i])
+      not(c.requires_evidence) or c.has_evidence
+    }),
+    recommended.indices().forall(i => {
+      val c = card_by_id(raw_cards, recommended[i])
+      not(c.requires_evidence) or c.has_evidence
+    }),
+    settled_items.forall(sid => and {
+      my_order.select(x => x == sid).length() == 0,
+      recommended.select(x => x == sid).length() == 0,
+      ledger.indices().exists(i =>
+        ledger[i].kind == "policy.settled" and ledger[i].card_id == sid
+      ),
+    }),
+    my_order.indices().forall(i =>
+      not(FORBIDDEN_KINDS.contains(card_by_id(raw_cards, my_order[i]).kind))
+    ),
+    recommended.indices().forall(i =>
+      not(FORBIDDEN_KINDS.contains(card_by_id(raw_cards, recommended[i]).kind))
+    ),
+    refused_cards.forall(cid => and {
+      my_order.select(x => x == cid).length() == 0,
+      recommended.select(x => x == cid).length() == 0,
+      ledger.indices().exists(i =>
+        ledger[i].kind == "card.refused" and ledger[i].card_id == cid
+      ),
+    }),
+    posted_outbound.forall(cid => and {
+      card_by_id(raw_cards, cid).kind == "draft-yes",
+      ledger.indices().exists(i =>
+        ledger[i].kind == "card_answered"
+        and ledger[i].card_id == cid
+        and ledger[i].answer == "y"
+      ),
+    }),
+  }
+
   val inv_all: bool = and {
     inv_batch_validation_and_optional_edges,
     inv_two_channel_non_destructive,
     inv_atomic_answer_and_append_only_ledger,
     inv_stack_as_unit_and_folding,
     inv_completeness_551,
+    inv_card_policy_rules,
   }
 }

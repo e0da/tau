@@ -15,7 +15,7 @@ evidence:
 
 The Stage 2 Level 2 Quint formal model for e0da/tau#543. It specifies and verifies the core invariants of the Live Dashboard deck, two-channel ordering (`my_order` vs `recommended`), atomic card resolution with an append-only attention ledger, stack-as-unit entity folding, batch deck validation, and canonical component completeness.
 
-The model lives in `docs/models/live-dashboard/live_dashboard.qnt`, with nine load-bearing seeded defect modules in `docs/models/live-dashboard/live_dashboard_defects.qnt`, and is exercised by `py/tests/test_live_dashboard_model.py` (`mise run model:check`).
+The model lives in `docs/models/live-dashboard/live_dashboard.qnt`, with thirteen load-bearing seeded defect modules in `docs/models/live-dashboard/live_dashboard_defects.qnt`, and is exercised by `py/tests/test_live_dashboard_model.py` (`mise run model:check`).
 
 ## State space
 
@@ -24,6 +24,7 @@ The model lives in `docs/models/live-dashboard/live_dashboard.qnt`, with nine lo
 - **Attention ledger (`ledger`, `budget`, `actual`, `carry_forward_deficit`):** Append-only event log recording `card_answered`, `interrupt_borrow`, `reconcile_repay`, and `reconcile_forgive` events tagged by concern.
 - **Stack unit (`stack_unit`, `fold_linked_entities`, `rendered_stack_cards`):** PR base-branch chain collapsed into one stack unit (at most one merge point, optional `owner`) with configurable folding of a linked bug into a single combined card carrying the higher weight.
 - **Component registry (`component_registry`):** Tracks all 8 canonical dashboard components (`dashboard_schemas`, `resolver_graph`, `deck_validator`, `generic_resolvers`, `deck_channels`, `attention_budget`, `liveview_ui`, `thin_cli`).
+- **Card policy state (`settled_items`, `refused_cards`, `posted_outbound`):** Tracks pre-card overlay policy settlements (`policy.settled`), refused forbidden card kinds (`card.refused`), and outbound posts gated by explicit `draft-yes` (`y`) answers in the ledger.
 
 ## Invariants (`inv_all`)
 
@@ -37,9 +38,14 @@ The model lives in `docs/models/live-dashboard/live_dashboard.qnt`, with nine lo
    - *Seeded defects:* `defect_duplicate_folded_bug`, `defect_two_merge_points`.
 5. **`inv_completeness_551`:** All 8 canonical dashboard components are tracked in `component_registry`.
    - *Seeded defect:* `defect_missing_component_551`.
+6. **`inv_card_policy_rules`:** Enforces the four generic card policy rules:
+   - *Evidence travels with the card:* a card whose kind declares `required_evidence` cannot validate or enter the deck while any required evidence key is missing (`defect_missing_required_evidence_in_deck`).
+   - *Pre-card policy settlement:* an item settled by an overlay policy rule logs `policy.settled` to the append-only ledger and never creates a card in the deck (`defect_settled_item_creates_card`).
+   - *Forbidden card kinds:* any kind declared in overlay `forbidden_kinds` never enters the deck and is refused and logged as `card.refused` (`defect_forbidden_kind_in_deck`).
+   - *Outbound posts are `draft-yes` cards:* no outbound item is ever posted without a `draft-yes` card having an explicit recorded `y` answer in the ledger (`defect_outbound_post_without_draft_yes`).
 
 ## Verification
 
 - **Bounded symbolic proof (Apalache):** `quint verify --max-steps=5 --invariant=inv_all docs/models/live-dashboard/live_dashboard.qnt` proves `inv_all` with `The outcome is: NoError`.
 - **Simulation:** `quint run --max-samples=2000 --max-steps=20 --invariant=inv_all docs/models/live-dashboard/live_dashboard.qnt` reports `[ok] No violation found`.
-- **Seeded defects:** All 9 defect modules in `docs/models/live-dashboard/live_dashboard_defects.qnt` produce concrete `[violation]` counterexamples against their target invariants.
+- **Seeded defects:** All 13 defect modules in `docs/models/live-dashboard/live_dashboard_defects.qnt` produce concrete `[violation]` counterexamples against their target invariants.

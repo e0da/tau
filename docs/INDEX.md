@@ -52,6 +52,7 @@
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
 | `spec-hosts-as-desired-state` | `spec` | `active` | [Hosts as Desired State Specification](specs/hosts-as-desired-state.md) | `tep-8`, `tep-2`, `tep-4`, `model-0012-hosts-as-desired-state` |
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
+| `spec-live-dashboard` | `spec` | `active` | [Live Dashboard and Attention Deck Specification](specs/live-dashboard.md) | `tep-2`, `tep-4`, `model-0013-live-dashboard` |
 | `spec-maturity-and-spine-gate` | `spec` | `active` | [Walking Skeleton, Component Maturity, and Spine Enforcement Gate Specification](specs/maturity-and-spine-gate.md) | `model-0011-maturity-and-spine-gate` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-4`, `model-0008-usage` |
