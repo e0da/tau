@@ -8,7 +8,7 @@ module classifier_ladder_defects {
   action step_defect_abstain_mismatch = any {
     step,
     val bad: ClassificationDecision = {
-      max_prob: 60,
+      confidence: 60,
       min_confidence: 90,
       abstained: false,
       predicted: "pass",
@@ -38,7 +38,7 @@ module classifier_ladder_defects {
   action step_defect_fallback_wrong_route = any {
     step,
     val bad: ClassificationDecision = {
-      max_prob: 95,
+      confidence: 95,
       min_confidence: 75,
       abstained: false,
       predicted: "pass",

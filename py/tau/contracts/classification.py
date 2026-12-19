@@ -43,11 +43,14 @@ class CacheScope:
 
 @dataclass(frozen=True)
 class CacheKey:
-    """Deterministic cache key partitioned by (content_hash, rule_hash, cache_scope)."""
+    """Deterministic cache key partitioned by content, rule, scope, and model identity."""
 
     content_hash: str
     rule_hash: str
     cache_scope: CacheScope
+    model: str = ""
+    quant: str = ""
+    server_build: str = ""
 
 
 @dataclass(frozen=True)
@@ -176,6 +179,9 @@ class LadderRungResult:
     reason: str = ""
     confidence: float | None = None
     predicted_label: str | None = None
+    probabilities: dict[str, float] = field(default_factory=dict)
+    p_yes: float | None = None
+    expected_score: float | None = None
 
 
 @dataclass(frozen=True)

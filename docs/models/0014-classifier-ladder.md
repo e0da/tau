@@ -21,7 +21,7 @@ Unified Level 2 Quint model for `e0da/tau#554` (Self-Review Classifier Ladder) a
 
 ## Scope & State Space
 
-- **Declarative classifier decisions (`decisions`):** Ports `#507` Z3 invariants to Quint over `ClassificationDecision` records (`max_prob`, `min_confidence`, `abstained`, `predicted`, `route_threshold`, `fallback_delegated`).
+- **Declarative classifier decisions (`decisions`):** Ports `#507` Z3 invariants to Quint over `ClassificationDecision` records (`confidence` — per-kind: uniform-rescaled for `choice`, center-MAD for `score`, `max(p_yes, 1 - p_yes)` for `noul` — `min_confidence`, `abstained`, `predicted`, `route_threshold`, `fallback_delegated`).
 - **Calibration-gated rung evaluations (`rung_evals`):** Models deterministic and classifier rungs with `precision`, `recall`, `precision_bar` (floor `95`, overridable upward), `recall_bar` (floor `95`, overridable upward), `calibrated`, `abstained`, `blocked`, `advisory_warning`, `escalated_cold_review`, and `status`.
 - **Deterministic-first execution (`det_ran`, `det_failed`, `classifier_invoked_this_run`, `backend_available`, `required_rung_unavailable`):** Enforces that deterministic rungs run before any classifier rung, halt on failure before invoking classifiers, and degrade explicitly to `unavailable`/`skipped` when no classifier backend (e.g., local OneJev) is reachable.
 - **Content-hash cache (`cache_keys`, `cache_lookups`):** Models cache lookups keyed by `(content_hash, rule_hash, cache_scope)` across `SCOPES = {"public", "private_ring", "principal"}` with zero cross-scope contamination.
@@ -34,7 +34,7 @@ Unified Level 2 Quint model for `e0da/tau#554` (Self-Review Classifier Ladder) a
 | --- | --- |
 | `push_new_commit` | Advances `current_head_sha`, resetting per-run flags, `ladder_green`, and `pr_ready_granted`. |
 | `toggle_backend` | Toggles `backend_available` to model local classifier reachability changes. |
-| `classify_decision` | Records a declarative classifier decision enforcing `abstained <=> max_prob < min_confidence`, `abstained => predicted == "abstain"`, and `fallback_delegated <=> max_prob < route_threshold`. |
+| `classify_decision` | Records a declarative classifier decision enforcing `abstained <=> confidence < min_confidence`, `abstained => predicted == "abstain"`, and `fallback_delegated <=> confidence < route_threshold`. |
 | `run_deterministic_rung` | Runs deterministic checks first (fail-closed regardless of classifier backend availability). |
 | `run_classifier_rung_online` | Requires `det_ran ∧ ¬det_failed ∧ backend_available`; blocks iff calibrated, `precision >= precision_bar >= 95`, `recall >= recall_bar >= 95`, not abstained, and flagged; abstention emits an advisory warning and escalates to cold review without blocking. |
 | `run_classifier_rung_offline` | Requires `det_ran ∧ ¬det_failed ∧ ¬backend_available`; marks the rung `unavailable`/`skipped`, sets `required_rung_unavailable = true`, and never marks `ladder_green`. |
@@ -43,7 +43,7 @@ Unified Level 2 Quint model for `e0da/tau#554` (Self-Review Classifier Ladder) a
 
 ## Invariants
 
-1. `inv_abstention_and_fallback_soundness` — `abstained <=> max_prob < min_confidence`, `abstained => predicted == "abstain"`, and `fallback_delegated <=> max_prob < route_threshold`.
+1. `inv_abstention_and_fallback_soundness` — `abstained <=> confidence < min_confidence` (where `confidence` is per-kind: uniform-rescaled for `choice`, center-MAD for `score`, `max(p_yes, 1 - p_yes)` for `noul`), `abstained => predicted == "abstain"`, and `fallback_delegated <=> confidence < route_threshold`.
 2. `inv_calibration_gated_blocking` — A classifier rung blocks iff it is calibrated, meets `precision >= precision_bar >= 95` and `recall >= recall_bar >= 95`, is confident (not abstained), and flagged; uncalibrated or below-bar rungs are strictly advisory; abstention never blocks and always emits an advisory warning plus cold-review escalation.
 3. `inv_deterministic_first_ordering` — Deterministic rungs run before any classifier rung; a failing deterministic rung halts before invoking any classifier rung.
 4. `inv_content_hash_cache_soundness` — Identical `(content_hash, rule_hash, cache_scope)` hits cache without re-invoking the classifier; misses invoke the classifier; `cache_scope` partitions (`public`, `private_ring`, `principal`) never cross-contaminate.

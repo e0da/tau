@@ -243,6 +243,9 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Question bundle** | A multi-question `/v1/systemone` request evaluated over one shared classification input in exact declared question order. |
 | **Classification input** | The structured payload evaluated by a classifier (named `state` on the `/v1/systemone` wire; qualified in prose so `state` remains reserved for bus tracked state). |
 | **Class label** | One named option in a `choice` or `score` classification task (qualified in prose so `label` remains distinct from bus labels and GitHub issue labels). |
+| **Decision graph** | A directed graph of small reliable decision nodes connected by decision edges to terminal decisions or human review; today's ladder (a line) and per-file question bundle (one call) are its two simplest cases (distinct from a ladder `rung` and terminal `route`). |
+| **Decision node** | One unit of work in a decision graph: a single System One question (`question_id`), deterministic check, or heuristic, scored and calibrated on its own (distinct from a ladder `rung`). |
+| **Decision edge** | A directed transition out of a decision node, chosen by answer and confidence, leading to another decision node, a terminal decision, or human review (distinct from a terminal `route`). |
 
 ## Resources
 
@@ -257,6 +260,8 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `overlay` | — | `overlays` |
 | `maturity` | — | `maturity` |
 | `classify` | — | `classify` |
+| `classify_telemetry` | `classify` | `classify_telemetry` |
+| `ci` | — | `cis` |
 | `subscription` | `bus` | `subscriptions` |
 | `state` | `bus` | `states` |
 | `member` | `bus` | `members` |
@@ -265,7 +270,6 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `revision` | `bus` | `revisions` |
 | `trigger_run` | `bus` | `trigger_runs` |
 | `server` | `bus` | `servers` |
-| `ci` | — | `cis` |
 | `check_run` | `ci` | `check_runs` |
 | `migration` | `docs` | `migrations` |
 | `prose` | `docs` | `prose` |
@@ -300,6 +304,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `spine` | — | `spines` |
 | `host` | — | `hosts` |
 | `deck` | — | `decks` |
+| `outcome` | `classify` | `outcomes` |
 
 ## Verbs
 
@@ -348,6 +353,11 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `validate` | Registered | Validate every record in a file or store in a single pass without short-circuiting. |
 | `add` | Registered | Evaluate pre-card policy gates and append a new card to a deck. |
 | `eval` | Registered | Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration. |
+| `harvest` | Registered | Fetch external ground-truth outcomes (e.g., GitHub PR review and test signals) and append them to the telemetry store. |
+| `record` | Registered | Append a manual ground-truth outcome record to the telemetry store. |
+| `promote_cases` | Registered | Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance. |
+| `calibrate` | Registered | Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples. |
+| `drift` | Registered | Evaluate agreement and abstention drift between two model runs over shared artifacts. |
 
 ## Event words
 

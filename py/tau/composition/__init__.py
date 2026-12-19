@@ -12,6 +12,13 @@ from pathlib import Path
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
+from tau.adapters.classification_telemetry.fs import (
+    DEFAULT_TELEMETRY_CONFIG,
+    FsClassificationTelemetryStore,
+)
+from tau.adapters.classification_telemetry.fs import (
+    load_telemetry_config as _load_telemetry_config,
+)
 from tau.adapters.classifier.cue_loader import (
     CueValidationError as CueValidationError,
 )
@@ -64,6 +71,10 @@ from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.classification import BundleClassifierPort, ContentHashCachePort, TaskSpec
+from tau.contracts.classification_telemetry import (
+    ClassificationTelemetryConfig,
+    ClassificationTelemetryPort,
+)
 from tau.contracts.deck import DeckStore
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
@@ -365,6 +376,20 @@ def content_hash_cache(root: Path | None = None) -> ContentHashCachePort:
     """Wire the scope-partitioned filesystem content-hash cache."""
     cache_root = root if root is not None else Path.home() / ".cache" / "tau" / "classifier"
     return FsContentHashCache(cache_root)
+
+
+def load_telemetry_config(
+    path: Path = DEFAULT_TELEMETRY_CONFIG,
+    *,
+    schema_path: Path | None = None,
+) -> ClassificationTelemetryConfig:
+    """Load and CUE-validate a #ClassificationTelemetryConfig instance from disk."""
+    return _load_telemetry_config(path, process=process(), schema_path=schema_path)
+
+
+def telemetry(state_dir: Path | None = None) -> ClassificationTelemetryPort:
+    """Wire the cache_scope-isolated append-only JSONL classification telemetry store."""
+    return FsClassificationTelemetryStore(state_dir=state_dir)
 
 
 def default_deck_path() -> Path:

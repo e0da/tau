@@ -90,4 +90,55 @@ components: [
 		ci_green_runs:  1
 		evidence_fresh: true
 	},
+	{
+		id:             "classification_telemetry_schema"
+		system:         "classifier-ladder"
+		node_path:      "schemas/classification_telemetry.cue"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+		production_instances: [
+			"config/telemetry/default.cue",
+		]
+	},
+	{
+		id:             "classification_telemetry_domain"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/domain/classification_telemetry.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "classification_telemetry_store"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/adapters/classification_telemetry/fs.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "classification_telemetry_app"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/app/classify/telemetry.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
 ]

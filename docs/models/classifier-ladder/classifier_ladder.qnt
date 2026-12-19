@@ -33,7 +33,7 @@ module classifier_ladder {
   )
 
   type ClassificationDecision = {
-    max_prob: int,
+    confidence: int,              // per-kind: choice uniform-rescaled, score center-MAD, noul max(p_yes, 1-p_yes)
     min_confidence: int,
     abstained: bool,
     predicted: str,
@@ -176,15 +176,15 @@ module classifier_ladder {
 
   // Evaluate a declarative classifier decision (#507 abstention + fallback routing)
   action classify_decision = {
-    nondet max_p = oneOf(Set(60, 80, 95))
+    nondet conf = oneOf(Set(60, 80, 95))
     nondet min_c = oneOf(Set(75, 90))
     nondet route_t = oneOf(Set(70, 85))
     nondet raw_label = oneOf(Set("pass", "flag"))
-    val is_abstained = max_p < min_c
+    val is_abstained = conf < min_c
     val pred = if (is_abstained) ABSTAIN_LABEL else raw_label
-    val delegated = max_p < route_t
+    val delegated = conf < route_t
     val d: ClassificationDecision = {
-      max_prob: max_p,
+      confidence: conf,
       min_confidence: min_c,
       abstained: is_abstained,
       predicted: pred,
@@ -406,9 +406,9 @@ module classifier_ladder {
   // (1) #507 abstention and fallback routing soundness
   val inv_abstention_and_fallback_soundness =
     decisions.forall(d => and {
-      d.abstained == (d.max_prob < d.min_confidence),
+      d.abstained == (d.confidence < d.min_confidence),
       d.abstained implies (d.predicted == ABSTAIN_LABEL),
-      d.fallback_delegated == (d.max_prob < d.route_threshold),
+      d.fallback_delegated == (d.confidence < d.route_threshold),
     })
 
   // (2) Calibration-gated blocking & Q3(a) non-blocking abstention

@@ -37,7 +37,15 @@ def hash_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def make_cache_key(content_hash: str, rule_hash: str, cache_scope: CacheScope) -> CacheKey:
+def make_cache_key(
+    content_hash: str,
+    rule_hash: str,
+    cache_scope: CacheScope,
+    *,
+    model: str = "",
+    quant: str = "",
+    server_build: str = "",
+) -> CacheKey:
     """Build a validated deterministic CacheKey."""
     if not content_hash or not rule_hash:
         raise ValueError("content_hash and rule_hash must be non-empty")
@@ -46,6 +54,9 @@ def make_cache_key(content_hash: str, rule_hash: str, cache_scope: CacheScope) -
         content_hash=content_hash,
         rule_hash=rule_hash,
         cache_scope=validated_scope,
+        model=model,
+        quant=quant,
+        server_build=server_build,
     )
 
 

@@ -210,12 +210,16 @@ class OneJevClassifierAdapter:
         *,
         model: str = "onejev-local",
         timeout_seconds: float = 30.0,
+        debias: int = 1,
         post_json: HttpPostFn | None = None,
         get_json: HttpGetFn | None = None,
     ) -> None:
+        if debias < 1:
+            raise ValueError(f"debias must be >= 1, got {debias}")
         self._base_url = base_url.rstrip("/")
         self._model = model
         self._timeout = timeout_seconds
+        self._debias = debias
         self._post_json = post_json if post_json is not None else _default_post_json
         self._get_json = get_json if get_json is not None else _default_get_json
 
@@ -259,6 +263,8 @@ class OneJevClassifierAdapter:
             request_body["media"] = media
 
         url = f"{self._base_url}/v1/systemone"
+        if self._debias > 1:
+            url = f"{url}?debias={self._debias}"
         payload = self._post_json(url, request_body, self._timeout)
         raw_answers = payload.get("answers")
         if not isinstance(raw_answers, dict):

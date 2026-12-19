@@ -59,6 +59,16 @@ Every rubric, serving, and calibration claim below is tagged by its exact eviden
 | `question bundle` | Multi-question `/v1/systemone` request evaluated over one shared classification input. | Distinct from `chatgpt` bundle. |
 | `classification input` | Structured payload evaluated by a classifier (wire key `state` in `/v1/systemone`). | Keeps `state` reserved for `bus` tracked state (TEP-3). |
 | `class label` | Named option in a `choice` or `score` classification task. | Keeps `label` distinct from `bus` labels and GitHub `issue_label`. |
+| `decision graph` | Directed graph of small reliable `decision node`s connected by `decision edge`s to terminal decisions or human review. | Distinct from `rung` (a model tier on the ladder) and `route` (the terminal disposition). |
+| `decision node` | One unit of decision work: a single System One question (`question_id`), deterministic check, or heuristic. | Distinct from `rung` (ladder stage). |
+| `decision edge` | Transition out of a `decision node` chosen by answer and confidence toward the next node, a terminal decision, or human review. | Distinct from `route` (final verdict disposition). |
+
+## Decision Graph & Single-Question Reliability
+
+- **One question is the unit of reliability:** The unit of work, telemetry, calibration, and configuration search is **one question** (`question_id`). Each question is made reliable on its own — with its own `eval_cases`, calibration, `min_confidence` threshold, and reliability bar — before scaling.
+- **Decompose complex decisions into a decision graph:** Complex decisions decompose into a **decision graph** of small, reliable **decision nodes** (each a single System One question, deterministic check, or heuristic) connected by **decision edges** (chosen by answer and confidence) to terminal decisions or human review. Today's ladder (a line) and per-file question bundle (one call) are the two simplest cases; shared-state prefill makes repeat calls at later nodes cheap.
+- **Local-first configuration search:** Configuration search tunes small parts — each question's wording, options, and threshold first, then graph structure — scoring each node on its own.
+- **Next-peel target:** Decompose composite `risk` (which abstains ~40% on held-out data) into atomic yes/no (`noul`) questions plus a deterministic combiner, and benchmark head-to-head against the single `risk` question on the same held-out cases.
 
 ## Telemetry Storage Layout (`cache_scope`-Isolated)
 
