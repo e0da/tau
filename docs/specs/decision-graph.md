@@ -77,7 +77,31 @@ Before migrating any existing system (`tau pr ready`, classifier ladder, miss ro
 
 1. All 8 Quint laws pass in Apalache (`NoError`).
 2. Both worked examples (`tau pr ready` and `risk` decomposition) pass.
-3. Decomposed `risk` beats the baseline single `risk` question on the same held-out cases.
+3. Decomposed `risk` beats the baseline single `risk` question on the same held-out cases under the pre-registered statistical protocol below.
+
+#### Label-Granularity Decision
+
+The PR review router acts on a **binary** risk disposition (`low` = auto-route vs `high` = human review), not a 4-way ordinal label. Therefore:
+
+- The 5-leaf decomposed `risk` graph outputs binary `low` / `high` (with `abstain` escalating to `human_review`).
+- For a like-for-like head-to-head comparison, the 4-class baseline single `risk` score question is **collapsed to binary**:
+  - `low`: score levels `0`–`1` (`low`, `moderate`)
+  - `high`: score levels `2`–`3` (`high`, `critical`)
+  - `abstain`: unchanged when `confidence < min_confidence`
+- For Brier score and ECE on the collapsed binary baseline, probability mass is computed strictly from `probabilities` (never `confidence`, per `#598`): binary probability $p_{\text{high}} = P(2) + P(3)$, $p_{\text{low}} = P(0) + P(1)$, and `max_prob = max(p_low, p_high)`. For the 5-leaf decomposed graph, `max_prob` is the decision-level probability mass derived from leaf `probabilities` (never `confidence`).
+
+#### Pre-Registered Statistical Validation Protocol
+
+This protocol is pre-registered before running the held-out benchmark:
+
+- **Held-out sample size:** `n >= 20` (target `~30`) real file patches harvested from merged `e0da/tau` PRs via `tau classify telemetry harvest` and `tau classify telemetry promote-cases`, balanced across binary `low` and `high` risk ground truth.
+- **Paired exact McNemar test (two-sided):** computed via exact binomial tail sum over discordant pairs $(b, c)$ on:
+  1. **Correctness** (binary label matches ground truth; abstentions count as not auto-correct).
+  2. **Abstention** (whether the classifier abstained / escalated to `human_review`).
+- **Paired bootstrap 95% confidence interval (`B = 2000`, fixed `seed = 42`):** percentile 95% CI on paired deltas $\Delta = \text{decomposed} - \text{baseline}$ for:
+  1. **Brier score** (lower is better; computed strictly on `max(probabilities)`).
+  2. **ECE** (10-bin Expected Calibration Error; lower is better; computed strictly on `max(probabilities)`).
+- **Gate clearance criterion:** The validation gate clears iff on the held-out `n >= 20` set, decomposed `risk` shows no statistically significant degradation on correctness, abstention, Brier, or ECE, AND achieves a statistically significant improvement ($\alpha = 0.05$ on exact McNemar, or 95% bootstrap CI strictly below `0.0` on $\Delta\text{Brier}$ or $\Delta\text{ECE}$) on at least one primary metric.
 
 During migration:
 

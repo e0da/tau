@@ -11,6 +11,8 @@ Implements the formal model in docs/models/decision-graph/decision_graph.qnt:
 
 from __future__ import annotations
 
+import math
+import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -399,4 +401,202 @@ def run_shadow(
         shadow_verdict=shadow_verdict,
         agreed=False,
         reproducible_disagreement=finding,
+    )
+
+
+BinaryRiskLabel = Literal["low", "high", "abstain"]
+
+
+def collapse_risk_to_binary(label: str) -> BinaryRiskLabel:
+    """Collapse 4-class baseline risk (low/moderate/high/critical) to binary low/high."""
+    normalized = label.strip().lower()
+    if normalized in ("low", "moderate", "0", "1"):
+        return "low"
+    if normalized in ("high", "critical", "2", "3"):
+        return "high"
+    if normalized in ("abstain", "human_review"):
+        return "abstain"
+    raise ValueError(f"Unknown risk label: {label!r}")
+
+
+@dataclass(frozen=True, slots=True)
+class McNemarResult:
+    """Exact two-sided paired McNemar test result."""
+
+    n: int
+    both_true: int
+    baseline_only: int
+    candidate_only: int
+    both_false: int
+    p_value: float
+
+
+def exact_mcnemar_pvalue(baseline_only: int, candidate_only: int) -> float:
+    """Exact two-sided McNemar p-value via binomial tail sum (zero external deps)."""
+    if baseline_only < 0 or candidate_only < 0:
+        raise ValueError("Discordant counts must be non-negative")
+    discordant = baseline_only + candidate_only
+    if discordant == 0:
+        return 1.0
+    k = min(baseline_only, candidate_only)
+    tail = sum(math.comb(discordant, i) for i in range(k + 1)) / (2**discordant)
+    return min(1.0, 2.0 * tail)
+
+
+def paired_exact_mcnemar(
+    baseline: Sequence[bool],
+    candidate: Sequence[bool],
+) -> McNemarResult:
+    """Run exact two-sided McNemar test on paired boolean indicators."""
+    if len(baseline) != len(candidate):
+        raise ValueError(f"Length mismatch: baseline={len(baseline)} vs candidate={len(candidate)}")
+    both_true = 0
+    baseline_only = 0
+    candidate_only = 0
+    both_false = 0
+    for b, c in zip(baseline, candidate, strict=True):
+        if b and c:
+            both_true += 1
+        elif b and not c:
+            baseline_only += 1
+        elif not b and c:
+            candidate_only += 1
+        else:
+            both_false += 1
+    return McNemarResult(
+        n=len(baseline),
+        both_true=both_true,
+        baseline_only=baseline_only,
+        candidate_only=candidate_only,
+        both_false=both_false,
+        p_value=exact_mcnemar_pvalue(baseline_only, candidate_only),
+    )
+
+
+def compute_brier_score(probs: Sequence[float], outcomes: Sequence[bool]) -> float:
+    """Compute Brier score strictly on max(probabilities) (#598)."""
+    if not probs or len(probs) != len(outcomes):
+        raise ValueError("probs and outcomes must be non-empty and equal length")
+    for p in probs:
+        _validate_unit_interval("max_prob", p)
+    return sum((p - (1.0 if y else 0.0)) ** 2 for p, y in zip(probs, outcomes, strict=True)) / len(
+        probs
+    )
+
+
+def compute_ece(
+    probs: Sequence[float],
+    outcomes: Sequence[bool],
+    *,
+    num_bins: int = 10,
+) -> float:
+    """Compute Expected Calibration Error strictly on max(probabilities) (#598)."""
+    if not probs or len(probs) != len(outcomes):
+        raise ValueError("probs and outcomes must be non-empty and equal length")
+    if num_bins < 1:
+        raise ValueError(f"num_bins must be >= 1, got {num_bins}")
+    for p in probs:
+        _validate_unit_interval("max_prob", p)
+    n = len(probs)
+    bin_probs: list[list[float]] = [[] for _ in range(num_bins)]
+    bin_outcomes: list[list[float]] = [[] for _ in range(num_bins)]
+    for p, y in zip(probs, outcomes, strict=True):
+        idx = min(int(p * num_bins), num_bins - 1)
+        bin_probs[idx].append(p)
+        bin_outcomes[idx].append(1.0 if y else 0.0)
+    ece = 0.0
+    for bp, bo in zip(bin_probs, bin_outcomes, strict=True):
+        if not bp:
+            continue
+        avg_conf = sum(bp) / len(bp)
+        avg_acc = sum(bo) / len(bo)
+        ece += (len(bp) / n) * abs(avg_acc - avg_conf)
+    return ece
+
+
+@dataclass(frozen=True, slots=True)
+class PairedBootstrapCI:
+    """Deterministic paired bootstrap 95% CI on Brier and ECE deltas (candidate - baseline)."""
+
+    n: int
+    n_resamples: int
+    seed: int
+    baseline_brier: float
+    candidate_brier: float
+    brier_delta: float
+    brier_ci_low: float
+    brier_ci_high: float
+    baseline_ece: float
+    candidate_ece: float
+    ece_delta: float
+    ece_ci_low: float
+    ece_ci_high: float
+
+
+def _percentile(sorted_vals: Sequence[float], q: float) -> float:
+    if not sorted_vals:
+        raise ValueError("Cannot compute percentile of empty sequence")
+    pos = q * (len(sorted_vals) - 1)
+    lo = math.floor(pos)
+    hi = math.ceil(pos)
+    if lo == hi:
+        return sorted_vals[lo]
+    weight = pos - lo
+    return sorted_vals[lo] * (1.0 - weight) + sorted_vals[hi] * weight
+
+
+def paired_bootstrap_calibration_ci(  # noqa: PLR0913
+    baseline_probs: Sequence[float],
+    baseline_outcomes: Sequence[bool],
+    candidate_probs: Sequence[float],
+    candidate_outcomes: Sequence[bool],
+    *,
+    n_resamples: int = 2000,
+    seed: int = 42,
+    num_bins: int = 10,
+) -> PairedBootstrapCI:
+    """Compute paired bootstrap 95% CIs for Brier and ECE deltas (candidate - baseline)."""
+    n = len(baseline_probs)
+    if n == 0 or not (
+        len(baseline_outcomes) == len(candidate_probs) == len(candidate_outcomes) == n
+    ):
+        raise ValueError("All four input sequences must be non-empty and have equal length")
+    if n_resamples < 1:
+        raise ValueError(f"n_resamples must be >= 1, got {n_resamples}")
+
+    base_brier = compute_brier_score(baseline_probs, baseline_outcomes)
+    cand_brier = compute_brier_score(candidate_probs, candidate_outcomes)
+    base_ece = compute_ece(baseline_probs, baseline_outcomes, num_bins=num_bins)
+    cand_ece = compute_ece(candidate_probs, candidate_outcomes, num_bins=num_bins)
+
+    rng = random.Random(seed)  # noqa: S311
+    brier_deltas: list[float] = []
+    ece_deltas: list[float] = []
+    for _ in range(n_resamples):
+        idxs = [rng.randrange(n) for _ in range(n)]
+        bp = [baseline_probs[i] for i in idxs]
+        bo = [baseline_outcomes[i] for i in idxs]
+        cp = [candidate_probs[i] for i in idxs]
+        co = [candidate_outcomes[i] for i in idxs]
+        brier_deltas.append(compute_brier_score(cp, co) - compute_brier_score(bp, bo))
+        ece_deltas.append(
+            compute_ece(cp, co, num_bins=num_bins) - compute_ece(bp, bo, num_bins=num_bins)
+        )
+
+    brier_deltas.sort()
+    ece_deltas.sort()
+    return PairedBootstrapCI(
+        n=n,
+        n_resamples=n_resamples,
+        seed=seed,
+        baseline_brier=base_brier,
+        candidate_brier=cand_brier,
+        brier_delta=cand_brier - base_brier,
+        brier_ci_low=_percentile(brier_deltas, 0.025),
+        brier_ci_high=_percentile(brier_deltas, 0.975),
+        baseline_ece=base_ece,
+        candidate_ece=cand_ece,
+        ece_delta=cand_ece - base_ece,
+        ece_ci_low=_percentile(ece_deltas, 0.025),
+        ece_ci_high=_percentile(ece_deltas, 0.975),
     )
