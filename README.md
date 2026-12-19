@@ -1,6 +1,6 @@
 # tau
 
-`tau` is a polyglot monorepo (`py/`, `ex/`, `rs/`, `js/`) and CLI for running coding agents and verifying their work before it reaches a human reviewer.
+`tau` is a polyglot monorepo and CLI for running coding agents and verifying their work before it reaches a human reviewer.
 
 ## How it works
 
