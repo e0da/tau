@@ -1,10 +1,26 @@
 # tau
 
-Personal public monorepo for CLIs, TUIs, utilities, services, games, 2D/3D, and ML software.
+`tau` is a polyglot monorepo and CLI for running coding agents and verifying their work before it reaches a human reviewer.
 
-- **Public software:** `e0da/tau` → distributed via `e0da/homebrew-tap`
-- **Overlays:** public or private repos may extend or override tau, the base; tau never names them
-- **Reusable GitHub Actions:** `e0da/actions`
+## How it works
+
+- **Formal models before implementation:** Non-trivial changes start with a [Quint](docs/models/) / Apalache model (with seeded defects showing each invariant catches a broken rule), followed by a BDD spec and red-green tests ([Model-to-Ship](docs/guides/model-to-ship.md)).
+- **Local classification and decision graphs:** `tau` runs hardware-accelerated local System One classifiers that answer single calibrated questions, composes their verdicts through a 3-valued (`pass | fail | abstain`) decision-graph algebra ([Decision Graph Model](docs/models/0016-decision-graph.md)), and logs scope-isolated telemetry against harvested GitHub PR outcomes ([TEP-1](docs/teps/1-assurance-by-composition.md)).
+- **Checked architecture and docs:** Hexagonal module boundaries, canonical vocabulary ([GLOSSARY.md](GLOSSARY.md)), and governed docs are validated in CI against CUE schemas and burn-down baselines ([TEP-4](docs/teps/4-architecture.md), [TEP-7](docs/teps/7-burn-downs-and-verification-structure.md), [TEP-10](docs/teps/10-grammar.md)).
+- **Overlays (`tau` + overlays):** Other repositories can extend `tau` through CUE unification and progressive disclosure, inheriting its tooling while adding their own config and rules. `tau` never names any overlay ([TEP-0](docs/teps/0-tau-and-overlays.md), [TEP-2](docs/teps/2-overlays.md)).
+- **Multi-machine agent workflow:** Agents work in isolated git worktrees ([Worktrees](docs/guides/worktrees.md)), peel small stacked PRs from spike trunks ([Stacks](docs/guides/stacks.md)), coordinate over NATS JetStream and file-backed mailboxes ([TEP-346](docs/teps/346-agent-lanes.md), [TEP-9](docs/teps/9-event-router.md)), and go through an independent two-axis review ([PR Review](docs/guides/pr-review.md)) before a PR is marked ready.
+
+## How a Change Ships
+
+```mermaid
+flowchart LR
+    grill["Grill"] --> model["Quint Model (+ Seeded Defects)"]
+    model --> bdd["BDD Spec"]
+    bdd --> build["Red-Green Build"]
+    build --> graph["Local Classifiers & Decision Graph"]
+    graph --> review["Cold Two-Axis Review"]
+    review --> pr["Stacked PR"]
+```
 
 ## Quick Start
 
@@ -15,8 +31,92 @@ mise install
 mise run check
 ```
 
-## Documentation
+Verify the `tau` CLI and governed docs locally:
+
+```sh doctest
+uv --directory py run tau --version
+uv --directory py run tau --help
+uv --directory py run tau docs check
+```
+
+Regenerate `docs/INDEX.md`, `GLOSSARY.md`, and the generated reference sections below:
+
+```sh
+mise run docs:generate
+```
+
+## Reference
 
 - [AGENTS.md](AGENTS.md) — Repo invariants, commands, and progressive-disclosure entrypoints
-- [GLOSSARY.md](GLOSSARY.md) — Canonical vocabulary across all workspaces
+- [GLOSSARY.md](GLOSSARY.md) — Canonical vocabulary across all workspaces (generated)
+- [docs/INDEX.md](docs/INDEX.md) — Full governed documentation index (generated)
 - [docs/adrs/](docs/adrs/) — Architecture Decision Records
+
+<details>
+<summary>CLI Surface (generated from the live <code>tau</code> CLI parser)</summary>
+
+<!-- BEGIN GENERATED: cli-commands -->
+| Command | Purpose |
+| :--- | :--- |
+| `tau architecture` | Judge a checkout against the grammar (TEP-10) |
+| `tau bus` | Publish, subscribe and track state across machines |
+| `tau ci` | Run CI, and read or post its results |
+| `tau classify` | Declarative classification (#507) |
+| `tau deck` | Inspect, validate, add, and answer deck cards |
+| `tau docs` | Validate governed docs or render generated ones |
+| `tau gate` | Assurance gates (TEP-1) |
+| `tau git` | Git workflow commands (e.g. spike-trunk peel) |
+| `tau harness-hook` | Bridge an agent harness hook event to lefthook |
+| `tau host` | Plan, apply, and check host desired state |
+| `tau issue` | File GitHub issues |
+| `tau lane` | Agent lanes and reconciliation (TEP-346) |
+| `tau mail` | Message other agents through a file mailbox |
+| `tau maturity` | Check and report component maturity |
+| `tau overlay` | Generate the chain's user-level files |
+| `tau pr` | Guarded pull request operations |
+| `tau release` | Plan SemVer releases and changelog rollups |
+| `tau repo` | Operate on this repository |
+| `tau spine` | Model-to-ship spine substance checks (#584) |
+| `tau usage` | Read and project local plan utilization |
+<!-- END GENERATED: cli-commands -->
+
+</details>
+
+<details>
+<summary>Governed Documentation Links (generated from front matter)</summary>
+
+<!-- BEGIN GENERATED: docs-links -->
+### Guides
+
+- [Running a Team of Agents](docs/guides/agent-operations.md) (`guide-agent-operations`)
+- [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](docs/guides/git-and-github.md) (`guide-git-and-github`)
+- [Model-to-Ship Delivery Spine](docs/guides/model-to-ship.md) (`guide-model-to-ship`)
+- [AI-Driven Pull Request Review Standard](docs/guides/pr-review.md) (`guide-pr-review`)
+- [Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle](docs/guides/releases-and-deprecation.md) (`guide-releases-and-deprecation`)
+- [Spike-Trunk Peel Procedure and Stack Hygiene](docs/guides/stacks.md) (`guide-stacks`)
+- [Agent Worktree Isolation and Worktrunk Lifecycle](docs/guides/worktrees.md) (`guide-worktrees`)
+
+### Standards
+
+- [Resource-Oriented APIs and Declarative Entrypoints](docs/standards/api-and-entrypoints.md) (`standard-api-and-entrypoints`)
+- [Defensive Code Standard and Anti-Patterns](docs/standards/defensive-code.md) (`standard-defensive-code`)
+- [Canonical Formats and Schema Pipeline](docs/standards/formats.md) (`standard-formats`)
+- [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](docs/standards/testing-and-ci.md) (`standard-testing-and-ci`)
+
+### TEPs
+
+- [tau + overlays](docs/teps/0-tau-and-overlays.md) (`tep-0`)
+- [Assurance by Composition](docs/teps/1-assurance-by-composition.md) (`tep-1`)
+- [Overlays](docs/teps/2-overlays.md) (`tep-2`)
+- [Vocabulary](docs/teps/3-vocabulary.md) (`tep-3`)
+- [Architecture Model](docs/teps/4-architecture.md) (`tep-4`)
+- [Miss Routing and Repair](docs/teps/5-miss-routing.md) (`tep-5`)
+- [Burn-Downs and Derived Verification Structure](docs/teps/7-burn-downs-and-verification-structure.md) (`tep-7`)
+- [Hosts as Desired State](docs/teps/8-hosts-as-desired-state.md) (`tep-8`)
+- [Reactive Event Router and Job Runners](docs/teps/9-event-router.md) (`tep-9`)
+- [The Grammar](docs/teps/10-grammar.md) (`tep-10`)
+- [The TEP Process](docs/teps/11-tep-process.md) (`tep-11`)
+- [Agent Lanes and Their Lifecycle](docs/teps/346-agent-lanes.md) (`tep-346`)
+<!-- END GENERATED: docs-links -->
+
+</details>

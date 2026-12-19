@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+README_CLI_MARKER = "cli-commands"
+README_DOCS_MARKER = "docs-links"
 
 KIND_BY_DIR = {
     "adrs": "adr",
@@ -108,3 +113,64 @@ def render_index(docs: list[GovernedDoc]) -> str:
         lines.append(row)
     lines.append("")
     return "\n".join(lines)
+
+
+def render_readme_cli_section(commands: Sequence[tuple[str, str]]) -> str:
+    lines = [
+        "| Command | Purpose |",
+        "| :--- | :--- |",
+    ]
+    for name, help_text in sorted(commands, key=lambda item: item[0]):
+        summary = " ".join(help_text.split())
+        lines.append(f"| `tau {name}` | {summary} |")
+    return "\n".join(lines)
+
+
+def _natural_id_key(doc_id: str) -> tuple[tuple[int, int | str], ...]:
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", doc_id)
+        if part
+    )
+
+
+def render_readme_docs_section(docs: Sequence[GovernedDoc]) -> str:
+    sections = (
+        ("Guides", "guide"),
+        ("Standards", "standard"),
+        ("TEPs", "tep"),
+    )
+    lines: list[str] = []
+    for heading, kind in sections:
+        group = sorted(
+            (doc for doc in docs if doc.kind == kind and doc.status != "shelved"),
+            key=lambda doc: _natural_id_key(doc.id),
+        )
+        if not group:
+            continue
+        lines.append(f"### {heading}")
+        lines.append("")
+        for doc in group:
+            lines.append(f"- [{doc.title}]({doc.path}) (`{doc.id}`)")
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
+def update_generated_section(text: str, marker: str, body: str) -> str:
+    begin = f"<!-- BEGIN GENERATED: {marker} -->"
+    end = f"<!-- END GENERATED: {marker} -->"
+    start_idx = text.find(begin)
+    if start_idx == -1:
+        raise ValueError(f"missing marker: {begin}")
+    end_idx = text.find(end, start_idx + len(begin))
+    if end_idx == -1:
+        raise ValueError(f"missing marker: {end}")
+    replacement = f"{begin}\n{body.strip()}\n{end}"
+    return text[:start_idx] + replacement + text[end_idx + len(end) :]
+
+
+def check_generated_section(text: str, marker: str, expected_body: str) -> bool:
+    try:
+        return update_generated_section(text, marker, expected_body) == text
+    except ValueError:
+        return False
