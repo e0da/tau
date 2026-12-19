@@ -18,6 +18,7 @@ from tau.domain.pr_gate import (
     pr_body_errors,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
+from tau.domain.spine_gate import evaluate_gate_c
 
 FAILED = 1
 """`pr sync` could not decide a layer: git or GitHub failed. Nothing about that layer is known."""
@@ -168,7 +169,12 @@ def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
         return 1
     _carry(pr_number, port, git)
     target = port.view_pr(pr_number)
+    gate_c = evaluate_gate_c(target.body)
+    if gate_c.warning is not None:
+        print(f"WARNING: PR #{pr_number}: {gate_c.warning}", file=sys.stderr)
     errors = _evaluate(target, git, allow_draft=True)
+    if gate_c.blocked and gate_c.warning is not None:
+        errors.append(gate_c.warning)
     if (err := merge_state_error(target, allow_draft_state=True)) is not None:
         errors.append(err)
     for num in prs[: prs.index(pr_number)]:
@@ -191,6 +197,9 @@ def create(
     status = wip_status((pulls or SubprocessGh()).open_prs(), cap=cap)
     if status.capped:
         raise WipCapError(status.message("opening a PR"))
+    gate_c = evaluate_gate_c(spec.body)
+    if gate_c.warning is not None:
+        print(f"WARNING: {gate_c.warning}", file=sys.stderr)
     return (creator or SubprocessGh()).create_pr(
         title=spec.title, body=spec.body, base=spec.base, draft=spec.draft
     )
