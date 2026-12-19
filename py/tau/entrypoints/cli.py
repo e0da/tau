@@ -30,6 +30,7 @@ from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
+from tau.domain.maturity import render_report_json, render_report_table
 
 
 def _add_usage_parser(usage_parser: argparse.ArgumentParser) -> None:
@@ -89,6 +90,59 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     )
     sync.add_argument("repository", help="Owning GitHub repository in owner/name form")
     sync.add_argument("--check", action="store_true", help="Report drift without writing")
+
+
+def _add_maturity_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="maturity_action", required=True)
+    for action_name, action_help in (
+        ("check", "Validate maturity manifests and verify component completeness"),
+        ("report", "Compute and print component maturity sorted by lowest confidence"),
+    ):
+        cmd = sub.add_parser(action_name, help=action_help)
+        cmd.add_argument("--root", type=Path, default=None, help="Repository root")
+        cmd.add_argument("--system", default=None, help="Filter to a single system id")
+        cmd.add_argument("--manifest", type=Path, default=None, help="Explicit manifest CUE file")
+        cmd.add_argument("--schema", type=Path, default=None, help="Explicit schema CUE file")
+        if action_name == "report":
+            cmd.add_argument(
+                "--format",
+                dest="output_format",
+                choices=("table", "json"),
+                default="table",
+                help="Output format (table or json)",
+            )
+
+
+def _cmd_maturity(args: argparse.Namespace) -> int:
+    root = args.root if args.root is not None else actions.repo_get()
+    if args.maturity_action == "check":
+        result = actions.maturity_check(
+            root,
+            system=args.system,
+            manifest_path=args.manifest,
+            schema_path=args.schema,
+        )
+        for err in result.errors:
+            print(f"error: {err}", file=sys.stderr)
+        if not result.ok:
+            return 1
+        print(f"maturity check passed ({len(result.components)} component(s) verified).")
+        return 0
+    items, errors = actions.maturity_report(
+        root,
+        system=args.system,
+        manifest_path=args.manifest,
+        schema_path=args.schema,
+    )
+    for err in errors:
+        print(f"error: {err}", file=sys.stderr)
+    if errors:
+        return 1
+    if args.output_format == "json":
+        print(render_report_json(items))
+    else:
+        print(render_report_table(items))
+    return 0
 
 
 def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
@@ -313,6 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
+    _add_maturity_parser(sub.add_parser("maturity", help="Check and report component maturity"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -1355,12 +1410,13 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
-    if args.command in ("mail", "bus", "repo", "overlay"):
+    if args.command in ("mail", "bus", "repo", "overlay", "maturity"):
         handlers = {
             "mail": _cmd_mail,
             "bus": _cmd_bus,
             "repo": _cmd_repo,
             "overlay": _cmd_overlay,
+            "maturity": _cmd_maturity,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
