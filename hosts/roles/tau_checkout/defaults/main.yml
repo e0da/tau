@@ -1,0 +1,4 @@
+---
+tau_checkout_repo: "https://github.com/e0da/tau.git"
+tau_checkout_dest: "{{ ansible_env.HOME }}/src/tau"
+tau_checkout_version: "main"

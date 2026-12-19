@@ -1,0 +1,10 @@
+---
+worker_color_default_palette:
+  - "#0f172a"
+  - "#1e293b"
+  - "#1e1b4b"
+  - "#14532d"
+  - "#451a03"
+  - "#4c0519"
+worker_color_cycle: "{{ overlay_worker_color_cycle | default(worker_color_default_palette, true) }}"
+worker_color_rex_action: "com.superlogical.terminal.set_theme"

@@ -1,0 +1,5 @@
+---
+nightly_drift_target: "{{ inventory_hostname }}"
+nightly_drift_hour: "3"
+nightly_drift_minute: "0"
+nightly_drift_command: "tau host check {{ nightly_drift_target }}"

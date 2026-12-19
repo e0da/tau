@@ -1,0 +1,10 @@
+---
+- name: Schedule nightly unprivileged tau host check (zero retries, classified failures)
+  ansible.builtin.cron:
+    name: "tau-nightly-drift-{{ nightly_drift_target }}"
+    minute: "{{ nightly_drift_minute }}"
+    hour: "{{ nightly_drift_hour }}"
+    job: "{{ nightly_drift_command }}"
+    state: present
+  become: false
+  retries: 0

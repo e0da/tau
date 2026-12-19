@@ -1,0 +1,7 @@
+---
+- name: Converge event-named hook groups for each configured harness
+  ansible.builtin.command:
+    cmd: "tau harness-hook run {{ item.1 }} --harness {{ item.0 }}"
+  loop: "{{ harness_hooks_harnesses | product(harness_hooks_events) | list }}"
+  changed_when: false
+  retries: 0

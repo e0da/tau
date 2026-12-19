@@ -1,0 +1,8 @@
+---
+harness_hooks_harnesses:
+  - antigravity
+  - codex
+  - claude
+harness_hooks_events:
+  - pre-tool-use
+  - session-start

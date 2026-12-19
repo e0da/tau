@@ -1,0 +1,6 @@
+---
+unpushed_work_events:
+  - SessionEnd
+  - pre-push
+unpushed_work_backstop_schedule: "0 */4 * * *"
+unpushed_work_command: "tau git peel status"

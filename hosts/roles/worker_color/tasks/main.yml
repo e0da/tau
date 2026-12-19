@@ -1,0 +1,6 @@
+---
+- name: Apply worker session theme via Rex action using overlay colour cycle or generic default
+  ansible.builtin.command:
+    cmd: "rex do {{ worker_color_rex_action }} --background {{ worker_color_cycle[0] }}"
+  changed_when: false
+  retries: 0
