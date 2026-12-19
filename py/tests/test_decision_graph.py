@@ -17,7 +17,9 @@ from tau.domain.decision_graph import (
     FAIL,
     MAX_DEPTH,
     PASS,
+    FileRiskLeaves,
     SequenceStep,
+    TraceNode,
     Verdict,
     collapse_risk_to_binary,
     compute_brier_score,
@@ -31,11 +33,25 @@ from tau.domain.decision_graph import (
     eval_sequence,
     evaluate_leaf,
     evaluate_pr_ready,
+    evaluate_pr_ready_traced,
+    evaluate_pr_risk_map,
     evaluate_risk_decomposition,
+    evaluate_risk_decomposition_traced,
+    evaluate_triage_branch,
     exact_mcnemar_pvalue,
     paired_bootstrap_calibration_ci,
     paired_exact_mcnemar,
+    render_trace,
     run_shadow,
+    run_shadow_traced,
+    trace_all,
+    trace_any,
+    trace_branch,
+    trace_fallback,
+    trace_k_of_n,
+    trace_leaf,
+    trace_map,
+    trace_sequence,
     verdict_rank,
 )
 
@@ -374,3 +390,225 @@ def test_paired_bootstrap_calibration_ci_determinism_and_bounds() -> None:
     assert ci1.brier_ci_low <= ci1.brier_delta <= ci1.brier_ci_high < 0.0
     assert ci1.ece_delta < 0.0
     assert ci1.ece_ci_low <= ci1.ece_delta <= ci1.ece_ci_high < 0.0
+
+
+def test_mcnemar_clamp_and_calibration_guards() -> None:
+    # When baseline_only == candidate_only > 0, 2 * tail > 1.0 and must clamp to 1.0.
+    assert exact_mcnemar_pvalue(5, 5) == pytest.approx(1.0)
+
+    with pytest.raises(ValueError, match="non-empty and equal length"):
+        compute_brier_score([], [])
+    with pytest.raises(ValueError, match="non-empty and equal length"):
+        compute_brier_score([0.5], [True, False])
+    with pytest.raises(ValueError, match="must be in"):
+        compute_brier_score([1.5], [True])
+
+    with pytest.raises(ValueError, match="non-empty and equal length"):
+        compute_ece([], [])
+    with pytest.raises(ValueError, match="num_bins must be >= 1"):
+        compute_ece([0.5], [True], num_bins=0)
+    with pytest.raises(ValueError, match="must be in"):
+        compute_ece([-0.1], [False])
+
+    with pytest.raises(ValueError, match="non-empty and have equal length"):
+        paired_bootstrap_calibration_ci([], [], [], [])
+    with pytest.raises(ValueError, match="non-empty and have equal length"):
+        paired_bootstrap_calibration_ci([0.5], [True], [0.5, 0.6], [True, False])
+    with pytest.raises(ValueError, match="n_resamples must be >= 1"):
+        paired_bootstrap_calibration_ci([0.5], [True], [0.5], [True], n_resamples=0)
+
+
+def test_trace_combinators_algebraic_equivalence() -> None:
+    for vs in itertools.product(ALL_VERDICTS, repeat=3):
+        nodes = [TraceNode(node_id=f"n{i}", kind="leaf", verdict=v) for i, v in enumerate(vs)]
+        assert trace_all(nodes).verdict == eval_all(vs)
+        assert trace_any(nodes).verdict == eval_any(vs)
+        for k in (1, 2, 3):
+            assert trace_k_of_n(k, nodes).verdict == eval_k_of_n(k, vs)
+
+        steps = [
+            SequenceStep(name=f"s{i}", cost=float(i + 1), evaluator=lambda v=v: v)
+            for i, v in enumerate(vs)
+        ]
+        assert trace_sequence(steps).verdict == eval_sequence(steps).verdict
+
+        for reducer in ("all", "any", "k_of_n"):
+            assert (
+                trace_map(
+                    vs,
+                    lambda v: TraceNode(node_id="item", kind="leaf", verdict=v),
+                    reducer=reducer,  # type: ignore[arg-type]
+                    k=2,
+                ).verdict
+                == eval_map(vs, lambda v: v, reducer=reducer, k=2)  # type: ignore[arg-type]
+            )
+
+    declared = frozenset({"a", "b"})
+    for v in ALL_VERDICTS:
+        assert trace_branch(
+            declared_nodes=declared,
+            target="a",
+            evaluator=lambda t, v=v: TraceNode(node_id=t, kind="leaf", verdict=v),
+        ).verdict == eval_branch(declared_nodes=declared, target="a", evaluator=lambda _, v=v: v)
+
+    for v0, v1 in itertools.product(ALL_VERDICTS, (PASS, FAIL)):
+        tr = trace_fallback(
+            [
+                ("first", lambda v0=v0: TraceNode(node_id="first", kind="leaf", verdict=v0)),
+                ("human", lambda v1=v1: TraceNode(node_id="human", kind="human", verdict=v1)),
+            ]
+        )
+        ev = eval_fallback([("first", lambda v0=v0: v0), ("human", lambda v1=v1: v1)])
+        assert tr.verdict == ev.verdict
+
+
+def test_trace_sequence_short_circuit_records_skipped_steps() -> None:
+    calls: list[str] = []
+
+    def _step(name: str, v: Verdict) -> SequenceStep:
+        def _fn() -> Verdict:
+            calls.append(name)
+            return v
+
+        return SequenceStep(name=name, cost=10.0, evaluator=_fn)
+
+    trace = trace_sequence([_step("cheap", FAIL), _step("medium", PASS), _step("expensive", PASS)])
+    assert calls == ["cheap"]
+    assert trace.verdict == FAIL
+    assert trace.short_circuited is True
+    assert "saved=20" in trace.reason
+    assert len(trace.children) == 3
+    assert trace.children[0].short_circuited is False
+    assert trace.children[1].short_circuited is True
+    assert trace.children[2].short_circuited is True
+
+
+def test_trace_branch_static_targets_and_depth() -> None:
+    declared = frozenset({"fast_path", "deep_review"})
+    with pytest.raises(ValueError, match="not in declared_nodes"):
+        trace_branch(
+            declared_nodes=declared,
+            target="undeclared",
+            evaluator=lambda t: TraceNode(node_id=t, kind="leaf", verdict=PASS),
+        )
+    with pytest.raises(ValueError, match="exceeds max_depth"):
+        trace_branch(
+            declared_nodes=declared,
+            target="fast_path",
+            evaluator=lambda t: TraceNode(node_id=t, kind="leaf", verdict=PASS),
+            depth=MAX_DEPTH + 1,
+        )
+
+
+def test_worked_example_risk_decomposition_traced_and_render_determinism() -> None:
+    auth_leaf = evaluate_leaf(
+        name="touches_auth",
+        kind="system_one",
+        raw_verdict=PASS,
+        confidence=0.90,
+        max_prob=0.95,
+        evidence="modifies token verification",
+    )
+    decision, trace = evaluate_risk_decomposition_traced(
+        touches_accounting=FAIL,
+        touches_auth=auth_leaf,
+        touches_data_migration=FAIL,
+        touches_public_api=FAIL,
+        missing_tests=FAIL,
+    )
+    assert decision.risk_label == "high"
+    assert trace.verdict == PASS
+    assert trace.children[0].reason == "triggered: touches_auth"
+    assert trace.children[1].node_id == "human_review"
+    assert trace.children[1].short_circuited is True
+
+    rendered1 = render_trace(trace)
+    rendered2 = render_trace(trace)
+    assert rendered1 == rendered2
+    assert "touches_auth -> pass (conf=0.90, p=0.95, modifies token verification)" in rendered1
+    assert "SHORT-CIRCUITED" in rendered1
+
+
+def test_pr_risk_map_per_file_trace() -> None:
+    files = [
+        FileRiskLeaves(
+            path="docs/README.md",
+            touches_accounting=FAIL,
+            touches_auth=FAIL,
+            touches_data_migration=FAIL,
+            touches_public_api=FAIL,
+            missing_tests=FAIL,
+        ),
+        FileRiskLeaves(
+            path="py/tau/domain/auth.py",
+            touches_accounting=FAIL,
+            touches_auth=PASS,
+            touches_data_migration=FAIL,
+            touches_public_api=FAIL,
+            missing_tests=FAIL,
+        ),
+    ]
+    trace = evaluate_pr_risk_map(files)
+    assert trace.kind == "map"
+    assert trace.verdict == PASS
+    assert [c.node_id for c in trace.children] == ["docs/README.md", "py/tau/domain/auth.py"]
+    assert trace.children[0].verdict == FAIL
+    assert trace.children[1].verdict == PASS
+
+
+def test_triage_branch_and_fallback_to_human() -> None:
+    fast_trace = evaluate_triage_branch(
+        precheck_fast_path=True,
+        fast_path_fn=lambda: TraceNode(node_id="fast_path", kind="heuristic", verdict=PASS),
+        deep_review_fn=lambda: TraceNode(node_id="deep_review", kind="system_one", verdict=FAIL),
+        human_verdict=FAIL,
+    )
+    assert fast_trace.verdict == PASS
+    assert "target=fast_path" in fast_trace.reason
+    assert "resolved_by=branch_triage" in fast_trace.reason
+
+    escalated = evaluate_triage_branch(
+        precheck_fast_path=False,
+        fast_path_fn=lambda: TraceNode(node_id="fast_path", kind="heuristic", verdict=PASS),
+        deep_review_fn=lambda: TraceNode(node_id="deep_review", kind="system_one", verdict=ABSTAIN),
+        human_verdict=FAIL,
+    )
+    assert escalated.verdict == FAIL
+    assert "target=deep_review" in escalated.reason
+    assert "resolved_by=human_review" in escalated.reason
+
+
+def test_pr_ready_traced_and_shadow_disagreement_trace() -> None:
+    res = run_shadow_traced(
+        case_id="pr-601",
+        legacy_fn=lambda: PASS,
+        graph_trace_fn=lambda: evaluate_pr_ready_traced(
+            ci_green=PASS,
+            approved=PASS,
+            no_unresolved_threads=FAIL,
+            carried_approval_patch_id=PASS,
+            not_draft=PASS,
+        ),
+    )
+    assert res.shadow.live_verdict == PASS
+    assert res.shadow.shadow_verdict == FAIL
+    assert res.shadow.agreed is False
+    assert res.shadow.reproducible_disagreement is not None
+    assert "failed: no_unresolved_threads" in res.graph_trace.reason
+    assert "no_unresolved_threads -> fail" in render_trace(res.graph_trace)
+
+
+def test_trace_leaf_helper() -> None:
+    leaf = evaluate_leaf(
+        name="missing_tests",
+        kind="system_one",
+        raw_verdict=PASS,
+        confidence=0.82,
+        max_prob=0.91,
+        evidence="no test diff",
+    )
+    node = trace_leaf(leaf)
+    assert node.node_id == "missing_tests"
+    assert node.confidence == 0.82
+    assert node.max_prob == 0.91
+    assert node.reason == "no test diff"
