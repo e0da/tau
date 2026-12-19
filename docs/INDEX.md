@@ -30,6 +30,7 @@
 | `model-0008-waits` | `model` | `active` | [Formal Model of Operational Waits](models/0008-waits.md) | `guide-model-to-ship`, `tep-1`, `tep-346` |
 | `model-0009-github-sensor` | `model` | `draft` | [Formal Model of the GitHub Sensor and the Claude Harness Hook on the Bus](models/0009-github-sensor.md) | `adr-0003`, `guide-model-to-ship`, `model-0006-agent-mail`, `model-0007-bus` |
 | `model-0010-member-naming` | `model` | `draft` | [Formal Model of One Member Name Across the Harness, the Terminal and the Bus](models/0010-member-naming.md) | `adr-0003`, `guide-model-to-ship`, `model-0007-bus` |
+| `model-0011-maturity-and-spine-gate` | `model` | `active` | [Formal Model of Component Maturity and Spine Enforcement Gate](models/0011-maturity-and-spine-gate.md) | `guide-model-to-ship` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
@@ -46,6 +47,7 @@
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
+| `spec-maturity-and-spine-gate` | `spec` | `active` | [Walking Skeleton, Component Maturity, and Spine Enforcement Gate Specification](specs/maturity-and-spine-gate.md) | `model-0011-maturity-and-spine-gate` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-4`, `model-0008-usage` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
