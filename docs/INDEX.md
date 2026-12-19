@@ -48,6 +48,7 @@
 | `spec-ci-run` | `spec` | `active` | [Unified CI Runner Specification](specs/ci-run.md) | `tep-2`, `tep-4`, `model-0004-config-precedence` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
+| `spec-hosts-as-desired-state` | `spec` | `active` | [Hosts as Desired State Specification](specs/hosts-as-desired-state.md) | `tep-8`, `tep-2`, `tep-4`, `model-0012-hosts-as-desired-state` |
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
 | `spec-maturity-and-spine-gate` | `spec` | `active` | [Walking Skeleton, Component Maturity, and Spine Enforcement Gate Specification](specs/maturity-and-spine-gate.md) | `model-0011-maturity-and-spine-gate` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |

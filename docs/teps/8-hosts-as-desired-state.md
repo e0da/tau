@@ -27,7 +27,7 @@ glossary:
 
 ## Summary
 
-tau **adopts Ansible** as the engine for a host's desired state and adds a thin wrapper: `tau host plan <host>`, `tau host apply <host>` and `tau host check <host>`. `check` runs nightly and fails on any drift. Desired state is data, not a script per machine: granular **host roles** (never-sleep, autorestart, wake-on-lan) compose into aggregate roles (server) through role dependencies, and a host gets its roles from the inventory groups it belongs to, so hosts and roles are many-to-many. tau holds the wrapper and the general rules. The overlay holds the roles, the inventory and any modules macOS needs. OpenTofu stays the tool for cloud and API resources.
+tau **adopts Ansible** as the engine for a host's desired state and adds a thin wrapper: `tau host plan <host>`, `tau host apply <host>` and `tau host check <host>`. `check` runs nightly and fails on any drift. Desired state is data, not a script per machine: granular **host roles** (never-sleep, autorestart, wake-on-lan, plus generic workstation/agent host roles) compose into aggregate roles through role dependencies, and a host gets its roles from the inventory groups it belongs to, so hosts and roles are many-to-many. tau holds the wrapper, the general rules, and the generic host roles (roles 1–5). Overlays supply inventory, host names, credential sources, colour cycles, and overlay-specific modules/roles as data. OpenTofu stays the tool for cloud and API resources.
 
 The maintainer's questions: how to manage the settings applied to a machine, and how to generalize that so it isn't specific to one host.
 
@@ -58,8 +58,10 @@ macOS gaps it found, and how each is handled:
 - **REQ-3** `tau host check <host>` runs the plan and exits non-zero when any task would change. It runs nightly on each host as a check.
 - **REQ-4** Hosts and roles are many-to-many: a host's roles are the roles of every inventory group it is in. A role may depend on other roles; an aggregate role is a role whose content is its dependencies.
 - **REQ-5** A task that needs administrator rights runs only in an apply a person starts, which prompts for the password (`--ask-become-pass`). The password is never stored or piped. The plan reads without it, so the task shows as drift until it is applied.
-- **REQ-6** tau holds the wrapper and the rules below. It names no host. The overlay holds the roles, the inventory and any modules.
-- **REQ-7** A role that sets a key another of the host's roles also sets is refused unless it declares an override with a reason, and a key a role marks as guaranteed can't be overridden (TEP-2). See Merge rules for how this is checked.
+- **REQ-6** tau holds the wrapper, the rules below, and the generic host roles (roles 1–5: tau checkout, git credentials, harness hooks, worker launch colour, unpushed-work detection, and nightly drift wiring). It names no host, overlay, or credential secret. Overlays supply inventory, host names, credential sources, colour cycle, and overlay-specific roles/modules as data.
+- **REQ-7** Role key merging aligns with TEP-2 `ConfigContribution` (`#297`): `guarantees` maps `[key]: reason` (each reason non-empty), undeclared same-key overrides are refused even on equal values, a key marked as guaranteed cannot be overridden, and list keys (`packages`) union with deduplication. See Merge rules for how this is checked.
+- **REQ-8** Failures are classified and never retried (`retries == 0`). `ProbeFailed` (exit 1) is a distinct state from `Drift` (exit 4) and `Clean` (exit 0). Repeating the same classified failure cause twice opens an issue.
+- **REQ-9** Unpushed-work detection is event-first (`SessionEnd`, `pre-push` where the harness provides an event), with a scheduled scan as backstop only. Credential-less pushes fail loud.
 
 ## Mapping onto Ansible
 
@@ -77,12 +79,16 @@ macOS gaps it found, and how each is handled:
 
 ## Merge rules
 
-Ansible has no conflict rule between roles: two roles that set the same setting both run, and the last one wins. On a real host that shows up as a plan that changes every run, which `tau host check` already fails on. That is enough at first. The explicit rule, a lint that reads each role's declared keys and refuses one set by two of a host's roles unless one declares an override with a reason, and refuses any override of a guaranteed key, is added only when a conflict actually happens (TEP-7's evidence test).
+Ansible has no conflict rule between roles: two roles that set the same setting both run, and the last one wins. `tau host` enforces TEP-2 `ConfigContribution` (`#297`) merge semantics before execution:
+
+- `guarantees` maps `[key]: reason`, where every reason is a non-empty string; guaranteed keys cannot be overridden by any other role.
+- Undeclared same-key overrides are refused even when both roles specify equal values; an override must be explicitly declared with a non-empty reason.
+- List keys such as `packages` merge via deduplicated set union.
 
 ## Placement
 
-- **tau:** `tau host plan|apply|check`, the rules above, and the nightly check's wiring. No host names, roles or inventory.
-- **The overlay:** the inventory, the roles, the modules macOS needs (`pmset`, the launchd pattern), and the pinned Ansible collections.
+- **tau:** `tau host plan|apply|check`, the rules above, the nightly check's wiring, and generic host roles (roles 1–5: tau checkout, git credentials, harness hooks, worker launch colour with a generic default palette, unpushed-work detection, and nightly drift). No host names, overlay names, or inventory.
+- **Overlays:** inventory, host names, credential sources, colour cycle data, overlay-specific roles, any host-OS modules (`pmset`, the launchd pattern), and pinned Ansible collections.
 - **OpenTofu** stays the tool for cloud and API resources. Ansible covers what runs on a host.
 - **First consumer:** the private-CI host, in the `server` group.
 
