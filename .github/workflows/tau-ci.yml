@@ -66,9 +66,9 @@ jobs:
       - name: Run this repo's CI
         run: |
           if [ -f py/tau/__init__.py ]; then
-            mise exec uv@latest -- uv --directory py run tau ci run
+            mise exec -- uv --directory py run tau ci run
           else
-            mise exec uv@latest -- uv run --frozen tau ci run
+            mise exec -- uv run --frozen tau ci run
           fi
 
       - name: Export coverage JSON
