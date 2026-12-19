@@ -77,6 +77,99 @@ def _load_and_validate_manifests(
     return entries, errors
 
 
+def _collect_runtime_files(root: Path) -> list[Path]:
+    runtime_files: list[Path] = []
+    py_tau = root / "py" / "tau"
+    if py_tau.is_dir():
+        runtime_files.extend(py_tau.rglob("*.py"))
+    ex_lib = root / "ex" / "lib"
+    if ex_lib.is_dir():
+        runtime_files.extend(ex_lib.rglob("*.ex"))
+    return runtime_files
+
+
+def _matches_runtime_reference(inst: str, text: str) -> bool:
+    if inst in text:
+        return True
+    return (
+        inst.startswith("docs/maturity/")
+        and inst.endswith(".cue")
+        and "docs/maturity" in text
+        and 'glob("*.cue")' in text
+    )
+
+
+def _find_referenced_instances(root: Path, instances: set[str]) -> frozenset[str]:
+    """Return production_instances referenced by non-test runtime code (or transitively)."""
+    if not instances:
+        return frozenset()
+    referenced: set[str] = set()
+    remaining = set(instances)
+    for src in _collect_runtime_files(root):
+        if not remaining:
+            break
+        text = src.read_text(encoding="utf-8", errors="ignore")
+        matched = {inst for inst in remaining if _matches_runtime_reference(inst, text)}
+        referenced.update(matched)
+        remaining -= matched
+
+    frontier = set(referenced)
+    while frontier and remaining:
+        next_frontier: set[str] = set()
+        for inst in frontier:
+            inst_path = root / inst
+            if not inst_path.is_file():
+                continue
+            text = inst_path.read_text(encoding="utf-8", errors="ignore")
+            matched = {cand for cand in remaining if cand in text}
+            next_frontier.update(matched)
+            referenced.update(matched)
+            remaining -= matched
+        frontier = next_frontier
+    return frozenset(referenced)
+
+
+def _extract_eval_counts(payload: dict[str, object], inst: str) -> dict[str, int]:
+    raw_tasks = payload.get("tasks")
+    if not isinstance(raw_tasks, list):
+        name = str(payload.get("name", inst))
+        raw_cases = payload.get("eval_cases")
+        return {name: len(cast(list[object], raw_cases)) if isinstance(raw_cases, list) else 0}
+    task_counts: dict[str, int] = {}
+    for raw_task in cast(list[object], raw_tasks):
+        if not isinstance(raw_task, dict):
+            continue
+        task_dict = cast(dict[str, object], raw_task)
+        name = str(task_dict.get("name", "<unnamed>"))
+        raw_cases = task_dict.get("eval_cases")
+        task_counts[name] = len(cast(list[object], raw_cases)) if isinstance(raw_cases, list) else 0
+    return task_counts
+
+
+def _collect_classifier_eval_counts(
+    root: Path,
+    instances: set[str],
+    process: Process,
+) -> tuple[dict[str, dict[str, int]], list[str]]:
+    """Export registered config/classifiers/*.cue files and count eval_cases per task."""
+    counts: dict[str, dict[str, int]] = {}
+    errors: list[str] = []
+    for inst in sorted(instances):
+        if not (inst.startswith("config/classifiers/") and inst.endswith(".cue")):
+            continue
+        inst_path = root / inst
+        if not inst_path.is_file():
+            continue
+        exported = process.run(("cue", "export", str(inst_path), "--out", "json"), cwd=root)
+        if exported.status != 0:
+            detail = exported.err.strip() or exported.out.strip()
+            errors.append(f"{inst}: CUE export failed:\n{detail}")
+            continue
+        payload = cast(dict[str, object], json.loads(exported.out))
+        counts[inst] = _extract_eval_counts(payload, inst)
+    return counts, errors
+
+
 def check(
     root: Path,
     *,
@@ -94,10 +187,22 @@ def check(
         process=process,
     )
     candidate_paths = {e.node_path for e in entries}
+    all_instances: set[str] = set()
     for e in entries:
         candidate_paths.update(e.production_instances)
+        all_instances.update(e.production_instances)
     existing = frozenset(p for p in candidate_paths if (root / p).exists())
-    errors.extend(check_completeness(entries, existing))
+    referenced = _find_referenced_instances(root, all_instances)
+    eval_counts, eval_errors = _collect_classifier_eval_counts(root, all_instances, process)
+    errors.extend(eval_errors)
+    errors.extend(
+        check_completeness(
+            entries,
+            existing,
+            referenced_instances=referenced,
+            classifier_eval_counts=eval_counts,
+        )
+    )
     components = build_report(entries)
     return MaturityCheckResult(ok=not errors, components=components, errors=tuple(errors))
 

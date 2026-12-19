@@ -51,6 +51,17 @@ def _resolve_schema(schema_path: Path | None, root: Path) -> Path:
     return candidate
 
 
+def _resolve_cue_file(path: Path, work_root: Path) -> tuple[Path, Path]:
+    resolved = path if path.is_absolute() else work_root / path
+    if resolved.is_file() or path.is_absolute():
+        return resolved, work_root
+    for parent in work_root.parents:
+        candidate = parent / path
+        if candidate.is_file():
+            return candidate, parent
+    return resolved, work_root
+
+
 def _export_and_vet(
     path: Path,
     *,
@@ -60,7 +71,7 @@ def _export_and_vet(
     root: Path | None = None,
 ) -> dict[str, object]:
     work_root = root if root is not None else Path.cwd()
-    resolved_file = path if path.is_absolute() else work_root / path
+    resolved_file, work_root = _resolve_cue_file(path, work_root)
     if not resolved_file.is_file():
         raise CueValidationError(f"CUE file not found: {resolved_file}")
     resolved_schema = _resolve_schema(schema_path, work_root)

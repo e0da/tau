@@ -8,15 +8,16 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenario, then, when
 
+from tau.adapters.classifier.cue_loader import load_task_bundle
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.app.gate import ladder as ladder_app
+from tau.composition import process
 from tau.contracts.classification import GateRuleSpec
-from tau.domain.pr_classify import build_pr_file_review_tasks
 from tests.test_systemone_parallel_pr import mock_systemone_server
 
-FEATURE_FILE = str(
-    Path(__file__).resolve().parents[2] / "docs" / "specs" / "multimodal-parallel-ladder.feature"
-)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PR_REVIEW_BUNDLE = REPO_ROOT / "config" / "classifiers" / "pr_file_review.cue"
+FEATURE_FILE = str(REPO_ROOT / "docs" / "specs" / "multimodal-parallel-ladder.feature")
 
 
 @scenario(FEATURE_FILE, "Evaluate noul, choice, and score questions over /v1/systemone")
@@ -50,7 +51,7 @@ def ctx() -> dict[str, Any]:
 
 @given("a native /v1/systemone classifier task with noul, choice, and score primitives")
 def given_primitives(ctx: dict[str, Any]) -> None:
-    ctx["tasks"] = build_pr_file_review_tasks()
+    ctx["tasks"] = load_task_bundle(PR_REVIEW_BUNDLE, process=process())
 
 
 @when("tau classify posts the state and questions to POST /v1/systemone")
@@ -77,7 +78,7 @@ def then_choice_and_score_sum_to_one(ctx: dict[str, Any]) -> None:
 
 @given('a classifier rung pinned to expected_model "OneJev1.6-4B"')
 def given_pinned_rung(ctx: dict[str, Any]) -> None:
-    task = build_pr_file_review_tasks()[0]
+    task = load_task_bundle(PR_REVIEW_BUNDLE, process=process())[0]
     ctx["rule"] = GateRuleSpec(name="pinned", task=task, expected_model="OneJev1.6-4B")
 
 
@@ -113,7 +114,7 @@ def given_batch_6(ctx: dict[str, Any]) -> None:
 @when("the batch executes against a concurrent /v1/systemone server with variable latency")
 def when_batch_executes(ctx: dict[str, Any]) -> None:
     delays = {f"item-{i}": (6 - i) * 0.02 for i in range(6)}
-    task = build_pr_file_review_tasks()[0]
+    task = load_task_bundle(PR_REVIEW_BUNDLE, process=process())[0]
     rule = GateRuleSpec(name=task.name, task=task)
     with mock_systemone_server(sleep_by_state=delays) as (url, state):
         adapter = OneJevClassifierAdapter(url)

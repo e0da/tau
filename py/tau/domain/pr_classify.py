@@ -9,13 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from tau.contracts.classification import (
-    ClassificationResult,
-    CompositionConfig,
-    LabelSpec,
-    NoulCriteria,
-    TaskSpec,
-)
+from tau.contracts.classification import ClassificationResult
 
 ReviewRoute = Literal["auto", "human_review"]
 
@@ -106,61 +100,6 @@ def split_unified_diff(diff_text: str) -> tuple[FilePatch, ...]:
             )
         )
     return tuple(patches)
-
-
-def build_pr_file_review_tasks() -> tuple[TaskSpec, ...]:
-    """Return the canonical 3-question PR file review bundle (change_kind, needs_test, risk)."""
-    comp = CompositionConfig(
-        temperature=1.0,
-        min_confidence=0.60,
-        abstain_label="abstain",
-        route_threshold=0.75,
-    )
-    return (
-        TaskSpec(
-            name="change_kind",
-            description="Classify the primary kind of change in this file patch.",
-            kind="choice",
-            instructions="Classify the primary kind of change in this unified diff file patch.",
-            labels=(
-                LabelSpec("feature", "Adds new user-facing or system functionality."),
-                LabelSpec("bugfix", "Fixes a defect, regression, or incorrect behavior."),
-                LabelSpec("refactor", "Restructures existing code without changing behavior."),
-                LabelSpec("test", "Adds or updates automated tests or test fixtures."),
-                LabelSpec("docs", "Updates documentation, specs, models, or comments."),
-                LabelSpec("config", "Updates configuration, schemas, build files, or tooling."),
-            ),
-            composition=comp,
-        ),
-        TaskSpec(
-            name="needs_test",
-            description="Determine whether this file patch requires automated tests.",
-            kind="noul",
-            instructions=(
-                "This file change introduces or alters runtime behavior that requires "
-                "automated tests."
-            ),
-            noul_criteria=NoulCriteria(
-                true=(
-                    "The patch adds or modifies executable runtime logic, edge cases, or error "
-                    "handling that should be covered by automated tests."
-                ),
-                false=(
-                    "The patch only touches documentation, comments, static config, or tests "
-                    "themselves."
-                ),
-            ),
-            composition=comp,
-        ),
-        TaskSpec(
-            name="risk",
-            description="Assess the review risk level of this file patch.",
-            kind="score",
-            instructions="Rate the review risk of this file patch from low to critical.",
-            score_levels=("low", "moderate", "high", "critical"),
-            composition=comp,
-        ),
-    )
 
 
 def route_file_review(

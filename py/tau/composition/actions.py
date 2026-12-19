@@ -291,7 +291,7 @@ def classify_eval(task: TaskSpec, cases: tuple[EvalCase, ...] | None = None, *, 
     return classify.eval(task, cases, classifier=classifier, positive_label=positive_label, precision_bar=precision_bar, recall_bar=recall_bar)
 
 
-def classify_pr(diff_text: str, *, pr_ref: str, classifier: BundleClassifierPort, tasks: tuple[TaskSpec, ...] | None = None, concurrency: int = 4, expected_model: str | None = None) -> PRReviewReport:
+def classify_pr(diff_text: str, *, pr_ref: str, classifier: BundleClassifierPort, tasks: tuple[TaskSpec, ...], concurrency: int = 4, expected_model: str | None = None) -> PRReviewReport:
     return classify.pr(diff_text, pr_ref=pr_ref, classifier=classifier, tasks=tasks, concurrency=concurrency, expected_model=expected_model)
 
 

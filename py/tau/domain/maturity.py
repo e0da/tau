@@ -131,9 +131,21 @@ def _is_test_path(path: str) -> bool:
     )
 
 
+def _check_eval_counts(inst: str, counts: Mapping[str, int]) -> list[str]:
+    return [
+        f"Classifier production instance {inst!r} task {task_name!r} "
+        "has 0 eval_cases; at least 1 labelled eval_case is required."
+        for task_name, count in sorted(counts.items())
+        if count <= 0
+    ]
+
+
 def _check_schema_instances(
     entry: ComponentEvidence,
     existing_paths: frozenset[str],
+    *,
+    referenced_instances: frozenset[str] | None = None,
+    classifier_eval_counts: Mapping[str, Mapping[str, int]] | None = None,
 ) -> list[str]:
     if not _is_schema_node(entry.node_path):
         return []
@@ -149,10 +161,19 @@ def _check_schema_instances(
                 f"Schema component {entry.id!r} production instance {inst!r} "
                 "must not be a test path."
             )
-        elif inst not in existing_paths:
+            continue
+        if inst not in existing_paths:
             errors.append(
                 f"Schema component {entry.id!r} production instance {inst!r} does not exist."
             )
+            continue
+        if referenced_instances is not None and inst not in referenced_instances:
+            errors.append(
+                f"Schema component {entry.id!r} production instance {inst!r} "
+                "has no non-test runtime loader reference."
+            )
+        if classifier_eval_counts is not None and inst in classifier_eval_counts:
+            errors.extend(_check_eval_counts(inst, classifier_eval_counts[inst]))
     return errors
 
 
@@ -160,6 +181,9 @@ def check_completeness(
     entries: Sequence[ComponentEvidence],
     existing_paths: frozenset[str],
     required_components: frozenset[str] | None = None,
+    *,
+    referenced_instances: frozenset[str] | None = None,
+    classifier_eval_counts: Mapping[str, Mapping[str, int]] | None = None,
 ) -> list[str]:
     """Verify every modeled component has a manifest entry and an existing node_path."""
     errors: list[str] = []
@@ -173,7 +197,14 @@ def check_completeness(
                 f"Component {entry.id!r} (system {entry.system!r}) is missing its node_path "
                 f"{entry.node_path!r}."
             )
-        errors.extend(_check_schema_instances(entry, existing_paths))
+        errors.extend(
+            _check_schema_instances(
+                entry,
+                existing_paths,
+                referenced_instances=referenced_instances,
+                classifier_eval_counts=classifier_eval_counts,
+            )
+        )
     if required_components is not None:
         for comp_id in sorted(required_components - seen):
             errors.append(f"Modeled component {comp_id!r} is missing from the maturity manifest.")

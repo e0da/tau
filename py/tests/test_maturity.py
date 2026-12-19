@@ -315,6 +315,10 @@ def test_schema_component_valid_production_instance_passes(tmp_path: Path) -> No
     (tmp_path / "schemas" / "demo.cue").write_text("package schemas\n", encoding="utf-8")
     (tmp_path / "config").mkdir()
     (tmp_path / "config" / "demo.cue").write_text('name: "x"\n', encoding="utf-8")
+    (tmp_path / "py" / "tau").mkdir(parents=True)
+    (tmp_path / "py" / "tau" / "loader.py").write_text(
+        'DEFAULT_PATH = "config/demo.cue"\n', encoding="utf-8"
+    )
     manifest = _write_manifest(
         tmp_path,
         [
@@ -328,3 +332,65 @@ def test_schema_component_valid_production_instance_passes(tmp_path: Path) -> No
     result = actions.maturity_check(tmp_path, manifest_path=manifest, schema_path=SCHEMA)
     assert result.ok
     assert result.errors == ()
+
+
+def test_schema_component_unreferenced_production_instance_fails(tmp_path: Path) -> None:
+    """RED when a registered production_instances path has no non-test runtime loader (#591)."""
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "demo.cue").write_text("package schemas\n", encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "orphan.cue").write_text('name: "orphan"\n', encoding="utf-8")
+    manifest = _write_manifest(
+        tmp_path,
+        [
+            _raw_comp(
+                "demo_schema",
+                "schemas/demo.cue",
+                production_instances=["config/orphan.cue"],
+            )
+        ],
+    )
+    result = actions.maturity_check(tmp_path, manifest_path=manifest, schema_path=SCHEMA)
+    assert not result.ok
+    assert any("no non-test runtime loader reference" in err for err in result.errors)
+
+
+def test_classifier_production_instance_zero_eval_cases_fails(tmp_path: Path) -> None:
+    """RED when a registered classifier task/bundle has 0 eval_cases (#591)."""
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "classification.cue").write_text("package schemas\n", encoding="utf-8")
+    (tmp_path / "config" / "classifiers").mkdir(parents=True)
+    (tmp_path / "config" / "classifiers" / "empty_bundle.cue").write_text(
+        'name: "b"\ntasks: [{name: "q1", kind: "noul"}]\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "config" / "classifiers" / "empty_task.cue").write_text(
+        'name: "t1"\nkind: "choice"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "py" / "tau").mkdir(parents=True)
+    (tmp_path / "py" / "tau" / "loader.py").write_text(
+        'A = "config/classifiers/empty_bundle.cue"\nB = "config/classifiers/empty_task.cue"\n',
+        encoding="utf-8",
+    )
+    manifest = _write_manifest(
+        tmp_path,
+        [
+            _raw_comp(
+                "classification_schemas",
+                "schemas/classification.cue",
+                production_instances=[
+                    "config/classifiers/empty_bundle.cue",
+                    "config/classifiers/empty_task.cue",
+                ],
+            )
+        ],
+    )
+    result = actions.maturity_check(tmp_path, manifest_path=manifest, schema_path=SCHEMA)
+    assert not result.ok
+    assert any(
+        "empty_bundle.cue" in err and "q1" in err and "0 eval_cases" in err for err in result.errors
+    )
+    assert any(
+        "empty_task.cue" in err and "t1" in err and "0 eval_cases" in err for err in result.errors
+    )

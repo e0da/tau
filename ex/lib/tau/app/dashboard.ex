@@ -13,6 +13,14 @@ defmodule Tau.App.Dashboard do
   alias Tau.Contracts.DataAccess.{CallContext, Request}
   alias Tau.Domain.Dashboard, as: Domain
 
+  @default_config_path "config/dashboard/default.cue"
+
+  @doc """
+  Returns the canonical CUE dashboard configuration path.
+  """
+  @spec default_config_path() :: String.t()
+  def default_config_path, do: @default_config_path
+
   @doc """
   Resolves entity edges lazily through `Tau.App.DataAccess.Pipeline` with
   per-edge memoization and read-cache support.

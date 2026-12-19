@@ -742,7 +742,13 @@ def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
     ladder_p = sub.add_parser("ladder", help="Self-review classifier ladder (#554)")
     ladder_sub = ladder_p.add_subparsers(dest="ladder_action", required=True)
     run_p = ladder_sub.add_parser("run", help="Run deterministic-first classifier ladder")
-    run_p.add_argument("config", nargs="?", type=Path, help="Path to CUE LadderConfig file")
+    run_p.add_argument(
+        "config",
+        nargs="?",
+        type=Path,
+        default=Path("config/ladder/default.cue"),
+        help="Path to CUE LadderConfig file",
+    )
     run_p.add_argument("--head-sha", default="HEAD", help="Current PR head SHA")
     run_p.add_argument("--diff-text", default="", help="Diff text to evaluate")
     run_p.add_argument("--cache-scope", default=None)
@@ -1193,6 +1199,12 @@ def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Read unified diff from a local file instead of calling gh pr diff",
     )
+    pr_cmd.add_argument(
+        "--bundle-path",
+        type=Path,
+        default=None,
+        help="Path to CUE TaskBundle file (default: config/classifiers/pr_file_review.cue)",
+    )
     pr_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
     pr_cmd.add_argument("--expected-model", default=None, help="Pin expected /v1/models identity")
     pr_cmd.add_argument("--concurrency", type=int, default=4, help="Max concurrent requests")
@@ -1214,7 +1226,7 @@ def _read_pr_diff_for_classify(args: argparse.Namespace) -> tuple[str, str] | No
     elif not args.pr_number:
         print("error: provide a PR number or --diff-file", file=sys.stderr)
     else:
-        cmd = ["gh", "pr", "diff", str(args.pr_number)]
+        cmd = ["gh", "pr", "diff", "--color=never", str(args.pr_number)]
         if args.repo:
             cmd.extend(["-R", args.repo])
         proc = build_process().run(tuple(cmd))
@@ -1230,6 +1242,7 @@ def _read_pr_diff_for_classify(args: argparse.Namespace) -> tuple[str, str] | No
 def _cmd_classify_pr(args: argparse.Namespace) -> int:
     from dataclasses import asdict
 
+    from tau.composition import CueValidationError, load_task_bundle
     from tau.composition import classifier as build_classifier
     from tau.contracts.classification import ClassifierUnavailableError
 
@@ -1238,15 +1251,18 @@ def _cmd_classify_pr(args: argparse.Namespace) -> int:
         return 2
     diff_text, pr_ref = loaded
     port = build_classifier(base_url=args.backend_url, model=args.expected_model or "onejev-local")
+    bundle_path = args.bundle_path or Path("config/classifiers/pr_file_review.cue")
     try:
+        tasks = load_task_bundle(bundle_path)
         report = actions.classify_pr(
             diff_text,
             pr_ref=pr_ref,
             classifier=port,
+            tasks=tasks,
             concurrency=args.concurrency,
             expected_model=args.expected_model,
         )
-    except (ClassifierUnavailableError, ValueError) as exc:
+    except (ClassifierUnavailableError, CueValidationError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     if args.as_json:
