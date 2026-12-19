@@ -22,10 +22,12 @@ from tau.contracts.classification import (
 )
 from tau.domain.classification import (
     decide_classification,
+    decide_score,
     hash_text,
     make_cache_key,
     scale_logits_to_probs,
     score_calibration,
+    score_confidence,
     validate_cache_scope,
 )
 
@@ -246,3 +248,55 @@ def test_cue_loader_refuses_schema_invalid_task(tmp_path: Path) -> None:
             schema_path=repo_root / "schemas" / "classification.cue",
             root=repo_root,
         )
+
+
+def _flide_score_confidence(probs: list[float]) -> float:
+    k = len(probs)
+    if k == 1:
+        return 1.0
+    mode = max(range(k), key=lambda idx: probs[idx])
+    mad = sum(probs[idx] * abs(idx - mode) for idx in range(k))
+    center = (k - 1) / 2.0
+    uniform_mad = sum(abs(idx - center) for idx in range(k)) / k
+    return max(0.0, min(1.0, 1.0 - mad / uniform_mad))
+
+
+def test_score_confidence_center_mad_symmetry_and_flide_parity() -> None:
+    left = {"0": 0.8, "1": 0.2, "2": 0.0, "3": 0.0}
+    right = {"0": 0.0, "1": 0.0, "2": 0.2, "3": 0.8}
+    assert score_confidence(left) == pytest.approx(0.80, abs=1e-9)
+    assert score_confidence(right) == pytest.approx(0.80, abs=1e-9)
+    assert score_confidence(left) == pytest.approx(score_confidence(right), abs=1e-9)
+
+    samples = [
+        [1.0],
+        [0.7, 0.3],
+        [0.1, 0.7, 0.2],
+        [0.8, 0.2, 0.0, 0.0],
+        [0.1, 0.5, 0.3, 0.1],
+        [0.05, 0.10, 0.60, 0.20, 0.05],
+    ]
+    for vec in samples:
+        prob_map = {str(i): p for i, p in enumerate(vec)}
+        assert score_confidence(prob_map) == pytest.approx(_flide_score_confidence(vec), abs=1e-9)
+
+
+def test_decide_score_parses_concise_level_name_before_colon() -> None:
+    comp = CompositionConfig(min_confidence=0.60, abstain_label="abstain", route_threshold=0.75)
+    legend = {
+        "0": "low: docs, comments, or tests only",
+        "1": "moderate: localized refactor or non-critical logic",
+        "2": "high: core domain invariant or gate change",
+        "3": "critical: auth, secrets, or shell execution",
+    }
+    res = decide_score(
+        "risk",
+        {"0": 0.8, "1": 0.2, "2": 0.0, "3": 0.0},
+        comp,
+        legend=legend,
+    )
+    assert not res.abstained
+    assert res.predicted_label == "low"
+    assert res.raw_label == "low"
+    assert res.expected_score == pytest.approx(0.20)
+    assert res.confidence == pytest.approx(0.80, abs=1e-9)

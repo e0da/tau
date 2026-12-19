@@ -175,6 +175,7 @@ vocabulary: #Vocabulary & {
 		"Agent mail": {}
 		"Repository and delivery": {}
 		"Process, modeling and verification": {}
+		"Classification and telemetry": {}
 	}
 	terms: {
 		"Layer": {
@@ -826,6 +827,66 @@ vocabulary: #Vocabulary & {
 			source: ["tep-3", "GitHub review states"]
 			head:  "verdict"
 			group: "Process, modeling and verification"
+		}
+		"Noul": {
+			definition: "TypeSafe System One binary question primitive (`noul`) returning `p_yes` in `[0, 1]` and confidence `max(p_yes, 1 - p_yes)`."
+			source: ["OmniJev/OneJev", "OmniJev/Flide", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Choice": {
+			definition: "TypeSafe System One categorical question primitive (`choice`) over disjoint class labels returning per-label probabilities and uniform-rescaled confidence `(max(p) - 1/k) / (1 - 1/k)`."
+			source: ["OmniJev/OneJev", "OmniJev/Flide", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Score": {
+			definition: "TypeSafe System One ordinal question primitive (`score`) over ordered levels `0..k-1` returning `expected_score` and center-MAD confidence normalized against `center = (k - 1) / 2`."
+			source: ["OmniJev/OneJev", "OmniJev/Flide", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Abstain": {
+			definition: "Closed-set classification outcome emitted when confidence is strictly below `min_confidence`, routing the subject to human review or fallback."
+			source: ["model-0014-classifier-ladder", "e0da/tau#596"]
+			head:  "verdict"
+			group: "Classification and telemetry"
+		}
+		"Calibration": {
+			definition: "Measured alignment between predicted probabilities and observed outcomes (precision, recall, ECE, and Brier score) over labelled evaluation cases."
+			source: ["model-0014-classifier-ladder", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Classification verdict": {
+			definition: "The judged output of a classification question: predicted class label or `abstain`, confidence in `[0, 1]`, and raw probability distribution."
+			source: ["tep-3", "e0da/tau#596"]
+			head:  "verdict"
+			group: "Classification and telemetry"
+		}
+		"Outcome": {
+			definition: "Observed ground-truth result (GitHub review verdict, merged test presence, or manual correction) joined to a classification telemetry record within the same `cache_scope`."
+			source: ["e0da/tau#596"]
+			head:  "record"
+			group: "Classification and telemetry"
+		}
+		"Question bundle": {
+			definition: "A multi-question `/v1/systemone` request evaluated over one shared classification input in exact declared question order."
+			source: ["OmniJev/OneJev", "e0da/tau#583", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Classification input": {
+			definition: "The structured payload evaluated by a classifier (named `state` on the `/v1/systemone` wire; qualified in prose so `state` remains reserved for bus tracked state)."
+			source: ["tep-3", "OmniJev/Flide", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Class label": {
+			definition: "One named option in a `choice` or `score` classification task (qualified in prose so `label` remains distinct from bus labels and GitHub issue labels)."
+			source: ["tep-3", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
 		}
 		"Approval": {
 			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."

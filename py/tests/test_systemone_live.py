@@ -10,11 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.classifier.cue_loader import load_task_spec
+from tau.adapters.classifier.cue_loader import load_task_bundle, load_task_spec
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.app.classify import pr as classify_pr
 from tau.composition import process
-from tau.contracts.classification import EvalCase
+from tau.contracts.classification import ClassificationResult, EvalCase
+from tau.domain.pr_classify import split_unified_diff
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -186,3 +187,111 @@ def test_live_classify_pr_582_parallel() -> None:
     assert len(report.decisions) == 17
     for decision in report.decisions:
         assert decision.route in ("auto", "human_review")
+
+
+def _task_eval_metrics(
+    cases: tuple[EvalCase, ...],
+    results: list[tuple[ClassificationResult, float]],
+) -> dict[str, float]:
+    total = len(cases)
+    if total == 0:
+        return {
+            "precision": 0.0,
+            "recall": 0.0,
+            "accuracy": 0.0,
+            "abstention": 0.0,
+            "ece": 0.0,
+            "brier": 0.0,
+            "median_ms": 0.0,
+        }
+    labels = sorted({c.expected_label for c in cases})
+    correct = sum(
+        1 for c, (r, _) in zip(cases, results, strict=True) if r.predicted_label == c.expected_label
+    )
+    abstained = sum(1 for _, (r, _) in zip(cases, results, strict=True) if r.abstained)
+    precs: list[float] = []
+    recs: list[float] = []
+    for lbl in labels:
+        tp = sum(
+            1
+            for c, (r, _) in zip(cases, results, strict=True)
+            if c.expected_label == lbl and r.predicted_label == lbl
+        )
+        fp = sum(
+            1
+            for c, (r, _) in zip(cases, results, strict=True)
+            if c.expected_label != lbl and r.predicted_label == lbl
+        )
+        fn = sum(
+            1
+            for c, (r, _) in zip(cases, results, strict=True)
+            if c.expected_label == lbl and r.predicted_label != lbl
+        )
+        precs.append(tp / (tp + fp) if (tp + fp) else 0.0)
+        recs.append(tp / (tp + fn) if (tp + fn) else 0.0)
+    brier_sum = 0.0
+    bins: list[list[tuple[float, float]]] = [[] for _ in range(5)]
+    latencies: list[float] = []
+    for c, (r, ms) in zip(cases, results, strict=True):
+        latencies.append(ms)
+        actual = 1.0 if r.raw_label == c.expected_label else 0.0
+        conf = max(0.0, min(1.0, r.confidence))
+        brier_sum += (conf - actual) ** 2
+        bins[max(0, min(4, int(conf * 5)))].append((conf, actual))
+    ece = sum(
+        (len(b) / total) * abs(sum(p for p, _ in b) / len(b) - sum(y for _, y in b) / len(b))
+        for b in bins
+        if b
+    )
+    return {
+        "precision": sum(precs) / len(precs),
+        "recall": sum(recs) / len(recs),
+        "accuracy": correct / total,
+        "abstention": abstained / total,
+        "ece": ece,
+        "brier": brier_sum / total,
+        "median_ms": statistics.median(latencies),
+    }
+
+
+@pytest.mark.live
+def test_live_pr_file_review_held_out_eval_cases() -> None:
+    url = _live_url()
+    tasks = load_task_bundle(
+        REPO_ROOT / "config" / "classifiers" / "pr_file_review.cue",
+        process=process(),
+        root=REPO_ROOT,
+    )
+    classifier = OneJevClassifierAdapter(base_url=url, timeout_seconds=120.0)
+    for task in tasks:
+        assert task.eval_cases
+        dev_cases = tuple(c for c in task.eval_cases if "[held-out]" not in c.notes)
+        held_cases = tuple(c for c in task.eval_cases if "[held-out]" in c.notes)
+        assert dev_cases and held_cases
+
+        for split_name, split_cases in (("dev", dev_cases), ("held-out", held_cases)):
+            preds: list[tuple[ClassificationResult, float]] = []
+            for case in split_cases:
+                patches = split_unified_diff(case.input_text)
+                state: str | dict[str, object] = (
+                    {
+                        "file_path": patches[0].path,
+                        "additions": patches[0].additions,
+                        "deletions": patches[0].deletions,
+                        "diff": patches[0].patch_text,
+                    }
+                    if patches
+                    else case.input_text
+                )
+                t0 = time.perf_counter()
+                (res,) = classifier.classify_bundle(state, (task,))
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                preds.append((res, elapsed_ms))
+            m = _task_eval_metrics(split_cases, preds)
+            print(
+                f"\n[LIVE pr_file_review:{task.name}:{split_name}] n={len(split_cases)} "
+                f"P={m['precision']:.3f} R={m['recall']:.3f} Acc={m['accuracy']:.3f} "
+                f"Abstain={m['abstention']:.3f} ECE={m['ece']:.4f} Brier={m['brier']:.4f} "
+                f"median={m['median_ms']:.1f}ms"
+            )
+            assert len(preds) == len(split_cases)

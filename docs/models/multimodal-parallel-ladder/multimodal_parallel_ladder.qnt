@@ -1,4 +1,4 @@
-// Level 2 Quint Model: Multimodal Parallel Classifier Ladder & Stage-Substance Gate (e0da/tau#583 + #584)
+// Level 2 Quint Model: Multimodal Parallel Classifier Ladder, Stage-Substance Gate, and Classification Telemetry (e0da/tau#583 + #584 + #596)
 //
 // Models:
 //   (1) SystemOne primitive & probability soundness (noul, choice, score)
@@ -7,6 +7,9 @@
 //   (4) Model-identity fail-closed gate via GET /v1/models
 //   (5) Advisory vision rung gating (screenshot_caption non-blocking below 95/95)
 //   (6) Stage-substance gate soundness (#584)
+//   (7) Score center-MAD confidence soundness & symmetry (#596)
+//   (8) Cache-scope-isolated classification telemetry (#596)
+//   (9) Same-scope GitHub outcome join & idempotent case promotion (#596)
 
 module multimodal_parallel_ladder {
   // -------------------------------------------------------------------------
@@ -19,6 +22,7 @@ module multimodal_parallel_ladder {
   pure val PRIMITIVES: Set[str] = Set("noul", "choice", "score")
   pure val MODELS: Set[str] = Set("OneJev1.6-4B", "OneJev1.6-9B")
   pure val MAX_CONCURRENCY_LIMIT: int = 4
+  pure val CACHE_SCOPES: Set[str] = Set("public", "private_ring", "principal")
 
   type SystemOneDecision = {
     primitive: str,         // "noul" | "choice" | "score"
@@ -78,6 +82,44 @@ module multimodal_parallel_ladder {
     passed: bool,
   }
 
+  type ScoreEval = {
+    p0: int,
+    p1: int,
+    p2: int,
+    p3: int,
+    expected_scaled: int,
+    confidence: int,
+    mirror_confidence: int,
+  }
+
+  type TelemetryRecord = {
+    record_id: int,
+    cache_scope: str,
+    store_scope: str,
+    content_hash: int,
+    pr_head: int,
+    file_id: int,
+    task_id: int,
+  }
+
+  type OutcomeJoin = {
+    record_id: int,
+    record_scope: str,
+    outcome_scope: str,
+    record_pr_head: int,
+    outcome_pr_head: int,
+    record_file_id: int,
+    outcome_file_id: int,
+    record_task_id: int,
+    outcome_task_id: int,
+  }
+
+  type PromotedCase = {
+    case_id: int,
+    source_record_id: int,
+    provenance_present: bool,
+  }
+
   // -------------------------------------------------------------------------
   // Pure helpers
   // -------------------------------------------------------------------------
@@ -122,6 +164,23 @@ module multimodal_parallel_ladder {
       s.has_precedent,
     }
 
+  pure def abs_int(x: int): int = if (x >= 0) x else -x
+
+  pure def score_mode4(p0: int, p1: int, p2: int, p3: int): int =
+    if (p0 >= p1 and p0 >= p2 and p0 >= p3) 0
+    else if (p1 >= p2 and p1 >= p3) 1
+    else if (p2 >= p3) 2
+    else 3
+
+  pure def score_center_mad_conf4(p0: int, p1: int, p2: int, p3: int): int = {
+    val m = score_mode4(p0, p1, p2, p3)
+    val mad = p0 * abs_int(0 - m) + p1 * abs_int(1 - m) + p2 * abs_int(2 - m) + p3 * abs_int(3 - m)
+    if (mad >= 100) 0 else 100 - mad
+  }
+
+  pure def score_expected4(p0: int, p1: int, p2: int, p3: int): int =
+    p1 + 2 * p2 + 3 * p3
+
   // -------------------------------------------------------------------------
   // State variables
   // -------------------------------------------------------------------------
@@ -134,6 +193,11 @@ module multimodal_parallel_ladder {
   var identity_checks: Set[ModelIdentityCheck]
   var vision_evals: Set[VisionRungEval]
   var stage_evals: Set[StageSubstanceEval]
+  var score_evals: Set[ScoreEval]
+  var telemetry_records: Set[TelemetryRecord]
+  var outcome_joins: Set[OutcomeJoin]
+  var promoted_cases: Set[PromotedCase]
+  var promoted_entry_count: int
 
   // -------------------------------------------------------------------------
   // Init
@@ -148,6 +212,11 @@ module multimodal_parallel_ladder {
     identity_checks' = Set(),
     vision_evals' = Set(),
     stage_evals' = Set(),
+    score_evals' = Set(),
+    telemetry_records' = Set(),
+    outcome_joins' = Set(),
+    promoted_cases' = Set(),
+    promoted_entry_count' = 0,
   }
 
   // -------------------------------------------------------------------------
@@ -179,6 +248,11 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -210,6 +284,11 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -230,6 +309,11 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -243,6 +327,11 @@ module multimodal_parallel_ladder {
     identity_checks' = identity_checks,
     vision_evals' = vision_evals,
     stage_evals' = stage_evals,
+    score_evals' = score_evals,
+    telemetry_records' = telemetry_records,
+    outcome_joins' = outcome_joins,
+    promoted_cases' = promoted_cases,
+    promoted_entry_count' = promoted_entry_count,
   }
 
   action finish_batch_worker = all {
@@ -255,6 +344,11 @@ module multimodal_parallel_ladder {
     identity_checks' = identity_checks,
     vision_evals' = vision_evals,
     stage_evals' = stage_evals,
+    score_evals' = score_evals,
+    telemetry_records' = telemetry_records,
+    outcome_joins' = outcome_joins,
+    promoted_cases' = promoted_cases,
+    promoted_entry_count' = promoted_entry_count,
   }
 
   action complete_parallel_batch = {
@@ -295,6 +389,11 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -321,6 +420,11 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks.union(Set(chk)),
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -346,6 +450,11 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals.union(Set(v)),
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -373,6 +482,140 @@ module multimodal_parallel_ladder {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals.union(Set(s)),
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  action eval_score_center_mad = {
+    nondet dist = oneOf(Set(
+      (80, 20, 0, 0),
+      (0, 0, 20, 80),
+      (10, 70, 15, 5),
+      (25, 25, 25, 25),
+      (100, 0, 0, 0)
+    ))
+    val p0 = dist._1
+    val p1 = dist._2
+    val p2 = dist._3
+    val p3 = dist._4
+    val ev = {
+      p0: p0,
+      p1: p1,
+      p2: p2,
+      p3: p3,
+      expected_scaled: score_expected4(p0, p1, p2, p3),
+      confidence: score_center_mad_conf4(p0, p1, p2, p3),
+      mirror_confidence: score_center_mad_conf4(p3, p2, p1, p0),
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals.union(Set(ev)),
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  action record_telemetry = {
+    nondet rid = oneOf(Set(1, 2, 3))
+    nondet scope = oneOf(CACHE_SCOPES)
+    nondet chash = oneOf(Set(101, 102))
+    nondet head_id = oneOf(Set(10, 20))
+    nondet fid = oneOf(Set(1, 2))
+    nondet tid = oneOf(Set(1, 2, 3))
+    val rec = {
+      record_id: rid,
+      cache_scope: scope,
+      store_scope: scope,
+      content_hash: chash,
+      pr_head: head_id,
+      file_id: fid,
+      task_id: tid,
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records.union(Set(rec)),
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  action join_outcome = {
+    nondet rec = oneOf(telemetry_records)
+    val joined = {
+      record_id: rec.record_id,
+      record_scope: rec.cache_scope,
+      outcome_scope: rec.cache_scope,
+      record_pr_head: rec.pr_head,
+      outcome_pr_head: rec.pr_head,
+      record_file_id: rec.file_id,
+      outcome_file_id: rec.file_id,
+      record_task_id: rec.task_id,
+      outcome_task_id: rec.task_id,
+    }
+    all {
+      telemetry_records.size() > 0,
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins.union(Set(joined)),
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  action promote_case = {
+    nondet cid = oneOf(Set(1, 2))
+    nondet src_id = oneOf(Set(1, 2))
+    val existing_ids = promoted_cases.map(c => c.case_id)
+    val already = existing_ids.contains(cid)
+    val candidate = {
+      case_id: cid,
+      source_record_id: src_id,
+      provenance_present: true,
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = if (already) promoted_cases else promoted_cases.union(Set(candidate)),
+      promoted_entry_count' = if (already) promoted_entry_count else promoted_entry_count + 1,
     }
   }
 
@@ -386,6 +629,10 @@ module multimodal_parallel_ladder {
     check_model_identity,
     eval_vision_rung,
     eval_stage_substance,
+    eval_score_center_mad,
+    record_telemetry,
+    join_outcome,
+    promote_case,
   }
 
   // -------------------------------------------------------------------------
@@ -434,6 +681,44 @@ module multimodal_parallel_ladder {
       s.passed == substance_criteria_met(s)
     )
 
+  val inv_score_center_mad_soundness: bool =
+    score_evals.forall(s =>
+      and {
+        0 <= s.p0 and 0 <= s.p1 and 0 <= s.p2 and 0 <= s.p3,
+        s.p0 + s.p1 + s.p2 + s.p3 == 100,
+        0 <= s.confidence and s.confidence <= 100,
+        0 <= s.expected_scaled and s.expected_scaled <= 300,
+        s.confidence == score_center_mad_conf4(s.p0, s.p1, s.p2, s.p3),
+        s.mirror_confidence == score_center_mad_conf4(s.p3, s.p2, s.p1, s.p0),
+        s.confidence == s.mirror_confidence,
+        s.expected_scaled == score_expected4(s.p0, s.p1, s.p2, s.p3),
+      }
+    )
+
+  val inv_telemetry_scope_isolation: bool =
+    telemetry_records.forall(r =>
+      and {
+        CACHE_SCOPES.contains(r.cache_scope),
+        CACHE_SCOPES.contains(r.store_scope),
+        r.store_scope == r.cache_scope,
+        (r.cache_scope != "public") implies (r.store_scope != "public"),
+      }
+    )
+
+  val inv_outcome_join_and_promotion: bool =
+    and {
+      outcome_joins.forall(j =>
+        and {
+          j.record_scope == j.outcome_scope,
+          j.record_pr_head == j.outcome_pr_head,
+          j.record_file_id == j.outcome_file_id,
+          j.record_task_id == j.outcome_task_id,
+        }
+      ),
+      promoted_cases.forall(c => c.provenance_present and c.source_record_id > 0),
+      promoted_entry_count == promoted_cases.size(),
+    }
+
   val inv_all: bool = all {
     inv_systemone_primitive_soundness,
     inv_bundle_order_and_completeness,
@@ -441,5 +726,8 @@ module multimodal_parallel_ladder {
     inv_model_identity_fail_closed,
     inv_advisory_vision_rung,
     inv_stage_substance_gate,
+    inv_score_center_mad_soundness,
+    inv_telemetry_scope_isolation,
+    inv_outcome_join_and_promotion,
   }
 }

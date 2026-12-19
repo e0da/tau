@@ -43,6 +43,8 @@ class FileReviewDecision:
     route: ReviewRoute
     reasons: tuple[str, ...]
     results: tuple[ClassificationResult, ...]
+    risk_confidence: float = 0.0
+    risk_max_level: int = 3
 
 
 def is_test_path(path: str) -> bool:
@@ -122,11 +124,19 @@ def route_file_review(
         else (1.0 if needs_res is not None and needs_res.predicted_label == "yes" else 0.0)
     )
     needs_test = needs_p_yes >= _NOUL_YES_THRESHOLD
-    risk_label = risk_res.predicted_label if risk_res is not None else "unknown"
+    risk_label = (
+        risk_res.predicted_label.split(":", 1)[0].strip() if risk_res is not None else "unknown"
+    )
     risk_score = (
         risk_res.expected_score
         if risk_res is not None and risk_res.expected_score is not None
         else 0.0
+    )
+    risk_confidence = risk_res.confidence if risk_res is not None else 0.0
+    risk_max_level = (
+        max(len(risk_res.probabilities) - 1, 1)
+        if risk_res is not None and risk_res.probabilities
+        else 3
     )
     min_conf = min((res.confidence for res in results), default=0.0)
 
@@ -153,6 +163,8 @@ def route_file_review(
         route=route,
         reasons=tuple(reasons),
         results=results,
+        risk_confidence=risk_confidence,
+        risk_max_level=risk_max_level,
     )
 
 
@@ -170,7 +182,10 @@ def format_pr_review_table(
     ]
     for dec in decisions:
         needs_str = f"{'yes' if dec.needs_test else 'no'} ({dec.needs_test_p_yes:.2f})"
-        risk_str = f"{dec.risk_label} ({dec.risk_score:.2f})"
+        risk_str = (
+            f"{dec.risk_label} (E={dec.risk_score:.2f}/{dec.risk_max_level}, "
+            f"c={dec.risk_confidence:.2f})"
+        )
         reasons_str = ", ".join(dec.reasons) if dec.reasons else "-"
         lines.append(
             f"| `{dec.path}` | {dec.change_kind} | {needs_str} | {risk_str} "
