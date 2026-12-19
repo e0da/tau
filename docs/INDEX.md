@@ -34,6 +34,7 @@
 | `model-0012-hosts-as-desired-state` | `model` | `active` | [Formal Model of Hosts as Desired State (TEP-8)](models/0012-hosts-as-desired-state.md) | `guide-model-to-ship`, `tep-8` |
 | `model-0013-live-dashboard` | `model` | `draft` | [Formal Model of the Live Dashboard Deck, Channels, Attention Ledger, and Stack Folding](models/0013-live-dashboard.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0014-classifier-ladder` | `model` | `active` | [Formal Model of Self-Review Classifier Ladder and Declarative Classifier](models/0014-classifier-ladder.md) | `guide-model-to-ship` |
+| `model-0015-multimodal-parallel-ladder` | `model` | `active` | [Formal Model of Multimodal Parallel Classifier Ladder and Stage-Substance Gate](models/0015-multimodal-parallel-ladder.md) | `guide-model-to-ship`, `model-0014-classifier-ladder` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
@@ -56,6 +57,7 @@
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
 | `spec-live-dashboard` | `spec` | `active` | [Live Dashboard and Attention Deck Specification](specs/live-dashboard.md) | `tep-2`, `tep-4`, `model-0013-live-dashboard` |
 | `spec-maturity-and-spine-gate` | `spec` | `active` | [Walking Skeleton, Component Maturity, and Spine Enforcement Gate Specification](specs/maturity-and-spine-gate.md) | `model-0011-maturity-and-spine-gate` |
+| `spec-multimodal-parallel-ladder` | `spec` | `active` | [Multimodal Parallel Classifier Ladder and Stage-Substance Gate Specification](specs/multimodal-parallel-ladder.md) | `tep-2`, `tep-4`, `model-0015-multimodal-parallel-ladder` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-4`, `model-0008-usage` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |

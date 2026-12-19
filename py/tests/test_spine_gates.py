@@ -18,7 +18,9 @@ from tau.domain.spine_gate import (
     evaluate_gate_b,
     evaluate_gate_c,
     evaluate_gate_d,
+    evaluate_stage_substance,
     extract_spine_links,
+    format_stage_substance_report,
     spec_has_precedent_section,
 )
 
@@ -222,3 +224,60 @@ def test_harness_hook_session_start_fails_open_on_missing_manifest(tmp_path: Pat
     res = actions.harness_hook_check("session-start", payload)
     assert res.exit_code == 0
     assert "warning" in res.stderr.lower() or "maturity" in res.stderr.lower()
+
+
+def test_stage_substance_detects_unmapped_requirements() -> None:
+    spec = (
+        "# Spec\n\n"
+        "| ID | Requirement | Primary Source |\n"
+        "| --- | --- | --- |\n"
+        "| REQ-1 | First | Issue #583 |\n"
+        "| REQ-2 | Second | Issue #584 |\n\n"
+        "## Precedent\n\nChecked upstream.\n"
+    )
+    feature = (
+        "Feature: Partial coverage\n"
+        "  @real-system @REQ-1\n"
+        "  Scenario: Covers only REQ-1\n"
+        "    Given real system\n"
+    )
+    result = evaluate_stage_substance(spec, feature)
+    assert not result.ok
+    assert result.unmapped_requirements == ("REQ-2",)
+    assert result.real_system_scenarios == ("Covers only REQ-1",)
+
+
+def test_stage_substance_cli_json_and_exit_codes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tau.entrypoints.cli import main
+
+    spec = tmp_path / "spec.md"
+    feature = tmp_path / "feat.feature"
+    spec.write_text(
+        "# Spec\n\n"
+        "| ID | Requirement | Source |\n"
+        "| --- | --- | --- |\n"
+        "| REQ-1 | Real check | #584 |\n\n"
+        "## Precedent\n\nChecked repos.\n",
+        encoding="utf-8",
+    )
+    feature.write_text(
+        "Feature: Check\n  @live @REQ-1\n  Scenario: Live run\n    Given live\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as exc:
+        main(["spine", "check", "--spec", str(spec), "--feature", str(feature), "--json"])
+    assert exc.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is True
+    assert payload["unsourced_requirements"] == []
+    assert payload["real_system_scenarios"] == ["Live run"]
+
+    report = format_stage_substance_report(
+        evaluate_stage_substance(
+            spec.read_text(encoding="utf-8"), feature.read_text(encoding="utf-8")
+        )
+    )
+    assert "Which requirement has no source? none" in report
+    assert "Which scenario touches the real system? Live run" in report

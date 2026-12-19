@@ -59,6 +59,27 @@ _GATE_C_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 _PUBLIC_REPO_RE = re.compile(r"\be0da/tau\b", re.IGNORECASE)
+_REQ_ID_RE = re.compile(r"\bREQ-\d+\b")
+_TAG_TOKEN_RE = re.compile(r"@[A-Za-z0-9_.-]+")
+_SCENARIO_RE = re.compile(r"^\s*Scenario(?: Outline)?:\s*(.+?)\s*$")
+_NEXT_H2_RE = re.compile(r"^##\s+", re.MULTILINE)
+_TABLE_SEP_RE = re.compile(r"^\|?[\s:|-]+\|?$")
+_PLACEHOLDER_VALUES = frozenset(
+    {"", "-", "--", "—", "tbd", "none", "n/a", "na", "todo", "?", "unknown"}
+)
+_REAL_SYSTEM_TAGS = frozenset({"@live", "@real-system"})
+_DEFAULT_SOURCE_COL = 2
+
+
+@dataclass(frozen=True)
+class StageSubstanceResult:
+    ok: bool
+    requirement_ids: tuple[str, ...]
+    unsourced_requirements: tuple[str, ...]
+    unmapped_requirements: tuple[str, ...]
+    real_system_scenarios: tuple[str, ...]
+    has_precedent: bool
+    errors: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -259,3 +280,190 @@ def classify_outbound_command(
         if pattern.search(cmd):
             return (kind, public)
     return None
+
+
+def _clean_cell(cell: str) -> str:
+    return cell.strip().strip("*`_").strip()
+
+
+def _split_md_row(line: str) -> list[str]:
+    stripped = line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        stripped = stripped[:-1]
+    return [part.strip() for part in stripped.split("|")]
+
+
+def _is_substantive_cell(cell: str) -> bool:
+    return _clean_cell(cell).lower() not in _PLACEHOLDER_VALUES
+
+
+def _detect_source_col(cells: list[str]) -> int:
+    for idx, header in enumerate(cells):
+        if "source" in _clean_cell(header).lower():
+            return idx
+    return _DEFAULT_SOURCE_COL
+
+
+def _record_req_row(
+    cells: list[str],
+    source_col_idx: int,
+    req_ids: list[str],
+    unsourced: list[str],
+) -> None:
+    match = _REQ_ID_RE.fullmatch(_clean_cell(cells[0]))
+    if match is None:
+        return
+    req_id = match.group(0)
+    if req_id not in req_ids:
+        req_ids.append(req_id)
+    source_val = cells[source_col_idx] if source_col_idx < len(cells) else ""
+    if not _is_substantive_cell(source_val) and req_id not in unsourced:
+        unsourced.append(req_id)
+
+
+def _parse_sourced_requirements(spec_text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    req_ids: list[str] = []
+    unsourced: list[str] = []
+    source_col_idx: int | None = None
+
+    for raw_line in spec_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped.startswith("|") or "|" not in stripped[1:]:
+            source_col_idx = None
+            continue
+        if _TABLE_SEP_RE.match(stripped):
+            continue
+        cells = _split_md_row(stripped)
+        if source_col_idx is None:
+            source_col_idx = _detect_source_col(cells)
+        _record_req_row(cells, source_col_idx, req_ids, unsourced)
+
+    return tuple(req_ids), tuple(unsourced)
+
+
+def spec_has_populated_precedent(spec_text: str) -> bool:
+    """Return True if a spec document has a non-empty, non-placeholder '## Precedent' section."""
+    heading = _PRECEDENT_HEADING_RE.search(spec_text)
+    if heading is None:
+        return False
+    after_heading = spec_text[heading.end() :]
+    next_h2 = _NEXT_H2_RE.search(after_heading)
+    section_body = after_heading[: next_h2.start()] if next_h2 is not None else after_heading
+    meaningful_lines: list[str] = []
+    for raw_line in section_body.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or _TABLE_SEP_RE.match(stripped):
+            continue
+        if stripped.startswith("|"):
+            cells = [_clean_cell(c) for c in _split_md_row(stripped)]
+            if any(c.lower() not in _PLACEHOLDER_VALUES for c in cells):
+                meaningful_lines.append(stripped)
+        elif _clean_cell(stripped).lower() not in _PLACEHOLDER_VALUES:
+            meaningful_lines.append(stripped)
+    return bool(meaningful_lines)
+
+
+def _record_scenario(
+    name: str,
+    tags: list[str],
+    real_scenarios: list[str],
+    mapped_reqs: set[str],
+) -> None:
+    if any(t.lower() in _REAL_SYSTEM_TAGS for t in tags):
+        real_scenarios.append(name)
+    for tag in tags:
+        mapped_reqs.update(_REQ_ID_RE.findall(tag))
+    mapped_reqs.update(_REQ_ID_RE.findall(name))
+
+
+def _parse_feature_scenarios(
+    feature_text: str,
+) -> tuple[tuple[str, ...], frozenset[str]]:
+    real_scenarios: list[str] = []
+    mapped_reqs: set[str] = set()
+    pending_tags: list[str] = []
+    in_scenario = False
+
+    for raw_line in feature_text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("@"):
+            pending_tags.extend(_TAG_TOKEN_RE.findall(stripped))
+            in_scenario = False
+        elif stripped.startswith(("Feature:", "Background:", "Rule:")):
+            pending_tags.clear()
+            in_scenario = False
+        elif (scenario_match := _SCENARIO_RE.match(raw_line)) is not None:
+            _record_scenario(
+                scenario_match.group(1).strip(), pending_tags, real_scenarios, mapped_reqs
+            )
+            pending_tags.clear()
+            in_scenario = True
+        elif in_scenario:
+            mapped_reqs.update(_REQ_ID_RE.findall(stripped))
+
+    return tuple(real_scenarios), frozenset(mapped_reqs)
+
+
+def evaluate_stage_substance(spec_text: str, feature_text: str) -> StageSubstanceResult:
+    """Evaluate #584 stage-substance gate over a spec markdown doc and Gherkin feature."""
+    req_ids, unsourced = _parse_sourced_requirements(spec_text)
+    has_precedent = spec_has_populated_precedent(spec_text)
+    real_scenarios, mapped_reqs = _parse_feature_scenarios(feature_text)
+    unmapped = tuple(req_id for req_id in req_ids if req_id not in mapped_reqs)
+
+    errors: list[str] = []
+    if not req_ids:
+        errors.append("Spec is missing a sourced requirements table (no REQ-N rows found).")
+    if unsourced:
+        errors.append("Spec has unsourced requirements: " + ", ".join(unsourced) + ".")
+    if not has_precedent:
+        errors.append("Spec is missing a populated '## Precedent' section.")
+    if unmapped:
+        errors.append("Feature is missing scenarios for requirements: " + ", ".join(unmapped) + ".")
+    if not real_scenarios:
+        errors.append(
+            "Feature has zero real-system scenarios "
+            "(at least one @live or @real-system scenario is required)."
+        )
+
+    return StageSubstanceResult(
+        ok=not errors,
+        requirement_ids=req_ids,
+        unsourced_requirements=unsourced,
+        unmapped_requirements=unmapped,
+        real_system_scenarios=real_scenarios,
+        has_precedent=has_precedent,
+        errors=tuple(errors),
+    )
+
+
+def format_stage_substance_report(result: StageSubstanceResult) -> str:
+    """Format the #584 stage-substance report with the two required written answers."""
+    if not result.requirement_ids:
+        unsourced_answer = "missing sourced requirements table"
+    elif result.unsourced_requirements:
+        unsourced_answer = ", ".join(result.unsourced_requirements)
+    else:
+        unsourced_answer = "none"
+
+    real_answer = (
+        ", ".join(result.real_system_scenarios) if result.real_system_scenarios else "none"
+    )
+    lines = [
+        f"Which requirement has no source? {unsourced_answer}",
+        f"Which scenario touches the real system? {real_answer}",
+    ]
+    if result.ok:
+        lines.append(
+            f"Stage substance check PASSED ({len(result.requirement_ids)} requirements, "
+            f"{len(result.real_system_scenarios)} real-system scenario(s))."
+        )
+    else:
+        lines.append("Stage substance check FAILED:")
+        for err in result.errors:
+            lines.append(f"  - {err}")
+    return "\n".join(lines)
