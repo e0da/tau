@@ -27,6 +27,7 @@ _PY_LOADER_NAMES = frozenset(
         "load_task_bundle",
         "load_task_spec",
         "load_ladder_config",
+        "load_telemetry_config",
         "load_manifests",
         "cue_export",
         "cue_vet",

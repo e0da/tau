@@ -257,6 +257,8 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `overlay` | — | `overlays` |
 | `maturity` | — | `maturity` |
 | `classify` | — | `classify` |
+| `classify_telemetry` | `classify` | `classify_telemetry` |
+| `ci` | — | `cis` |
 | `subscription` | `bus` | `subscriptions` |
 | `state` | `bus` | `states` |
 | `member` | `bus` | `members` |
@@ -265,7 +267,6 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `revision` | `bus` | `revisions` |
 | `trigger_run` | `bus` | `trigger_runs` |
 | `server` | `bus` | `servers` |
-| `ci` | — | `cis` |
 | `check_run` | `ci` | `check_runs` |
 | `migration` | `docs` | `migrations` |
 | `prose` | `docs` | `prose` |
@@ -300,6 +301,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `spine` | — | `spines` |
 | `host` | — | `hosts` |
 | `deck` | — | `decks` |
+| `outcome` | `classify` | `outcomes` |
 
 ## Verbs
 
@@ -348,6 +350,11 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `validate` | Registered | Validate every record in a file or store in a single pass without short-circuiting. |
 | `add` | Registered | Evaluate pre-card policy gates and append a new card to a deck. |
 | `eval` | Registered | Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration. |
+| `harvest` | Registered | Fetch external ground-truth outcomes (e.g., GitHub PR review and test signals) and append them to the telemetry store. |
+| `record` | Registered | Append a manual ground-truth outcome record to the telemetry store. |
+| `promote_cases` | Registered | Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance. |
+| `calibrate` | Registered | Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples. |
+| `drift` | Registered | Evaluate agreement and abstention drift between two model runs over shared artifacts. |
 
 ## Event words
 

@@ -20,6 +20,7 @@ import tau.app.ci as ci
 import tau.app.ci.check_run as ci_check_run
 import tau.app.ci.telemetry as ci_telemetry
 import tau.app.classify as classify
+import tau.app.classify.telemetry as classify_telemetry
 import tau.app.deck as deck
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
@@ -81,6 +82,7 @@ from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
 from tau.contracts.classification import BundleClassifierPort
+from tau.contracts.classification import CacheScope
 from tau.contracts.classification import CalibrationReport
 from tau.contracts.classification import ClassificationResult
 from tau.contracts.classification import ClassifierPort
@@ -88,6 +90,12 @@ from tau.contracts.classification import ContentHashCachePort
 from tau.contracts.classification import EvalCase
 from tau.contracts.classification import LadderReport
 from tau.contracts.classification import TaskSpec
+from tau.contracts.classification_telemetry import CalibrationRecommendation
+from tau.contracts.classification_telemetry import ClassificationTelemetryPort
+from tau.contracts.classification_telemetry import DriftReport
+from tau.contracts.classification_telemetry import JoinedOutcome
+from tau.contracts.classification_telemetry import OutcomeRecord
+from tau.contracts.classification_telemetry import PromotedEvalCase
 from tau.contracts.deck import AddCardRequest
 from tau.contracts.deck import AddOutcome
 from tau.contracts.deck import AnswerOutcome
@@ -291,12 +299,36 @@ def classify_eval(task: TaskSpec, cases: tuple[EvalCase, ...] | None = None, *, 
     return classify.eval(task, cases, classifier=classifier, positive_label=positive_label, precision_bar=precision_bar, recall_bar=recall_bar)
 
 
-def classify_pr(diff_text: str, *, pr_ref: str, classifier: BundleClassifierPort, tasks: tuple[TaskSpec, ...], concurrency: int = 4, expected_model: str | None = None) -> PRReviewReport:
-    return classify.pr(diff_text, pr_ref=pr_ref, classifier=classifier, tasks=tasks, concurrency=concurrency, expected_model=expected_model)
+def classify_pr(diff_text: str, *, pr_ref: str, classifier: BundleClassifierPort, tasks: tuple[TaskSpec, ...], concurrency: int = 4, expected_model: str | None = None, telemetry: ClassificationTelemetryPort | None = None, cache_scope: CacheScope | None = None, pr_head_sha: str | None = None) -> PRReviewReport:
+    return classify.pr(diff_text, pr_ref=pr_ref, classifier=classifier, tasks=tasks, concurrency=concurrency, expected_model=expected_model, telemetry=telemetry, cache_scope=cache_scope, pr_head_sha=pr_head_sha)
 
 
-def classify_run(task: TaskSpec, text: str, *, classifier: ClassifierPort, fallback: ClassifierPort | None = None) -> ClassificationResult:
-    return classify.run(task, text, classifier=classifier, fallback=fallback)
+def classify_run(task: TaskSpec, text: str, *, classifier: ClassifierPort, fallback: ClassifierPort | None = None, telemetry: ClassificationTelemetryPort | None = None, cache_scope: CacheScope | None = None, artifact_ref: str = '') -> ClassificationResult:
+    return classify.run(task, text, classifier=classifier, fallback=fallback, telemetry=telemetry, cache_scope=cache_scope, artifact_ref=artifact_ref)
+
+
+def classify_telemetry_calibrate(*, telemetry: ClassificationTelemetryPort, task_name: str, current_min_confidence: float = 0.6, precision_bar: float = 0.95, recall_bar: float = 0.95, min_samples: int = 20, cache_scope: CacheScope | None = None) -> CalibrationRecommendation:
+    return classify_telemetry.calibrate(telemetry=telemetry, task_name=task_name, current_min_confidence=current_min_confidence, precision_bar=precision_bar, recall_bar=recall_bar, min_samples=min_samples, cache_scope=cache_scope)
+
+
+def classify_telemetry_drift(*, telemetry: ClassificationTelemetryPort, task_name: str, baseline_model: str, candidate_model: str, min_samples: int = 20, agreement_floor: float = 0.85, max_abstention_delta: float = 0.15, cache_scope: CacheScope | None = None) -> DriftReport:
+    return classify_telemetry.drift(telemetry=telemetry, task_name=task_name, baseline_model=baseline_model, candidate_model=candidate_model, min_samples=min_samples, agreement_floor=agreement_floor, max_abstention_delta=max_abstention_delta, cache_scope=cache_scope)
+
+
+def classify_telemetry_harvest(repo: str, pr_number: int, *, telemetry: ClassificationTelemetryPort, cache_scope: CacheScope | None = None) -> tuple[OutcomeRecord, ...]:
+    return classify_telemetry.harvest(repo, pr_number, telemetry=telemetry, cache_scope=cache_scope, process=composition.process())
+
+
+def classify_telemetry_join(*, telemetry: ClassificationTelemetryPort, task_name: str | None = None, cache_scope: CacheScope | None = None) -> tuple[JoinedOutcome, ...]:
+    return classify_telemetry.join(telemetry=telemetry, task_name=task_name, cache_scope=cache_scope)
+
+
+def classify_telemetry_promote_cases(*, telemetry: ClassificationTelemetryPort, task_name: str, existing_cue: Path | None = None, cache_scope: CacheScope | None = None) -> tuple[PromotedEvalCase, ...]:
+    return classify_telemetry.promote_cases(telemetry=telemetry, task_name=task_name, existing_cue=existing_cue, cache_scope=cache_scope)
+
+
+def classify_telemetry_record(content_hash: str, task_name: str, observed_label: str, provenance: str, *, telemetry: ClassificationTelemetryPort, artifact_ref: str = '', cache_scope: CacheScope | None = None, pr_head_sha: str | None = None, file_path: str | None = None) -> OutcomeRecord:
+    return classify_telemetry.record(content_hash, task_name, observed_label, provenance, telemetry=telemetry, artifact_ref=artifact_ref, cache_scope=cache_scope, pr_head_sha=pr_head_sha, file_path=file_path)
 
 
 def deck_add(store: DeckStore, request: AddCardRequest) -> AddOutcome:
@@ -347,8 +379,8 @@ def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConf
     return gate_ladder.batch(items, config=config, classifier=classifier, cache=cache, max_concurrency=max_concurrency)
 
 
-def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None) -> LadderReport:
-    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache)
+def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, telemetry: ClassificationTelemetryPort | None = None) -> LadderReport:
+    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache, telemetry=telemetry)
 
 
 def gate_ladder_status(status_path: Path) -> LadderReport | None:

@@ -1079,6 +1079,11 @@ vocabulary: #Vocabulary & {
 		validate: {kind: "registered", semantics: "Validate every record in a file or store in a single pass without short-circuiting."}
 		add: {kind: "registered", semantics: "Evaluate pre-card policy gates and append a new card to a deck."}
 		eval: {kind: "registered", semantics: "Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration."}
+		harvest: {kind: "registered", semantics: "Fetch external ground-truth outcomes (e.g., GitHub PR review and test signals) and append them to the telemetry store."}
+		record: {kind: "registered", semantics: "Append a manual ground-truth outcome record to the telemetry store."}
+		promote_cases: {kind: "registered", semantics: "Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance."}
+		calibrate: {kind: "registered", semantics: "Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples."}
+		drift: {kind: "registered", semantics: "Evaluate agreement and abstention drift between two model runs over shared artifacts."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1133,6 +1138,8 @@ vocabulary: #Vocabulary & {
 		host: {plural: "hosts"}
 		deck: {}
 		classify: {plural: "classify"}
+		outcome: {parent: "classify"}
+		classify_telemetry: {parent: "classify", plural: "classify_telemetry"}
 	}
 	events: {
 		created: semantics: "A resource was made."

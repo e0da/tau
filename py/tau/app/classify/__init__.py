@@ -5,16 +5,22 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 
 from tau.contracts.classification import (
     BundleClassifierPort,
+    CacheScope,
     CalibrationReport,
     ClassificationResult,
     ClassifierPort,
     EvalCase,
     TaskSpec,
 )
-from tau.domain.classification import score_calibration, should_delegate_fallback
+from tau.contracts.classification_telemetry import (
+    ClassificationRecord,
+    ClassificationTelemetryPort,
+)
+from tau.domain.classification import hash_text, score_calibration, should_delegate_fallback
 from tau.domain.pr_classify import (
     FilePatch,
     FileReviewDecision,
@@ -44,7 +50,60 @@ class PRReviewReport:
         )
 
 
-def pr(
+def _utc_now_iso() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _record_classification(  # noqa: PLR0913
+    telemetry: ClassificationTelemetryPort | None,
+    result: ClassificationResult,
+    *,
+    content_hash: str,
+    artifact_ref: str,
+    cache_scope: CacheScope,
+    route: str = "",
+    route_reasons: tuple[str, ...] = (),
+    latency_ms: float = 0.0,
+    pr_head_sha: str | None = None,
+    file_path: str | None = None,
+    debias: int = 1,
+    model_version: str = "",
+    server_build: str = "",
+) -> None:
+    if telemetry is None:
+        return
+    recorded_at = _utc_now_iso()
+    seed = f"{cache_scope.value}:{content_hash}:{result.task_name}:{recorded_at}:{result.model}"
+    telemetry.append_classification(
+        ClassificationRecord(
+            record_id=f"cls_{hash_text(seed)[:16]}",
+            recorded_at=recorded_at,
+            content_hash=content_hash,
+            artifact_ref=artifact_ref,
+            task_name=result.task_name,
+            question_kind=result.kind,
+            model=result.model,
+            model_version=model_version,
+            server_build=server_build,
+            debias=debias,
+            probabilities=dict(result.probabilities),
+            predicted_label=result.predicted_label,
+            raw_label=result.raw_label,
+            confidence=result.confidence,
+            abstained=result.abstained,
+            route=route,
+            route_reasons=route_reasons,
+            latency_ms=latency_ms,
+            cache_scope=cache_scope,
+            p_yes=result.p_yes,
+            expected_score=result.expected_score,
+            pr_head_sha=pr_head_sha,
+            file_path=file_path,
+        )
+    )
+
+
+def pr(  # noqa: PLR0913
     diff_text: str,
     *,
     pr_ref: str,
@@ -52,6 +111,9 @@ def pr(
     tasks: tuple[TaskSpec, ...],
     concurrency: int = 4,
     expected_model: str | None = None,
+    telemetry: ClassificationTelemetryPort | None = None,
+    cache_scope: CacheScope | None = None,
+    pr_head_sha: str | None = None,
 ) -> PRReviewReport:
     """Split diff_text per file, run bounded parallel bundles, and route files to review."""
     if concurrency < 1:
@@ -97,6 +159,25 @@ def pr(
         expected_model or "",
     )
     elapsed_ms = (time.perf_counter() - started) * 1000.0
+    scope = cache_scope if cache_scope is not None else CacheScope("public")
+    if telemetry is not None:
+        per_file_ms = elapsed_ms / len(patches)
+        for patch, results, decision in zip(patches, ordered_results, decisions, strict=True):
+            content_hash = hash_text(patch.patch_text)
+            artifact_ref = f"{pr_ref}:{patch.path}" if pr_ref else patch.path
+            for res in results:
+                _record_classification(
+                    telemetry,
+                    res,
+                    content_hash=content_hash,
+                    artifact_ref=artifact_ref,
+                    cache_scope=scope,
+                    route=decision.route,
+                    route_reasons=decision.reasons,
+                    latency_ms=per_file_ms,
+                    pr_head_sha=pr_head_sha,
+                    file_path=patch.path,
+                )
     return PRReviewReport(
         pr_ref=pr_ref,
         model=served_model,
@@ -106,21 +187,37 @@ def pr(
     )
 
 
-def run(
+def run(  # noqa: PLR0913
     task: TaskSpec,
     text: str,
     *,
     classifier: ClassifierPort,
     fallback: ClassifierPort | None = None,
+    telemetry: ClassificationTelemetryPort | None = None,
+    cache_scope: CacheScope | None = None,
+    artifact_ref: str = "",
 ) -> ClassificationResult:
     """Classify text under task; delegate to fallback when confidence < route_threshold."""
+    started = time.perf_counter()
     first = classifier.classify(task, text)
     if not should_delegate_fallback(first.confidence, task.composition.route_threshold):
-        return first
-    if fallback is None:
-        return replace(first, fallback_delegated=True)
-    second = fallback.classify(task, text)
-    return replace(second, fallback_delegated=True)
+        final = first
+    elif fallback is None:
+        final = replace(first, fallback_delegated=True)
+    else:
+        second = fallback.classify(task, text)
+        final = replace(second, fallback_delegated=True)
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    _record_classification(
+        telemetry,
+        final,
+        content_hash=hash_text(text),
+        artifact_ref=artifact_ref,
+        cache_scope=cache_scope if cache_scope is not None else CacheScope("public"),
+        route="fallback" if final.fallback_delegated else "primary",
+        latency_ms=elapsed_ms,
+    )
+    return final
 
 
 def eval(

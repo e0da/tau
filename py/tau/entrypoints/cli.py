@@ -1169,6 +1169,90 @@ def _cmd_harness_hook(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def _add_classify_outcome_parser(sub: object) -> None:
+    from typing import Any, cast
+
+    outcome_cmd = cast(Any, sub).add_parser(
+        "outcome", help="Harvest or record classification outcomes"
+    )
+    outcome_sub = outcome_cmd.add_subparsers(dest="outcome_action", required=True)
+    harvest_cmd = outcome_sub.add_parser("harvest", help="Harvest automatic GitHub PR outcomes")
+    harvest_cmd.add_argument("--repo", required=True, help="GitHub repo in owner/repo form")
+    harvest_cmd.add_argument("--pr", dest="pr_number", type=int, required=True, help="PR number")
+    harvest_cmd.add_argument("--cache-scope", default=None)
+    harvest_cmd.add_argument("--state-dir", type=Path, default=None)
+    harvest_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
+    harvest_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+    record_cmd = outcome_sub.add_parser("record", help="Record a manual ground-truth correction")
+    record_cmd.add_argument("--content-hash", required=True)
+    record_cmd.add_argument("--task", required=True)
+    record_cmd.add_argument("--observed-label", required=True)
+    record_cmd.add_argument("--provenance", required=True)
+    record_cmd.add_argument("--artifact-ref", default="")
+    record_cmd.add_argument("--cache-scope", default=None)
+    record_cmd.add_argument("--state-dir", type=Path, default=None)
+    record_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
+    record_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+
+def _add_classify_telemetry_parser(sub: object) -> None:
+    from typing import Any, cast
+
+    tel_cmd = cast(Any, sub).add_parser(
+        "telemetry", help="Join, promote, calibrate, and check drift"
+    )
+    tel_sub = tel_cmd.add_subparsers(dest="telemetry_action", required=True)
+
+    join_cmd = tel_sub.add_parser("join", help="Join classifications and outcomes within scope")
+    join_cmd.add_argument("--task", default=None)
+    join_cmd.add_argument("--cache-scope", default=None)
+    join_cmd.add_argument("--state-dir", type=Path, default=None)
+    join_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
+    join_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+    promote_cmd = tel_sub.add_parser("promote-cases", help="Promote confirmed outcomes to CUE")
+    promote_cmd.add_argument("--task", required=True)
+    promote_cmd.add_argument("--existing-cue", type=Path, default=None)
+    promote_cmd.add_argument("--cache-scope", default=None)
+    promote_cmd.add_argument("--state-dir", type=Path, default=None)
+    promote_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
+    promote_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+    cal_cmd = tel_sub.add_parser("calibrate", help="Calibrate min_confidence from joined outcomes")
+    cal_cmd.add_argument("--task", required=True)
+    cal_cmd.add_argument("--min-samples", type=int, default=None)
+    cal_cmd.add_argument("--precision-bar", type=float, default=0.95)
+    cal_cmd.add_argument("--recall-bar", type=float, default=0.95)
+    cal_cmd.add_argument("--current-min-confidence", type=float, default=0.60)
+    cal_cmd.add_argument("--cache-scope", default=None)
+    cal_cmd.add_argument("--state-dir", type=Path, default=None)
+    cal_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
+    cal_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+    drift_cmd = tel_sub.add_parser("drift", help="Evaluate model drift over shared artifacts")
+    drift_cmd.add_argument("--task", required=True)
+    drift_cmd.add_argument("--baseline-model", required=True)
+    drift_cmd.add_argument("--candidate-model", required=True)
+    drift_cmd.add_argument("--min-samples", type=int, default=None)
+    drift_cmd.add_argument("--cache-scope", default=None)
+    drift_cmd.add_argument("--state-dir", type=Path, default=None)
+    drift_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
+    drift_cmd.add_argument("--json", dest="as_json", action="store_true")
+
+
 def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
     sub = classify_parser.add_subparsers(dest="classify_action", required=True)
     run_cmd = sub.add_parser("run", help="Classify input text against a declarative task")
@@ -1177,6 +1261,11 @@ def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
     run_cmd.add_argument("--text", required=True, help="Input text to classify")
     run_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
     run_cmd.add_argument("--model", default="onejev-local")
+    run_cmd.add_argument("--cache-scope", default=None)
+    run_cmd.add_argument("--state-dir", type=Path, default=None)
+    run_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
 
     eval_cmd = sub.add_parser("eval", help="Evaluate precision/recall against labeled fixtures")
     eval_cmd.add_argument("task_pos", nargs="?", type=Path, help="Path to CUE TaskSpec file")
@@ -1208,7 +1297,15 @@ def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
     pr_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
     pr_cmd.add_argument("--expected-model", default=None, help="Pin expected /v1/models identity")
     pr_cmd.add_argument("--concurrency", type=int, default=4, help="Max concurrent requests")
+    pr_cmd.add_argument("--cache-scope", default=None, help="Telemetry cache scope")
+    pr_cmd.add_argument("--state-dir", type=Path, default=None, help="Telemetry state directory")
+    pr_cmd.add_argument(
+        "--telemetry-config", type=Path, default=Path("config/telemetry/default.cue")
+    )
     pr_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    _add_classify_outcome_parser(sub)
+    _add_classify_telemetry_parser(sub)
 
 
 def _read_pr_diff_for_classify(args: argparse.Namespace) -> tuple[str, str] | None:
@@ -1239,12 +1336,49 @@ def _read_pr_diff_for_classify(args: argparse.Namespace) -> tuple[str, str] | No
     return result
 
 
+def _load_telemetry_runtime(
+    args: argparse.Namespace,
+) -> tuple[object, object, object]:
+    from tau.composition import load_telemetry_config
+    from tau.composition import telemetry as build_telemetry
+    from tau.contracts.classification import CacheScope
+
+    cfg = load_telemetry_config(args.telemetry_config)
+    scope = CacheScope(args.cache_scope) if args.cache_scope else cfg.default_cache_scope
+    store = build_telemetry(state_dir=args.state_dir) if cfg.enabled else None
+    return cfg, store, scope
+
+
+def _fetch_pr_head_sha(pr_number: str, repo: str) -> str | None:
+    import re
+    from typing import cast
+
+    from tau.composition import process as build_process
+
+    if not pr_number:
+        return None
+    cmd = ["gh", "pr", "view", str(pr_number), "--json", "headRefOid"]
+    if repo:
+        cmd.extend(["-R", repo])
+    proc = build_process().run(tuple(cmd))
+    if proc.status != 0:
+        return None
+    try:
+        data: object = json.loads(re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", proc.out))
+    except ValueError:
+        return None
+    val = cast(dict[str, object], data).get("headRefOid") if isinstance(data, dict) else None
+    return val if isinstance(val, str) and val else None
+
+
 def _cmd_classify_pr(args: argparse.Namespace) -> int:
     from dataclasses import asdict
+    from typing import cast
 
     from tau.composition import CueValidationError, load_task_bundle
     from tau.composition import classifier as build_classifier
-    from tau.contracts.classification import ClassifierUnavailableError
+    from tau.contracts.classification import CacheScope, ClassifierUnavailableError
+    from tau.contracts.classification_telemetry import ClassificationTelemetryPort
 
     loaded = _read_pr_diff_for_classify(args)
     if loaded is None:
@@ -1252,7 +1386,11 @@ def _cmd_classify_pr(args: argparse.Namespace) -> int:
     diff_text, pr_ref = loaded
     port = build_classifier(base_url=args.backend_url, model=args.expected_model or "onejev-local")
     bundle_path = args.bundle_path or Path("config/classifiers/pr_file_review.cue")
+    pr_head_sha = (
+        None if args.diff_file is not None else _fetch_pr_head_sha(args.pr_number, args.repo)
+    )
     try:
+        _, store, scope = _load_telemetry_runtime(args)
         tasks = load_task_bundle(bundle_path)
         report = actions.classify_pr(
             diff_text,
@@ -1261,6 +1399,9 @@ def _cmd_classify_pr(args: argparse.Namespace) -> int:
             tasks=tasks,
             concurrency=args.concurrency,
             expected_model=args.expected_model,
+            telemetry=cast(ClassificationTelemetryPort | None, store),
+            cache_scope=cast(CacheScope, scope),
+            pr_head_sha=pr_head_sha,
         )
     except (ClassifierUnavailableError, CueValidationError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
@@ -1272,16 +1413,173 @@ def _cmd_classify_pr(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_classify_outcome(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+    from typing import cast
+
+    from tau.composition import CueValidationError
+    from tau.composition import telemetry as build_telemetry
+    from tau.contracts.classification import CacheScope
+
+    try:
+        _, _, scope = _load_telemetry_runtime(args)
+        store = build_telemetry(state_dir=args.state_dir)
+        if args.outcome_action == "harvest":
+            outcomes = actions.classify_telemetry_harvest(
+                args.repo,
+                args.pr_number,
+                telemetry=store,
+                cache_scope=cast(CacheScope, scope),
+            )
+            if args.as_json:
+                print(json.dumps([asdict(o) for o in outcomes], indent=2, sort_keys=True))
+            else:
+                print(f"Harvested {len(outcomes)} outcome(s) for {args.repo}#{args.pr_number}")
+            return 0
+        record = actions.classify_telemetry_record(
+            args.content_hash,
+            args.task,
+            args.observed_label,
+            args.provenance,
+            telemetry=store,
+            artifact_ref=args.artifact_ref,
+            cache_scope=cast(CacheScope, scope),
+        )
+        if args.as_json:
+            print(json.dumps(asdict(record), indent=2, sort_keys=True))
+        else:
+            print(
+                f"Recorded manual outcome {record.outcome_id} "
+                f"({record.task_name}={record.observed_label})"
+            )
+        return 0
+    except (CueValidationError, RuntimeError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
+def _render_telemetry_calibrate_or_drift(
+    args: argparse.Namespace, cfg: object, scope: object, store: object
+) -> None:
+    from dataclasses import asdict
+    from typing import Any, cast
+
+    cfg_a = cast(Any, cfg)
+    scope_a = cast(Any, scope)
+    store_a = cast(Any, store)
+    min_samples = (
+        args.min_samples if args.min_samples is not None else cfg_a.min_calibration_samples
+    )
+    if args.telemetry_action == "calibrate":
+        rec = actions.classify_telemetry_calibrate(
+            telemetry=store_a,
+            task_name=args.task,
+            current_min_confidence=args.current_min_confidence,
+            precision_bar=args.precision_bar,
+            recall_bar=args.recall_bar,
+            min_samples=min_samples,
+            cache_scope=scope_a,
+        )
+        if args.as_json:
+            print(json.dumps(asdict(rec), indent=2, sort_keys=True))
+        else:
+            print(
+                f"task={rec.task_name} n={rec.sample_count}/{rec.min_samples} "
+                f"sufficient={rec.sufficient_data} "
+                f"selective_precision={rec.selective_precision:.3f} "
+                f"ece={rec.ece:.3f} brier={rec.brier_score:.3f} | {rec.reason}"
+            )
+        return
+    report = actions.classify_telemetry_drift(
+        telemetry=store_a,
+        task_name=args.task,
+        baseline_model=args.baseline_model,
+        candidate_model=args.candidate_model,
+        min_samples=min_samples,
+        agreement_floor=cfg_a.drift_agreement_floor,
+        max_abstention_delta=cfg_a.drift_abstention_delta_max,
+        cache_scope=scope_a,
+    )
+    if args.as_json:
+        print(json.dumps(asdict(report), indent=2, sort_keys=True))
+    else:
+        print(
+            f"task={report.task_name} shared={report.shared_count}/{report.min_samples} "
+            f"agreement={report.agreement_rate:.3f} "
+            f"abstention_delta={report.abstention_delta:+.3f} "
+            f"drifted={report.drifted} reasons={list(report.reasons)}"
+        )
+
+
+def _render_telemetry_action(
+    args: argparse.Namespace, cfg: object, scope: object, store: object
+) -> None:
+    from dataclasses import asdict
+    from typing import Any, cast
+
+    scope_a = cast(Any, scope)
+    store_a = cast(Any, store)
+    if args.telemetry_action == "join":
+        joined = actions.classify_telemetry_join(
+            telemetry=store_a, task_name=args.task, cache_scope=scope_a
+        )
+        if args.as_json:
+            print(json.dumps([asdict(j) for j in joined], indent=2, sort_keys=True))
+        else:
+            print(f"Joined {len(joined)} record(s) in scope={scope_a.value}")
+        return
+    if args.telemetry_action == "promote-cases":
+        promoted = actions.classify_telemetry_promote_cases(
+            telemetry=store_a,
+            task_name=args.task,
+            existing_cue=args.existing_cue,
+            cache_scope=scope_a,
+        )
+        if args.as_json:
+            print(json.dumps([asdict(p) for p in promoted], indent=2, sort_keys=True))
+        else:
+            for case in promoted:
+                print(case.cue_snippet)
+        return
+    _render_telemetry_calibrate_or_drift(args, cfg, scope, store)
+
+
+def _cmd_classify_telemetry(args: argparse.Namespace) -> int:
+    from typing import cast
+
+    from tau.composition import CueValidationError
+    from tau.composition import telemetry as build_telemetry
+    from tau.contracts.classification import CacheScope
+    from tau.contracts.classification_telemetry import ClassificationTelemetryConfig
+
+    try:
+        cfg_obj, _, scope_obj = _load_telemetry_runtime(args)
+        cfg = cast(ClassificationTelemetryConfig, cfg_obj)
+        scope = cast(CacheScope, scope_obj)
+        store = build_telemetry(state_dir=args.state_dir)
+        _render_telemetry_action(args, cfg, scope, store)
+    except (CueValidationError, RuntimeError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    return 0
+
+
 def _cmd_classify(args: argparse.Namespace) -> int:
-    if args.classify_action == "pr":
-        return _cmd_classify_pr(args)
+    sub_handlers = {
+        "pr": _cmd_classify_pr,
+        "outcome": _cmd_classify_outcome,
+        "telemetry": _cmd_classify_telemetry,
+    }
+    if args.classify_action in sub_handlers:
+        return sub_handlers[args.classify_action](args)
 
     from dataclasses import asdict
+    from typing import cast
 
-    from tau.app import classify as classify_app
     from tau.composition import CueValidationError, load_task_spec
     from tau.composition import classifier as build_classifier
-    from tau.contracts.classification import ClassifierUnavailableError
+    from tau.contracts.classification import CacheScope, ClassifierUnavailableError
+    from tau.contracts.classification_telemetry import ClassificationTelemetryPort
 
     task_path = args.task or args.task_pos
     try:
@@ -1294,11 +1592,18 @@ def _cmd_classify(args: argparse.Namespace) -> int:
     port = build_classifier(base_url=args.backend_url, model=args.model)
     try:
         if args.classify_action == "run":
-            result = classify_app.run(task, args.text, classifier=port)
+            _, store, scope = _load_telemetry_runtime(args)
+            result = actions.classify_run(
+                task,
+                args.text,
+                classifier=port,
+                telemetry=cast(ClassificationTelemetryPort | None, store),
+                cache_scope=cast(CacheScope, scope),
+            )
             print(json.dumps(asdict(result), indent=2, sort_keys=True))
             exit_code = 0
         else:
-            report = classify_app.eval(
+            report = actions.classify_eval(
                 task,
                 classifier=port,
                 positive_label=args.positive_label,
@@ -1307,7 +1612,7 @@ def _cmd_classify(args: argparse.Namespace) -> int:
             )
             print(json.dumps(asdict(report), indent=2, sort_keys=True))
             exit_code = 0 if report.calibrated else 1
-    except ClassifierUnavailableError as exc:
+    except (ClassifierUnavailableError, CueValidationError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
     return exit_code

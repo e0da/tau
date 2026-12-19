@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
@@ -22,6 +23,10 @@ from tau.contracts.classification import (
     LadderRungResult,
     RungStatus,
     TaskSpec,
+)
+from tau.contracts.classification_telemetry import (
+    ClassificationRecord,
+    ClassificationTelemetryPort,
 )
 from tau.domain.classification import hash_text, make_cache_key
 from tau.domain.ladder import (
@@ -71,12 +76,15 @@ def _save_report(path: Path, report: LadderReport) -> None:
     path.write_text(json.dumps(asdict(report), indent=2, sort_keys=True), encoding="utf-8")
 
 
-def _evaluate_and_cache(
+def _evaluate_and_cache(  # noqa: PLR0913
     rule: GateRuleSpec,
     prediction: ClassificationResult,
     key: CacheKey,
     cfg: LadderRunConfig,
     cache: ContentHashCachePort | None,
+    *,
+    telemetry: ClassificationTelemetryPort | None = None,
+    head_sha: str = "",
 ) -> LadderRungResult:
     cal = cfg.calibrations.get(rule.name)
     evaluated = evaluate_classifier_rung(
@@ -88,6 +96,37 @@ def _evaluate_and_cache(
     )
     if cache is not None:
         cache.put(key, evaluated)
+    if telemetry is not None:
+        recorded_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        seed = f"{cfg.cache_scope.value}:{key.content_hash}:{prediction.task_name}:{recorded_at}"
+        telemetry.append_classification(
+            ClassificationRecord(
+                record_id=f"cls_{hash_text(seed)[:16]}",
+                recorded_at=recorded_at,
+                content_hash=key.content_hash,
+                artifact_ref=f"ladder:{head_sha}:{rule.name}"
+                if head_sha
+                else f"ladder:{rule.name}",
+                task_name=prediction.task_name,
+                question_kind=prediction.kind,
+                model=prediction.model,
+                model_version="",
+                server_build="",
+                debias=1,
+                probabilities=dict(prediction.probabilities),
+                predicted_label=prediction.predicted_label,
+                raw_label=prediction.raw_label,
+                confidence=prediction.confidence,
+                abstained=prediction.abstained,
+                route=evaluated.status,
+                route_reasons=(evaluated.reason,) if evaluated.reason else (),
+                latency_ms=0.0,
+                cache_scope=cfg.cache_scope,
+                p_yes=prediction.p_yes,
+                expected_score=prediction.expected_score,
+                pr_head_sha=head_sha or None,
+            )
+        )
     return evaluated
 
 
@@ -136,13 +175,16 @@ def _filter_expected_models(
     return remaining
 
 
-def _execute_uncached_rungs(
+def _execute_uncached_rungs(  # noqa: PLR0913
     remaining: list[_PendingRung],
     diff_text: str,
     cfg: LadderRunConfig,
     classifier: ClassifierPort,
     cache: ContentHashCachePort | None,
     resolved: dict[int, LadderRungResult],
+    *,
+    telemetry: ClassificationTelemetryPort | None = None,
+    head_sha: str = "",
 ) -> None:
     bundle_fn = getattr(classifier, "classify_bundle", None)
     if callable(bundle_fn) and len(remaining) > 1:
@@ -156,7 +198,9 @@ def _execute_uncached_rungs(
                 )
             return
         for (idx, rule, key), prediction in zip(remaining, predictions, strict=True):
-            resolved[idx] = _evaluate_and_cache(rule, prediction, key, cfg, cache)
+            resolved[idx] = _evaluate_and_cache(
+                rule, prediction, key, cfg, cache, telemetry=telemetry, head_sha=head_sha
+            )
         return
 
     for idx, rule, key in remaining:
@@ -167,10 +211,12 @@ def _execute_uncached_rungs(
                 rule, str(exc), wrong_model=exc.reason_code == "wrong_model"
             )
         else:
-            resolved[idx] = _evaluate_and_cache(rule, prediction, key, cfg, cache)
+            resolved[idx] = _evaluate_and_cache(
+                rule, prediction, key, cfg, cache, telemetry=telemetry, head_sha=head_sha
+            )
 
 
-def _run_classifier_rungs(
+def _run_classifier_rungs(  # noqa: PLR0913
     rules: tuple[GateRuleSpec, ...],
     diff_text: str,
     content_hash: str,
@@ -178,6 +224,8 @@ def _run_classifier_rungs(
     *,
     classifier: ClassifierPort | None,
     cache: ContentHashCachePort | None,
+    telemetry: ClassificationTelemetryPort | None = None,
+    head_sha: str = "",
 ) -> list[LadderRungResult]:
     if not rules:
         return []
@@ -196,7 +244,16 @@ def _run_classifier_rungs(
     if uncached and classifier is not None:
         remaining = _filter_expected_models(uncached, classifier, resolved)
         if remaining:
-            _execute_uncached_rungs(remaining, diff_text, cfg, classifier, cache, resolved)
+            _execute_uncached_rungs(
+                remaining,
+                diff_text,
+                cfg,
+                classifier,
+                cache,
+                resolved,
+                telemetry=telemetry,
+                head_sha=head_sha,
+            )
 
     return [resolved[idx] for idx in range(len(rules))]
 
@@ -208,6 +265,7 @@ def run(
     config: LadderRunConfig | None = None,
     classifier: ClassifierPort | None = None,
     cache: ContentHashCachePort | None = None,
+    telemetry: ClassificationTelemetryPort | None = None,
 ) -> LadderReport:
     """Execute deterministic rungs first, then calibration-gated classifier rungs."""
     cfg = config if config is not None else LadderRunConfig()
@@ -222,6 +280,8 @@ def run(
                 cfg,
                 classifier=classifier,
                 cache=cache,
+                telemetry=telemetry,
+                head_sha=head_sha,
             )
         )
     report = summarize_ladder(head_sha, tuple(rung_results), cache_scope=cfg.cache_scope)

@@ -40,7 +40,11 @@ def _resource(vocabulary: Vocabulary, name: str) -> Resource:
 
 
 def _path(resource: Resource) -> list[str]:
-    return [resource.parent, resource.name] if resource.parent else [resource.name]
+    if not resource.parent:
+        return [resource.name]
+    prefix = f"{resource.parent}_"
+    leaf = resource.name.removeprefix(prefix) if resource.name.startswith(prefix) else resource.name
+    return [resource.parent, leaf]
 
 
 def _module(resource: Resource) -> str:
@@ -85,6 +89,13 @@ def _parse_path(vocabulary: Vocabulary, path: list[str]) -> str:
     """The resource whose derived path is exactly `path`, which parses from the right."""
     if not path:
         raise ValueError("no such resource: (none)")
+    qualified = "_".join(path)
+    if (
+        len(path) > 1
+        and qualified in vocabulary.resources
+        and _path(vocabulary.resources[qualified]) == path
+    ):
+        return qualified
     entry = _resource(vocabulary, path[-1])
     if _path(entry) != path:
         raise ValueError(f"no such resource at {'.'.join(path)}")
@@ -112,7 +123,9 @@ def parse_cli(vocabulary: Vocabulary, cli: str) -> tuple[str, str]:
     program, *path, verb = _split(cli, " ", "command")
     if program != "tau" or any("_" in p for p in path):
         raise ValueError(f"no such command: {cli}")
-    return _parse_path(vocabulary, [p.replace("-", "_") for p in path]), _verb(vocabulary, verb)
+    return _parse_path(vocabulary, [p.replace("-", "_") for p in path]), _verb(
+        vocabulary, verb.replace("-", "_")
+    )
 
 
 def parse_event_type(vocabulary: Vocabulary, type_: str) -> tuple[str, str]:

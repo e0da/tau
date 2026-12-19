@@ -25,7 +25,10 @@ class FsContentHashCache:
 
     def _entry_path(self, key: CacheKey) -> Path:
         scope_dir = _scope_dir_name(key.cache_scope.value)
-        digest = hash_text(f"{key.content_hash}:{key.rule_hash}:{key.cache_scope.value}")
+        digest = hash_text(
+            f"{key.content_hash}:{key.rule_hash}:{key.cache_scope.value}"
+            f":{key.model}:{key.quant}:{key.server_build}"
+        )
         return self._root / scope_dir / f"{digest}.json"
 
     def get(self, key: CacheKey) -> LadderRungResult | None:
@@ -34,11 +37,26 @@ class FsContentHashCache:
         if not path.is_file():
             return None
         raw = json.loads(path.read_text(encoding="utf-8"))
-        if raw.get("cache_scope") != key.cache_scope.value:
-            return None
-        if raw.get("content_hash") != key.content_hash or raw.get("rule_hash") != key.rule_hash:
+        if (
+            raw.get("cache_scope") != key.cache_scope.value
+            or raw.get("content_hash") != key.content_hash
+            or raw.get("rule_hash") != key.rule_hash
+            or raw.get("model", "") != key.model
+            or raw.get("quant", "") != key.quant
+            or raw.get("server_build", "") != key.server_build
+        ):
             return None
         item = raw["result"]
+        raw_probs = item.get("probabilities", {})
+        probs = (
+            {
+                str(k): float(v)
+                for k, v in cast(dict[object, object], raw_probs).items()
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+            }
+            if isinstance(raw_probs, dict)
+            else {}
+        )
         return LadderRungResult(
             name=str(item["name"]),
             kind=cast(Literal["deterministic", "classifier"], item["kind"]),
@@ -51,6 +69,9 @@ class FsContentHashCache:
             reason=str(item.get("reason", "")),
             confidence=item.get("confidence"),
             predicted_label=item.get("predicted_label"),
+            probabilities=probs,
+            p_yes=item.get("p_yes"),
+            expected_score=item.get("expected_score"),
         )
 
     def put(self, key: CacheKey, result: LadderRungResult) -> None:
@@ -61,6 +82,9 @@ class FsContentHashCache:
             "content_hash": key.content_hash,
             "rule_hash": key.rule_hash,
             "cache_scope": validate_cache_scope(key.cache_scope.value).value,
+            "model": key.model,
+            "quant": key.quant,
+            "server_build": key.server_build,
             "result": asdict(result),
         }
         encoded = json.dumps(payload, sort_keys=True)
