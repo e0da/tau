@@ -281,6 +281,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `harness_hook` | — | `harness_hooks` |
 | `lane` | — | `lanes` |
 | `host` | — | `hosts` |
+| `deck` | — | `decks` |
 
 ## Verbs
 
@@ -323,6 +324,9 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `new` | Registered | Extract a new peel branch from a spike trunk and re-base the trunk onto it. |
 | `fix` | Registered | Restore review-fix paths from a spike trunk onto an existing peel branch and amend it. |
 | `report` | Registered | Compute and display a read-only summary sorted by evidence. |
+| `answer` | Registered | Record a decision answer on an open or preparing deck card and append to the ledger. |
+| `validate` | Registered | Validate every record in a file or store in a single pass without short-circuiting. |
+| `add` | Registered | Evaluate pre-card policy gates and append a new card to a deck. |
 
 ## Event words
 

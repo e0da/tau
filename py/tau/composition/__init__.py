@@ -12,6 +12,7 @@ from pathlib import Path
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.config import codex_home, config, subprocess_env
+from tau.adapters.deck_fs import FsDeckStore
 from tau.adapters.gh_app import app_token
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.gh_pr_review import GhPrReviews
@@ -45,6 +46,7 @@ from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
+from tau.contracts.deck import DeckStore
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.harness import Harness
@@ -310,6 +312,17 @@ def peel_git() -> GitPeelPort:
 def host_driver() -> HostDriver:
     """Wire the Ansible host desired-state driver."""
     return AnsibleHostDriver(process())
+
+
+def deck_store() -> DeckStore:
+    """Wire the filesystem decision deck store."""
+    return FsDeckStore()
+
+
+def default_deck_path() -> Path:
+    """Resolve default deck.jsonl path from TAU_DECK_FILE config or cwd."""
+    configured = str(config.get("deck.file")).strip()
+    return Path(configured) if configured else Path("deck.jsonl")
 
 
 def exec_tau_git(subcommand: str, argv: list[str]) -> int:

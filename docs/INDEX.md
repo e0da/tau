@@ -47,6 +47,7 @@
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-ci-run` | `spec` | `active` | [Unified CI Runner Specification](specs/ci-run.md) | `tep-2`, `tep-4`, `model-0004-config-precedence` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
+| `spec-deck` | `spec` | `active` | [Decision Deck CLI Walking Skeleton Specification](specs/deck.md) | `model-0004-config-precedence` |
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
 | `spec-hosts-as-desired-state` | `spec` | `active` | [Hosts as Desired State Specification](specs/hosts-as-desired-state.md) | `tep-8`, `tep-2`, `tep-4`, `model-0012-hosts-as-desired-state` |
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |

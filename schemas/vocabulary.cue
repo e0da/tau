@@ -1012,6 +1012,9 @@ vocabulary: #Vocabulary & {
 		new: {kind: "registered", semantics: "Extract a new peel branch from a spike trunk and re-base the trunk onto it."}
 		fix: {kind: "registered", semantics: "Restore review-fix paths from a spike trunk onto an existing peel branch and amend it."}
 		report: {kind: "registered", semantics: "Compute and display a read-only summary sorted by evidence."}
+		answer: {kind: "registered", semantics: "Record a decision answer on an open or preparing deck card and append to the ledger."}
+		validate: {kind: "registered", semantics: "Validate every record in a file or store in a single pass without short-circuiting."}
+		add: {kind: "registered", semantics: "Evaluate pre-card policy gates and append a new card to a deck."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1062,6 +1065,7 @@ vocabulary: #Vocabulary & {
 		lane: {plural: "lanes"}
 		maturity: {plural: "maturity"}
 		host: {plural: "hosts"}
+		deck: {}
 	}
 	events: {
 		created: semantics: "A resource was made."

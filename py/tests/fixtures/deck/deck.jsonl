@@ -1,0 +1,6 @@
+{"id":"c1","kind":"merge","concern":"core","ask":"Merge core PRs #555, #556, #557, #560, #563: approved, green","state":"open"}
+{"id":"c2","kind":"merge","concern":"overlay-a","ask":"Merge overlay-a#176: approved, out of draft","state":"open"}
+{"id":"c3","kind":"draft-yes","concern":"prod-bugs","ask":"Fix PROJ-101 body: story line, environment line, drop Bug label","state":"open","outbound":true}
+{"id":"c4","kind":"stack","concern":"ui-testing","ask":"Grid stack #201/#202/#203/#204: 5 thread replies, PROJ-102 link, merge point","state":"preparing","blocked_on":"CI after restack; #204 restack","links":["https://example.invalid/pr/201"]}
+{"id":"c5","kind":"stack","concern":"accounting","ask":"Accounting stack merge point","state":"preparing","blocked_on":"peel: format and shard 12/20 on #210"}
+{"id":"c6","kind":"draft-yes","concern":"ui-testing","ask":"#220/#221 bot thread replies","state":"preparing","blocked_on":"no owner yet","outbound":true}
