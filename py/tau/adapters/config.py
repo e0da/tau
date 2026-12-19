@@ -39,6 +39,7 @@ _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("review_token_command", "TAU_PR_REVIEW_TOKEN_COMMAND"),
     ("wip_cap", "TAU_PR_WIP_CAP"),
 )
+_DECK_ENV_KEYS: tuple[tuple[str, str], ...] = (("file", "TAU_DECK_FILE"),)
 
 MANAGED_ENV_KEYS: tuple[str, ...] = (
     "XDG_CONFIG_HOME",
@@ -48,6 +49,7 @@ MANAGED_ENV_KEYS: tuple[str, ...] = (
     *(env_key for _, env_key in _BUS_ENV_KEYS),
     *(env_key for _, env_key in _REX_ENV_KEYS),
     *(env_key for _, env_key in _PR_ENV_KEYS),
+    *(env_key for _, env_key in _DECK_ENV_KEYS),
 )
 
 
@@ -84,7 +86,12 @@ def _env_layer() -> ConfigMap:
     if ci_run:
         layer["ci"] = {"run": ci_run}
 
-    for section, keys in (("bus", _BUS_ENV_KEYS), ("rex", _REX_ENV_KEYS), ("pr", _PR_ENV_KEYS)):
+    for section, keys in (
+        ("bus", _BUS_ENV_KEYS),
+        ("rex", _REX_ENV_KEYS),
+        ("pr", _PR_ENV_KEYS),
+        ("deck", _DECK_ENV_KEYS),
+    ):
         found = {field: val for field, key in keys if (val := get_env(key)) is not None}
         if found:
             layer[section] = found
@@ -154,6 +161,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
         },
         "rex": {"block": ""},
         "pr": {"review_token_command": "", "wip_cap": 4},
+        "deck": {"file": ""},
     }
 
 

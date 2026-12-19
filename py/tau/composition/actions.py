@@ -19,6 +19,7 @@ import tau.app.chatgpt.session as chatgpt_session
 import tau.app.ci as ci
 import tau.app.ci.check_run as ci_check_run
 import tau.app.ci.telemetry as ci_telemetry
+import tau.app.deck as deck
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
@@ -74,6 +75,14 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.deck import AddCardRequest
+from tau.contracts.deck import AddOutcome
+from tau.contracts.deck import AnswerOutcome
+from tau.contracts.deck import Card
+from tau.contracts.deck import CardAnswer
+from tau.contracts.deck import DeckStore
+from tau.contracts.deck import ListStateFilter
+from tau.contracts.deck import ValidationIssue
 from tau.contracts.docs_migration import DocsIssueStore
 from tau.contracts.forge import IssueLabel
 from tau.contracts.forge import IssueLabelPlan
@@ -262,6 +271,22 @@ def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/
 
 def ci_telemetry_list(*, repo: str = 'e0da/tau', limit: int = 30, journal_client: JournalClient | None = None, journal_url: str | None = None) -> tuple[JobSummary, ...]:
     return ci_telemetry.list(repo=repo, limit=limit, journal_client=journal_client, journal_url=journal_url)
+
+
+def deck_add(store: DeckStore, request: AddCardRequest) -> AddOutcome:
+    return deck.add(store, request)
+
+
+def deck_answer(store: DeckStore, *, deck_path: Path, ledger_path: Path, card_id: str, choice: CardAnswer, note: str | None = None) -> AnswerOutcome:
+    return deck.answer(store, deck_path=deck_path, ledger_path=ledger_path, card_id=card_id, choice=choice, note=note)
+
+
+def deck_list(store: DeckStore, *, deck_path: Path, state: ListStateFilter = 'active', concern: str | None = None) -> tuple[Card, ...]:
+    return deck.list(store, deck_path=deck_path, state=state, concern=concern)
+
+
+def deck_validate(store: DeckStore, *, deck_path: Path, policy_path: Path | None = None) -> tuple[ValidationIssue, ...]:
+    return deck.validate(store, deck_path=deck_path, policy_path=policy_path)
 
 
 def docs_check(root: Path) -> DocsResult:

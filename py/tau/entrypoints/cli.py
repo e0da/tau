@@ -17,6 +17,8 @@ from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyR
 from tau.app.mail import CODECS
 from tau.composition import (
     actions,
+    deck_store,
+    default_deck_path,
     host_driver,
     issue_body,
     issue_label_declarations,
@@ -27,11 +29,13 @@ from tau.composition import (
     harness as resolve_harness,
 )
 from tau.contracts.bus import BusError, Envelope
+from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError, ListStateFilter
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
+from tau.domain.deck import card_to_dict, render_table
 from tau.domain.host import exit_code_for_outcome
 from tau.domain.maturity import render_report_json, render_report_table
 
@@ -395,6 +399,28 @@ def _cmd_telemetry(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_mail_parser(mail_parser: argparse.ArgumentParser) -> None:
+    mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
+    mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
+    send_parser = mail_sub.add_parser("send", help="Send stdin as one message")
+    send_parser.add_argument("--from", dest="sender", required=True)
+    send_parser.add_argument("--to", dest="recipient", required=True)
+    send_parser.add_argument("--kind", default=None, help="Message kind (e.g. task)")
+    send_parser.add_argument("--repo", default=None, help="Repo to check WIP cap against")
+    drain_parser = mail_sub.add_parser("drain", help="Print and file every unread message")
+    drain_parser.add_argument("--agent", required=True)
+    watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
+    watch_parser.add_argument("--agent", required=True)
+    watch_parser.add_argument("--timeout", type=float, default=600.0, help="Seconds")
+    hook_run = (
+        mail_sub.add_parser("hook", help="Harness hook calls")
+        .add_subparsers(dest="hook_action", required=True)
+        .add_parser("run", help="Answer a harness hook (stdin JSON to stdout JSON)")
+    )
+    hook_run.add_argument("--agent", required=True)
+    hook_run.add_argument("--harness", required=True, choices=sorted(CODECS))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tau", description="tau monorepo control surface")
     parser.add_argument("--version", action="version", version=f"%(prog)s {version('tau')}")
@@ -417,26 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     _add_maturity_parser(sub.add_parser("maturity", help="Check and report component maturity"))
     _add_host_parser(sub.add_parser("host", help="Plan, apply, and check host desired state"))
-    mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
-    mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
-    mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
-    send_parser = mail_sub.add_parser("send", help="Send stdin as one message")
-    send_parser.add_argument("--from", dest="sender", required=True)
-    send_parser.add_argument("--to", dest="recipient", required=True)
-    send_parser.add_argument("--kind", default=None, help="Message kind (e.g. task)")
-    send_parser.add_argument("--repo", default=None, help="Repo to check WIP cap against")
-    drain_parser = mail_sub.add_parser("drain", help="Print and file every unread message")
-    drain_parser.add_argument("--agent", required=True)
-    watch_parser = mail_sub.add_parser("watch", help="Wait for mail; exit 0 on mail, 3 on timeout")
-    watch_parser.add_argument("--agent", required=True)
-    watch_parser.add_argument("--timeout", type=float, default=600.0, help="Seconds")
-    hook_run = (
-        mail_sub.add_parser("hook", help="Harness hook calls")
-        .add_subparsers(dest="hook_action", required=True)
-        .add_parser("run", help="Answer a harness hook (stdin JSON to stdout JSON)")
-    )
-    hook_run.add_argument("--agent", required=True)
-    hook_run.add_argument("--harness", required=True, choices=sorted(CODECS))
+    _add_mail_parser(sub.add_parser("mail", help="Message other agents through a file mailbox"))
     _add_bus_parser(
         sub.add_parser("bus", help="Publish, subscribe and track state across machines")
     )
@@ -462,6 +469,7 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--out-dir", default="dist")
     build_parser.add_argument("--notes-out", default="release-notes.md")
     build_parser.add_argument("--repo", default="e0da/tau")
+    _add_deck_parser(sub.add_parser("deck", help="Inspect, validate, add, and answer deck cards"))
     return parser
 
 
@@ -1101,8 +1109,186 @@ def _cmd_harness_hook(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def _add_deck_parser(deck_parser: argparse.ArgumentParser) -> None:
+    deck_sub = deck_parser.add_subparsers(dest="deck_action", required=True)
+
+    list_cmd = deck_sub.add_parser("list", help="List decision deck cards")
+    list_cmd.add_argument("--deck", type=Path, default=None, help="Path to deck.jsonl")
+    list_cmd.add_argument(
+        "--state",
+        choices=("active", "open", "preparing", "answered", "all"),
+        default="active",
+        help="Filter by state (default: active = open + preparing)",
+    )
+    list_cmd.add_argument("--concern", default=None, help="Filter by concern")
+    list_cmd.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("table", "json"),
+        default="table",
+        help="Output format",
+    )
+
+    answer_cmd = deck_sub.add_parser("answer", help="Answer an open or preparing card")
+    answer_cmd.add_argument("card_id", help="Card id to answer")
+    answer_cmd.add_argument(
+        "choice",
+        choices=("y", "n", "edit"),
+        metavar="y|n|edit",
+        help="Decision answer (y, n, or edit)",
+    )
+    answer_cmd.add_argument("--note", default=None, help="Optional answer note")
+    answer_cmd.add_argument("--deck", type=Path, default=None, help="Path to deck.jsonl")
+    answer_cmd.add_argument("--ledger", type=Path, default=None, help="Path to ledger.jsonl")
+
+    validate_cmd = deck_sub.add_parser("validate", help="Validate every card in one pass")
+    validate_cmd.add_argument("--deck", type=Path, default=None, help="Path to deck.jsonl")
+    validate_cmd.add_argument("--policy", type=Path, default=None, help="Path to policy file")
+
+    add_cmd = deck_sub.add_parser("add", help="Add a card through pre-card policy gates")
+    add_cmd.add_argument("--id", dest="card_id", required=True, help="Unique card id")
+    add_cmd.add_argument("--kind", required=True, help="Card kind")
+    add_cmd.add_argument("--concern", required=True, help="Card concern")
+    add_cmd.add_argument("--ask", required=True, help="Decision ask text")
+    add_cmd.add_argument(
+        "--state",
+        choices=("open", "preparing"),
+        default="open",
+        help="Initial card state (default: open)",
+    )
+    add_cmd.add_argument("--blocked-on", dest="blocked_on", default=None, help="Blocker note")
+    add_cmd.add_argument(
+        "--link",
+        dest="links",
+        action="append",
+        default=[],
+        help="Related URL (repeatable)",
+    )
+    add_cmd.add_argument(
+        "--evidence-json",
+        dest="evidence_json",
+        default=None,
+        help="JSON object or list for card evidence",
+    )
+    add_cmd.add_argument("--outbound", action="store_true", help="Mark card as outbound")
+    add_cmd.add_argument("--deck", type=Path, default=None, help="Path to deck.jsonl")
+    add_cmd.add_argument("--ledger", type=Path, default=None, help="Path to ledger.jsonl")
+    add_cmd.add_argument("--policy", type=Path, default=None, help="Path to policy file")
+
+
+def _resolve_deck_path(raw: Path | None) -> Path:
+    return raw if raw is not None else default_deck_path()
+
+
+def _resolve_ledger_path(deck_path: Path, raw: Path | None) -> Path:
+    return raw if raw is not None else deck_path.parent / "ledger.jsonl"
+
+
+def _parse_evidence_json(raw: str | None) -> dict[str, object] | tuple[str, ...] | None:
+    if raw is None:
+        return None
+    try:
+        parsed_ev: object = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise DeckError(f"invalid --evidence-json: {exc.msg}") from exc
+    if isinstance(parsed_ev, dict):
+        return dict(cast(dict[str, object], parsed_ev))
+    if isinstance(parsed_ev, list):
+        return tuple(str(item) for item in cast(list[object], parsed_ev))
+    raise DeckError("--evidence-json must be a JSON object or list")
+
+
+def _cmd_deck_list(args: argparse.Namespace, deck_path: Path) -> int:
+    from tau.app import deck as deck_app
+
+    cards = deck_app.list(
+        deck_store(),
+        deck_path=deck_path,
+        state=cast(ListStateFilter, str(args.state)),
+        concern=args.concern,
+    )
+    if args.output_format == "json":
+        print(json.dumps([card_to_dict(c) for c in cards], indent=2))
+    else:
+        print(render_table(cards))
+    return 0
+
+
+def _cmd_deck_answer(args: argparse.Namespace, deck_path: Path) -> int:
+    from tau.app import deck as deck_app
+
+    outcome = deck_app.answer(
+        deck_store(),
+        deck_path=deck_path,
+        ledger_path=_resolve_ledger_path(deck_path, args.ledger),
+        card_id=str(args.card_id),
+        choice=cast(CardAnswer, str(args.choice)),
+        note=args.note,
+    )
+    print(f"Answered {outcome.card.id}: {outcome.card.answer}")
+    return 0
+
+
+def _cmd_deck_validate(args: argparse.Namespace, deck_path: Path) -> int:
+    from tau.app import deck as deck_app
+
+    issues = deck_app.validate(deck_store(), deck_path=deck_path, policy_path=args.policy)
+    if issues:
+        for issue in issues:
+            prefix = f"line {issue.line}" + (f" ({issue.card_id})" if issue.card_id else "")
+            print(f"ERROR: {prefix}: {issue.message}", file=sys.stderr)
+        return 1
+    print("deck validate passed")
+    return 0
+
+
+def _cmd_deck_add(args: argparse.Namespace, deck_path: Path) -> int:
+    from tau.app import deck as deck_app
+
+    evidence = _parse_evidence_json(args.evidence_json)
+    request = AddCardRequest(
+        deck_path=deck_path,
+        ledger_path=_resolve_ledger_path(deck_path, args.ledger),
+        card_id=str(args.card_id),
+        kind=str(args.kind),
+        concern=str(args.concern),
+        ask=str(args.ask),
+        state=cast(CardState, str(args.state)),
+        blocked_on=args.blocked_on,
+        links=tuple(str(link) for link in args.links),
+        evidence=evidence,
+        outbound=True if args.outbound else None,
+        policy_path=args.policy,
+    )
+    outcome = deck_app.add(deck_store(), request)
+    if outcome.status == "refused":
+        print(f"ERROR: {outcome.message}", file=sys.stderr)
+        return 1
+    print(outcome.message)
+    return 0
+
+
+_DECK_HANDLERS: dict[str, Callable[[argparse.Namespace, Path], int]] = {
+    "list": _cmd_deck_list,
+    "answer": _cmd_deck_answer,
+    "validate": _cmd_deck_validate,
+    "add": _cmd_deck_add,
+}
+
+
+def _cmd_deck(args: argparse.Namespace) -> int:
+    deck_path = _resolve_deck_path(args.deck)
+    handler = _DECK_HANDLERS[str(args.deck_action)]
+    try:
+        return handler(args, deck_path)
+    except DeckError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
+    "deck": _cmd_deck,
     "docs": _cmd_docs,
     "gate": _cmd_gate,
     "git": _cmd_git,
