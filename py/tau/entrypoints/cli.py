@@ -1169,7 +1169,7 @@ def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
     run_cmd.add_argument("task_pos", nargs="?", type=Path, help="Path to CUE TaskSpec file")
     run_cmd.add_argument("--task", type=Path, default=None, help="Path to CUE TaskSpec file")
     run_cmd.add_argument("--text", required=True, help="Input text to classify")
-    run_cmd.add_argument("--backend-url", default="http://127.0.0.1:8080")
+    run_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
     run_cmd.add_argument("--model", default="onejev-local")
 
     eval_cmd = sub.add_parser("eval", help="Evaluate precision/recall against labeled fixtures")
@@ -1230,10 +1230,8 @@ def _read_pr_diff_for_classify(args: argparse.Namespace) -> tuple[str, str] | No
 def _cmd_classify_pr(args: argparse.Namespace) -> int:
     from dataclasses import asdict
 
-    from tau.app import classify as classify_app
     from tau.composition import classifier as build_classifier
     from tau.contracts.classification import ClassifierUnavailableError
-    from tau.domain.pr_classify import format_pr_review_table
 
     loaded = _read_pr_diff_for_classify(args)
     if loaded is None:
@@ -1241,7 +1239,7 @@ def _cmd_classify_pr(args: argparse.Namespace) -> int:
     diff_text, pr_ref = loaded
     port = build_classifier(base_url=args.backend_url, model=args.expected_model or "onejev-local")
     try:
-        report = classify_app.pr(
+        report = actions.classify_pr(
             diff_text,
             pr_ref=pr_ref,
             classifier=port,
@@ -1254,14 +1252,7 @@ def _cmd_classify_pr(args: argparse.Namespace) -> int:
     if args.as_json:
         print(json.dumps(asdict(report), indent=2, sort_keys=True))
     else:
-        print(
-            format_pr_review_table(
-                report.decisions,
-                model=report.model,
-                elapsed_ms=report.elapsed_ms,
-                concurrency=report.concurrency,
-            )
-        )
+        print(report.format_table())
     return 0
 
 

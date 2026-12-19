@@ -94,27 +94,39 @@ def _evaluate_and_cache(
 _PendingRung = tuple[int, GateRuleSpec, CacheKey]
 
 
+def _verify_expected_model(
+    expected_model: str,
+    check_fn: object,
+    checked: dict[str, ClassifierUnavailableError | None],
+) -> ClassifierUnavailableError | None:
+    if expected_model not in checked:
+        if not callable(check_fn):
+            checked[expected_model] = ClassifierUnavailableError(
+                "classifier does not support model identity verification",
+                reason_code="unavailable",
+            )
+        else:
+            try:
+                check_fn(expected_model)
+                checked[expected_model] = None
+            except ClassifierUnavailableError as exc:
+                checked[expected_model] = exc
+    return checked[expected_model]
+
+
 def _filter_expected_models(
     uncached: list[_PendingRung],
     classifier: ClassifierPort,
     resolved: dict[int, LadderRungResult],
 ) -> list[_PendingRung]:
     check_fn = getattr(classifier, "check_model_identity", None)
-    if not callable(check_fn):
-        return uncached
     checked: dict[str, ClassifierUnavailableError | None] = {}
     remaining: list[_PendingRung] = []
     for idx, rule, key in uncached:
         if rule.expected_model is None:
             remaining.append((idx, rule, key))
             continue
-        if rule.expected_model not in checked:
-            try:
-                check_fn(rule.expected_model)
-                checked[rule.expected_model] = None
-            except ClassifierUnavailableError as exc:
-                checked[rule.expected_model] = exc
-        err = checked[rule.expected_model]
+        err = _verify_expected_model(rule.expected_model, check_fn, checked)
         if err is not None:
             resolved[idx] = unavailable_classifier_rung(
                 rule, str(err), wrong_model=err.reason_code == "wrong_model"

@@ -197,7 +197,7 @@ def route_file_review(
             reasons.append(f"{res.task_name}:abstained")
         elif res.confidence < min_confidence:
             reasons.append(f"{res.task_name}:low_confidence({res.confidence:.2f})")
-    if risk_score >= HIGH_RISK_SCORE_THRESHOLD:
+    if risk_score >= HIGH_RISK_SCORE_THRESHOLD or risk_label in ("high", "critical"):
         reasons.append(f"risk:high({risk_score:.2f})")
     if needs_test and not patch.is_test_file and not has_test_changes_in_pr:
         reasons.append("needs_test:missing_pr_tests")

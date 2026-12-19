@@ -128,7 +128,7 @@ def when_batch_executes(ctx: dict[str, Any]) -> None:
 
 @then("peak in-flight requests never exceed 2")
 def then_peak_le_2(ctx: dict[str, Any]) -> None:
-    assert ctx["peak_in_flight"] <= 2
+    assert 1 < ctx["peak_in_flight"] <= 2
 
 
 @then("emitted results match the exact input item order")

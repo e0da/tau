@@ -60,7 +60,7 @@ from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
-from tau.contracts.classification import ContentHashCachePort, TaskSpec
+from tau.contracts.classification import BundleClassifierPort, ContentHashCachePort, TaskSpec
 from tau.contracts.deck import DeckStore
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
@@ -338,7 +338,7 @@ def classifier(
     base_url: str = "http://127.0.0.1:8000",
     *,
     model: str = "onejev-local",
-) -> OneJevClassifierAdapter:
+) -> BundleClassifierPort:
     """Wire the local OneJev / Flide /v1/systemone classifier adapter."""
     return OneJevClassifierAdapter(base_url=base_url, model=model)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 from collections.abc import Generator
@@ -293,7 +294,7 @@ def test_ladder_bundle_cache_wrong_model_and_bounded_parallel_batch(tmp_path: Pa
             classifier=adapter,
             max_concurrency=2,
         )
-        assert state["peak_in_flight"] <= 2
+        assert 1 < state["peak_in_flight"] <= 2
         assert [r.head_sha for r in reports] == [f"sha-{i}" for i in range(6)]
 
 
@@ -351,3 +352,108 @@ def test_cli_classify_pr_end_to_end_and_cue_bundle(
 
         report = classify_app.pr("", pr_ref="#0", classifier=OneJevClassifierAdapter(url))
         assert report.decisions == ()
+
+
+def test_review_regressions_blockers_and_nits(tmp_path: Path) -> None:
+    # Blocker 2: classifier without check_model_identity fails closed on pinned expected_model.
+    tasks = build_pr_file_review_tasks()
+
+    class _SimpleClassifier:
+        def classify(self, task: Any, text: str) -> ClassificationResult:
+            return ClassificationResult(task.name, "docs", 0.95, False, model="simple")
+
+    pinned_rule = GateRuleSpec(name="pinned", task=tasks[0], expected_model="OneJev1.6-4B")
+    unpinned_rule = GateRuleSpec(name="unpinned", task=tasks[0], expected_model=None)
+    rep = ladder_app.run(
+        "sha-no-id",
+        "patch",
+        config=ladder_app.LadderRunConfig(classifier_rules=(pinned_rule, unpinned_rule)),
+        classifier=_SimpleClassifier(),
+    )
+    assert rep.rungs[0].status == "unavailable"
+    assert "does not support model identity verification" in rep.rungs[0].reason
+    assert not rep.passed
+    assert rep.rungs[1].status != "unavailable"
+
+    # Nit 1: out-of-order numeric keys in score_confidence and decide_score fallback expected_score.
+    ordered_probs = {"0": 0.1, "1": 0.2, "2": 0.7}
+    shuffled_probs = {"2": 0.7, "0": 0.1, "1": 0.2}
+    assert score_confidence(shuffled_probs) == pytest.approx(score_confidence(ordered_probs))
+    comp = CompositionConfig(min_confidence=0.1, abstain_label="abstain", route_threshold=0.9)
+    res_ordered = decide_score("s", ordered_probs, comp)
+    res_shuffled = decide_score("s", shuffled_probs, comp)
+    assert res_shuffled.expected_score == pytest.approx(res_ordered.expected_score)
+    assert score_confidence({"10": 0.1, "2": 0.8, "0": 0.1}) == pytest.approx(
+        score_confidence({"0": 0.1, "2": 0.8, "10": 0.1})
+    )
+
+    # Nit 2: 2 images where <image:1> is already in state must not drop <image:2>.
+    img1 = tmp_path / "a.png"
+    img2 = tmp_path / "b.png"
+    img1.write_bytes(b"\x89PNG\r\n\x1a\n1")
+    img2.write_bytes(b"\x89PNG\r\n\x1a\n2")
+    with mock_systemone_server() as (url, state):
+        OneJevClassifierAdapter(url).classify_bundle(
+            "Compare <image:1> with the second image",
+            (tasks[0],),
+            image_paths=(img1, img2),
+        )
+        sent_state = state["requests"][0]["state"]
+        assert "<image:1>" in sent_state and "<image:2>" in sent_state
+
+    # Nit 4: risk_label == "high" with expected_score < 2.0 still routes to human_review.
+    patch = split_unified_diff("diff --git a/py/a.py b/py/a.py\n+x = 1\n")[0]
+    low_score_high_label = (
+        ClassificationResult("change_kind", "feature", 0.95, False),
+        ClassificationResult("needs_test", "no", 0.95, False, p_yes=0.05),
+        ClassificationResult("risk", "high", 0.95, False, expected_score=1.75),
+    )
+    dec = route_file_review(patch, low_score_high_label, has_test_changes_in_pr=True)
+    assert dec.route == "human_review"
+    assert any("risk:high" in r for r in dec.reasons)
+
+    # Nit 5: classify_app.run fallback preserves kind, p_yes, expected_score, legend, question_id.
+    class _LowConfNoul:
+        def classify(self, task: Any, text: str) -> ClassificationResult:
+            return ClassificationResult(
+                task_name=task.name,
+                predicted_label="yes",
+                confidence=0.60,
+                abstained=False,
+                probabilities={"yes": 0.60, "no": 0.40},
+                kind="noul",
+                p_yes=0.60,
+                question_id="q-noul",
+            )
+
+    class _FallbackNoul:
+        def classify(self, task: Any, text: str) -> ClassificationResult:
+            return ClassificationResult(
+                task_name=task.name,
+                predicted_label="yes",
+                confidence=0.92,
+                abstained=False,
+                probabilities={"yes": 0.92, "no": 0.08},
+                kind="noul",
+                p_yes=0.92,
+                question_id="q-noul-fb",
+            )
+
+    no_fb = classify_app.run(tasks[1], "text", classifier=_LowConfNoul())
+    assert no_fb.fallback_delegated and no_fb.kind == "noul"
+    assert no_fb.p_yes == pytest.approx(0.60) and no_fb.question_id == "q-noul"
+    with_fb = classify_app.run(
+        tasks[1], "text", classifier=_LowConfNoul(), fallback=_FallbackNoul()
+    )
+    assert with_fb.fallback_delegated and with_fb.kind == "noul"
+    assert with_fb.p_yes == pytest.approx(0.92) and with_fb.question_id == "q-noul-fb"
+
+    # Nit 7: unreachable GET /v1/models returns reason_code="unavailable".
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        unused_port = sock.getsockname()[1]
+    with pytest.raises(ClassifierUnavailableError) as exc_info:
+        OneJevClassifierAdapter(
+            f"http://127.0.0.1:{unused_port}", timeout_seconds=1.0
+        ).check_model_identity("OneJev1.6-4B")
+    assert exc_info.value.reason_code == "unavailable"

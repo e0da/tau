@@ -106,6 +106,12 @@ def choice_confidence(probabilities: dict[str, float]) -> float:
     return max(0.0, min(1.0, (max_p - uniform) / (1.0 - uniform)))
 
 
+def _ordered_score_probs(probabilities: dict[str, float]) -> list[float]:
+    if all(key.isdigit() for key in probabilities):
+        return [probabilities[key] for key in sorted(probabilities, key=int)]
+    return list(probabilities.values())
+
+
 def score_confidence(probabilities: dict[str, float]) -> float:
     """Compute TypeSafe MAD-based confidence for score: 1 - sum(p_i * |i - mode|) / uniform_mad."""
     if not probabilities:
@@ -113,7 +119,7 @@ def score_confidence(probabilities: dict[str, float]) -> float:
     k = len(probabilities)
     if k == 1:
         return 1.0
-    ordered = list(probabilities.values())
+    ordered = _ordered_score_probs(probabilities)
     mode = max(range(k), key=lambda idx: ordered[idx])
     mad = sum(ordered[idx] * abs(idx - mode) for idx in range(k))
     uniform_mad = sum((1.0 / k) * abs(idx - mode) for idx in range(k))
@@ -204,7 +210,7 @@ def decide_score(
     computed_expected = (
         expected_score
         if expected_score is not None
-        else sum(float(idx) * p for idx, p in enumerate(probabilities.values()))
+        else sum(float(idx) * p for idx, p in enumerate(_ordered_score_probs(probabilities)))
     )
     abstained = conf < composition.min_confidence
     predicted = composition.abstain_label if abstained else best_label

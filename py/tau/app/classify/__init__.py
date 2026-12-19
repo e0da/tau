@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tau.contracts.classification import (
     BundleClassifierPort,
@@ -19,6 +19,7 @@ from tau.domain.pr_classify import (
     FilePatch,
     FileReviewDecision,
     build_pr_file_review_tasks,
+    format_pr_review_table,
     route_file_review,
     split_unified_diff,
 )
@@ -33,6 +34,15 @@ class PRReviewReport:
     concurrency: int
     elapsed_ms: float
     decisions: tuple[FileReviewDecision, ...]
+
+    def format_table(self) -> str:
+        """Render this report as a deterministic Markdown table."""
+        return format_pr_review_table(
+            self.decisions,
+            model=self.model,
+            elapsed_ms=self.elapsed_ms,
+            concurrency=self.concurrency,
+        )
 
 
 def pr(
@@ -103,27 +113,9 @@ def run(
     if not should_delegate_fallback(first.confidence, task.composition.route_threshold):
         return first
     if fallback is None:
-        return ClassificationResult(
-            task_name=first.task_name,
-            predicted_label=first.predicted_label,
-            confidence=first.confidence,
-            abstained=first.abstained,
-            probabilities=first.probabilities,
-            fallback_delegated=True,
-            model=first.model,
-            raw_label=first.raw_label,
-        )
+        return replace(first, fallback_delegated=True)
     second = fallback.classify(task, text)
-    return ClassificationResult(
-        task_name=second.task_name,
-        predicted_label=second.predicted_label,
-        confidence=second.confidence,
-        abstained=second.abstained,
-        probabilities=second.probabilities,
-        fallback_delegated=True,
-        model=second.model,
-        raw_label=second.raw_label,
-    )
+    return replace(second, fallback_delegated=True)
 
 
 def eval(

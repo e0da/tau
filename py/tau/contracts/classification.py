@@ -198,7 +198,7 @@ class ClassifierPort(Protocol):
         ...
 
 
-class BundleClassifierPort(Protocol):
+class BundleClassifierPort(ClassifierPort, Protocol):
     """Port for multi-question /v1/systemone bundle classification."""
 
     def check_model_identity(self, expected_model: str | None = None) -> str:

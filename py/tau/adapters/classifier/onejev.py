@@ -191,10 +191,11 @@ def _attach_image_media(
     media = [_encode_image_media(path) for path in image_paths]
     if not isinstance(state, str):
         return state, media
+    start_idx = 0 if "<image:0>" in state else 1
     missing_tags = [
         f"<image:{idx}>"
-        for idx in range(1, len(image_paths) + 1)
-        if f"<image:{idx}>" not in state and f"<image:{idx - 1}>" not in state
+        for idx in range(start_idx, start_idx + len(image_paths))
+        if f"<image:{idx}>" not in state
     ]
     next_state = f"{' '.join(missing_tags)}\n{state}" if missing_tags else state
     return next_state, media
