@@ -1011,6 +1011,7 @@ vocabulary: #Vocabulary & {
 		control: {kind: "registered", semantics: "Plan or send a control action (pause, answer prompt, or send text) to a lane's pane."}
 		new: {kind: "registered", semantics: "Extract a new peel branch from a spike trunk and re-base the trunk onto it."}
 		fix: {kind: "registered", semantics: "Restore review-fix paths from a spike trunk onto an existing peel branch and amend it."}
+		report: {kind: "registered", semantics: "Compute and display a read-only summary sorted by evidence."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1059,6 +1060,7 @@ vocabulary: #Vocabulary & {
 		gate: {}
 		harness_hook: {}
 		lane: {plural: "lanes"}
+		maturity: {plural: "maturity"}
 	}
 	events: {
 		created: semantics: "A resource was made."

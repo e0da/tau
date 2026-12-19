@@ -32,6 +32,7 @@ import tau.app.journal as journal
 import tau.app.lane as lane
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
+import tau.app.maturity as maturity
 import tau.app.overlay as overlay
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
@@ -106,6 +107,8 @@ from tau.domain.ci_stats import JobSummary
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
 from tau.domain.hook import HookResult
+from tau.domain.maturity import ComponentMaturity
+from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
@@ -366,6 +369,14 @@ def mail_watch(agent: str, *, timeout_s: float, root: Path | None = None, poll_s
 
 def mail_hook_run(agent: str, harness: str, raw: str, *, root: Path | None = None) -> str:
     return mail_hook.run(agent, harness, raw, root=root)
+
+
+def maturity_check(root: Path, *, system: str | None = None, manifest_path: Path | None = None, schema_path: Path | None = None) -> MaturityCheckResult:
+    return maturity.check(root, system=system, manifest_path=manifest_path, schema_path=schema_path, process=composition.process())
+
+
+def maturity_report(root: Path, *, system: str | None = None, manifest_path: Path | None = None, schema_path: Path | None = None) -> tuple[tuple[ComponentMaturity, ...], tuple[str, ...]]:
+    return maturity.report(root, system=system, manifest_path=manifest_path, schema_path=schema_path, process=composition.process())
 
 
 def overlay_sync(*, check: bool = False, validate: bool = False, store: OverlayPort | None = None) -> int:

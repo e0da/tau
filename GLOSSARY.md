@@ -240,6 +240,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `index` | `docs` | `indexes` |
 | `glossary` | `docs` | `glossaries` |
 | `overlay` | — | `overlays` |
+| `maturity` | — | `maturity` |
 | `subscription` | `bus` | `subscriptions` |
 | `state` | `bus` | `states` |
 | `member` | `bus` | `members` |
@@ -320,6 +321,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `control` | Registered | Plan or send a control action (pause, answer prompt, or send text) to a lane's pane. |
 | `new` | Registered | Extract a new peel branch from a spike trunk and re-base the trunk onto it. |
 | `fix` | Registered | Restore review-fix paths from a spike trunk onto an existing peel branch and amend it. |
+| `report` | Registered | Compute and display a read-only summary sorted by evidence. |
 
 ## Event words
 
