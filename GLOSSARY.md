@@ -280,6 +280,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `gate` | — | `gates` |
 | `harness_hook` | — | `harness_hooks` |
 | `lane` | — | `lanes` |
+| `host` | — | `hosts` |
 
 ## Verbs
 

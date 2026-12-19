@@ -27,6 +27,7 @@ import tau.app.docs.prose as docs_prose
 import tau.app.gate as gate
 import tau.app.git.peel as git_peel
 import tau.app.harness_hook as harness_hook
+import tau.app.host as host
 import tau.app.issue as issue
 import tau.app.journal as journal
 import tau.app.lane as lane
@@ -59,6 +60,7 @@ from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
 from tau.app.docs.migration import MigrationReport
 from tau.app.docs.prose import NoProseResult
+from tau.app.host import HostRunOptions
 from tau.app.lane import ControlRequest
 from tau.app.lane import LifecycleReport
 from tau.app.lane import ObserveDeps
@@ -80,6 +82,13 @@ from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
 from tau.contracts.harness import Harness
+from tau.contracts.host import FailureCause
+from tau.contracts.host import HostApplyResult
+from tau.contracts.host import HostCheckResult
+from tau.contracts.host import HostDriver
+from tau.contracts.host import HostPlan
+from tau.contracts.host import IssueReporter
+from tau.contracts.host import RoleSpec
 from tau.contracts.journal import CaptureResult
 from tau.contracts.journal import JournalClient
 from tau.contracts.lane import WipPolicy
@@ -305,6 +314,18 @@ def harness_hook_check(gate: str, raw: str) -> HookResult:
 
 def harness_hook_run(event: str, stdin: bytes, harness: Harness) -> HookResult:
     return harness_hook.run(event, stdin, harness, process=composition.process())
+
+
+def host_apply(target: str, *, host_driver: HostDriver, interactive: bool = False, needs_privilege: bool = False, roles: Sequence[RoleSpec] = (), options: HostRunOptions | None = None) -> HostApplyResult:
+    return host.apply(target, host_driver=host_driver, interactive=interactive, needs_privilege=needs_privilege, roles=roles, options=options)
+
+
+def host_check(target: str, *, host_driver: HostDriver, roles: Sequence[RoleSpec] = (), prior_failures: Mapping[FailureCause, int] | None = None, issue_reporter: IssueReporter | None = None, options: HostRunOptions | None = None) -> HostCheckResult:
+    return host.check(target, host_driver=host_driver, roles=roles, prior_failures=prior_failures, issue_reporter=issue_reporter, options=options)
+
+
+def host_plan(target: str, *, host_driver: HostDriver, roles: Sequence[RoleSpec] = (), options: HostRunOptions | None = None) -> HostPlan:
+    return host.plan(target, host_driver=host_driver, roles=roles, options=options)
 
 
 def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:

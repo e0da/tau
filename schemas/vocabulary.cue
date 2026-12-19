@@ -1061,6 +1061,7 @@ vocabulary: #Vocabulary & {
 		harness_hook: {}
 		lane: {plural: "lanes"}
 		maturity: {plural: "maturity"}
+		host: {plural: "hosts"}
 	}
 	events: {
 		created: semantics: "A resource was made."
