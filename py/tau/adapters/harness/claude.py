@@ -42,6 +42,20 @@ def _first_matching_line(screen: str, patterns: tuple[str, ...]) -> str | None:
     return None
 
 
+_HOOK_EVENTS: dict[str, str] = {
+    "PreToolUse": "pre-tool-use",
+    "SessionStart": "session-start",
+}
+_BLOCK_EXIT_CODE = 2
+
+
+def _normalize_event(event: str) -> str:
+    stripped = event.strip()
+    if stripped in _HOOK_EVENTS:
+        return _HOOK_EVENTS[stripped]
+    return stripped.lower().replace("_", "-")
+
+
 class ClaudeHarness:
     """Harness adapter for Claude Code."""
 
@@ -72,3 +86,9 @@ class ClaudeHarness:
         if prompt_kind == "trust_prompt":
             return "enter"
         return None
+
+    def normalize_hook_event(self, event: str) -> str:
+        return _normalize_event(event)
+
+    def map_hook_exit(self, status: int) -> int:
+        return _BLOCK_EXIT_CODE if status == 1 else status

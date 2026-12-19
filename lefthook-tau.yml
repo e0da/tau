@@ -1,4 +1,4 @@
-claude-pre-tool-use:
+pre-tool-use:
   parallel: true
   jobs:
     - name: ready-gate

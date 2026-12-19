@@ -78,6 +78,7 @@ from tau.contracts.forge import IssueSnapshot
 from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
+from tau.contracts.harness import Harness
 from tau.contracts.journal import CaptureResult
 from tau.contracts.journal import JournalClient
 from tau.contracts.lane import WipPolicy
@@ -104,7 +105,6 @@ from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
-from tau.domain.hook import DEFAULT_HARNESS
 from tau.domain.hook import HookResult
 from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
@@ -300,8 +300,8 @@ def harness_hook_check(gate: str, raw: str) -> HookResult:
     return harness_hook.check(gate, raw, process=composition.process())
 
 
-def harness_hook_run(event: str, stdin: bytes, *, harness: str = DEFAULT_HARNESS) -> HookResult:
-    return harness_hook.run(event, stdin, harness=harness, process=composition.process())
+def harness_hook_run(event: str, stdin: bytes, harness: Harness) -> HookResult:
+    return harness_hook.run(event, stdin, harness, process=composition.process())
 
 
 def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:

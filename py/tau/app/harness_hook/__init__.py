@@ -6,25 +6,27 @@ import json
 from pathlib import Path
 from typing import cast
 
+from tau.contracts.harness import Harness
 from tau.contracts.process import Process
-from tau.domain.hook import DEFAULT_HARNESS, HookResult, bridge_result, lefthook_name
+from tau.domain.hook import HookResult, bridge_result, lefthook_name
 from tau.domain.pr_hook import evaluate_main_push_gate, evaluate_ready_gate
 
 
 def run(
     event: str,
     stdin: bytes,
+    harness: Harness,
     *,
-    harness: str = DEFAULT_HARNESS,
     process: Process,
 ) -> HookResult:
-    """Invoke `lefthook run <harness>-<event>` with stdin passthrough and map exit codes."""
-    done = process.run(["lefthook", "run", lefthook_name(event, harness=harness)], stdin=stdin)
+    """Invoke `lefthook run <event>` with stdin passthrough and harness-mapped exit codes."""
+    canonical = lefthook_name(harness.normalize_hook_event(event))
+    done = process.run(["lefthook", "run", canonical], stdin=stdin)
     return bridge_result(
         done.status,
         done.out,
         done.stderr.decode(errors="replace"),
-        harness=harness,
+        mapped_status=harness.map_hook_exit(done.status),
     )
 
 

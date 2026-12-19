@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from tau.adapters.harness import get_harness
 from tau.app.harness_hook import run as run_hook
 from tau.app.pr import ready
 from tau.contracts.pr import PullRequest, Review
@@ -165,7 +166,7 @@ def _run_hook(ctx: _Ctx, event: str, harness: str, raw: str) -> None:
     ctx.hook_result = run_hook(
         event,
         ctx.sent_stdin.encode(),
-        harness=harness,
+        harness=get_harness(harness),
         process=ctx.proc,
     )
 
