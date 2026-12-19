@@ -30,6 +30,11 @@ defmodule Tau.MixProject do
       {:bandit, "~> 1.6"},
       {:boundary, "~> 0.10", runtime: false},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:lazy_html, ">= 0.1.0", only: :test},
+      {:phoenix, "~> 1.7"},
+      {:phoenix_html, "~> 4.1"},
+      {:phoenix_live_view, "~> 1.0"},
+      {:phoenix_pubsub, "~> 2.1"},
       {:plug, "~> 1.16"},
       {:postgrex, "~> 0.20"}
     ]
