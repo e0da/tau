@@ -1,0 +1,107 @@
+"""Unit tests for the calibration-gated self-review classifier ladder (#554)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from tau.adapters.cache.content_hash_fs import FsContentHashCache
+from tau.app.gate import ladder as ladder_app
+from tau.contracts.classification import (
+    CacheScope,
+    CalibrationReport,
+    ClassificationResult,
+    CompositionConfig,
+    GateRuleSpec,
+    LabelSpec,
+    LadderRungResult,
+    TaskSpec,
+)
+from tau.domain.classification import decide_classification
+from tau.domain.ladder import ladder_freshness_error, summarize_ladder
+
+
+class _FixedClassifier:
+    def __init__(self, probs: dict[str, float]) -> None:
+        self._probs = probs
+        self.calls = 0
+
+    def classify(self, task: TaskSpec, text: str) -> ClassificationResult:
+        self.calls += 1
+        return decide_classification(task.name, self._probs, task.composition, model="fixed")
+
+
+def _rule(name: str = "r1", *, blocking: bool = True) -> GateRuleSpec:
+    return GateRuleSpec(
+        name=name,
+        task=TaskSpec(
+            name=name,
+            description="check",
+            labels=(
+                LabelSpec(name="violation", description="v"),
+                LabelSpec(name="clean", description="c"),
+            ),
+            composition=CompositionConfig(min_confidence=0.80, abstain_label="abstain"),
+            rule_hash=f"{name}-v1",
+        ),
+        precision_bar=0.95,
+        recall_bar=0.95,
+        blocking=blocking,
+    )
+
+
+def test_ladder_run_status_and_cache_hit(tmp_path: Path) -> None:
+    cache = FsContentHashCache(tmp_path / "cache")
+    status_file = tmp_path / "ladder-status.json"
+    assert ladder_app.status(status_file) is None
+
+    clf = _FixedClassifier({"violation": 0.04, "clean": 0.96})
+    rule = _rule("clean-rule")
+    cal = CalibrationReport(
+        task_name="clean-rule",
+        positive_label="violation",
+        total=20,
+        true_positives=10,
+        false_positives=0,
+        false_negatives=0,
+        abstained_count=0,
+        precision=1.0,
+        recall=1.0,
+        calibrated=True,
+    )
+    cfg = ladder_app.LadderRunConfig(
+        deterministic_checks=(("ruff", lambda: True),),
+        classifier_rules=(rule,),
+        calibrations={"clean-rule": cal},
+        status_path=status_file,
+    )
+    first = ladder_app.run("sha-1", "diff-body", config=cfg, classifier=clf, cache=cache)
+    assert first.passed is True
+    assert clf.calls == 1
+
+    second = ladder_app.run("sha-1", "diff-body", config=cfg, classifier=clf, cache=cache)
+    assert second.passed is True
+    assert clf.calls == 1
+    assert second.rungs[1].cache_hit is True
+
+    loaded = ladder_app.status(status_file)
+    assert loaded is not None
+    assert loaded.head_sha == "sha-1"
+    assert loaded.passed is True
+
+
+def test_ladder_freshness_error_cases() -> None:
+    assert ladder_freshness_error(None, "sha-1") is not None
+
+    unavail = summarize_ladder(
+        "sha-1",
+        (LadderRungResult(name="r1", kind="classifier", status="unavailable"),),
+        cache_scope=CacheScope("public"),
+    )
+    assert "unavailable" in (ladder_freshness_error(unavail, "sha-1") or "")
+
+    failed = summarize_ladder(
+        "sha-1",
+        (LadderRungResult(name="det", kind="deterministic", status="failed", blocked=True),),
+        cache_scope=CacheScope("public"),
+    )
+    assert "did not pass" in (ladder_freshness_error(failed, "sha-1") or "")

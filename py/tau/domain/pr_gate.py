@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from typing import cast
 
+from tau.contracts.classification import LadderReport
 from tau.contracts.pr import PullRequest, Review
+from tau.domain.ladder import ladder_freshness_error
 from tau.domain.pr_state import latest_runs
 
 PROTECTED_BASE = "main"
@@ -194,6 +196,7 @@ def evaluate_pr(
     *,
     allow_draft: bool,
     same_change: frozenset[str] = frozenset(),
+    ladder_report: LadderReport | None = None,
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -224,4 +227,8 @@ def evaluate_pr(
     errors.extend(pr_body_errors(pr.body))
     if not allow_draft and pr.is_draft:
         errors.append("PR is still a draft; mark it ready for review before merging.")
+    if ladder_report is not None:
+        ladder_err = ladder_freshness_error(ladder_report, head)
+        if ladder_err is not None:
+            errors.append(ladder_err)
     return errors

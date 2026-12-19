@@ -27,6 +27,7 @@ import tau.app.docs.index as docs_index
 import tau.app.docs.migration as docs_migration
 import tau.app.docs.prose as docs_prose
 import tau.app.gate as gate
+import tau.app.gate.ladder as gate_ladder
 import tau.app.git.peel as git_peel
 import tau.app.harness_hook as harness_hook
 import tau.app.host as host
@@ -62,6 +63,7 @@ from tau.app.ci.check_run import Ports
 from tau.app.docs import DocsResult
 from tau.app.docs.migration import MigrationReport
 from tau.app.docs.prose import NoProseResult
+from tau.app.gate.ladder import LadderRunConfig
 from tau.app.host import HostRunOptions
 from tau.app.lane import ControlRequest
 from tau.app.lane import LifecycleReport
@@ -79,7 +81,9 @@ from tau.contracts.chatgpt import SessionConfig
 from tau.contracts.classification import CalibrationReport
 from tau.contracts.classification import ClassificationResult
 from tau.contracts.classification import ClassifierPort
+from tau.contracts.classification import ContentHashCachePort
 from tau.contracts.classification import EvalCase
+from tau.contracts.classification import LadderReport
 from tau.contracts.classification import TaskSpec
 from tau.contracts.deck import AddCardRequest
 from tau.contracts.deck import AddOutcome
@@ -329,6 +333,14 @@ def docs_prose_check(root: Path) -> NoProseResult:
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
+
+
+def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None) -> LadderReport:
+    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache)
+
+
+def gate_ladder_status(status_path: Path) -> LadderReport | None:
+    return gate_ladder.status(status_path)
 
 
 def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None) -> PeelFixResult:

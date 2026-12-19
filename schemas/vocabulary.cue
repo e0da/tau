@@ -1062,6 +1062,7 @@ vocabulary: #Vocabulary & {
 		trace: {}
 		architecture: {}
 		gate: {}
+		ladder: {parent: "gate"}
 		harness_hook: {}
 		lane: {plural: "lanes"}
 		maturity: {plural: "maturity"}
