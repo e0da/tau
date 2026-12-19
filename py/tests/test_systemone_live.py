@@ -84,7 +84,9 @@ def test_live_scope_hedging_calibration() -> None:
         root=REPO_ROOT,
     )
     assert loaded.eval_cases
-    valid_labels = set(loaded.labels) | {"abstain"}
+    valid_labels = ({label.name for label in loaded.labels} or {"yes", "no"}) | {
+        loaded.composition.abstain_label
+    }
     classifier = OneJevClassifierAdapter(base_url=url, timeout_seconds=120.0)
     preds: list[tuple[str, float, float]] = []
     for case in loaded.eval_cases:
@@ -119,7 +121,9 @@ def test_live_screenshot_caption_multimodal() -> None:
         root=REPO_ROOT,
     )
     assert loaded.eval_cases
-    valid_labels = set(loaded.labels) | {"abstain"}
+    valid_labels = ({label.name for label in loaded.labels} or {"yes", "no"}) | {
+        loaded.composition.abstain_label
+    }
     classifier = OneJevClassifierAdapter(base_url=url, timeout_seconds=180.0)
     preds: list[tuple[str, float, float]] = []
     for case in loaded.eval_cases:
