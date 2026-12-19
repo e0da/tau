@@ -12,9 +12,10 @@ package schemas
 	has_spec:       bool
 	has_tests:      bool
 	has_traces:     bool
-	mutation_score: int & >=0 & <=100
-	ci_green_runs:  int & >=0
-	evidence_fresh: bool
+	mutation_score:        int & >=0 & <=100
+	ci_green_runs:         int & >=0
+	evidence_fresh:        bool
+	production_instances?: [...(string & !="")]
 })
 
 #MaturityManifest: close({

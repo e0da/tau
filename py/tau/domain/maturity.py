@@ -27,6 +27,7 @@ class ComponentEvidence:
     mutation_score: int
     ci_green_runs: int
     evidence_fresh: bool
+    production_instances: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class ComponentMaturity:
     mutation_score: int
     ci_green_runs: int
     evidence_fresh: bool
+    production_instances: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -116,6 +118,44 @@ def build_report(entries: Iterable[ComponentEvidence]) -> tuple[ComponentMaturit
     return tuple(evaluated)
 
 
+def _is_schema_node(node_path: str) -> bool:
+    return node_path.startswith("schemas/") and node_path.endswith(".cue")
+
+
+def _is_test_path(path: str) -> bool:
+    normalized = path.lstrip("./")
+    return (
+        normalized.startswith(("tests/", "py/tests/", "ex/test/"))
+        or "/tests/" in normalized
+        or "/test/" in normalized
+    )
+
+
+def _check_schema_instances(
+    entry: ComponentEvidence,
+    existing_paths: frozenset[str],
+) -> list[str]:
+    if not _is_schema_node(entry.node_path):
+        return []
+    if not entry.production_instances:
+        return [
+            f"Schema component {entry.id!r} ({entry.node_path!r}) must declare at least "
+            "one production_instances path."
+        ]
+    errors: list[str] = []
+    for inst in entry.production_instances:
+        if _is_test_path(inst):
+            errors.append(
+                f"Schema component {entry.id!r} production instance {inst!r} "
+                "must not be a test path."
+            )
+        elif inst not in existing_paths:
+            errors.append(
+                f"Schema component {entry.id!r} production instance {inst!r} does not exist."
+            )
+    return errors
+
+
 def check_completeness(
     entries: Sequence[ComponentEvidence],
     existing_paths: frozenset[str],
@@ -133,6 +173,7 @@ def check_completeness(
                 f"Component {entry.id!r} (system {entry.system!r}) is missing its node_path "
                 f"{entry.node_path!r}."
             )
+        errors.extend(_check_schema_instances(entry, existing_paths))
     if required_components is not None:
         for comp_id in sorted(required_components - seen):
             errors.append(f"Modeled component {comp_id!r} is missing from the maturity manifest.")
@@ -148,6 +189,10 @@ def parse_manifest_payload(payload: Mapping[str, object]) -> tuple[ComponentEvid
         if not isinstance(raw, dict):
             raise ValueError("Each maturity manifest component entry must be a mapping.")
         row = cast(dict[str, object], raw)
+        raw_instances = row.get("production_instances", [])
+        if not isinstance(raw_instances, list):
+            raise ValueError("production_instances must be a list of non-empty strings.")
+        instances = tuple(str(item) for item in cast(list[object], raw_instances))
         entries.append(
             ComponentEvidence(
                 id=str(row["id"]),
@@ -160,6 +205,7 @@ def parse_manifest_payload(payload: Mapping[str, object]) -> tuple[ComponentEvid
                 mutation_score=int(str(row["mutation_score"])),
                 ci_green_runs=int(str(row["ci_green_runs"])),
                 evidence_fresh=bool(row["evidence_fresh"]),
+                production_instances=instances,
             )
         )
     return tuple(entries)

@@ -204,3 +204,43 @@ def test_content_hash_cache_scope_isolation(tmp_path: Path) -> None:
         validate_cache_scope("invalid:scope")
     with pytest.raises(ValueError, match="non-empty"):
         make_cache_key("", "rule-1", CacheScope("public"))
+
+
+def test_cue_loader_loads_real_scope_hedging_task_and_fixtures() -> None:
+    from tau.adapters.classifier.cue_loader import load_task_spec
+    from tau.composition import process
+
+    repo_root = Path(__file__).resolve().parents[2]
+    task = load_task_spec(
+        repo_root / "config" / "classifiers" / "scope_hedging.cue",
+        process=process(),
+        root=repo_root,
+    )
+    assert task.name == "scope_hedging"
+    assert {label.name for label in task.labels} == {"hedged", "complete"}
+    assert task.composition.temperature == pytest.approx(1.0)
+    assert task.composition.min_confidence == pytest.approx(0.75)
+    assert task.composition.abstain_label == "abstain"
+    assert len(task.eval_cases) >= 16
+    assert any(c.expected_label == "hedged" for c in task.eval_cases)
+    assert any(c.expected_label == "complete" for c in task.eval_cases)
+
+
+def test_cue_loader_refuses_schema_invalid_task(tmp_path: Path) -> None:
+    from tau.adapters.classifier.cue_loader import CueValidationError, load_task_spec
+    from tau.composition import process
+
+    repo_root = Path(__file__).resolve().parents[2]
+    bad = tmp_path / "bad_task.cue"
+    bad.write_text(
+        'name: "bad"\ndescription: "x"\nunknown_field: 123\n'
+        'labels: [{name: "a", description: "b"}]\ncomposition: {}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(CueValidationError, match="schema validation"):
+        load_task_spec(
+            bad,
+            process=process(),
+            schema_path=repo_root / "schemas" / "classification.cue",
+            root=repo_root,
+        )

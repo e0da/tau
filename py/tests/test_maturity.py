@@ -276,3 +276,55 @@ def test_repo_canonical_maturity_manifest_passes_check() -> None:
     with pytest.raises(SystemExit) as exc:
         main(["maturity", "check", "--root", str(REPO_ROOT)])
     assert exc.value.code == 0
+
+
+def test_schema_component_missing_production_instances_fails(tmp_path: Path) -> None:
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "demo.cue").write_text("package schemas\n", encoding="utf-8")
+    manifest = _write_manifest(
+        tmp_path,
+        [_raw_comp("demo_schema", "schemas/demo.cue")],
+    )
+    result = actions.maturity_check(tmp_path, manifest_path=manifest, schema_path=SCHEMA)
+    assert not result.ok
+    assert any("production_instances" in err for err in result.errors)
+
+
+def test_schema_component_test_path_production_instance_fails(tmp_path: Path) -> None:
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "demo.cue").write_text("package schemas\n", encoding="utf-8")
+    (tmp_path / "py" / "tests").mkdir(parents=True)
+    (tmp_path / "py" / "tests" / "fixture.cue").write_text('name: "x"\n', encoding="utf-8")
+    manifest = _write_manifest(
+        tmp_path,
+        [
+            _raw_comp(
+                "demo_schema",
+                "schemas/demo.cue",
+                production_instances=["py/tests/fixture.cue"],
+            )
+        ],
+    )
+    result = actions.maturity_check(tmp_path, manifest_path=manifest, schema_path=SCHEMA)
+    assert not result.ok
+    assert any("must not be a test path" in err for err in result.errors)
+
+
+def test_schema_component_valid_production_instance_passes(tmp_path: Path) -> None:
+    (tmp_path / "schemas").mkdir()
+    (tmp_path / "schemas" / "demo.cue").write_text("package schemas\n", encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "demo.cue").write_text('name: "x"\n', encoding="utf-8")
+    manifest = _write_manifest(
+        tmp_path,
+        [
+            _raw_comp(
+                "demo_schema",
+                "schemas/demo.cue",
+                production_instances=["config/demo.cue"],
+            )
+        ],
+    )
+    result = actions.maturity_check(tmp_path, manifest_path=manifest, schema_path=SCHEMA)
+    assert result.ok
+    assert result.errors == ()

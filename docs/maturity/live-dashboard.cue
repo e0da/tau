@@ -11,6 +11,9 @@ components: [
 		mutation_score: 0
 		ci_green_runs:  1
 		evidence_fresh: true
+		production_instances: [
+			"config/dashboard/default.cue",
+		]
 	},
 	{
 		id:             "resolver_graph"

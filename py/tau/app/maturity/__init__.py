@@ -93,7 +93,10 @@ def check(
         schema_path=schema_path,
         process=process,
     )
-    existing = frozenset(e.node_path for e in entries if (root / e.node_path).exists())
+    candidate_paths = {e.node_path for e in entries}
+    for e in entries:
+        candidate_paths.update(e.production_instances)
+    existing = frozenset(p for p in candidate_paths if (root / p).exists())
     errors.extend(check_completeness(entries, existing))
     components = build_report(entries)
     return MaturityCheckResult(ok=not errors, components=components, errors=tuple(errors))
