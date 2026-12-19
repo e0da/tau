@@ -9,9 +9,32 @@ defmodule Tau.App.Dashboard do
   """
 
   alias Tau.App.DataAccess.Pipeline
-  alias Tau.Contracts.Dashboard.{Card, DeckState}
+  alias Tau.Contracts.Dashboard.{Card, Config, DeckState, ViewDef}
   alias Tau.Contracts.DataAccess.{CallContext, Request}
   alias Tau.Domain.Dashboard, as: Domain
+
+  @doc """
+  Loads schema-validated dashboard configuration via the supplied `ConfigStore` adapter.
+  """
+  @spec load_config(module(), String.t(), keyword()) :: {:ok, Config.t()} | {:error, term()}
+  def load_config(config_mod, path \\ "config/dashboard/default.cue", opts \\ []) do
+    config_mod.load(path, opts)
+  end
+
+  @doc """
+  Builds an initial `DeckState` driven by a loaded `Config` declaration.
+  """
+  @spec deck_state_from_config(Config.t()) :: DeckState.t()
+  def deck_state_from_config(%Config{} = config) do
+    view = List.first(config.views) || %ViewDef{id: "default", title: "Attention Deck"}
+
+    %DeckState{
+      active_channel: view.default_channel,
+      budget: config.attention_budget,
+      policy: config.card_policy,
+      view: view
+    }
+  end
 
   @doc """
   Resolves entity edges lazily through `Tau.App.DataAccess.Pipeline` with

@@ -167,3 +167,72 @@ def test_cue_loader_refuses_below_floor_ladder_config(tmp_path: Path) -> None:
             schema_path=repo_root / "schemas" / "classification.cue",
             root=repo_root,
         )
+
+
+def test_load_ladder_config_follows_task_path_dynamically(tmp_path: Path) -> None:
+    from tau.adapters.classifier.cue_loader import load_ladder_config
+    from tau.composition import process
+
+    repo_root = Path(__file__).resolve().parents[2]
+    src_task = repo_root / "config" / "classifiers" / "scope_hedging.cue"
+    copied_task = tmp_path / "custom_scope_hedging.cue"
+    edited_text = src_task.read_text(encoding="utf-8").replace(
+        "Detect scope-hedging or half-measure phrasing in PR descriptions, plans, "
+        "and commit messages (#550).",
+        "CUSTOM_EDITED_DESCRIPTION_FROM_TASK_PATH",
+    )
+    copied_task.write_text(edited_text, encoding="utf-8")
+
+    ladder_file = tmp_path / "custom_ladder.cue"
+    ladder_file.write_text(
+        'name: "custom"\n'
+        'deterministic_rungs: ["ruff"]\n'
+        "classifier_rungs: [{\n"
+        '  name: "scope_hedging"\n'
+        f'  task_path: "{copied_task}"\n'
+        "  precision_bar: 0.95\n"
+        "  recall_bar: 0.95\n"
+        "  blocking: false\n"
+        '  cache_scope: "public"\n'
+        "}]\n"
+        'cache_scope: "public"\n',
+        encoding="utf-8",
+    )
+
+    loaded = load_ladder_config(
+        ladder_file,
+        process=process(),
+        schema_path=repo_root / "schemas" / "classification.cue",
+        root=repo_root,
+    )
+    assert len(loaded.classifier_rungs) == 1
+    assert loaded.classifier_rungs[0].task.description == "CUSTOM_EDITED_DESCRIPTION_FROM_TASK_PATH"
+    assert len(loaded.classifier_rungs[0].task.eval_cases) >= 1
+
+
+def test_cli_gate_ladder_run_uses_default_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tau.app.gate import ladder as ladder_app
+    from tau.entrypoints.cli import main
+
+    repo_root = Path(__file__).resolve().parents[2]
+    monkeypatch.chdir(repo_root)
+    captured_rules: list[tuple[object, ...]] = []
+    orig_run = ladder_app.run
+
+    def _spy_run(*args: object, **kwargs: object) -> object:
+        cfg = kwargs.get("config")
+        if isinstance(cfg, ladder_app.LadderRunConfig):
+            captured_rules.append(cfg.classifier_rules)
+        return orig_run(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ladder_app, "run", _spy_run)
+    status_file = tmp_path / "ladder-status.json"
+    with pytest.raises(SystemExit) as exc:
+        main(["gate", "ladder", "run", "--status-file", str(status_file)])
+    assert exc.value.code == 1
+    assert len(captured_rules) == 1
+    assert len(captured_rules[0]) == 1
+    out = capsys.readouterr().out
+    assert '"name": "scope_hedging"' in out

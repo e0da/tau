@@ -18,7 +18,6 @@ from tau.domain.classification import score_calibration, should_delegate_fallbac
 from tau.domain.pr_classify import (
     FilePatch,
     FileReviewDecision,
-    build_pr_file_review_tasks,
     format_pr_review_table,
     route_file_review,
     split_unified_diff,
@@ -50,14 +49,14 @@ def pr(
     *,
     pr_ref: str,
     classifier: BundleClassifierPort,
-    tasks: tuple[TaskSpec, ...] | None = None,
+    tasks: tuple[TaskSpec, ...],
     concurrency: int = 4,
     expected_model: str | None = None,
 ) -> PRReviewReport:
     """Split diff_text per file, run bounded parallel bundles, and route files to review."""
     if concurrency < 1:
         raise ValueError(f"concurrency must be >= 1, got {concurrency}")
-    bundle_tasks = tasks if tasks is not None else build_pr_file_review_tasks()
+    bundle_tasks = tasks
     patches = split_unified_diff(diff_text)
     started = time.perf_counter()
 

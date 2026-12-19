@@ -22,6 +22,9 @@ from tau.adapters.classifier.cue_loader import (
     load_ladder_config as _load_ladder_config,
 )
 from tau.adapters.classifier.cue_loader import (
+    load_task_bundle as _load_task_bundle,
+)
+from tau.adapters.classifier.cue_loader import (
     load_task_spec as _load_task_spec,
 )
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
@@ -341,6 +344,11 @@ def classifier(
 ) -> BundleClassifierPort:
     """Wire the local OneJev / Flide /v1/systemone classifier adapter."""
     return OneJevClassifierAdapter(base_url=base_url, model=model)
+
+
+def load_task_bundle(path: Path, *, schema_path: Path | None = None) -> tuple[TaskSpec, ...]:
+    """Load and CUE-validate a classification TaskBundle from disk."""
+    return _load_task_bundle(path, process=process(), schema_path=schema_path)
 
 
 def load_task_spec(path: Path, *, schema_path: Path | None = None) -> TaskSpec:

@@ -35,13 +35,20 @@ from tau.domain.classification import (
     score_confidence,
 )
 from tau.domain.pr_classify import (
-    build_pr_file_review_tasks,
     format_pr_review_table,
     is_test_path,
     route_file_review,
     split_unified_diff,
 )
 from tau.entrypoints.cli import main as cli_main
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_PR_REVIEW_BUNDLE_PATH = _REPO_ROOT / "config" / "classifiers" / "pr_file_review.cue"
+
+
+def _load_pr_review_tasks():
+    return load_task_bundle(_PR_REVIEW_BUNDLE_PATH, process=process())
+
 
 _SCORE_LEGEND = {"0": "low", "1": "moderate", "2": "high", "3": "critical"}
 
@@ -221,7 +228,7 @@ def test_pr_classify_domain_split_route_and_format() -> None:
 def test_http_systemone_bundle_media_and_model_identity(tmp_path: Path) -> None:
     png = tmp_path / "shot.png"
     png.write_bytes(b"\x89PNG\r\n\x1a\nfake")
-    tasks = build_pr_file_review_tasks()
+    tasks = _load_pr_review_tasks()
 
     with mock_systemone_server() as (url, state):
         adapter = OneJevClassifierAdapter(url)
@@ -255,7 +262,7 @@ def test_http_systemone_bundle_media_and_model_identity(tmp_path: Path) -> None:
 
 
 def test_ladder_bundle_cache_wrong_model_and_bounded_parallel_batch(tmp_path: Path) -> None:
-    tasks = build_pr_file_review_tasks()
+    tasks = _load_pr_review_tasks()
     rules = tuple(GateRuleSpec(name=t.name, task=t, expected_model="OneJev1.6-4B") for t in tasks)
 
     with mock_systemone_server() as (url, state):
@@ -350,13 +357,104 @@ def test_cli_classify_pr_end_to_end_and_cue_bundle(
         payload = json.loads(capsys.readouterr().out)
         assert [d["path"] for d in payload["decisions"]] == ["py/a.py", "docs/b.md"]
 
-        report = classify_app.pr("", pr_ref="#0", classifier=OneJevClassifierAdapter(url))
+        report = classify_app.pr(
+            "", pr_ref="#0", classifier=OneJevClassifierAdapter(url), tasks=loaded_tasks
+        )
         assert report.decisions == ()
+
+
+def test_editing_cue_declaration_changes_wire_request(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Editing a copy of pr_file_review.cue changes the exact /v1/systemone wire payload (#591)."""
+    custom_cue = tmp_path / "custom_pr_review.cue"
+    original = _PR_REVIEW_BUNDLE_PATH.read_text(encoding="utf-8")
+    edited_instructions = "CUSTOM_INSTRUCTIONS: classify this diff including schema migrations."
+    edited = original.replace(
+        'instructions: "Classify the primary kind of change in this unified diff file patch."',
+        f'instructions: "{edited_instructions}"',
+        1,
+    )
+    config_label_block = (
+        '\t\t\t{\n\t\t\t\tname:        "config"\n'
+        '\t\t\t\tdescription: "Updates configuration, schemas, build files, or tooling."\n'
+        "\t\t\t},"
+    )
+    edited = edited.replace(
+        config_label_block,
+        (
+            f"{config_label_block}\n"
+            '\t\t\t{\n\t\t\t\tname:        "migration"\n'
+            '\t\t\t\tdescription: "Adds or modifies a database or schema migration."\n\t\t\t},'
+        ),
+        1,
+    )
+    fourth_task = """\t{
+\t\tname:         "has_migration"
+\t\tdescription:  "Detect whether the patch includes a migration."
+\t\tkind:         "noul"
+\t\tinstructions: "This patch adds or modifies a schema or database migration."
+\t\tnoul_criteria: {
+\t\t\ttrue:  "The patch alters a migration file or schema upgrade path."
+\t\t\tfalse: "The patch does not touch migrations."
+\t\t}
+\t\tcomposition: {
+\t\t\ttemperature:     1.0
+\t\t\tmin_confidence:  0.60
+\t\t\tabstain_label:   "abstain"
+\t\t\troute_threshold: 0.75
+\t\t}
+\t\teval_cases: [
+\t\t\t{
+\t\t\t\tid:             "mig-01"
+\t\t\t\tinput_text:     "diff --git a/m/001.sql b/m/001.sql\\n+ALTER TABLE u ADD role;"
+\t\t\t\texpected_label: "yes"
+\t\t\t},
+\t\t\t{
+\t\t\t\tid:             "mig-02"
+\t\t\t\tinput_text:     "diff --git a/README.md b/README.md\\n+Updated docs"
+\t\t\t\texpected_label: "no"
+\t\t\t},
+\t\t]
+\t},
+]"""
+    assert edited.rstrip().endswith("]")
+    edited = edited.rstrip()[:-1] + fourth_task
+    custom_cue.write_text(edited, encoding="utf-8")
+
+    diff_file = tmp_path / "sample.diff"
+    diff_file.write_text(
+        "diff --git a/migrations/001.sql b/migrations/001.sql\n+ALTER TABLE t ADD COLUMN x INT;\n",
+        encoding="utf-8",
+    )
+
+    with mock_systemone_server() as (url, state):
+        with pytest.raises(SystemExit) as exc:
+            cli_main(
+                [
+                    "classify",
+                    "pr",
+                    "--diff-file",
+                    str(diff_file),
+                    "--bundle-path",
+                    str(custom_cue),
+                    "--backend-url",
+                    url,
+                ]
+            )
+        assert exc.value.code == 0
+        capsys.readouterr()
+        assert len(state["requests"]) == 1
+        questions = state["requests"][0]["questions"]
+        assert set(questions.keys()) == {"change_kind", "needs_test", "risk", "has_migration"}
+        assert questions["change_kind"]["instructions"] == edited_instructions
+        assert "migration" in questions["change_kind"]["criteria"]
+        assert questions["has_migration"]["type"] == "noul"
 
 
 def test_review_regressions_blockers_and_nits(tmp_path: Path) -> None:
     # Blocker 2: classifier without check_model_identity fails closed on pinned expected_model.
-    tasks = build_pr_file_review_tasks()
+    tasks = _load_pr_review_tasks()
 
     class _SimpleClassifier:
         def classify(self, task: Any, text: str) -> ClassificationResult:
