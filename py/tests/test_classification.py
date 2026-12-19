@@ -151,28 +151,30 @@ def test_calibration_scoring_and_evaluate_fixtures() -> None:
         score_calibration(task, cases, ())
 
 
-def test_onejev_adapter_logits_probs_and_unavailable() -> None:
+def test_onejev_adapter_systemone_and_unavailable() -> None:
     task = _sample_task()
 
-    def _post_logits(url: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
-        return {"logits": {"violation": 3.0, "clean": 0.0}, "model": "oj"}
+    def _post_systemone(url: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+        assert url.endswith("/v1/systemone")
+        assert body["state"] == "diff text"
+        assert task.name in body["questions"]
+        return {
+            "model": "oj",
+            "answers": {
+                task.name: {"probabilities": {"violation": 0.96, "clean": 0.04}},
+            },
+        }
 
-    adapter = OneJevClassifierAdapter("http://127.0.0.1:8080", post_json=_post_logits)
+    adapter = OneJevClassifierAdapter("http://127.0.0.1:8000", post_json=_post_systemone)
     result = classify_app.run(task, "diff text", classifier=adapter)
     assert result.predicted_label == "violation"
     assert not result.abstained
-
-    def _post_probs(url: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
-        return {"probabilities": {"violation": 0.92, "clean": 0.08}}
-
-    adapter_probs = OneJevClassifierAdapter("http://127.0.0.1:8080", post_json=_post_probs)
-    result_probs = classify_app.run(task, "diff text", classifier=adapter_probs)
-    assert result_probs.confidence == pytest.approx(0.92)
+    assert result.confidence == pytest.approx(0.92)
 
     def _post_down(url: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
         raise ClassifierUnavailableError("connection refused")
 
-    adapter_down = OneJevClassifierAdapter("http://127.0.0.1:8080", post_json=_post_down)
+    adapter_down = OneJevClassifierAdapter("http://127.0.0.1:8000", post_json=_post_down)
     with pytest.raises(ClassifierUnavailableError):
         classify_app.run(task, "diff text", classifier=adapter_down)
 

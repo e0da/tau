@@ -21,6 +21,7 @@ from tau.contracts.classification import (
 )
 
 _PRIVATE_SCOPE_RE = re.compile(r"^private:[a-z0-9][a-z0-9_-]*$")
+_NOUL_YES_THRESHOLD = 0.5
 
 
 def validate_cache_scope(raw: str) -> CacheScope:
@@ -90,6 +91,136 @@ def decide_classification(
         fallback_delegated=fallback_delegated,
         model=model,
         raw_label=best_label,
+    )
+
+
+def choice_confidence(probabilities: dict[str, float]) -> float:
+    """Compute TypeSafe uniform-rescaled confidence for choice: (max(p) - 1/k) / (1 - 1/k)."""
+    if not probabilities:
+        raise ValueError("probabilities must not be empty")
+    k = len(probabilities)
+    if k == 1:
+        return 1.0
+    max_p = max(probabilities.values())
+    uniform = 1.0 / k
+    return max(0.0, min(1.0, (max_p - uniform) / (1.0 - uniform)))
+
+
+def score_confidence(probabilities: dict[str, float]) -> float:
+    """Compute TypeSafe MAD-based confidence for score: 1 - sum(p_i * |i - mode|) / uniform_mad."""
+    if not probabilities:
+        raise ValueError("probabilities must not be empty")
+    k = len(probabilities)
+    if k == 1:
+        return 1.0
+    ordered = list(probabilities.values())
+    mode = max(range(k), key=lambda idx: ordered[idx])
+    mad = sum(ordered[idx] * abs(idx - mode) for idx in range(k))
+    uniform_mad = sum((1.0 / k) * abs(idx - mode) for idx in range(k))
+    return max(0.0, min(1.0, 1.0 - mad / uniform_mad))
+
+
+def noul_confidence(p_yes: float) -> float:
+    """Compute confidence for noul binary probability: max(p_yes, 1 - p_yes)."""
+    if not 0.0 <= p_yes <= 1.0:
+        raise ValueError(f"p_yes must be in [0.0, 1.0], got {p_yes}")
+    return max(p_yes, 1.0 - p_yes)
+
+
+def decide_choice(
+    task_name: str,
+    probabilities: dict[str, float],
+    composition: CompositionConfig,
+    *,
+    model: str = "",
+) -> ClassificationResult:
+    """Apply abstention and fallback routing to a choice distribution."""
+    if not probabilities:
+        raise ValueError("probabilities must not be empty")
+    best_label, _ = max(probabilities.items(), key=lambda item: item[1])
+    conf = choice_confidence(probabilities)
+    abstained = conf < composition.min_confidence
+    predicted = composition.abstain_label if abstained else best_label
+    return ClassificationResult(
+        task_name=task_name,
+        predicted_label=predicted,
+        confidence=conf,
+        abstained=abstained,
+        probabilities=dict(probabilities),
+        fallback_delegated=should_delegate_fallback(conf, composition.route_threshold),
+        model=model,
+        raw_label=best_label,
+        kind="choice",
+        question_id=task_name,
+    )
+
+
+def decide_noul(
+    task_name: str,
+    p_yes: float,
+    composition: CompositionConfig,
+    *,
+    model: str = "",
+    labels: tuple[str, str] = ("yes", "no"),
+) -> ClassificationResult:
+    """Apply abstention and fallback routing to a noul probability p_yes in [0, 1]."""
+    yes_label, no_label = labels
+    conf = noul_confidence(p_yes)
+    probs = {yes_label: p_yes, no_label: 1.0 - p_yes}
+    best_label = yes_label if p_yes >= _NOUL_YES_THRESHOLD else no_label
+    abstained = conf < composition.min_confidence
+    predicted = composition.abstain_label if abstained else best_label
+    return ClassificationResult(
+        task_name=task_name,
+        predicted_label=predicted,
+        confidence=conf,
+        abstained=abstained,
+        probabilities=probs,
+        fallback_delegated=should_delegate_fallback(conf, composition.route_threshold),
+        model=model,
+        raw_label=best_label,
+        kind="noul",
+        p_yes=p_yes,
+        question_id=task_name,
+    )
+
+
+def decide_score(
+    task_name: str,
+    probabilities: dict[str, float],
+    composition: CompositionConfig,
+    *,
+    expected_score: float | None = None,
+    legend: dict[str, str] | None = None,
+    model: str = "",
+) -> ClassificationResult:
+    """Apply abstention and fallback routing to a score distribution."""
+    if not probabilities:
+        raise ValueError("probabilities must not be empty")
+    conf = score_confidence(probabilities)
+    best_key, _ = max(probabilities.items(), key=lambda item: item[1])
+    level_legend = dict(legend) if legend else {}
+    best_label = level_legend.get(best_key, best_key)
+    computed_expected = (
+        expected_score
+        if expected_score is not None
+        else sum(float(idx) * p for idx, p in enumerate(probabilities.values()))
+    )
+    abstained = conf < composition.min_confidence
+    predicted = composition.abstain_label if abstained else best_label
+    return ClassificationResult(
+        task_name=task_name,
+        predicted_label=predicted,
+        confidence=conf,
+        abstained=abstained,
+        probabilities=dict(probabilities),
+        fallback_delegated=should_delegate_fallback(conf, composition.route_threshold),
+        model=model,
+        raw_label=best_label,
+        kind="score",
+        expected_score=computed_expected,
+        legend=level_legend,
+        question_id=task_name,
     )
 
 

@@ -328,6 +328,8 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `fix` | Registered | Restore review-fix paths from a spike trunk onto an existing peel branch and amend it. |
 | `report` | Registered | Compute and display a read-only summary sorted by evidence. |
 | `answer` | Registered | Record a decision answer on an open or preparing deck card and append to the ledger. |
+| `pr` | Registered | Classify every file patch of a pull request or unified diff in parallel and route files to review. |
+| `batch` | Registered | Execute a bounded parallel batch of evaluations while preserving exact input order. |
 | `validate` | Registered | Validate every record in a file or store in a single pass without short-circuiting. |
 | `add` | Registered | Evaluate pre-card policy gates and append a new card to a deck. |
 | `eval` | Registered | Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration. |

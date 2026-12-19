@@ -87,12 +87,17 @@ def evaluate_classifier_rung(
     )
 
 
-def unavailable_classifier_rung(rule: GateRuleSpec, reason: str) -> LadderRungResult:
-    """Build an explicit unavailable rung result (Q4: never claims passed)."""
+def unavailable_classifier_rung(
+    rule: GateRuleSpec,
+    reason: str,
+    *,
+    wrong_model: bool = False,
+) -> LadderRungResult:
+    """Build an explicit unavailable or wrong_model rung result (Q4/REQ-4: never claims passed)."""
     return LadderRungResult(
         name=rule.name,
         kind="classifier",
-        status="unavailable",
+        status="wrong_model" if wrong_model else "unavailable",
         blocked=False,
         reason=reason,
     )
@@ -104,8 +109,8 @@ def summarize_ladder(
     *,
     cache_scope: CacheScope = PUBLIC_SCOPE,
 ) -> LadderReport:
-    """Aggregate rung outcomes into a LadderReport enforcing Q4 no-false-pass."""
-    required_unavailable = any(r.status in ("unavailable", "skipped") for r in rungs)
+    """Aggregate rung outcomes into a LadderReport enforcing Q4/REQ-4 no-false-pass."""
+    required_unavailable = any(r.status in ("unavailable", "wrong_model", "skipped") for r in rungs)
     blocked = any(r.blocked or (r.kind == "deterministic" and r.status == "failed") for r in rungs)
     passed = (not blocked) and (not required_unavailable)
     return LadderReport(
