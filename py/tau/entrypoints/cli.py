@@ -29,6 +29,7 @@ from tau.composition import (
     harness as resolve_harness,
 )
 from tau.contracts.bus import BusError, Envelope
+from tau.contracts.classification import TaskSpec
 from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError, ListStateFilter
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
@@ -432,6 +433,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_usage_parser(sub.add_parser("usage", help="Read and project local plan utilization"))
     _add_ci_parser(sub.add_parser("ci", help="Run CI, and read or post its results"))
     _add_gate_parser(sub.add_parser("gate", help="Assurance gates (TEP-1)"))
+    _add_classify_parser(sub.add_parser("classify", help="Declarative classification (#507)"))
     _add_git_parser(sub.add_parser("git", help="Git workflow commands (e.g. spike-trunk peel)"))
     _add_harness_hook_parser(
         sub.add_parser("harness-hook", help="Bridge an agent harness hook event to lefthook")
@@ -1109,6 +1111,86 @@ def _cmd_harness_hook(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
+    sub = classify_parser.add_subparsers(dest="classify_action", required=True)
+    run_cmd = sub.add_parser("run", help="Classify input text against a declarative task")
+    run_cmd.add_argument("--task", type=Path, required=True, help="Path to TaskSpec JSON file")
+    run_cmd.add_argument("--text", required=True, help="Input text to classify")
+    run_cmd.add_argument("--backend-url", default="http://127.0.0.1:8080")
+    run_cmd.add_argument("--model", default="onejev-local")
+
+    eval_cmd = sub.add_parser("eval", help="Evaluate precision/recall against labeled fixtures")
+    eval_cmd.add_argument("--task", type=Path, required=True, help="Path to TaskSpec JSON file")
+    eval_cmd.add_argument("--positive-label", default="violation")
+    eval_cmd.add_argument("--precision-bar", type=float, default=0.95)
+    eval_cmd.add_argument("--recall-bar", type=float, default=0.95)
+    eval_cmd.add_argument("--backend-url", default="http://127.0.0.1:8080")
+    eval_cmd.add_argument("--model", default="onejev-local")
+
+
+def _load_task_spec(path: Path) -> TaskSpec:
+    from tau.contracts.classification import CompositionConfig, EvalCase, LabelSpec, TaskSpec
+
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    comp_raw = raw.get("composition", {})
+    composition = CompositionConfig(
+        temperature=float(comp_raw.get("temperature", 1.0)),
+        min_confidence=float(comp_raw.get("min_confidence", 0.80)),
+        abstain_label=str(comp_raw.get("abstain_label", "abstain")),
+        route_threshold=float(comp_raw.get("route_threshold", 0.85)),
+        fallback_model=comp_raw.get("fallback_model"),
+    )
+    labels = tuple(
+        LabelSpec(name=str(item["name"]), description=str(item.get("description", "")))
+        for item in raw.get("labels", [])
+    )
+    cases = tuple(
+        EvalCase(
+            id=str(item["id"]),
+            input_text=str(item["input_text"]),
+            expected_label=str(item["expected_label"]),
+            notes=str(item.get("notes", "")),
+        )
+        for item in raw.get("eval_cases", [])
+    )
+    return TaskSpec(
+        name=str(raw["name"]),
+        description=str(raw.get("description", "")),
+        labels=labels,
+        composition=composition,
+        eval_cases=cases,
+        rule_hash=str(raw.get("rule_hash", "")),
+    )
+
+
+def _cmd_classify(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from tau.app import classify as classify_app
+    from tau.composition import classifier as build_classifier
+    from tau.contracts.classification import ClassifierUnavailableError
+
+    task = _load_task_spec(args.task)
+    port = build_classifier(base_url=args.backend_url, model=args.model)
+    try:
+        if args.classify_action == "run":
+            result = classify_app.run(task, args.text, classifier=port)
+            print(json.dumps(asdict(result), indent=2, sort_keys=True))
+            return 0
+        report = classify_app.eval(
+            task,
+            classifier=port,
+            positive_label=args.positive_label,
+            precision_bar=args.precision_bar,
+            recall_bar=args.recall_bar,
+        )
+        print(json.dumps(asdict(report), indent=2, sort_keys=True))
+        return 0 if report.calibrated else 1
+    except ClassifierUnavailableError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
 def _add_deck_parser(deck_parser: argparse.ArgumentParser) -> None:
     deck_sub = deck_parser.add_subparsers(dest="deck_action", required=True)
 
@@ -1288,6 +1370,7 @@ def _cmd_deck(args: argparse.Namespace) -> int:
 
 _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
     "architecture": _cmd_architecture,
+    "classify": _cmd_classify,
     "deck": _cmd_deck,
     "docs": _cmd_docs,
     "gate": _cmd_gate,

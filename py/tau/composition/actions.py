@@ -19,6 +19,7 @@ import tau.app.chatgpt.session as chatgpt_session
 import tau.app.ci as ci
 import tau.app.ci.check_run as ci_check_run
 import tau.app.ci.telemetry as ci_telemetry
+import tau.app.classify as classify
 import tau.app.deck as deck
 import tau.app.docs as docs
 import tau.app.docs.glossary as docs_glossary
@@ -75,6 +76,11 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.classification import CalibrationReport
+from tau.contracts.classification import ClassificationResult
+from tau.contracts.classification import ClassifierPort
+from tau.contracts.classification import EvalCase
+from tau.contracts.classification import TaskSpec
 from tau.contracts.deck import AddCardRequest
 from tau.contracts.deck import AddOutcome
 from tau.contracts.deck import AnswerOutcome
@@ -271,6 +277,14 @@ def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/
 
 def ci_telemetry_list(*, repo: str = 'e0da/tau', limit: int = 30, journal_client: JournalClient | None = None, journal_url: str | None = None) -> tuple[JobSummary, ...]:
     return ci_telemetry.list(repo=repo, limit=limit, journal_client=journal_client, journal_url=journal_url)
+
+
+def classify_eval(task: TaskSpec, cases: tuple[EvalCase, ...] | None = None, *, classifier: ClassifierPort, positive_label: str = 'violation', precision_bar: float = 0.95, recall_bar: float = 0.95) -> CalibrationReport:
+    return classify.eval(task, cases, classifier=classifier, positive_label=positive_label, precision_bar=precision_bar, recall_bar=recall_bar)
+
+
+def classify_run(task: TaskSpec, text: str, *, classifier: ClassifierPort, fallback: ClassifierPort | None = None) -> ClassificationResult:
+    return classify.run(task, text, classifier=classifier, fallback=fallback)
 
 
 def deck_add(store: DeckStore, request: AddCardRequest) -> AddOutcome:

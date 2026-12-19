@@ -1015,6 +1015,7 @@ vocabulary: #Vocabulary & {
 		answer: {kind: "registered", semantics: "Record a decision answer on an open or preparing deck card and append to the ledger."}
 		validate: {kind: "registered", semantics: "Validate every record in a file or store in a single pass without short-circuiting."}
 		add: {kind: "registered", semantics: "Evaluate pre-card policy gates and append a new card to a deck."}
+		eval: {kind: "registered", semantics: "Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1066,6 +1067,7 @@ vocabulary: #Vocabulary & {
 		maturity: {plural: "maturity"}
 		host: {plural: "hosts"}
 		deck: {}
+		classify: {plural: "classify"}
 	}
 	events: {
 		created: semantics: "A resource was made."
