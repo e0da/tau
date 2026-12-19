@@ -1,3 +1,6 @@
+extends:
+  - lefthook-tau.yml
+
 pre-commit:
   parallel: true
   commands:

@@ -27,3 +27,23 @@ Feature: Guarded PR ready mergeability and thin lefthook bridge
     Given lefthook exits 0 with stdout "{\"ok\": true}" for "claude-pre-tool-use"
     When tau hook runs for event "pre-tool-use" with harness "claude" and stdin "{\"tool_name\":\"Bash\"}"
     Then the bridge exits 0 with stdout "{\"ok\": true}" and forwards stdin to lefthook
+
+  Scenario: tau hook fails open when target hook does not exist in lefthook config
+    Given lefthook exits 1 with stderr "Error: hook claude-pre-tool-use doesn't exist in the config" for "claude-pre-tool-use"
+    When tau hook runs for event "pre-tool-use" with harness "claude" and stdin "{}"
+    Then the bridge fails open with exit 0 and stderr containing "doesn't exist in the config"
+
+  Scenario: tau hook fails open when lefthook config is missing with non-zero exit
+    Given lefthook exits 1 with stderr "No config files with names [\"lefthook\"] have been found" for "claude-pre-tool-use"
+    When tau hook runs for event "pre-tool-use" with harness "claude" and stdin "{}"
+    Then the bridge fails open with exit 0 and stderr containing "No config files"
+
+  Scenario: tau hook fails open when lefthook reports missing config on stdout
+    Given lefthook exits 0 with stdout "No config files with names [\"lefthook\"] have been found" for "claude-pre-tool-use"
+    When tau hook runs for event "pre-tool-use" with harness "claude" and stdin "{}"
+    Then the bridge fails open with exit 0 and stderr containing "No config files"
+
+  Scenario: tau hook fails open outside a git repository
+    Given lefthook exits 128 with stdout "fatal: not a git repository (or any of the parent directories): .git" for "claude-pre-tool-use"
+    When tau hook runs for event "pre-tool-use" with harness "claude" and stdin "{}"
+    Then the bridge fails open with exit 0 and stderr containing "not a git repository"

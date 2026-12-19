@@ -2,6 +2,8 @@ claude-pre-tool-use:
   parallel: true
   jobs:
     - name: ready-gate
+      use_stdin: true
       run: tau harness-hook check ready
     - name: main-push-gate
+      use_stdin: true
       run: tau harness-hook check main-push

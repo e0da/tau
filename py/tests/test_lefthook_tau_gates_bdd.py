@@ -106,3 +106,4 @@ def _assert_jobs(ctx: _Ctx, job1: str, job2: str, hook: str) -> None:
     assert f"{hook}:" in ctx.config_text
     assert f"name: {job1}" in ctx.config_text
     assert f"name: {job2}" in ctx.config_text
+    assert ctx.config_text.count("use_stdin: true") >= 2
