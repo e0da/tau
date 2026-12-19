@@ -37,6 +37,7 @@ module maturity_spine_gate {
     is_stateful_subsystem: bool,
     has_linked_model: bool,
     has_linked_spec: bool,
+    spec_has_precedent: bool,
     level1_exempt_claimed: bool,
     has_stateless_reason_and_prop_test: bool,
     completeness_passed: bool,
@@ -133,12 +134,15 @@ module maturity_spine_gate {
     else allow_pileup_drain and is_oldest_draft_unit(all_prs, p.agent, p.unit_id)
   }
 
+  pure def spec_complete(p: Pr): bool =
+    p.has_linked_spec and p.spec_has_precedent
+
   pure def gate_b_ok(p: Pr, complete: bool): bool =
     if (not(p.is_runtime_code)) true
     else if (p.level1_exempt_claimed)
       not(p.is_stateful_subsystem) and p.has_stateless_reason_and_prop_test
     else
-      p.has_linked_model and p.has_linked_spec and p.completeness_passed and complete
+      p.has_linked_model and spec_complete(p) and p.completeness_passed and complete
 
   pure def gate_c_ok(p: Pr): bool =
     p.has_deferral_phrase implies p.has_maintainer_quote
@@ -218,6 +222,7 @@ module maturity_spine_gate {
     nondet stateful = Set(false, true).oneOf()
     nondet linked_model = Set(false, true).oneOf()
     nondet linked_spec = Set(false, true).oneOf()
+    nondet spec_precedent = Set(false, true).oneOf()
     nondet l1_exempt = Set(false, true).oneOf()
     nondet stateless_proof = Set(false, true).oneOf()
     nondet deferral = Set(false, true).oneOf()
@@ -232,6 +237,7 @@ module maturity_spine_gate {
       is_stateful_subsystem: stateful,
       has_linked_model: linked_model,
       has_linked_spec: linked_spec,
+      spec_has_precedent: spec_precedent,
       level1_exempt_claimed: l1_exempt,
       has_stateless_reason_and_prop_test: stateless_proof,
       completeness_passed: is_complete(manifest, existing_nodes),
@@ -380,11 +386,11 @@ module maturity_spine_gate {
     })
   }
 
-  // (B2a) Gate (b): no unmodeled/incomplete runtime-code PR reaches ready/merged.
+  // (B2a) Gate (b): no unmodeled/incomplete runtime-code PR (or spec missing Precedent) reaches ready/merged.
   val inv_gate_b_runtime_spine: bool =
     prs.forall(p =>
       (p.status != "draft" and p.is_runtime_code and not(p.level1_exempt_claimed)) implies
-        (p.has_linked_model and p.has_linked_spec and p.completeness_passed)
+        (p.has_linked_model and spec_complete(p) and p.completeness_passed)
     )
 
   // (B2b) Gate (b): stateful subsystems never receive a Level-1 exemption.

@@ -42,6 +42,7 @@ def test_maturity_spine_gate_model_invariants_hold() -> None:
         ("step_defect_stateful_l1_exemption", "inv_gate_b_no_stateful_exemption"),
         ("step_defect_unquoted_deferral", "inv_gate_c_no_unquoted_deferral"),
         ("step_defect_public_outbound_leak", "inv_gate_d_outbound_deny_filter"),
+        ("step_defect_spec_missing_precedent", "inv_gate_b_runtime_spine"),
     ],
 )
 def test_maturity_spine_gate_seeded_defects_violate(step_action: str, invariant: str) -> None:
