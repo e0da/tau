@@ -63,6 +63,7 @@ Valid `--kind` values are `tep`, `adr`, `initiative`, `project`, `concern`, `mis
   - In **versioned docs** (committed specs, guides, models), use direct GitHub URLs so references stay clickable outside GitHub (e.g., `[TEP #375](https://github.com/e0da/tau/issues/375)`).
   - Existing file-backed records (`TEP-0003`, `ADR-0001`) remain valid references to `docs/teps/` and `docs/adrs/` until the historical cutover ([#385](https://github.com/e0da/tau/issues/385)) completes.
 - **When to open a PR:** Code, executable rules, schemas, models, specs, and tests live in Git and ship via PRs. Proposals, decisions, and implementation PRs stay independently linkable — never open a PR solely to add a new TEP or ADR markdown file.
+- **Filing a miss (`--kind miss`):** A **miss** is any gap between what should have happened and what did — whether a mistake (something done wrong) or a missing capability (a capability we needed that did not exist). File a miss **when noticed**. Its body must name the **owning layer(s)** for the fix: the generic mechanism goes in the base repo, an overlay adds only its own config or data, and one miss may need an issue in each layer, cross-linked.
 
 ### Enable catalog reconciliation in another repository
 
