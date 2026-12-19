@@ -1,7 +1,10 @@
 """File GitHub issues with their selected label."""
 
+import sys
+
 from tau.contracts.forge import Forge, IssueLabelError, IssueSnapshot
 from tau.domain.issue import ISSUE_KINDS
+from tau.domain.spine_gate import evaluate_gate_c
 
 
 def _provisioned(repository: str, kind: str, forge: Forge) -> bool:
@@ -15,6 +18,9 @@ def create(repository: str, kind: str, title: str, body: str, *, forge: Forge) -
         raise IssueLabelError(
             f"The label catalog for {repository} lacks {kind!r}; reconcile the catalog first."
         )
+    gate_c = evaluate_gate_c(body)
+    if gate_c.warning is not None:
+        print(f"WARNING: {gate_c.warning}", file=sys.stderr)
     result = forge.create_issue(repository, title, body, kind)
     if kind not in result.labels:
         raise IssueLabelError(

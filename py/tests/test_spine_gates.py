@@ -1,0 +1,224 @@
+"""Red-Green BDD tests for #550 Gates (a)-(d) and #551 Part 4 hook bridge."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tau.composition import actions
+from tau.domain.spine_gate import (
+    DEFAULT_GATE_C_MODE,
+    DraftUnit,
+    GateBInput,
+    OutboundKind,
+    evaluate_gate_a_create,
+    evaluate_gate_a_ready,
+    evaluate_gate_b,
+    evaluate_gate_c,
+    evaluate_gate_d,
+    extract_spine_links,
+    spec_has_precedent_section,
+)
+
+
+def test_gate_a_allows_adding_pr_to_existing_draft_stack_unit() -> None:
+    units = (DraftUnit(unit_id=1, agent="agent_a", pr_numbers=(101,)),)
+    assert evaluate_gate_a_create("agent_a", unit_id=1, open_draft_units=units) is None
+
+
+def test_gate_a_blocks_creating_second_unrelated_draft_unit() -> None:
+    units = (DraftUnit(unit_id=1, agent="agent_a", pr_numbers=(101,)),)
+    err = evaluate_gate_a_create("agent_a", unit_id=2, open_draft_units=units)
+    assert err is not None
+    assert "unit" in err.lower()
+
+
+def test_gate_a_drains_pileup_via_oldest_unit_without_deadlock() -> None:
+    units = (
+        DraftUnit(unit_id=1, agent="agent_a", pr_numbers=(101,)),
+        DraftUnit(unit_id=2, agent="agent_a", pr_numbers=(102,)),
+    )
+    assert evaluate_gate_a_ready("agent_a", unit_id=1, open_draft_units=units) is None
+    err = evaluate_gate_a_ready("agent_a", unit_id=2, open_draft_units=units)
+    assert err is not None
+    assert "oldest" in err.lower()
+
+
+def test_gate_b_allows_runtime_pr_with_model_spec_precedent_and_completeness() -> None:
+    inp = GateBInput(
+        is_runtime_code=True,
+        touches_stateful_subsystem=True,
+        linked_model_paths=("docs/models/0011-maturity-and-spine-gate.md",),
+        linked_spec_paths=("docs/specs/maturity-and-spine-gate.md",),
+        spec_has_precedent=True,
+        completeness_ok=True,
+    )
+    assert evaluate_gate_b(inp) == []
+
+
+def test_gate_b_blocks_runtime_pr_when_spec_lacks_precedent() -> None:
+    inp = GateBInput(
+        is_runtime_code=True,
+        touches_stateful_subsystem=False,
+        linked_model_paths=("docs/models/0011-maturity-and-spine-gate.md",),
+        linked_spec_paths=("docs/specs/maturity-and-spine-gate.md",),
+        spec_has_precedent=False,
+        completeness_ok=True,
+    )
+    errors = evaluate_gate_b(inp)
+    assert any("Precedent" in err for err in errors)
+
+
+def test_gate_b_blocks_runtime_pr_without_model_or_spec() -> None:
+    inp = GateBInput(
+        is_runtime_code=True,
+        touches_stateful_subsystem=False,
+        linked_model_paths=(),
+        linked_spec_paths=(),
+        spec_has_precedent=False,
+        completeness_ok=True,
+    )
+    errors = evaluate_gate_b(inp)
+    assert any("model" in err.lower() for err in errors)
+    assert any("spec" in err.lower() for err in errors)
+
+
+def test_gate_b_refuses_level1_exemption_for_stateful_subsystem() -> None:
+    inp = GateBInput(
+        is_runtime_code=True,
+        touches_stateful_subsystem=True,
+        linked_model_paths=(),
+        linked_spec_paths=(),
+        spec_has_precedent=False,
+        completeness_ok=True,
+        level1_exemption_reason="stateless helper",
+        has_property_test=True,
+    )
+    errors = evaluate_gate_b(inp)
+    assert any("stateful" in err.lower() for err in errors)
+
+
+def test_gate_b_allows_level1_exemption_for_stateless_change_with_property_test() -> None:
+    inp = GateBInput(
+        is_runtime_code=True,
+        touches_stateful_subsystem=False,
+        linked_model_paths=(),
+        linked_spec_paths=(),
+        spec_has_precedent=False,
+        completeness_ok=True,
+        level1_exemption_reason="pure parser helper",
+        has_property_test=True,
+    )
+    assert evaluate_gate_b(inp) == []
+
+
+def test_gate_b_extract_links_and_precedent_heading() -> None:
+    body = "Model: docs/models/0011-maturity-and-spine-gate.md\nSpec: docs/specs/foo.md\n"
+    models, specs = extract_spine_links(body)
+    assert models == ("docs/models/0011-maturity-and-spine-gate.md",)
+    assert specs == ("docs/specs/foo.md",)
+    assert spec_has_precedent_section("# Spec\n\n## Precedent\n\nTable here.\n")
+    assert not spec_has_precedent_section("# Spec\n\n## Architecture\n\nNo precedent.\n")
+
+
+def test_gate_c_defaults_to_advisory_and_warns_without_blocking() -> None:
+    assert DEFAULT_GATE_C_MODE == "advisory"
+    body = "This is stubbed and those references go in a follow-up PR."
+    advisory = evaluate_gate_c(body)
+    assert advisory.matches
+    assert advisory.mode == "advisory"
+    assert not advisory.blocked
+    assert advisory.warning is not None
+
+    enforced = evaluate_gate_c(body, mode="enforce")
+    assert enforced.matches
+    assert enforced.blocked
+    assert enforced.warning is not None
+
+
+def test_gate_c_allows_attributed_maintainer_quote() -> None:
+    body = '> Maintainer deferred (#551): "keep this in a follow-up PR for now"\n'
+    result = evaluate_gate_c(body, mode="enforce")
+    assert result.matches == ()
+    assert not result.blocked
+
+
+def test_gate_c_ignores_fenced_and_inline_code_spans() -> None:
+    body = (
+        "Mentioning `for now` in inline code is fine.\n\n"
+        "```markdown\n"
+        "Do not write follow-up PR in prose.\n"
+        "```\n"
+    )
+    result = evaluate_gate_c(body, mode="enforce")
+    assert result.matches == ()
+    assert not result.blocked
+
+
+def test_gate_c_avoids_false_positives_on_roadmap_and_threat_model() -> None:
+    body = (
+        "This validates Phase 5 platform primitives.\n"
+        "Security boundary: Collusion between key-holders is out of scope.\n"
+    )
+    result = evaluate_gate_c(body, mode="enforce")
+    assert result.matches == ()
+    assert not result.blocked
+
+
+@pytest.mark.parametrize("kind", ["issue", "pr", "comment", "commit", "push"])
+def test_gate_d_blocks_public_outbound_matching_overlay_denylist(kind: OutboundKind) -> None:
+    err = evaluate_gate_d(
+        kind=kind,
+        target_public=True,
+        text="Attempting to post private-overlay-secret-token to public repo",
+        deny_patterns=("private-overlay-secret-token",),
+    )
+    assert err is not None
+    assert "deny-list" in err.lower()
+    assert "private-overlay-secret-token" not in err
+
+
+def test_gate_d_fails_closed_when_denylist_unreadable() -> None:
+    err = evaluate_gate_d(
+        kind="pr",
+        target_public=True,
+        text="harmless body",
+        deny_patterns=(),
+        deny_list_error="overlay deny-list file unreadable",
+    )
+    assert err is not None
+    assert "fail-closed" in err.lower()
+
+
+def test_gate_d_allows_non_public_outbound() -> None:
+    err = evaluate_gate_d(
+        kind="comment",
+        target_public=False,
+        text="private-overlay-secret-token",
+        deny_patterns=("private-overlay-secret-token",),
+    )
+    assert err is None
+
+
+def test_harness_hook_outbound_deny_blocks_public_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deny_file = tmp_path / "deny.txt"
+    deny_file.write_text("secret-overlay-marker\n", encoding="utf-8")
+    monkeypatch.setenv("TAU_OUTBOUND_DENY_LIST", str(deny_file))
+    cmd = "gh issue comment 551 --repo e0da/tau --body 'leaks secret-overlay-marker'"
+    payload = json.dumps(
+        {"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": str(tmp_path)}
+    )
+    res = actions.harness_hook_check("outbound-deny", payload)
+    assert res.exit_code == 1
+    assert "deny-list" in res.stderr.lower()
+
+
+def test_harness_hook_session_start_fails_open_on_missing_manifest(tmp_path: Path) -> None:
+    payload = json.dumps({"cwd": str(tmp_path)})
+    res = actions.harness_hook_check("session-start", payload)
+    assert res.exit_code == 0
+    assert "warning" in res.stderr.lower() or "maturity" in res.stderr.lower()

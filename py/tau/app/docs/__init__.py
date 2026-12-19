@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from tau.adapters.docs_fs import load_governed_docs
 from tau.app.docs import glossary
 from tau.domain.docs import render_index, validate_graph
+from tau.domain.spine_gate import evaluate_gate_c
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +33,15 @@ def check(root: Path) -> DocsResult:
     errors.extend(validate_graph(docs))
     if errors:
         return DocsResult(doc_count=len(docs), index_path=index_file, errors=tuple(errors))
+    specs_dir = root / "docs" / "specs"
+    if specs_dir.is_dir():
+        for spec_md in sorted(specs_dir.glob("*.md")):
+            gate_c = evaluate_gate_c(spec_md.read_text(encoding="utf-8"))
+            if gate_c.warning is not None:
+                print(
+                    f"WARNING: {spec_md.relative_to(root).as_posix()}: {gate_c.warning}",
+                    file=sys.stderr,
+                )
     rendered = render_index(docs)
     stale = not index_file.is_file() or index_file.read_text(encoding="utf-8") != rendered
     return DocsResult(
