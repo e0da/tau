@@ -28,6 +28,7 @@ _DOC_OR_META_SUFFIXES = (".md", ".rst", ".txt", ".cue", ".toml", ".yaml", ".yml"
 _TEST_REQUEST_TERMS = ("test", "tests", "unit test", "coverage", "spec", "regression")
 _CANDIDATE_THRESHOLDS: tuple[float, ...] = tuple(round(0.50 + 0.05 * i, 2) for i in range(10))
 _ECE_BINS = 10
+_DRIFT_POWER_FLOOR = 50
 
 
 def scope_storage_subpath(cache_scope: CacheScope) -> tuple[str, ...]:
@@ -336,6 +337,8 @@ def evaluate_drift(  # noqa: PLR0913
             ece_delta=None,
             drifted=False,
             reasons=(f"insufficient shared samples (0 < {min_samples})",),
+            low_power=False,
+            power_warning=None,
         )
 
     pairs = [(base_idx[k], cand_idx[k]) for k in shared_keys]
@@ -390,6 +393,13 @@ def evaluate_drift(  # noqa: PLR0913
                 f"abstention_delta {abstention_delta:+.2f} exceeds max {max_abstention_delta:.2f}"
             )
     drifted = sufficient and bool(reasons)
+    low_power = sufficient and shared_count < _DRIFT_POWER_FLOOR
+    power_warning = (
+        f"low statistical power (n={shared_count} < {_DRIFT_POWER_FLOOR}); "
+        f"drift claims need ~n >= {_DRIFT_POWER_FLOOR}"
+        if low_power
+        else None
+    )
     return DriftReport(
         task_name=task_name,
         baseline_model=base_model,
@@ -405,6 +415,8 @@ def evaluate_drift(  # noqa: PLR0913
         ece_delta=ece_delta,
         drifted=drifted,
         reasons=tuple(reasons),
+        low_power=low_power,
+        power_warning=power_warning,
     )
 
 

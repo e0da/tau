@@ -311,10 +311,58 @@ def test_evaluate_drift_below_and_above_min_samples() -> None:
     )
     assert report.sufficient_data is True
     assert report.drifted is True
+    assert report.low_power is True
+    assert report.power_warning is not None
+    assert "n < 50" in report.power_warning or "< 50" in report.power_warning
     assert report.agreement_rate == pytest.approx(0.5)
     assert report.abstention_delta == pytest.approx(0.5)
     assert report.accuracy_delta == pytest.approx(-0.5)
     assert report.ece_delta is not None
+
+
+def test_evaluate_drift_low_power_thresholds() -> None:
+    base_19 = [
+        _make_record(record_id=f"b{i}", content_hash=f"h{i}", model="m1", predicted_label="low")
+        for i in range(19)
+    ]
+    cand_19 = [
+        _make_record(record_id=f"c{i}", content_hash=f"h{i}", model="m2", predicted_label="low")
+        for i in range(19)
+    ]
+    under_floor = evaluate_drift(base_19, cand_19, task_name="risk", min_samples=20)
+    assert under_floor.sufficient_data is False
+    assert under_floor.low_power is False
+    assert under_floor.power_warning is None
+
+    base_30 = [
+        _make_record(record_id=f"b{i}", content_hash=f"h{i}", model="m1", predicted_label="low")
+        for i in range(30)
+    ]
+    cand_30 = [
+        _make_record(record_id=f"c{i}", content_hash=f"h{i}", model="m2", predicted_label="low")
+        for i in range(30)
+    ]
+    mid_power = evaluate_drift(base_30, cand_30, task_name="risk", min_samples=20)
+    assert mid_power.sufficient_data is True
+    assert mid_power.drifted is False
+    assert mid_power.low_power is True
+    assert mid_power.power_warning is not None
+    assert "low statistical power" in mid_power.power_warning
+    assert "50" in mid_power.power_warning
+
+    base_50 = [
+        _make_record(record_id=f"b{i}", content_hash=f"h{i}", model="m1", predicted_label="low")
+        for i in range(50)
+    ]
+    cand_50 = [
+        _make_record(record_id=f"c{i}", content_hash=f"h{i}", model="m2", predicted_label="low")
+        for i in range(50)
+    ]
+    full_power = evaluate_drift(base_50, cand_50, task_name="risk", min_samples=20)
+    assert full_power.sufficient_data is True
+    assert full_power.drifted is False
+    assert full_power.low_power is False
+    assert full_power.power_warning is None
 
 
 def test_derive_github_pr_outcomes() -> None:

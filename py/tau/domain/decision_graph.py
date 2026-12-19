@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -291,7 +291,7 @@ class RiskDecision:
     resolved_by: Literal["combiner", "human_review"]
 
 
-def evaluate_risk_decomposition(
+def evaluate_risk_decomposition(  # noqa: PLR0913
     *,
     touches_accounting: Verdict,
     touches_auth: Verdict,
@@ -299,23 +299,23 @@ def evaluate_risk_decomposition(
     touches_public_api: Verdict,
     missing_tests: Verdict,
     human_verdict: Verdict | None = None,
+    k: int = 1,
 ) -> RiskDecision:
-    """Worked example 2: 5 atomic risk leaves -> any(risk) -> high/low, fallback human_review.
+    """Worked example 2: 5 atomic risk leaves -> k-of-5 (default k=1) -> fallback human_review.
 
     Each leaf encodes whether that risk factor is present:
       - ``pass``: risk factor is present (``yes``) -> triggers ``high`` risk
       - ``fail``: risk factor is absent (``no``)
       - ``abstain``: below per-question ``min_confidence``
     """
-    combined = eval_any(
-        (
-            touches_accounting,
-            touches_auth,
-            touches_data_migration,
-            touches_public_api,
-            missing_tests,
-        )
+    verdicts = (
+        touches_accounting,
+        touches_auth,
+        touches_data_migration,
+        touches_public_api,
+        missing_tests,
     )
+    combined = eval_any(verdicts) if k == 1 else eval_k_of_n(k, verdicts)
     if combined == PASS:
         return RiskDecision(
             combined_verdict=combined,
@@ -902,9 +902,10 @@ def evaluate_risk_decomposition_traced(  # noqa: PLR0913
     touches_public_api: Verdict | LeafResult,
     missing_tests: Verdict | LeafResult,
     human_verdict: Verdict | None = None,
+    k: int = 1,
     node_id: str = "risk_decomposition",
 ) -> tuple[RiskDecision, TraceNode]:
-    """Traced worked example 2: 5 atomic risk leaves -> any(risk) -> fallback human_review."""
+    """Traced worked example 2: 5 atomic risk leaves -> k-of-5 (default k=1) -> human_review."""
     leaf_nodes = (
         _coerce_leaf_trace("touches_accounting", touches_accounting),
         _coerce_leaf_trace("touches_auth", touches_auth),
@@ -912,7 +913,11 @@ def evaluate_risk_decomposition_traced(  # noqa: PLR0913
         _coerce_leaf_trace("touches_public_api", touches_public_api),
         _coerce_leaf_trace("missing_tests", missing_tests),
     )
-    combined_node = trace_any(leaf_nodes, node_id="risk_factors")
+    combined_node = (
+        trace_any(leaf_nodes, node_id="risk_factors")
+        if k == 1
+        else trace_k_of_n(k, leaf_nodes, node_id="risk_factors")
+    )
     decision = evaluate_risk_decomposition(
         touches_accounting=leaf_nodes[0].verdict,
         touches_auth=leaf_nodes[1].verdict,
@@ -920,6 +925,7 @@ def evaluate_risk_decomposition_traced(  # noqa: PLR0913
         touches_public_api=leaf_nodes[3].verdict,
         missing_tests=leaf_nodes[4].verdict,
         human_verdict=human_verdict,
+        k=k,
     )
     children: list[TraceNode] = [combined_node]
     if combined_node.verdict == ABSTAIN:
@@ -1089,3 +1095,296 @@ def run_shadow_traced(
         verify_reproducible=verify_reproducible,
     )
     return TracedShadowResult(shadow=shadow, graph_trace=first_trace)
+
+
+DagNodeKind = Literal["leaf", "all", "any", "k_of_n", "sequence", "fallback"]
+DAG_NODE_KINDS: frozenset[DagNodeKind] = frozenset(
+    {"leaf", "all", "any", "k_of_n", "sequence", "fallback"}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DagNodeSpec:
+    """Declarative node specification in a general decision DAG."""
+
+    node_id: str
+    kind: DagNodeKind
+    children: tuple[str, ...] = ()
+    evaluator: Callable[[], Verdict | LeafResult] | None = None
+    k: int = 1
+    cost: int = 1
+
+    def __post_init__(self) -> None:
+        if self.kind not in DAG_NODE_KINDS:
+            raise ValueError(f"Invalid DAG node kind: {self.kind!r}")
+        if self.cost < 0:
+            raise ValueError(f"DAG node cost must be >= 0, got {self.cost}")
+        if self.kind == "leaf" and self.evaluator is None:
+            raise ValueError(f"Leaf node {self.node_id!r} requires an evaluator")
+        if self.kind != "leaf" and not self.children:
+            raise ValueError(f"Combinator node {self.node_id!r} ({self.kind}) requires children")
+
+
+@dataclass(frozen=True, slots=True)
+class DagExecutionResult:
+    """Result of memoized, budget-safe DAG execution matching decision_graph_execution.qnt."""
+
+    root_id: str
+    verdict: Verdict
+    resolved_by: Literal["graph", "human"]
+    budget_exhausted: bool
+    steps_consumed: int
+    eval_counts: dict[str, int]
+    trace: TraceNode
+
+
+def _validate_dag_references(nodes: Mapping[str, DagNodeSpec], root_id: str) -> None:
+    if root_id not in nodes:
+        raise ValueError(f"DAG root_id {root_id!r} not found in nodes")
+    for node_id, spec in nodes.items():
+        if spec.node_id != node_id:
+            raise ValueError(f"DAG key {node_id!r} does not match spec.node_id {spec.node_id!r}")
+        for child_id in spec.children:
+            if child_id not in nodes:
+                raise ValueError(f"DAG node {node_id!r} references unknown child {child_id!r}")
+
+
+def _validate_dag_acyclic(nodes: Mapping[str, DagNodeSpec], root_id: str) -> None:
+    _validate_dag_references(nodes, root_id)
+    color: dict[str, int] = {}
+
+    def _dfs(nid: str) -> None:
+        color[nid] = 1
+        for child_id in nodes[nid].children:
+            state = color.get(child_id, 0)
+            if state == 1:
+                raise ValueError(f"Cycle detected in decision DAG involving {child_id!r}")
+            if state == 0:
+                _dfs(child_id)
+        color[nid] = 2
+
+    for nid in nodes:
+        if color.get(nid, 0) == 0:
+            _dfs(nid)
+
+
+class _DagExecutor:
+    def __init__(
+        self,
+        nodes: Mapping[str, DagNodeSpec],
+        *,
+        max_steps: int | None,
+    ) -> None:
+        self._nodes = nodes
+        self._max_steps = max_steps
+        self.memo: dict[str, TraceNode] = {}
+        self.eval_counts: dict[str, int] = {}
+        self.steps_consumed = 0
+        self.budget_exhausted = False
+
+    def _consume_budget(self, spec: DagNodeSpec) -> bool:
+        if self._max_steps is not None and self.steps_consumed + spec.cost > self._max_steps:
+            self.budget_exhausted = True
+            return False
+        self.steps_consumed += spec.cost
+        self.eval_counts[spec.node_id] = self.eval_counts.get(spec.node_id, 0) + 1
+        return True
+
+    def _exhausted_node(self, spec: DagNodeSpec) -> TraceNode:
+        return TraceNode(
+            node_id=spec.node_id,
+            kind=spec.kind,
+            verdict=ABSTAIN,
+            short_circuited=True,
+            reason=(
+                f"budget exhausted (consumed={self.steps_consumed}, max_steps={self._max_steps})"
+            ),
+        )
+
+    def evaluate(self, node_id: str) -> TraceNode:
+        if node_id in self.memo:
+            return self.memo[node_id]
+        spec = self._nodes[node_id]
+        if not self._consume_budget(spec):
+            return self._exhausted_node(spec)
+        if spec.kind == "leaf":
+            if spec.evaluator is None:
+                raise ValueError(f"Leaf node {spec.node_id!r} requires an evaluator")
+            node = _coerce_leaf_trace(spec.node_id, spec.evaluator())
+            self.memo[node_id] = node
+            return node
+        if spec.kind == "sequence":
+            node = self._eval_sequence(spec)
+        elif spec.kind == "fallback":
+            node = self._eval_fallback(spec)
+        else:
+            node = self._eval_eager(spec)
+        if not self.budget_exhausted:
+            self.memo[node_id] = node
+        return node
+
+    def _eval_eager(self, spec: DagNodeSpec) -> TraceNode:
+        children: list[TraceNode] = []
+        for child_id in spec.children:
+            child = self.evaluate(child_id)
+            children.append(child)
+            if self.budget_exhausted:
+                return TraceNode(
+                    node_id=spec.node_id,
+                    kind=spec.kind,
+                    verdict=ABSTAIN,
+                    short_circuited=True,
+                    reason="budget exhausted during child evaluation",
+                    children=tuple(children),
+                )
+        if spec.kind == "all":
+            return trace_all(children, node_id=spec.node_id)
+        if spec.kind == "any":
+            return trace_any(children, node_id=spec.node_id)
+        return trace_k_of_n(spec.k, children, node_id=spec.node_id)
+
+    def _eval_sequence(self, spec: DagNodeSpec) -> TraceNode:
+        acc: Verdict = PASS
+        children: list[TraceNode] = []
+        short_circuited = False
+        for idx, child_id in enumerate(spec.children):
+            child = self.evaluate(child_id)
+            children.append(child)
+            if self.budget_exhausted:
+                return TraceNode(
+                    node_id=spec.node_id,
+                    kind="sequence",
+                    verdict=ABSTAIN,
+                    short_circuited=True,
+                    reason="budget exhausted during sequence",
+                    children=tuple(children),
+                )
+            if child.verdict == FAIL:
+                acc = FAIL
+                for skipped_id in spec.children[idx + 1 :]:
+                    short_circuited = True
+                    children.append(
+                        TraceNode(
+                            node_id=skipped_id,
+                            kind=self._nodes[skipped_id].kind,
+                            verdict=ABSTAIN,
+                            short_circuited=True,
+                            reason="skipped (sequence short-circuit)",
+                        )
+                    )
+                break
+            if child.verdict == ABSTAIN:
+                acc = ABSTAIN
+        return TraceNode(
+            node_id=spec.node_id,
+            kind="sequence",
+            verdict=acc,
+            short_circuited=short_circuited,
+            reason=f"sequence={acc}",
+            children=tuple(children),
+        )
+
+    def _eval_fallback(self, spec: DagNodeSpec) -> TraceNode:
+        children: list[TraceNode] = []
+        for idx, child_id in enumerate(spec.children):
+            child = self.evaluate(child_id)
+            children.append(child)
+            if self.budget_exhausted:
+                return TraceNode(
+                    node_id=spec.node_id,
+                    kind="fallback",
+                    verdict=ABSTAIN,
+                    short_circuited=True,
+                    reason="budget exhausted during fallback",
+                    children=tuple(children),
+                )
+            if child.verdict != ABSTAIN:
+                skipped = spec.children[idx + 1 :]
+                for skipped_id in skipped:
+                    children.append(
+                        TraceNode(
+                            node_id=skipped_id,
+                            kind=self._nodes[skipped_id].kind,
+                            verdict=ABSTAIN,
+                            short_circuited=True,
+                            reason="skipped (resolved earlier)",
+                        )
+                    )
+                return TraceNode(
+                    node_id=spec.node_id,
+                    kind="fallback",
+                    verdict=child.verdict,
+                    short_circuited=bool(skipped),
+                    reason=f"resolved_by={child_id}",
+                    children=tuple(children),
+                )
+        return TraceNode(
+            node_id=spec.node_id,
+            kind="fallback",
+            verdict=ABSTAIN,
+            reason="all fallback children abstained",
+            children=tuple(children),
+        )
+
+
+def evaluate_dag_traced(
+    nodes: Mapping[str, DagNodeSpec],
+    *,
+    root_id: str,
+    max_steps: int | None = None,
+    human_verdict: Verdict | None = None,
+) -> DagExecutionResult:
+    """Execute a general decision DAG with static cycle refusal, memoization, and budget safety."""
+    if max_steps is not None and max_steps < 0:
+        raise ValueError(f"max_steps must be >= 0, got {max_steps}")
+    _validate_dag_acyclic(nodes, root_id)
+
+    executor = _DagExecutor(nodes, max_steps=max_steps)
+    root_trace = executor.evaluate(root_id)
+
+    if executor.budget_exhausted:
+        if human_verdict is None:
+            human_node = TraceNode(
+                node_id="human_review",
+                kind="human",
+                verdict=ABSTAIN,
+                reason="budget exhausted; pending human decision",
+            )
+            final_verdict: Verdict = ABSTAIN
+        else:
+            if human_verdict not in (PASS, FAIL):
+                raise ValueError("human_review terminal must resolve to 'pass' or 'fail'")
+            human_node = TraceNode(
+                node_id="human_review",
+                kind="human",
+                verdict=human_verdict,
+                reason="budget exhausted; resolved by human",
+            )
+            final_verdict = human_verdict
+        wrapped = TraceNode(
+            node_id=root_id,
+            kind="dag_budget_fallback",
+            verdict=final_verdict,
+            short_circuited=True,
+            reason=f"budget exhausted ({executor.steps_consumed}/{max_steps}) -> human",
+            children=(root_trace, human_node),
+        )
+        return DagExecutionResult(
+            root_id=root_id,
+            verdict=final_verdict,
+            resolved_by="human",
+            budget_exhausted=True,
+            steps_consumed=executor.steps_consumed,
+            eval_counts=dict(executor.eval_counts),
+            trace=wrapped,
+        )
+
+    return DagExecutionResult(
+        root_id=root_id,
+        verdict=root_trace.verdict,
+        resolved_by="graph",
+        budget_exhausted=False,
+        steps_consumed=executor.steps_consumed,
+        eval_counts=dict(executor.eval_counts),
+        trace=root_trace,
+    )
