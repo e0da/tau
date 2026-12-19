@@ -1,0 +1,294 @@
+"""Unit and exhaustive property tests for py/tau/domain/decision_graph.py (#601).
+
+Verifies all 8 Quint-proven laws, #598 leaf metadata separation, all 7 combinators,
+both worked examples (tau pr ready and risk decomposition), and shadow runner.
+"""
+
+from __future__ import annotations
+
+import itertools
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tau.domain.decision_graph import (
+    ABSTAIN,
+    FAIL,
+    MAX_DEPTH,
+    PASS,
+    SequenceStep,
+    Verdict,
+    eval_all,
+    eval_any,
+    eval_branch,
+    eval_fallback,
+    eval_k_of_n,
+    eval_map,
+    eval_sequence,
+    evaluate_leaf,
+    evaluate_pr_ready,
+    evaluate_risk_decomposition,
+    run_shadow,
+    verdict_rank,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ALL_VERDICTS: tuple[Verdict, ...] = (FAIL, ABSTAIN, PASS)
+
+
+def test_leaf_metadata_598_and_human_terminal() -> None:
+    s1 = evaluate_leaf(
+        name="touches_auth",
+        kind="system_one",
+        raw_verdict=PASS,
+        confidence=0.50,
+        max_prob=0.75,
+        min_confidence=0.60,
+        cost=5.0,
+    )
+    assert s1.verdict == ABSTAIN
+    assert s1.confidence == 0.50
+    assert s1.max_prob == 0.75
+
+    human = evaluate_leaf(name="human_review", kind="human", raw_verdict=FAIL, cost=100.0)
+    assert human.verdict == FAIL
+
+    with pytest.raises(ValueError, match="human leaf cannot abstain"):
+        evaluate_leaf(name="human_review", kind="human", raw_verdict=ABSTAIN)
+
+
+def test_law1_order_invariance() -> None:
+    for vs in itertools.product(ALL_VERDICTS, repeat=3):
+        for perm in itertools.permutations(vs):
+            assert eval_all(vs) == eval_all(perm)
+            assert eval_any(vs) == eval_any(perm)
+            for k in (1, 2, 3):
+                assert eval_k_of_n(k, vs) == eval_k_of_n(k, perm)
+
+
+def test_law2_sequence_short_circuit_and_cost() -> None:
+    costs = (1.0, 5.0, 25.0)
+    full_cost = sum(costs)
+    for vs in itertools.product(ALL_VERDICTS, repeat=3):
+        calls = 0
+
+        def _make_eval(v: Verdict) -> object:
+            def _fn() -> Verdict:
+                nonlocal calls
+                calls += 1
+                return v
+
+            return _fn
+
+        steps = [
+            SequenceStep(name=f"s{i}", cost=costs[i], evaluator=_make_eval(vs[i]))  # type: ignore[arg-type]
+            for i in range(3)
+        ]
+        outcome = eval_sequence(steps)
+        assert outcome.verdict == eval_all(vs)
+        assert outcome.total_cost <= full_cost
+        assert outcome.evaluated_count == calls
+        if vs[0] == FAIL:
+            assert outcome.evaluated_count == 1
+            assert outcome.total_cost == 1.0
+
+
+def test_law3_fail_dominates_all_and_law4_abstain_never_passes() -> None:
+    for vs in itertools.product(ALL_VERDICTS, repeat=4):
+        result = eval_all(vs)
+        if FAIL in vs:
+            assert result == FAIL
+        elif ABSTAIN in vs:
+            assert result == ABSTAIN
+        else:
+            assert result == PASS
+
+
+def test_law5_monotonicity() -> None:
+    for v0, v1, v2 in itertools.product(ALL_VERDICTS, repeat=3):
+        before = (v0, v1, v2)
+        for v0_next in ALL_VERDICTS:
+            if verdict_rank(v0_next) < verdict_rank(v0):
+                continue
+            after = (v0_next, v1, v2)
+            assert verdict_rank(eval_all(after)) >= verdict_rank(eval_all(before))
+            assert verdict_rank(eval_any(after)) >= verdict_rank(eval_any(before))
+            for k in (1, 2, 3):
+                assert verdict_rank(eval_k_of_n(k, after)) >= verdict_rank(eval_k_of_n(k, before))
+
+
+def test_law6_k_of_n_endpoints() -> None:
+    for vs in itertools.product(ALL_VERDICTS, repeat=4):
+        assert eval_k_of_n(len(vs), vs) == eval_all(vs)
+        assert eval_k_of_n(1, vs) == eval_any(vs)
+
+
+def test_law7_termination_and_fallback() -> None:
+    outcome = eval_fallback(
+        [
+            ("primary", lambda: ABSTAIN),
+            ("secondary", lambda: ABSTAIN),
+            ("human", lambda: PASS),
+        ]
+    )
+    assert outcome.verdict == PASS
+    assert outcome.resolved_by == "human"
+    assert outcome.depth == 3 <= MAX_DEPTH
+
+    with pytest.raises(ValueError, match="exhausted"):
+        eval_fallback([("primary", lambda: ABSTAIN)])
+
+    with pytest.raises(ValueError, match="exceeds max_depth"):
+        eval_fallback([("n", lambda: PASS)] * (MAX_DEPTH + 1))
+
+
+def test_law8_branch_static_targets() -> None:
+    declared = frozenset({"fast_path", "deep_review"})
+    assert (
+        eval_branch(declared_nodes=declared, target="fast_path", evaluator=lambda _: PASS) == PASS
+    )
+
+    with pytest.raises(ValueError, match="not in declared_nodes"):
+        eval_branch(declared_nodes=declared, target="undeclared", evaluator=lambda _: PASS)
+
+    with pytest.raises(ValueError, match="exceeds max_depth"):
+        eval_branch(
+            declared_nodes=declared,
+            target="fast_path",
+            evaluator=lambda _: PASS,
+            depth=MAX_DEPTH + 1,
+        )
+
+
+def test_map_combinator_reducers() -> None:
+    items: list[Verdict] = [PASS, ABSTAIN, PASS]
+    assert eval_map(items, lambda x: x, reducer="all") == ABSTAIN
+    assert eval_map(items, lambda x: x, reducer="any") == PASS
+    assert eval_map(items, lambda x: x, reducer="k_of_n", k=2) == PASS
+
+
+def test_worked_example_pr_ready() -> None:
+    assert (
+        evaluate_pr_ready(
+            ci_green=PASS,
+            approved=PASS,
+            no_unresolved_threads=PASS,
+            carried_approval_patch_id=PASS,
+            not_draft=PASS,
+        )
+        == PASS
+    )
+    assert (
+        evaluate_pr_ready(
+            ci_green=PASS,
+            approved=PASS,
+            no_unresolved_threads=ABSTAIN,
+            carried_approval_patch_id=PASS,
+            not_draft=PASS,
+        )
+        == ABSTAIN
+    )
+    assert (
+        evaluate_pr_ready(
+            ci_green=FAIL,
+            approved=PASS,
+            no_unresolved_threads=ABSTAIN,
+            carried_approval_patch_id=PASS,
+            not_draft=PASS,
+        )
+        == FAIL
+    )
+
+
+def test_worked_example_risk_decomposition() -> None:
+    high = evaluate_risk_decomposition(
+        touches_accounting=FAIL,
+        touches_auth=PASS,
+        touches_data_migration=ABSTAIN,
+        touches_public_api=FAIL,
+        missing_tests=FAIL,
+    )
+    assert high.risk_label == "high"
+    assert high.resolved_by == "combiner"
+
+    low = evaluate_risk_decomposition(
+        touches_accounting=FAIL,
+        touches_auth=FAIL,
+        touches_data_migration=FAIL,
+        touches_public_api=FAIL,
+        missing_tests=FAIL,
+    )
+    assert low.risk_label == "low"
+    assert low.resolved_by == "combiner"
+
+    escalated = evaluate_risk_decomposition(
+        touches_accounting=FAIL,
+        touches_auth=ABSTAIN,
+        touches_data_migration=FAIL,
+        touches_public_api=FAIL,
+        missing_tests=FAIL,
+        human_verdict=PASS,
+    )
+    assert escalated.combined_verdict == ABSTAIN
+    assert escalated.final_verdict == PASS
+    assert escalated.risk_label == "high"
+    assert escalated.resolved_by == "human_review"
+
+
+def test_shadow_runner_reproducible_vs_flaky() -> None:
+    repro = run_shadow(
+        case_id="case-1",
+        legacy_fn=lambda: PASS,
+        graph_fn=lambda: FAIL,
+    )
+    assert repro.live_verdict == PASS
+    assert not repro.agreed
+    assert repro.reproducible_disagreement is not None
+    assert repro.reproducible_disagreement.case_id == "case-1"
+
+    calls = 0
+
+    def _flaky_graph() -> Verdict:
+        nonlocal calls
+        calls += 1
+        return FAIL if calls == 1 else PASS
+
+    flaky = run_shadow(
+        case_id="case-2",
+        legacy_fn=lambda: PASS,
+        graph_fn=_flaky_graph,
+    )
+    assert flaky.live_verdict == PASS
+    assert not flaky.agreed
+    assert flaky.reproducible_disagreement is None
+
+
+def test_cue_schemas_and_risk_config_vet() -> None:
+    res_schema = subprocess.run(
+        ["cue", "vet", "schemas/decision_graph.cue"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_schema.returncode == 0, res_schema.stderr
+
+    exported = subprocess.run(
+        ["cue", "export", "config/classifiers/pr_file_risk_decomposed.cue", "--out", "json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert exported.returncode == 0, exported.stderr
+
+    res_bundle = subprocess.run(
+        ["cue", "vet", "-c", "-d", "#TaskBundle", "schemas/classification.cue", "json:", "-"],
+        cwd=REPO_ROOT,
+        input=exported.stdout,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_bundle.returncode == 0, res_bundle.stderr
