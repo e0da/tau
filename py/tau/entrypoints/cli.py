@@ -276,6 +276,9 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
 def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     docs_sub = docs_parser.add_subparsers(dest="action", required=True)
     docs_sub.add_parser("check", help="Validate governed docs; fail on a stale generated doc")
+    docs_sub.add_parser(
+        "render", help="Regenerate docs/INDEX.md, GLOSSARY.md, and README.md sections"
+    )
     index_parser = docs_sub.add_parser("index", help="docs/INDEX.md, from doc front matter")
     index_sub = index_parser.add_subparsers(dest="index_action", required=True)
     index_sub.add_parser("render", help="Render docs/INDEX.md")
@@ -510,15 +513,39 @@ def _cmd_docs_no_prose(root: Path) -> int:
     return 0
 
 
+def cli_command_summary() -> tuple[tuple[str, str], ...]:
+    parser = build_parser()
+    for action in parser._actions:
+        choices_actions = getattr(action, "_choices_actions", None)
+        if choices_actions is not None:
+            return tuple((str(choice.dest), str(choice.help or "")) for choice in choices_actions)
+    return ()
+
+
+def _cmd_docs_render(root: Path) -> int:
+    result = actions.docs_render(root, cli_commands=cli_command_summary())
+    for problem in result.errors:
+        print(f"ERROR: {problem}", file=sys.stderr)
+    if result.errors:
+        return 1
+    print(f"generated docs/INDEX.md, GLOSSARY.md, and README.md ({result.doc_count} docs)")
+    return 0
+
+
 def _cmd_docs_governed(action: str, root: Path) -> int:
     if action == "glossary":
         print(f"wrote {actions.docs_glossary_render(root).relative_to(root)}")
         return 0
-    result = actions.docs_index_render(root) if action == "index" else actions.docs_check(root)
+    result = (
+        actions.docs_index_render(root)
+        if action == "index"
+        else actions.docs_check(root, cli_commands=cli_command_summary())
+    )
     problems = list(result.errors)
     if result.stale:
         problems.append("docs/INDEX.md is missing or stale. Run `mise run docs:index`.")
     problems.extend(result.glossary_errors)
+    problems.extend(result.readme_errors)
     for problem in problems:
         print(f"ERROR: {problem}", file=sys.stderr)
     if problems:
@@ -537,6 +564,8 @@ def _cmd_docs(args: argparse.Namespace) -> int:
         return _cmd_docs_migrate(root, str(args.repo), dry_run=bool(args.dry_run))
     if action == "prose":
         return _cmd_docs_no_prose(root)
+    if action == "render":
+        return _cmd_docs_render(root)
     return _cmd_docs_governed(action, root)
 
 
