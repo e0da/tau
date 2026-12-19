@@ -18,6 +18,7 @@ from tau.adapters.gh_pr_review import GhPrReviews
 from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
 from tau.adapters.harness import ALL_HARNESSES, classify_any_screen, get_harness
+from tau.adapters.host.ansible import AnsibleHostDriver
 from tau.adapters.import_graph.grimp import GrimpImportGraph
 from tau.adapters.issue_label import declarations, read_issue_body, read_plan
 from tau.adapters.lane_store.bus import BusLaneStore
@@ -47,6 +48,7 @@ from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.harness import Harness
+from tau.contracts.host import HostDriver
 from tau.contracts.import_graph import ImportGraph
 from tau.contracts.lane import WipPolicy
 from tau.contracts.peel_git import GitPeelPort
@@ -303,6 +305,11 @@ def pr_review_ports() -> ReviewPorts:
 def peel_git() -> GitPeelPort:
     """Wire the spike-trunk peel git adapter for the current working directory."""
     return CliGitPeel(process(), Path.cwd())
+
+
+def host_driver() -> HostDriver:
+    """Wire the Ansible host desired-state driver."""
+    return AnsibleHostDriver(process())
 
 
 def exec_tau_git(subcommand: str, argv: list[str]) -> int:

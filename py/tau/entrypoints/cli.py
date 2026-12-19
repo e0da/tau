@@ -12,10 +12,12 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
+from tau.app.host import HostRunOptions
 from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
 from tau.composition import (
     actions,
+    host_driver,
     issue_body,
     issue_label_declarations,
     issue_label_read_plan,
@@ -30,6 +32,7 @@ from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
+from tau.domain.host import exit_code_for_outcome
 from tau.domain.maturity import render_report_json, render_report_table
 
 
@@ -90,6 +93,51 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     )
     sync.add_argument("repository", help="Owning GitHub repository in owner/name form")
     sync.add_argument("--check", action="store_true", help="Report drift without writing")
+
+
+def _add_host_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="host_action", required=True)
+    for action_name, action_help in (
+        ("plan", "Plan desired-state changes for a host without privilege"),
+        ("apply", "Converge a host to its desired state"),
+        ("check", "Check a host for drift without privilege"),
+    ):
+        cmd = sub.add_parser(action_name, help=action_help)
+        cmd.add_argument("host", help="Target host name from overlay inventory")
+        cmd.add_argument("--playbook", type=Path, default=None, help="Ansible playbook path")
+        cmd.add_argument("--inventory", type=Path, default=None, help="Ansible inventory path")
+        cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+        if action_name == "apply":
+            cmd.add_argument(
+                "--privileged",
+                action="store_true",
+                help="Allow interactive privileged tasks via --ask-become-pass",
+            )
+
+
+def _cmd_host(args: argparse.Namespace) -> int:
+    driver = host_driver()
+    options = HostRunOptions(playbook=args.playbook, inventory=args.inventory)
+    if args.host_action == "plan":
+        result = actions.host_plan(args.host, host_driver=driver, options=options)
+    elif args.host_action == "check":
+        result = actions.host_check(args.host, host_driver=driver, options=options)
+    else:
+        interactive = sys.stdin.isatty()
+        result = actions.host_apply(
+            args.host,
+            host_driver=driver,
+            interactive=interactive,
+            needs_privilege=bool(args.privileged),
+            options=options,
+        )
+    if args.as_json:
+        print(json.dumps(asdict(result), default=str))
+    else:
+        print(f"{result.host}: {result.outcome.value}")
+        if result.message:
+            print(result.message)
+    return exit_code_for_outcome(result.outcome)
 
 
 def _add_maturity_parser(parser: argparse.ArgumentParser) -> None:
@@ -368,6 +416,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     _add_maturity_parser(sub.add_parser("maturity", help="Check and report component maturity"))
+    _add_host_parser(sub.add_parser("host", help="Plan, apply, and check host desired state"))
     mail_parser = sub.add_parser("mail", help="Message other agents through a file mailbox")
     mail_parser.add_argument("--root", type=Path, default=None, help="Mailbox root directory")
     mail_sub = mail_parser.add_subparsers(dest="mail_action", required=True)
@@ -1410,13 +1459,14 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
-    if args.command in ("mail", "bus", "repo", "overlay", "maturity"):
+    if args.command in ("mail", "bus", "repo", "overlay", "maturity", "host"):
         handlers = {
             "mail": _cmd_mail,
             "bus": _cmd_bus,
             "repo": _cmd_repo,
             "overlay": _cmd_overlay,
             "maturity": _cmd_maturity,
+            "host": _cmd_host,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
