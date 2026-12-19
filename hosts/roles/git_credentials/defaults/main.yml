@@ -1,0 +1,4 @@
+---
+git_credential_helper: ""
+git_credential_remote: "origin"
+git_credential_fail_loud: true

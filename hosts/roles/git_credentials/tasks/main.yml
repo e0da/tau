@@ -1,0 +1,21 @@
+---
+- name: Fail loud when overlay does not supply a credential helper
+  ansible.builtin.assert:
+    that:
+      - git_credential_helper | length > 0
+    fail_msg: "credential error: overlay must supply git_credential_helper (never store plaintext secrets in tau)"
+  when: git_credential_fail_loud | bool
+
+- name: Configure git credential helper from overlay data
+  community.general.git_config:
+    name: credential.helper
+    scope: global
+    value: "{{ git_credential_helper }}"
+  retries: 0
+
+- name: Disable silent interactive git credential prompts so missing credentials fail loud
+  community.general.git_config:
+    name: core.askPass
+    scope: global
+    value: ""
+  retries: 0

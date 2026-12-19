@@ -1,0 +1,18 @@
+---
+- name: Probe tau checkout state without mutating (read-only in check mode)
+  ansible.builtin.command:
+    cmd: "git -C {{ tau_checkout_dest }} status --porcelain"
+  register: tau_checkout_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  retries: 0
+
+- name: Converge tau base checkout at configured path
+  ansible.builtin.git:
+    repo: "{{ tau_checkout_repo }}"
+    dest: "{{ tau_checkout_dest }}"
+    version: "{{ tau_checkout_version }}"
+    update: true
+    force: false
+  retries: 0
