@@ -29,6 +29,10 @@ class FsOverlay:
         return None
 
     @property
+    def root(self) -> Path:
+        return self._root
+
+    @property
     def repo(self) -> str:
         return self._root.name
 
