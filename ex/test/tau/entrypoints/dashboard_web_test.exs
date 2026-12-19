@@ -124,6 +124,18 @@ defmodule Tau.Entrypoints.DashboardWebTest do
     # Answer top card ("c2") and verify atomic JSONL ledger append
     html = view |> element(~s(button[aria-label="Swipe right to answer yes"])) |> render_click()
     assert html =~ "Card 1 of 2 (my_order)"
+    assert html =~ ~s(aria-label="Activity Ledger")
+    assert html =~ "card.answered"
+
+    # Batch validate deck in LiveView
+    html = view |> element(~s(button[aria-label="Validate deck"])) |> render_click()
+    assert html =~ ~s(aria-label="Validation Results")
+    assert html =~ "v1"
+    assert html =~ "v2"
+    assert html =~ "v3"
+
+    html = view |> element(~s(button[aria-label="Dismiss validation"])) |> render_click()
+    refute html =~ ~s(aria-label="Validation Results")
 
     assert {:ok, [event]} = LedgerJsonl.read_all(ledger_path)
     assert event.type == "card.answered"

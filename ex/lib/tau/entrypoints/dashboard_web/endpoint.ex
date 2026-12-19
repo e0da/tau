@@ -16,6 +16,18 @@ defmodule Tau.Entrypoints.DashboardWeb.Endpoint do
     longpoll: false
   )
 
+  plug(Plug.Static,
+    at: "/assets",
+    from: {:phoenix, "priv/static"},
+    only: ~w(phoenix.min.js)
+  )
+
+  plug(Plug.Static,
+    at: "/assets",
+    from: {:phoenix_live_view, "priv/static"},
+    only: ~w(phoenix_live_view.min.js)
+  )
+
   plug(Plug.Parsers,
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],

@@ -114,6 +114,11 @@ description = "Compile Elixir workspace with warnings as errors and boundary che
 depends = ["ex:deps"]
 run = "cd ex && mix compile --warnings-as-errors"
 
+[tasks."dashboard:demo"]
+description = "Start the Live Dashboard demo on http://localhost:4000 (port via TAU_DASHBOARD_PORT) with scrubbed fixtures"
+depends = ["ex:compile"]
+run = "cd ex && mix run --no-halt priv/demo/start_demo.exs"
+
 [tasks.fmt]
 description = "Format all active workspaces"
 run = ["uv --directory py run ruff format .", "cd ex && mix format"]
