@@ -34,10 +34,6 @@ tasks: [
 				name:        "config"
 				description: "Updates structured configuration, CUE schemas or manifests, YAML/TOML/JSON, build files, or tooling."
 			},
-			{
-				name:        "other"
-				description: "Changes that do not fit feature, bugfix, refactor, test, docs, or config (such as generated indexes, binary assets, or lockfiles)."
-			},
 		]
 		composition: {
 			temperature:     1.0
@@ -210,10 +206,10 @@ tasks: [
 		kind:         "score"
 		instructions: "Rate the review risk of this file patch from low to critical based on blast radius, invariant impact, and security sensitivity."
 		score_levels: [
-			"low: documentation, prose, comments, formatting, or test-only additions with no runtime or gate behavior change",
-			"moderate: localized runtime logic, CLI plumbing, config/schema updates, or non-critical refactors with bounded blast radius",
+			"low: static metadata, maturity manifests (docs/maturity/*.cue), markdown documentation, comments, formatting, or test-only additions with no runtime or gate behavior change",
+			"moderate: localized runtime logic, standard typed subprocess or CLI adapter calls (process.run with fixed arg lists and no shell=True), non-breaking schema updates, or bounded refactors",
 			"high: core domain invariants, gate or ladder policy checks, concurrency, state persistence, or data-migration logic",
-			"critical: authentication, secrets or credential handling, shell/subprocess execution, network/trust boundaries, or destructive operations",
+			"critical: unsanitized shell execution (shell=True or os.system), authentication, credential or secret exposure, destructive migrations, or safety-gate removal",
 		]
 		composition: {
 			temperature:     1.0

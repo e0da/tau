@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from tau.contracts.classification import ClassificationResult
+from tau.domain.classification import concise_score_label
 
 ReviewRoute = Literal["auto", "human_review"]
 
@@ -125,7 +126,7 @@ def route_file_review(
     )
     needs_test = needs_p_yes >= _NOUL_YES_THRESHOLD
     risk_label = (
-        risk_res.predicted_label.split(":", 1)[0].strip() if risk_res is not None else "unknown"
+        concise_score_label(risk_res.predicted_label) if risk_res is not None else "unknown"
     )
     risk_score = (
         risk_res.expected_score

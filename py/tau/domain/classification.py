@@ -112,7 +112,8 @@ def _ordered_score_probs(probabilities: dict[str, float]) -> list[float]:
     return list(probabilities.values())
 
 
-def _concise_score_label(raw: str) -> str:
+def concise_score_label(raw: str) -> str:
+    """Extract the concise level name before ':' from a score level rubric string."""
     head = raw.split(":", 1)[0].strip()
     return head or raw
 
@@ -212,7 +213,7 @@ def decide_score(
     conf = score_confidence(probabilities)
     best_key, _ = max(probabilities.items(), key=lambda item: item[1])
     level_legend = dict(legend) if legend else {}
-    best_label = _concise_score_label(level_legend.get(best_key, best_key))
+    best_label = concise_score_label(level_legend.get(best_key, best_key))
     computed_expected = (
         expected_score
         if expected_score is not None

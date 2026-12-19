@@ -15,6 +15,7 @@ from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.app.classify import pr as classify_pr
 from tau.composition import process
 from tau.contracts.classification import ClassificationResult, EvalCase
+from tau.domain.classification import concise_score_label
 from tau.domain.pr_classify import split_unified_diff
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -196,62 +197,79 @@ def _task_eval_metrics(
     total = len(cases)
     if total == 0:
         return {
-            "precision": 0.0,
-            "recall": 0.0,
-            "accuracy": 0.0,
-            "abstention": 0.0,
+            "selective_precision": 0.0,
+            "overall_acc": 0.0,
+            "raw_acc": 0.0,
+            "abstain_rate": 0.0,
+            "answered": 0.0,
             "ece": 0.0,
             "brier": 0.0,
             "median_ms": 0.0,
         }
-    labels = sorted({c.expected_label for c in cases})
-    correct = sum(
-        1 for c, (r, _) in zip(cases, results, strict=True) if r.predicted_label == c.expected_label
-    )
     abstained = sum(1 for _, (r, _) in zip(cases, results, strict=True) if r.abstained)
-    precs: list[float] = []
-    recs: list[float] = []
-    for lbl in labels:
-        tp = sum(
-            1
-            for c, (r, _) in zip(cases, results, strict=True)
-            if c.expected_label == lbl and r.predicted_label == lbl
-        )
-        fp = sum(
-            1
-            for c, (r, _) in zip(cases, results, strict=True)
-            if c.expected_label != lbl and r.predicted_label == lbl
-        )
-        fn = sum(
-            1
-            for c, (r, _) in zip(cases, results, strict=True)
-            if c.expected_label == lbl and r.predicted_label != lbl
-        )
-        precs.append(tp / (tp + fp) if (tp + fp) else 0.0)
-        recs.append(tp / (tp + fn) if (tp + fn) else 0.0)
+    answered = total - abstained
+    correct_answered = sum(
+        1
+        for c, (r, _) in zip(cases, results, strict=True)
+        if not r.abstained and r.predicted_label == c.expected_label
+    )
+    correct_raw = sum(
+        1 for c, (r, _) in zip(cases, results, strict=True) if r.raw_label == c.expected_label
+    )
+    selective_precision = correct_answered / answered if answered > 0 else 0.0
     brier_sum = 0.0
     bins: list[list[tuple[float, float]]] = [[] for _ in range(5)]
     latencies: list[float] = []
     for c, (r, ms) in zip(cases, results, strict=True):
         latencies.append(ms)
-        actual = 1.0 if r.raw_label == c.expected_label else 0.0
-        conf = max(0.0, min(1.0, r.confidence))
-        brier_sum += (conf - actual) ** 2
-        bins[max(0, min(4, int(conf * 5)))].append((conf, actual))
+        actual_raw_correct = 1.0 if r.raw_label == c.expected_label else 0.0
+        p_top = max(r.probabilities.values()) if r.probabilities else 0.0
+        p_top = max(0.0, min(1.0, p_top))
+        brier_sum += (p_top - actual_raw_correct) ** 2
+        bins[max(0, min(4, int(p_top * 5)))].append((p_top, actual_raw_correct))
     ece = sum(
         (len(b) / total) * abs(sum(p for p, _ in b) / len(b) - sum(y for _, y in b) / len(b))
         for b in bins
         if b
     )
     return {
-        "precision": sum(precs) / len(precs),
-        "recall": sum(recs) / len(recs),
-        "accuracy": correct / total,
-        "abstention": abstained / total,
+        "selective_precision": selective_precision,
+        "overall_acc": correct_answered / total,
+        "raw_acc": correct_raw / total,
+        "abstain_rate": abstained / total,
+        "answered": float(answered),
         "ece": ece,
         "brier": brier_sum / total,
         "median_ms": statistics.median(latencies),
     }
+
+
+def _valid_task_labels(task: object) -> set[str]:
+    from tau.contracts.classification import TaskSpec
+
+    assert isinstance(task, TaskSpec)
+    if task.kind == "choice":
+        base = {label.name for label in task.labels}
+    elif task.kind == "noul":
+        base = {"yes", "no"}
+    else:
+        base = {concise_score_label(level) for level in task.score_levels}
+    return base | {task.composition.abstain_label}
+
+
+def _assert_valid_prediction(
+    task: object,
+    res: ClassificationResult,
+    valid_labels: set[str],
+) -> None:
+    from tau.contracts.classification import TaskSpec
+
+    assert isinstance(task, TaskSpec)
+    assert 0.0 <= res.confidence <= 1.0
+    assert res.predicted_label in valid_labels
+    if task.kind == "score":
+        assert res.expected_score is not None
+        assert 0.0 <= res.expected_score <= len(task.score_levels) - 1
 
 
 @pytest.mark.live
@@ -265,11 +283,13 @@ def test_live_pr_file_review_held_out_eval_cases() -> None:
     classifier = OneJevClassifierAdapter(base_url=url, timeout_seconds=120.0)
     for task in tasks:
         assert task.eval_cases
+        valid_labels = _valid_task_labels(task)
         dev_cases = tuple(c for c in task.eval_cases if "[held-out]" not in c.notes)
         held_cases = tuple(c for c in task.eval_cases if "[held-out]" in c.notes)
         assert dev_cases and held_cases
 
         for split_name, split_cases in (("dev", dev_cases), ("held-out", held_cases)):
+            assert len(split_cases) > 0
             preds: list[tuple[ClassificationResult, float]] = []
             for case in split_cases:
                 patches = split_unified_diff(case.input_text)
@@ -286,12 +306,16 @@ def test_live_pr_file_review_held_out_eval_cases() -> None:
                 t0 = time.perf_counter()
                 (res,) = classifier.classify_bundle(state, (task,))
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                _assert_valid_prediction(task, res, valid_labels)
                 preds.append((res, elapsed_ms))
             m = _task_eval_metrics(split_cases, preds)
+            answered = int(m["answered"])
             print(
                 f"\n[LIVE pr_file_review:{task.name}:{split_name}] n={len(split_cases)} "
-                f"P={m['precision']:.3f} R={m['recall']:.3f} Acc={m['accuracy']:.3f} "
-                f"Abstain={m['abstention']:.3f} ECE={m['ece']:.4f} Brier={m['brier']:.4f} "
+                f"answered={answered}/{len(split_cases)} "
+                f"SelPrec={m['selective_precision']:.3f} Acc={m['overall_acc']:.3f} "
+                f"RawAcc={m['raw_acc']:.3f} Abstain={m['abstain_rate']:.3f} "
+                f"ECE={m['ece']:.4f} Brier={m['brier']:.4f} "
                 f"median={m['median_ms']:.1f}ms"
             )
             assert len(preds) == len(split_cases)

@@ -594,7 +594,8 @@ module multimodal_parallel_ladder {
 
   action promote_case = {
     nondet cid = oneOf(Set(1, 2))
-    nondet src_id = oneOf(Set(1, 2))
+    nondet join_rec = oneOf(outcome_joins)
+    val src_id = join_rec.record_id
     val existing_ids = promoted_cases.map(c => c.case_id)
     val already = existing_ids.contains(cid)
     val candidate = {
@@ -603,6 +604,7 @@ module multimodal_parallel_ladder {
       provenance_present: true,
     }
     all {
+      outcome_joins.size() > 0,
       decisions' = decisions,
       bundles' = bundles,
       batches' = batches,
@@ -715,7 +717,14 @@ module multimodal_parallel_ladder {
           j.record_task_id == j.outcome_task_id,
         }
       ),
-      promoted_cases.forall(c => c.provenance_present and c.source_record_id > 0),
+      promoted_cases.forall(c =>
+        and {
+          c.provenance_present,
+          c.source_record_id > 0,
+          outcome_joins.exists(j => j.record_id == c.source_record_id),
+        }
+      ),
+      promoted_cases.map(c => c.case_id).size() == promoted_cases.size(),
       promoted_entry_count == promoted_cases.size(),
     }
 

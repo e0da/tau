@@ -48,7 +48,7 @@ Level 2 Quint model for `e0da/tau#583` (native `/v1/systemone` OneJev adapter, m
 | `eval_score_center_mad` | Evaluates a 4-level `score` distribution, computing center-MAD confidence (`0..100`), mirror confidence, and `expected_scaled` (`0..300`). |
 | `record_telemetry` | Records a classification telemetry entry in its exact `cache_scope` (`public | private_ring | principal`). |
 | `join_outcome` | Joins an automatic GitHub outcome to a matching telemetry record on `(pr_head, file_id, task_id)` within the same `cache_scope`. |
-| `promote_case` | Idempotently promotes a confirmed record with provenance into `promoted_cases` without incrementing `promoted_entry_count` for duplicate IDs. |
+| `promote_case` | Idempotently promotes a confirmed outcome-joined record (`outcome_joins.size() > 0`, `src_id` from `outcome_joins`) with provenance into `promoted_cases` without incrementing `promoted_entry_count` for duplicate IDs. |
 
 ## Invariants
 
@@ -60,7 +60,7 @@ Level 2 Quint model for `e0da/tau#583` (native `/v1/systemone` OneJev adapter, m
 6. `inv_stage_substance_gate` — Stage check passes iff `req_count > 0`, zero unsourced requirements, 100% requirement-to-scenario mapping, `>= 1` real-system scenario, and populated `## Precedent`.
 7. `inv_score_center_mad_soundness` — `score` confidence normalizes MAD against `center = (k - 1) / 2` (symmetric across mirror-image distributions around center, in `0..100`), distinct from `expected_level` (`0..k-1`).
 8. `inv_telemetry_scope_isolation` — Every classification is recorded in its exact `cache_scope` (`public | private_ring | principal`); private-ring and principal records never land in the `public` store.
-9. `inv_outcome_join_and_promotion` — Automatic GitHub outcomes join only matching `(pr_head, file_id, task_id)` within the same `cache_scope`, and `promote_cases` is idempotent with provenance (zero duplicate IDs).
+9. `inv_outcome_join_and_promotion` — Automatic GitHub outcomes join only matching `(pr_head, file_id, task_id)` within the same `cache_scope`, and `promote_cases` is idempotent with provenance, unique `case_id`s (`promoted_cases.map(c => c.case_id).size() == promoted_cases.size()`), and every `source_record_id` backed by `outcome_joins`.
 
 ## Verification & Seeded-Defect Counterexamples
 
@@ -71,9 +71,9 @@ quint verify --max-steps=5 --invariant=inv_all \
   docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt
 ```
 
-- **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 44 verification condition(s)`.
+- **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 46 verification condition(s)`.
 - **Depth:** `--max-steps=5`.
-- **Result:** `The outcome is: NoError` — `[ok] No violation found (8595ms)`.
+- **Result:** `The outcome is: NoError` — `[ok] No violation found (8525ms)`.
 
 ### Simulation & Seeded-Defect Counterexamples
 
@@ -82,7 +82,7 @@ quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
   docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt
 ```
 
-Result: `[ok] No violation found (87ms at 22989 traces/second)` across 2,000 traces (max 20 steps).
+Result: `[ok] No violation found (78ms at 25641 traces/second)` across 2,000 traces (max 20 steps).
 
 Every invariant is proven load-bearing via concrete counterexamples in `multimodal_parallel_ladder_defects.qnt` (all 11 seeded defects verified by `py/tests/test_multimodal_parallel_ladder_model.py`):
 
