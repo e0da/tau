@@ -189,6 +189,29 @@ def load_task_bundle(
     return tuple(_parse_task_spec(item) for item in raw_tasks)
 
 
+def _resolve_rung_task(
+    item: dict[str, object],
+    *,
+    process: Process,
+    schema_path: Path | None,
+    work_root: Path,
+) -> TaskSpec:
+    raw_task_path = item.get("task_path")
+    if isinstance(raw_task_path, str) and raw_task_path:
+        return load_task_spec(
+            Path(raw_task_path),
+            process=process,
+            schema_path=schema_path,
+            root=work_root,
+        )
+    raw_task = item.get("task")
+    if isinstance(raw_task, dict):
+        return _parse_task_spec(cast(dict[str, object], raw_task))
+    raise CueValidationError(
+        f"Classifier rung {item.get('name')!r} must declare either 'task_path' or inline 'task'."
+    )
+
+
 def load_ladder_config(
     path: Path,
     *,
@@ -197,12 +220,14 @@ def load_ladder_config(
     root: Path | None = None,
 ) -> LoadedLadderConfig:
     """Validate a CUE LadderConfig file against schemas/classification.cue and parse it."""
+    work_root = root if root is not None else Path.cwd()
+    _, resolved_root = _resolve_cue_file(path, work_root)
     payload = _export_and_vet(
         path,
         definition="#LadderConfig",
         process=process,
         schema_path=schema_path,
-        root=root,
+        root=resolved_root,
     )
     raw_det = cast(list[object], payload.get("deterministic_rungs", []))
     det_rungs = tuple(str(item) for item in raw_det)
@@ -210,7 +235,12 @@ def load_ladder_config(
     cls_rungs = tuple(
         GateRuleSpec(
             name=str(item["name"]),
-            task=_parse_task_spec(cast(dict[str, object], item["task"])),
+            task=_resolve_rung_task(
+                item,
+                process=process,
+                schema_path=schema_path,
+                work_root=resolved_root,
+            ),
             precision_bar=float(str(item.get("precision_bar", 0.95))),
             recall_bar=float(str(item.get("recall_bar", 0.95))),
             blocking=bool(item.get("blocking", False)),

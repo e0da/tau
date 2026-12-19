@@ -8,8 +8,9 @@ defmodule Tau.Composition.Dashboard do
   use GenServer
 
   alias Tau.Adapters.Dashboard.{LedgerJsonl, ViewFs}
+  alias Tau.Adapters.DashboardConfig
   alias Tau.App.Dashboard, as: App
-  alias Tau.Contracts.Dashboard.{Card, DeckState, ViewDef}
+  alias Tau.Contracts.Dashboard.{Card, ViewDef}
   alias Tau.Domain.Dashboard, as: Domain
 
   @topic "dashboard:updates"
@@ -50,12 +51,34 @@ defmodule Tau.Composition.Dashboard do
 
   def load_views(dir), do: ViewFs.load_views(dir)
 
+  def load_config(path \\ "config/dashboard/default.cue", opts \\ []) do
+    App.load_config(DashboardConfig, path, opts)
+  end
+
   @impl true
   def init(opts) do
-    state = Keyword.get(opts, :initial_state, %DeckState{})
     ledger_path = Keyword.fetch!(opts, :ledger_path)
     pubsub = Keyword.get(opts, :pubsub)
-    {:ok, %{deck: state, ledger_path: ledger_path, pubsub: pubsub}}
+
+    case resolve_initial_state(opts) do
+      {:ok, state} -> {:ok, %{deck: state, ledger_path: ledger_path, pubsub: pubsub}}
+      {:error, reason} -> {:stop, reason}
+    end
+  end
+
+  defp resolve_initial_state(opts) do
+    case Keyword.fetch(opts, :initial_state) do
+      {:ok, initial} ->
+        {:ok, initial}
+
+      :error ->
+        config_path = Keyword.get(opts, :config_path, "config/dashboard/default.cue")
+
+        case load_config(config_path, opts) do
+          {:ok, config} -> {:ok, App.deck_state_from_config(config)}
+          {:error, reason} -> {:error, reason}
+        end
+    end
   end
 
   @impl true

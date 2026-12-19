@@ -131,11 +131,16 @@ def _is_test_path(path: str) -> bool:
     )
 
 
-def _check_eval_counts(inst: str, counts: Mapping[str, int]) -> list[str]:
+def _check_eval_counts(inst: str, counts: Sequence[tuple[str, int]]) -> list[str]:
+    if not counts:
+        return [
+            f"Classifier production instance {inst!r} declares 0 tasks; "
+            "at least 1 task with >= 1 eval_case is required."
+        ]
     return [
         f"Classifier production instance {inst!r} task {task_name!r} "
         "has 0 eval_cases; at least 1 labelled eval_case is required."
-        for task_name, count in sorted(counts.items())
+        for task_name, count in counts
         if count <= 0
     ]
 
@@ -145,7 +150,7 @@ def _check_schema_instances(
     existing_paths: frozenset[str],
     *,
     referenced_instances: frozenset[str] | None = None,
-    classifier_eval_counts: Mapping[str, Mapping[str, int]] | None = None,
+    classifier_eval_counts: Mapping[str, Sequence[tuple[str, int]]] | None = None,
 ) -> list[str]:
     if not _is_schema_node(entry.node_path):
         return []
@@ -183,7 +188,7 @@ def check_completeness(
     required_components: frozenset[str] | None = None,
     *,
     referenced_instances: frozenset[str] | None = None,
-    classifier_eval_counts: Mapping[str, Mapping[str, int]] | None = None,
+    classifier_eval_counts: Mapping[str, Sequence[tuple[str, int]]] | None = None,
 ) -> list[str]:
     """Verify every modeled component has a manifest entry and an existing node_path."""
     errors: list[str] = []

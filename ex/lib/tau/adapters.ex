@@ -11,6 +11,7 @@ defmodule Tau.Adapters do
       Journal.OutboxRelay,
       Dashboard.LedgerJsonl,
       Dashboard.ViewFs,
-      Dashboard.GenericForge
+      Dashboard.GenericForge,
+      DashboardConfig
     ]
 end

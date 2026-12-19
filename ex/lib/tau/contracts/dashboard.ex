@@ -273,6 +273,24 @@ defmodule Tau.Contracts.Dashboard do
     @callback read_all(term()) :: {:ok, [LedgerEvent.t()]} | {:error, term()}
   end
 
+  defmodule Config do
+    @moduledoc "Schema-validated dashboard configuration loaded from CUE (#DashboardConfig)."
+    @enforce_keys [:card_kinds, :views, :attention_budget, :card_policy]
+    defstruct [:card_kinds, :views, :attention_budget, :card_policy]
+
+    @type t :: %__MODULE__{
+            card_kinds: [CardKind.t()],
+            views: [ViewDef.t()],
+            attention_budget: AttentionBudget.t(),
+            card_policy: PolicyConfig.t()
+          }
+  end
+
+  defmodule ConfigStore do
+    @moduledoc "Port for loading schema-validated dashboard configuration."
+    @callback load(String.t(), keyword()) :: {:ok, Config.t()} | {:error, term()}
+  end
+
   defmodule ViewStore do
     @moduledoc "Port for loading and saving dashboard view definitions."
     @callback load_views(term()) :: {:ok, [ViewDef.t()]} | {:error, term()}

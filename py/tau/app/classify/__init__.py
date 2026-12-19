@@ -5,7 +5,6 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from pathlib import Path
 
 from tau.contracts.classification import (
     BundleClassifierPort,
@@ -23,8 +22,6 @@ from tau.domain.pr_classify import (
     route_file_review,
     split_unified_diff,
 )
-
-DEFAULT_PR_FILE_REVIEW_BUNDLE_PATH = Path("config/classifiers/pr_file_review.cue")
 
 
 @dataclass(frozen=True)
