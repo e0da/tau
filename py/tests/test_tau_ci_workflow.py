@@ -8,6 +8,11 @@ from tau.domain.ci_plan import RepoKind, plan
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "tau-ci.yml"
 
 
+def _step_blocks() -> list[str]:
+    text = _WORKFLOW.read_text(encoding="utf-8")
+    return re.split(r"(?m)^      - name: ", text)[1:]
+
+
 def test_reusable_ci_never_overrides_a_projects_tool_pin_with_latest() -> None:
     # A project pins its tools in mise.toml (and uv in pyproject's required-version). `mise exec
     # tool@latest` skips that pin, so a new release broke every pinned project's CI (uv 0.14.0,
@@ -21,3 +26,31 @@ def test_reusable_ci_invokes_tau_ci_run_and_both_plans_run_mise_check() -> None:
     assert "tau ci run" in text
     assert ("mise", "run", "check") in [s.argv for s in plan(RepoKind.TAU)]
     assert ("mise", "run", "check") in [s.argv for s in plan(RepoKind.OVERLAY)]
+
+
+def test_reusable_ci_caches_quint_with_same_pinned_cache_sha() -> None:
+    blocks = _step_blocks()
+    cache_uses = re.findall(r"uses:\s*(actions/cache@\S+)", _WORKFLOW.read_text(encoding="utf-8"))
+    assert cache_uses
+    assert len(set(cache_uses)) == 1
+    assert re.fullmatch(r"actions/cache@[0-9a-f]{40}", cache_uses[0])
+
+    quint_blocks = [
+        b
+        for b in blocks
+        if re.search(r"uses:\s*actions/cache@[0-9a-f]{40}", b)
+        and re.search(r"path:\s*~/.quint\b", b)
+    ]
+    assert len(quint_blocks) == 1
+    assert "hashFiles('mise.toml')" in quint_blocks[0]
+
+
+def test_reusable_ci_passes_github_token_to_ci_run_step() -> None:
+    blocks = _step_blocks()
+    ci_run_blocks = [b for b in blocks if b.startswith("Run this repo's CI\n")]
+    assert len(ci_run_blocks) == 1
+    assert re.search(
+        r"(?m)^        env:\n(?:          .+\n)*?"
+        r"          GITHUB_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}\s*$",
+        ci_run_blocks[0],
+    )

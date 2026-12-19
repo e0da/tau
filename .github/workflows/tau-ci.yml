@@ -32,6 +32,15 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-
 
+      - name: Cache Quint Rust evaluator
+        if: hashFiles('mise.toml') != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.quint
+          key: quint-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+          restore-keys: |
+            quint-${{ runner.os }}-
+
       - name: Cache Elixir deps and build
         if: hashFiles('ex/mix.exs') != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -64,6 +73,8 @@ jobs:
           fi
 
       - name: Run this repo's CI
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ -f py/tau/__init__.py ]; then
             mise exec -- uv --directory py run tau ci run
