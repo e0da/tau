@@ -127,12 +127,17 @@ def test_cue_loader_loads_real_default_ladder_config() -> None:
         "docs:check",
         "gitleaks",
     )
-    assert len(loaded.classifier_rungs) == 1
+    assert len(loaded.classifier_rungs) == 2
     rung = loaded.classifier_rungs[0]
     assert rung.name == "scope_hedging"
     assert rung.blocking is False
     assert rung.precision_bar == 0.95
     assert rung.recall_bar == 0.95
+    vision_rung = loaded.classifier_rungs[1]
+    assert vision_rung.name == "screenshot_caption"
+    assert vision_rung.blocking is False
+    assert vision_rung.precision_bar == 0.95
+    assert vision_rung.recall_bar == 0.95
 
 
 def test_cue_loader_refuses_below_floor_ladder_config(tmp_path: Path) -> None:
@@ -233,6 +238,6 @@ def test_cli_gate_ladder_run_uses_default_config(
         main(["gate", "ladder", "run", "--status-file", str(status_file)])
     assert exc.value.code == 1
     assert len(captured_rules) == 1
-    assert len(captured_rules[0]) == 1
+    assert len(captured_rules[0]) == 2
     out = capsys.readouterr().out
     assert '"name": "scope_hedging"' in out

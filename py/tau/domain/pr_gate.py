@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from typing import cast
 
 from tau.contracts.classification import LadderReport
@@ -20,6 +21,35 @@ _USER_STORY_RE = re.compile(
 )
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_UI_EXTENSIONS = (".heex", ".html", ".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte")
+_UI_SUFFIXES = ("_live.ex", "_html.ex", "_components.ex")
+_VISUAL_EVIDENCE_PATTERNS = (
+    re.compile(r"!\[[^\]]*\]\([^)\s]+[^)]*\)"),
+    re.compile(r"<img\b[^>]*>", re.IGNORECASE),
+    re.compile(r"<video\b[^>]*>", re.IGNORECASE),
+    re.compile(r"https://github\.com/user-attachments/assets/[^\s)\"'>]+", re.IGNORECASE),
+    re.compile(r"docs/assets/[^\s)\"'>]+\.(?:png|jpe?g|gif|webp|mp4|webm)\b", re.IGNORECASE),
+)
+
+
+def is_ui_file(path: str) -> bool:
+    """Return True when a repository path belongs to a rendered UI surface (#577)."""
+    normalized = path.strip().replace("\\", "/").lower()
+    if not normalized:
+        return False
+    if normalized.endswith(_UI_EXTENSIONS) or normalized.endswith(_UI_SUFFIXES):
+        return True
+    return (
+        normalized.startswith(("assets/js/", "assets/css/"))
+        or "/assets/js/" in normalized
+        or "/assets/css/" in normalized
+    )
+
+
+def body_has_visual_evidence(body: str) -> bool:
+    """Return True when a PR body includes inline screenshot, GIF, or video evidence (#577)."""
+    cleaned = _HTML_COMMENT_RE.sub("", body)
+    return any(pattern.search(cleaned) is not None for pattern in _VISUAL_EVIDENCE_PATTERNS)
 
 
 def _section_has_content(lines: list[str]) -> bool:
@@ -31,7 +61,21 @@ def _section_has_content(lines: list[str]) -> bool:
     return False
 
 
-def pr_body_errors(body: str) -> list[str]:
+def _parse_sections(lines: list[str]) -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    for line in lines:
+        heading = _HEADING_RE.match(line)
+        if heading is not None:
+            title = heading.group(1)
+            current = title
+            sections.setdefault(title, [])
+        elif current is not None:
+            sections[current].append(line)
+    return sections
+
+
+def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]:
     """Validate that a PR body opens with a bold-slot 'I can' user story and required sections."""
     lines = body.replace("\r\n", "\n").splitlines()
     first_line = next((line.strip() for line in lines if line.strip()), "")
@@ -45,21 +89,17 @@ def pr_body_errors(body: str) -> list[str]:
             "PR body must open with 'As a **...**, I can **...**, so that **...**.' "
             "(plain sentence-case boilerplate, bold slot contents, no ALL CAPS, no 'I want')."
         )
-    sections: dict[str, list[str]] = {}
-    current: str | None = None
-    for line in lines:
-        heading = _HEADING_RE.match(line)
-        if heading is not None:
-            title = heading.group(1)
-            current = title
-            sections.setdefault(title, [])
-        elif current is not None:
-            sections[current].append(line)
+    sections = _parse_sections(lines)
     for section in REQUIRED_PR_SECTIONS:
         if section not in sections:
             errors.append(f"PR body is missing required section '## {section}'.")
         elif not _section_has_content(sections[section]):
             errors.append(f"PR body section '## {section}' must not be empty.")
+    if any(is_ui_file(path) for path in changed_files) and not body_has_visual_evidence(body):
+        errors.append(
+            "PR touches UI surface files but body lacks inline visual evidence "
+            "(screenshot, GIF, or video; see #577)."
+        )
     return errors
 
 
@@ -197,6 +237,7 @@ def evaluate_pr(
     allow_draft: bool,
     same_change: frozenset[str] = frozenset(),
     ladder_report: LadderReport | None = None,
+    changed_files: Sequence[str] | None = None,
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -224,7 +265,12 @@ def evaluate_pr(
     if not isinstance(threads, int) or threads:
         errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
     errors.extend(_check_errors(pr))
-    errors.extend(pr_body_errors(pr.body))
+    files = (
+        tuple(changed_files)
+        if changed_files is not None
+        else tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
+    )
+    errors.extend(pr_body_errors(pr.body, changed_files=files))
     if not allow_draft and pr.is_draft:
         errors.append("PR is still a draft; mark it ready for review before merging.")
     if ladder_report is not None:

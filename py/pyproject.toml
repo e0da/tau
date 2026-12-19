@@ -155,6 +155,9 @@ modules = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "live: real-system tests requiring TAU_LIVE_SYSTEMONE_URL",
+]
 
 [dependency-groups]
 dev = [

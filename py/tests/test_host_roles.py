@@ -18,6 +18,7 @@ EXPECTED_ROLES = (
     "worker_color",
     "unpushed_work",
     "nightly_drift",
+    "inference_server",
 )
 
 
@@ -67,7 +68,50 @@ def test_nightly_drift_role_is_unprivileged() -> None:
     assert tasks[0]["retries"] == 0
 
 
+def test_inference_server_role_renders_qev_serve_and_health_check() -> None:
+    role_dir = ROLES_DIR / "inference_server"
+    defaults = _load_yaml(role_dir / "defaults" / "main.yml")
+    tasks = _load_yaml(role_dir / "tasks" / "main.yml")
+    assert defaults["inference_server_host"] == "127.0.0.1"
+    assert defaults["inference_server_port"] == 8000
+    assert defaults["inference_server_api_key"] == ""
+    assert defaults["inference_server_model_gguf"] == "mradermacher/OneJev1.6-9B-GGUF:Q8_0"
+    assert defaults["inference_server_ctx"] == 16384
+    assert defaults["inference_server_parallel"] == 4
+    assert "/v1/models" in defaults["inference_server_health_url"]
+
+    tasks_text = (role_dir / "tasks" / "main.yml").read_text()
+    defaults_text = (role_dir / "defaults" / "main.yml").read_text()
+    plist_path = role_dir / "templates" / "inference_server.plist.j2"
+    assert plist_path.is_file()
+    plist_text = plist_path.read_text()
+
+    assert "qev serve" in tasks_text
+    assert "--gguf" in tasks_text
+    assert "inference_server_health_url" in tasks_text
+    # Native Apple Silicon Metal enforcement: refuse Docker and Rosetta.
+    assert "/.dockerenv" in tasks_text
+    assert "sysctl.proc_translated" in tasks_text
+    # Fail-closed network binding guard: refuse non-loopback without API key.
+    assert "inference_server_api_key" in tasks_text
+    assert "127.0.0.1" in tasks_text
+    # Managed launchd service with KeepAlive and RunAtLoad.
+    assert "inference_server.plist.j2" in tasks_text
+    assert "<key>KeepAlive</key>" in plist_text
+    assert "<key>RunAtLoad</key>" in plist_text
+    assert "iogpu.wired_limit_mb" in defaults_text
+    # Zero pmset mutations anywhere in the role.
+    combined = "\n".join((defaults_text, tasks_text, plist_text)).lower()
+    assert "pmset" not in combined
+
+    for task in cast(list[dict[str, Any]], tasks):
+        assert task.get("retries") == 0
+    mise_toml = (REPO_ROOT / "mise.toml").read_text()
+    assert '[tasks."inference:serve"]' in mise_toml
+    assert "OneJev1.6-9B-GGUF:Q8_0" in mise_toml
+
+
 def test_hosts_as_desired_state_maturity_manifest_passes() -> None:
     result = actions.maturity_check(REPO_ROOT, system="hosts-as-desired-state")
     assert result.ok, f"maturity check failed: {result.errors}"
-    assert len(result.components) == 9
+    assert len(result.components) == 10

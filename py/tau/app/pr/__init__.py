@@ -143,12 +143,17 @@ def check(
     gh: Forge | None = None,
 ) -> int:
     """Validate a PR body from an explicit string or by fetching `pr_number` from the forge."""
+    changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
             raise ValueError("pass either pr_number or body")
         port = gh or SubprocessGh()
-        body = port.view_pr(pr_number).body
-    errors = pr_body_errors(body)
+        pr = port.view_pr(pr_number)
+        body = pr.body
+        changed_files = tuple(
+            str(entry.get("path") or "") for entry in pr.files if entry.get("path")
+        )
+    errors = pr_body_errors(body, changed_files=changed_files)
     if errors:
         if pr_number is not None:
             _report(pr_number, errors)

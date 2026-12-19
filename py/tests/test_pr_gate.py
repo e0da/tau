@@ -606,3 +606,62 @@ def test_a_comparison_git_refuses_does_not_end_the_search() -> None:
 def test_merge_keeps_a_stacked_approval_across_a_restack() -> None:
     assert merge(1, gh=OnePR(restacked()), git=_restack(UPPER)) == 0
     assert merge(1, gh=OnePR(restacked()), git=_restack({"upper.txt": "edited\n"})) == 1
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("ex/lib/tau_web/live/deck_live.ex", True),
+        ("ex/lib/tau_web/live/deck_live.html.heex", True),
+        ("ex/lib/tau_web/components/core_components.ex", True),
+        ("ex/assets/css/app.css", True),
+        ("ex/assets/js/app.js", True),
+        ("web/src/Card.tsx", True),
+        ("py/tau/domain/pr_gate.py", False),
+        ("docs/specs/multimodal-parallel-ladder.md", False),
+        ("", False),
+    ],
+)
+def test_is_ui_file_classifies_ui_surfaces(path: str, expected: bool) -> None:
+    from tau.domain.pr_gate import is_ui_file
+
+    assert is_ui_file(path) is expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (VALID_BODY, False),
+        (f"{VALID_BODY}\n![Demo](docs/assets/dashboard-demo/01-deck-slot-header.png)\n", True),
+        (f"{VALID_BODY}\n<img src='https://example.com/shot.png' alt='shot'>\n", True),
+        (f"{VALID_BODY}\n<video src='https://example.com/demo.mp4'></video>\n", True),
+        (f"{VALID_BODY}\nhttps://github.com/user-attachments/assets/abc-123\n", True),
+        (f"{VALID_BODY}\nSee docs/assets/dashboard-demo/swipe-3-cards.gif\n", True),
+        (f"{VALID_BODY}\n<!-- ![hidden](docs/assets/dashboard-demo/01.png) -->\n", False),
+    ],
+)
+def test_body_has_visual_evidence_detects_inline_media(body: str, expected: bool) -> None:
+    from tau.domain.pr_gate import body_has_visual_evidence
+
+    assert body_has_visual_evidence(body) is expected
+
+
+def test_ui_pr_without_visual_evidence_fails_ready_and_passes_with_screenshot() -> None:
+    ui_pr_no_img = replace(
+        payload(draft=True), files=({"path": "ex/lib/tau_web/live/deck_live.ex"},)
+    )
+    errors = evaluate_pr(ui_pr_no_img, allow_draft=True)
+    assert any("#577" in e and "visual evidence" in e for e in errors)
+    assert ready(1, gh=OnePR(ui_pr_no_img), git=NO_GIT) == 1
+
+    ui_pr_with_img = replace(
+        ui_pr_no_img,
+        body=f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n",
+    )
+    assert evaluate_pr(ui_pr_with_img, allow_draft=True) == []
+    assert ready(1, gh=OnePR(ui_pr_with_img), git=NO_GIT) == 0
+
+
+def test_non_ui_pr_does_not_require_visual_evidence() -> None:
+    non_ui_pr = replace(payload(draft=True), files=({"path": "py/tau/domain/pr_gate.py"},))
+    assert evaluate_pr(non_ui_pr, allow_draft=True) == []
