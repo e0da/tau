@@ -1066,6 +1066,7 @@ vocabulary: #Vocabulary & {
 		harness_hook: {}
 		lane: {plural: "lanes"}
 		maturity: {plural: "maturity"}
+		spine: {}
 		host: {plural: "hosts"}
 		deck: {}
 		classify: {plural: "classify"}

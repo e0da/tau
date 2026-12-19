@@ -443,6 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     _add_maturity_parser(sub.add_parser("maturity", help="Check and report component maturity"))
+    _add_spine_parser(sub.add_parser("spine", help="Model-to-ship spine substance checks (#584)"))
     _add_host_parser(sub.add_parser("host", help="Plan, apply, and check host desired state"))
     _add_mail_parser(sub.add_parser("mail", help="Message other agents through a file mailbox"))
     _add_bus_parser(
@@ -1744,6 +1745,37 @@ def _cmd_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _add_spine_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="spine_action", required=True)
+    check = sub.add_parser(
+        "check",
+        help="Verify Stage 1/3 substance (sourced requirements, precedent, real-system scenarios)",
+    )
+    check.add_argument("--spec", type=Path, required=True, help="Path to spec markdown file")
+    check.add_argument("--feature", type=Path, required=True, help="Path to Gherkin .feature file")
+    check.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+
+def _cmd_spine(args: argparse.Namespace) -> int:
+    if args.spine_action == "check":
+        if not args.spec.is_file():
+            print(f"error: --spec not found: {args.spec}", file=sys.stderr)
+            return 2
+        if not args.feature.is_file():
+            print(f"error: --feature not found: {args.feature}", file=sys.stderr)
+            return 2
+        result = actions.spine_check(
+            args.spec.read_text(encoding="utf-8"),
+            args.feature.read_text(encoding="utf-8"),
+        )
+        if args.as_json:
+            print(json.dumps(asdict(result), indent=2))
+        else:
+            print(result.format_report())
+        return 0 if result.ok else 1
+    return 2
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if (command := _COMMANDS.get(str(args.command))) is not None:
@@ -1754,7 +1786,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
-    if args.command in ("mail", "bus", "repo", "overlay", "maturity", "host"):
+    if args.command in ("mail", "bus", "repo", "overlay", "maturity", "host", "spine"):
         handlers = {
             "mail": _cmd_mail,
             "bus": _cmd_bus,
@@ -1762,6 +1794,7 @@ def main(argv: list[str] | None = None) -> None:
             "overlay": _cmd_overlay,
             "maturity": _cmd_maturity,
             "host": _cmd_host,
+            "spine": _cmd_spine,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":

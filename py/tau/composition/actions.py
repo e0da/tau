@@ -48,6 +48,7 @@ import tau.app.release.formula as release_formula
 import tau.app.repo as repo
 import tau.app.repo.git_hook as repo_git_hook
 import tau.app.repo.issue_label as repo_issue_label
+import tau.app.spine as spine
 import tau.app.usage as usage
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -140,6 +141,7 @@ from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
+from tau.domain.spine_gate import StageSubstanceResult
 from typing import Any
 
 
@@ -533,6 +535,10 @@ def repo_issue_label_plan(repository: str, declared: tuple[IssueLabel, ...]) -> 
 
 def repo_issue_label_sync(repository: str, declared: tuple[IssueLabel, ...], *, check: bool = False) -> IssueLabelPlan:
     return repo_issue_label.sync(repository, declared, check=check, forge=composition.forge())
+
+
+def spine_check(spec_text: str, feature_text: str) -> StageSubstanceResult:
+    return spine.check(spec_text, feature_text)
 
 
 def usage_project(as_of: datetime) -> tuple[Projection, ...]:
