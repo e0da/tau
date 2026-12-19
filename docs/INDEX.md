@@ -31,6 +31,7 @@
 | `model-0009-github-sensor` | `model` | `draft` | [Formal Model of the GitHub Sensor and the Claude Harness Hook on the Bus](models/0009-github-sensor.md) | `adr-0003`, `guide-model-to-ship`, `model-0006-agent-mail`, `model-0007-bus` |
 | `model-0010-member-naming` | `model` | `draft` | [Formal Model of One Member Name Across the Harness, the Terminal and the Bus](models/0010-member-naming.md) | `adr-0003`, `guide-model-to-ship`, `model-0007-bus` |
 | `model-0011-maturity-and-spine-gate` | `model` | `active` | [Formal Model of Component Maturity and Spine Enforcement Gate](models/0011-maturity-and-spine-gate.md) | `guide-model-to-ship` |
+| `model-0012-hosts-as-desired-state` | `model` | `active` | [Formal Model of Hosts as Desired State (TEP-8)](models/0012-hosts-as-desired-state.md) | `guide-model-to-ship`, `tep-8` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
@@ -47,6 +48,7 @@
 | `spec-ci-run` | `spec` | `active` | [Unified CI Runner Specification](specs/ci-run.md) | `tep-2`, `tep-4`, `model-0004-config-precedence` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
+| `spec-hosts-as-desired-state` | `spec` | `active` | [Hosts as Desired State Specification](specs/hosts-as-desired-state.md) | `tep-8`, `tep-2`, `tep-4`, `model-0012-hosts-as-desired-state` |
 | `spec-lane` | `spec` | `active` | [Agent Lanes and Reconciliation Specification](specs/lane.md) | `tep-346`, `tep-4`, `model-0008-waits` |
 | `spec-maturity-and-spine-gate` | `spec` | `active` | [Walking Skeleton, Component Maturity, and Spine Enforcement Gate Specification](specs/maturity-and-spine-gate.md) | `model-0011-maturity-and-spine-gate` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
