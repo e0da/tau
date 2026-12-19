@@ -112,8 +112,14 @@ def _ordered_score_probs(probabilities: dict[str, float]) -> list[float]:
     return list(probabilities.values())
 
 
+def concise_score_label(raw: str) -> str:
+    """Extract the concise level name before ':' from a score level rubric string."""
+    head = raw.split(":", 1)[0].strip()
+    return head or raw
+
+
 def score_confidence(probabilities: dict[str, float]) -> float:
-    """Compute TypeSafe MAD-based confidence for score: 1 - sum(p_i * |i - mode|) / uniform_mad."""
+    """Compute TypeSafe center-MAD confidence for score: 1 - sum(p_i * |i - mode|) / uniform_mad."""
     if not probabilities:
         raise ValueError("probabilities must not be empty")
     k = len(probabilities)
@@ -122,7 +128,8 @@ def score_confidence(probabilities: dict[str, float]) -> float:
     ordered = _ordered_score_probs(probabilities)
     mode = max(range(k), key=lambda idx: ordered[idx])
     mad = sum(ordered[idx] * abs(idx - mode) for idx in range(k))
-    uniform_mad = sum((1.0 / k) * abs(idx - mode) for idx in range(k))
+    center = (k - 1) / 2.0
+    uniform_mad = sum(abs(idx - center) for idx in range(k)) / k
     return max(0.0, min(1.0, 1.0 - mad / uniform_mad))
 
 
@@ -206,7 +213,7 @@ def decide_score(
     conf = score_confidence(probabilities)
     best_key, _ = max(probabilities.items(), key=lambda item: item[1])
     level_legend = dict(legend) if legend else {}
-    best_label = level_legend.get(best_key, best_key)
+    best_label = concise_score_label(level_legend.get(best_key, best_key))
     computed_expected = (
         expected_score
         if expected_score is not None

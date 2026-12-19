@@ -25,6 +25,11 @@ module multimodal_parallel_ladder_defects {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -44,6 +49,11 @@ module multimodal_parallel_ladder_defects {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -57,6 +67,11 @@ module multimodal_parallel_ladder_defects {
     identity_checks' = identity_checks,
     vision_evals' = vision_evals,
     stage_evals' = stage_evals,
+    score_evals' = score_evals,
+    telemetry_records' = telemetry_records,
+    outcome_joins' = outcome_joins,
+    promoted_cases' = promoted_cases,
+    promoted_entry_count' = promoted_entry_count,
   }
 
   // Defect 4: high-risk file is not routed to human review
@@ -85,6 +100,11 @@ module multimodal_parallel_ladder_defects {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -105,6 +125,11 @@ module multimodal_parallel_ladder_defects {
       identity_checks' = identity_checks.union(Set(bad)),
       vision_evals' = vision_evals,
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -126,6 +151,11 @@ module multimodal_parallel_ladder_defects {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals.union(Set(bad)),
       stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
     }
   }
 
@@ -148,6 +178,121 @@ module multimodal_parallel_ladder_defects {
       identity_checks' = identity_checks,
       vision_evals' = vision_evals,
       stage_evals' = stage_evals.union(Set(bad)),
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  // Defect 8: mode-centered MAD denominator gives 87 instead of center-MAD 80 for [80, 20, 0, 0]
+  action step_defect_score_mode_centered_mad = {
+    val bad = {
+      p0: 80,
+      p1: 20,
+      p2: 0,
+      p3: 0,
+      expected_scaled: 20,
+      confidence: 87,
+      mirror_confidence: 80,
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals.union(Set(bad)),
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  // Defect 9: private_ring telemetry record lands in public store
+  action step_defect_telemetry_private_in_public = {
+    val bad = {
+      record_id: 1,
+      cache_scope: "private_ring",
+      store_scope: "public",
+      content_hash: 101,
+      pr_head: 10,
+      file_id: 1,
+      task_id: 1,
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records.union(Set(bad)),
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  // Defect 10: outcome joins across different cache scopes
+  action step_defect_outcome_cross_scope_join = {
+    val bad = {
+      record_id: 1,
+      record_scope: "private_ring",
+      outcome_scope: "public",
+      record_pr_head: 10,
+      outcome_pr_head: 10,
+      record_file_id: 1,
+      outcome_file_id: 1,
+      record_task_id: 1,
+      outcome_task_id: 1,
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins.union(Set(bad)),
+      promoted_cases' = promoted_cases,
+      promoted_entry_count' = promoted_entry_count,
+    }
+  }
+
+  // Defect 11: promote_cases appends a duplicate case ID instead of being idempotent
+  action step_defect_promote_duplicate_case = {
+    val dup = {
+      case_id: 1,
+      source_record_id: 1,
+      provenance_present: true,
+    }
+    all {
+      decisions' = decisions,
+      bundles' = bundles,
+      batches' = batches,
+      in_flight' = in_flight,
+      max_concurrency' = max_concurrency,
+      identity_checks' = identity_checks,
+      vision_evals' = vision_evals,
+      stage_evals' = stage_evals,
+      score_evals' = score_evals,
+      telemetry_records' = telemetry_records,
+      outcome_joins' = outcome_joins,
+      promoted_cases' = promoted_cases.union(Set(dup)),
+      promoted_entry_count' = promoted_entry_count + 2,
     }
   }
 }

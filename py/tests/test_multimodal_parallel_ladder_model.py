@@ -46,6 +46,10 @@ def test_multimodal_parallel_ladder_model_invariants_hold() -> None:
         ("step_defect_wrong_model_passes", "inv_model_identity_fail_closed"),
         ("step_defect_vision_blocks_below_bar", "inv_advisory_vision_rung"),
         ("step_defect_stage_passes_without_real_scenario", "inv_stage_substance_gate"),
+        ("step_defect_score_mode_centered_mad", "inv_score_center_mad_soundness"),
+        ("step_defect_telemetry_private_in_public", "inv_telemetry_scope_isolation"),
+        ("step_defect_outcome_cross_scope_join", "inv_outcome_join_and_promotion"),
+        ("step_defect_promote_duplicate_case", "inv_outcome_join_and_promotion"),
     ],
 )
 def test_multimodal_parallel_ladder_seeded_defects_violate(

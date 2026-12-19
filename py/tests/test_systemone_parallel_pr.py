@@ -222,6 +222,8 @@ def test_pr_classify_domain_split_route_and_format() -> None:
         (auto_dec, flagged_dec), model="OneJev1.6-4B", elapsed_ms=12.5, concurrency=2
     )
     assert "| File | Change Kind |" in table
+    assert "low (E=0.20/3, c=0.95)" in table
+    assert "high (E=2.50/3, c=0.90)" in table
     assert "1 routed to human_review" in table
 
 
@@ -377,7 +379,8 @@ def test_editing_cue_declaration_changes_wire_request(
     )
     config_label_block = (
         '\t\t\t{\n\t\t\t\tname:        "config"\n'
-        '\t\t\t\tdescription: "Updates configuration, schemas, build files, or tooling."\n'
+        '\t\t\t\tdescription: "Updates structured configuration, CUE schemas or manifests, '
+        'YAML/TOML/JSON, build files, or tooling."\n'
         "\t\t\t},"
     )
     edited = edited.replace(
@@ -445,6 +448,12 @@ def test_editing_cue_declaration_changes_wire_request(
         assert exc.value.code == 0
         capsys.readouterr()
         assert len(state["requests"]) == 1
+        sent_state = state["requests"][0]["state"]
+        assert isinstance(sent_state, dict)
+        assert sent_state["file_path"] == "migrations/001.sql"
+        assert sent_state["additions"] == 1
+        assert sent_state["deletions"] == 0
+        assert "ALTER TABLE" in sent_state["diff"]
         questions = state["requests"][0]["questions"]
         assert set(questions.keys()) == {"change_kind", "needs_test", "risk", "has_migration"}
         assert questions["change_kind"]["instructions"] == edited_instructions

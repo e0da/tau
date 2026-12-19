@@ -76,7 +76,13 @@ def pr(
     has_test_changes = any(patch.is_test_file for patch in patches)
 
     def _classify_one(patch: FilePatch) -> tuple[ClassificationResult, ...]:
-        return classifier.classify_bundle(patch.patch_text, bundle_tasks)
+        state = {
+            "file_path": patch.path,
+            "additions": patch.additions,
+            "deletions": patch.deletions,
+            "diff": patch.patch_text,
+        }
+        return classifier.classify_bundle(state, bundle_tasks)
 
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         futures = [pool.submit(_classify_one, patch) for patch in patches]

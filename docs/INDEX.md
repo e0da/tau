@@ -49,6 +49,7 @@
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-ci-run` | `spec` | `active` | [Unified CI Runner Specification](specs/ci-run.md) | `tep-2`, `tep-4`, `model-0004-config-precedence` |
+| `spec-classification-telemetry` | `spec` | `active` | [Classification Score Soundness and Telemetry Specification](specs/classification-telemetry.md) | `tep-2`, `tep-3`, `tep-4`, `model-0015-multimodal-parallel-ladder` |
 | `spec-classifier-ladder` | `spec` | `active` | [Declarative Classifier and Self-Review Ladder Specification](specs/classifier-ladder.md) | `tep-2`, `tep-4`, `model-0014-classifier-ladder` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-deck` | `spec` | `active` | [Decision Deck CLI Walking Skeleton Specification](specs/deck.md) | `model-0004-config-precedence` |

@@ -229,6 +229,21 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **CI runner** | The GitHub Actions machine a workflow job runs on. Never a trigger runner. |
 | **Risk-proportionate effort** | Spending reasoning effort, execution scope and verification depth in proportion to risk: high at consequential boundaries, and fast external evidence over speculation. |
 
+## Classification and telemetry
+
+| Term | Meaning |
+| :--- | :--- |
+| **Noul** | TypeSafe System One binary question primitive (`noul`) returning `p_yes` in `[0, 1]` and confidence `max(p_yes, 1 - p_yes)`. |
+| **Choice** | TypeSafe System One categorical question primitive (`choice`) over disjoint class labels returning per-label probabilities and uniform-rescaled confidence `(max(p) - 1/k) / (1 - 1/k)`. |
+| **Score** | TypeSafe System One ordinal question primitive (`score`) over ordered levels `0..k-1` returning `expected_score` and center-MAD confidence normalized against `center = (k - 1) / 2`. |
+| **Abstain** | Closed-set classification outcome emitted when confidence is strictly below `min_confidence`, routing the subject to human review or fallback. |
+| **Calibration** | Measured alignment between predicted probabilities and observed outcomes (precision, recall, ECE, and Brier score) over labelled evaluation cases. |
+| **Classification verdict** | The judged output of a classification question: predicted class label or `abstain`, confidence in `[0, 1]`, and raw probability distribution. |
+| **Outcome** | Observed ground-truth result (GitHub review verdict, merged test presence, or manual correction) joined to a classification telemetry record within the same `cache_scope`. |
+| **Question bundle** | A multi-question `/v1/systemone` request evaluated over one shared classification input in exact declared question order. |
+| **Classification input** | The structured payload evaluated by a classifier (named `state` on the `/v1/systemone` wire; qualified in prose so `state` remains reserved for bus tracked state). |
+| **Class label** | One named option in a `choice` or `score` classification task (qualified in prose so `label` remains distinct from bus labels and GitHub issue labels). |
+
 ## Resources
 
 | Resource | Namespace | Collection |
