@@ -246,6 +246,8 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Decision graph** | A directed graph of small reliable decision nodes connected by decision edges to terminal decisions or human review; today's ladder (a line) and per-file question bundle (one call) are its two simplest cases (distinct from a ladder `rung` and terminal `route`). |
 | **Decision node** | One unit of work in a decision graph: a single System One question (`question_id`), deterministic check, or heuristic, scored and calibrated on its own (distinct from a ladder `rung`). |
 | **Decision edge** | A directed transition out of a decision node, chosen by answer and confidence, leading to another decision node, a terminal decision, or human review (distinct from a terminal `route`). |
+| **Decision leaf** | An atomic node in a decision graph (a System One question, deterministic check, heuristic, or human reviewer) returning a 3-valued verdict (`pass`, `fail`, or `abstain`) with `#598`-grounded confidence/probability metadata and evidence (distinct from a ladder `rung` and terminal `route`). |
+| **Decision combinator** | A pure composition operator (`all`, `any`, `k-of-n`, `sequence`, `branch`, `map`, `fallback`) combining 3-valued verdicts from decision leaves or subgraphs under Strong Kleene (`K_3`) and selective-functor laws (distinct from a ladder `rung` and terminal `route`). |
 
 ## Resources
 

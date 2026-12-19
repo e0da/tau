@@ -906,6 +906,18 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Classification and telemetry"
 		}
+		"Decision leaf": {
+			definition: "An atomic node in a decision graph (a System One question, deterministic check, heuristic, or human reviewer) returning a 3-valued verdict (`pass`, `fail`, or `abstain`) with `#598`-grounded confidence/probability metadata and evidence (distinct from a ladder `rung` and terminal `route`)."
+			source: ["tep-3", "e0da/tau#601"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Decision combinator": {
+			definition: "A pure composition operator (`all`, `any`, `k-of-n`, `sequence`, `branch`, `map`, `fallback`) combining 3-valued verdicts from decision leaves or subgraphs under Strong Kleene (`K_3`) and selective-functor laws (distinct from a ladder `rung` and terminal `route`)."
+			source: ["tep-3", "e0da/tau#601"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
 		"Approval": {
 			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."
 			source: ["tep-3"]
