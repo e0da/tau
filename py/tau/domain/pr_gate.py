@@ -21,6 +21,8 @@ _USER_STORY_RE = re.compile(
 )
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_FENCED_CODE_RE = re.compile(r"(```|~~~).*?\1", re.DOTALL)
+_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 _UI_EXTENSIONS = (".heex", ".html", ".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte")
 _UI_SUFFIXES = ("_live.ex", "_html.ex", "_components.ex")
 _VISUAL_EVIDENCE_PATTERNS = (
@@ -28,7 +30,6 @@ _VISUAL_EVIDENCE_PATTERNS = (
     re.compile(r"<img\b[^>]*>", re.IGNORECASE),
     re.compile(r"<video\b[^>]*>", re.IGNORECASE),
     re.compile(r"https://github\.com/user-attachments/assets/[^\s)\"'>]+", re.IGNORECASE),
-    re.compile(r"docs/assets/[^\s)\"'>]+\.(?:png|jpe?g|gif|webp|mp4|webm)\b", re.IGNORECASE),
 )
 
 
@@ -49,6 +50,8 @@ def is_ui_file(path: str) -> bool:
 def body_has_visual_evidence(body: str) -> bool:
     """Return True when a PR body includes inline screenshot, GIF, or video evidence (#577)."""
     cleaned = _HTML_COMMENT_RE.sub("", body)
+    cleaned = _FENCED_CODE_RE.sub("", cleaned)
+    cleaned = _INLINE_CODE_RE.sub("", cleaned)
     return any(pattern.search(cleaned) is not None for pattern in _VISUAL_EVIDENCE_PATTERNS)
 
 

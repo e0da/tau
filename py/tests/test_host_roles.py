@@ -74,7 +74,7 @@ def test_inference_server_role_renders_qev_serve_and_health_check() -> None:
     tasks = _load_yaml(role_dir / "tasks" / "main.yml")
     assert defaults["inference_server_host"] == "127.0.0.1"
     assert defaults["inference_server_port"] == 8000
-    assert defaults["inference_server_api_key"] == ""
+    assert "inference_server_api_key" not in defaults
     assert defaults["inference_server_model_gguf"] == "mradermacher/OneJev1.6-9B-GGUF:Q8_0"
     assert defaults["inference_server_ctx"] == 16384
     assert defaults["inference_server_parallel"] == 4
@@ -92,9 +92,10 @@ def test_inference_server_role_renders_qev_serve_and_health_check() -> None:
     # Native Apple Silicon Metal enforcement: refuse Docker and Rosetta.
     assert "/.dockerenv" in tasks_text
     assert "sysctl.proc_translated" in tasks_text
-    # Fail-closed network binding guard: refuse non-loopback without API key.
-    assert "inference_server_api_key" in tasks_text
-    assert "127.0.0.1" in tasks_text
+    # Unconditional loopback-only binding guard (qev serve is unauthenticated).
+    assert "inference_server_api_key" not in tasks_text
+    assert tasks[0]["when"] == "inference_server_host not in ['127.0.0.1', '::1', 'localhost']"
+    assert "inference_server_llama_probe.rc" in tasks_text
     # Managed launchd service with KeepAlive and RunAtLoad.
     assert "inference_server.plist.j2" in tasks_text
     assert "<key>KeepAlive</key>" in plist_text

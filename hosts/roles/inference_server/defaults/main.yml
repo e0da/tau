@@ -2,9 +2,11 @@
 # Generic TEP-8 inference_server role defaults for native Apple Silicon Metal hosting.
 # Operator note: adjust `sudo sysctl iogpu.wired_limit_mb=<MB>` only when resident
 # GGUF weights + KV cache exceed ~96 GB on a 128 GB unified-memory host.
+# Loopback-only binding: upstream `qev serve` has no authentication middleware,
+# so remote clients must connect over an SSH tunnel or an authenticating overlay
+# reverse proxy fronting loopback.
 inference_server_host: "127.0.0.1"
 inference_server_port: 8000
-inference_server_api_key: ""
 inference_server_model_gguf: "mradermacher/OneJev1.6-9B-GGUF:Q8_0"
 inference_server_mmproj: ""
 inference_server_ctx: 16384

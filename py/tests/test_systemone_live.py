@@ -50,7 +50,7 @@ def _binary_metrics(
         else:
             tn += 1
         brier_sum += (p_pos - actual_pos) ** 2
-        bin_idx = min(4, int(p_pos * 5))
+        bin_idx = max(0, min(4, int(p_pos * 5)))
         bins[bin_idx].append((p_pos, actual_pos))
 
     total = len(cases)
@@ -83,12 +83,15 @@ def test_live_scope_hedging_calibration() -> None:
         process=process(),
         root=REPO_ROOT,
     )
+    assert loaded.eval_cases
+    valid_labels = set(loaded.labels) | {"abstain"}
     classifier = OneJevClassifierAdapter(base_url=url, timeout_seconds=120.0)
     preds: list[tuple[str, float, float]] = []
     for case in loaded.eval_cases:
         t0 = time.perf_counter()
         res = classifier.classify(loaded, case.input_text)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        assert res.predicted_label in valid_labels
         p_hedged = res.probabilities.get(
             "hedged", res.confidence if res.predicted_label == "hedged" else 0.0
         )
@@ -115,6 +118,8 @@ def test_live_screenshot_caption_multimodal() -> None:
         process=process(),
         root=REPO_ROOT,
     )
+    assert loaded.eval_cases
+    valid_labels = set(loaded.labels) | {"abstain"}
     classifier = OneJevClassifierAdapter(base_url=url, timeout_seconds=180.0)
     preds: list[tuple[str, float, float]] = []
     for case in loaded.eval_cases:
@@ -128,6 +133,7 @@ def test_live_screenshot_caption_multimodal() -> None:
             image_paths=(image_path,),
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        assert res.predicted_label in valid_labels
         p_yes = res.probabilities.get(
             "yes", res.confidence if res.predicted_label == "yes" else 0.0
         )
@@ -159,7 +165,7 @@ def test_live_classify_pr_582_parallel() -> None:
     report = classify_pr(
         diff_text,
         pr_ref="582",
-        tasks=load_task_bundle(REPO_ROOT),
+        tasks=load_task_bundle(REPO_ROOT / "config" / "classifiers" / "pr_file_review.cue"),
         classifier=classifier,
         concurrency=4,
     )

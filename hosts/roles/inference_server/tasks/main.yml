@@ -1,12 +1,12 @@
 ---
-- name: Fail closed if binding non-loopback without an API key
+- name: Fail closed if binding inference_server to a non-loopback host
   ansible.builtin.fail:
     msg: >-
       Refusing to bind inference_server to non-loopback host
-      '{{ inference_server_host }}' with an empty inference_server_api_key.
-  when:
-    - inference_server_host not in ['127.0.0.1', '::1', 'localhost']
-    - (inference_server_api_key | default('') | length) == 0
+      '{{ inference_server_host }}': upstream `qev serve` is unauthenticated,
+      so bind to loopback (127.0.0.1, ::1, or localhost) and expose remotely
+      only via an SSH tunnel or an authenticating overlay reverse proxy.
+  when: inference_server_host not in ['127.0.0.1', '::1', 'localhost']
   retries: 0
 
 - name: Check for containerized execution (/.dockerenv)
@@ -44,6 +44,12 @@
   changed_when: false
   failed_when: false
   check_mode: false
+  retries: 0
+
+- name: Fail loudly when llama-server binary is missing from PATH
+  ansible.builtin.fail:
+    msg: "llama-server binary not found on PATH; install native llama.cpp first."
+  when: (inference_server_llama_probe.rc | default(1)) != 0
   retries: 0
 
 - name: Ensure uv-managed qev virtualenv exists
