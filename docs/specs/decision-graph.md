@@ -1,0 +1,98 @@
+---
+id: spec-decision-graph
+kind: spec
+status: active
+title: Decision Graph Composition Algebra and Strangler-Fig Validation Specification
+applies_to: py
+depends_on:
+  - tep-2
+  - tep-3
+  - tep-4
+  - model-0016-decision-graph
+evidence:
+  - docs/specs/decision-graph.feature
+---
+
+# Spec: Decision Graph Composition Algebra and Strangler-Fig Validation
+
+This specification defines the 3-valued (`pass`, `fail`, `abstain`) decision-composition algebra, its 7 combinators, 8 Apalache-verified laws, `#598`-grounded System One leaf metadata, two worked examples (`tau pr ready` and `risk` decomposition), the validation gate required before any migration, and the strangler-fig shadow differential-testing contract (`e0da/tau#601`).
+
+## Sourced Requirements
+
+Every requirement cites a primary source and specifies the concrete user-visible behavior it implies.
+
+| ID | Requirement | Primary Source | User-Visible Behavior |
+| --- | --- | --- | --- |
+| **REQ-1** | Represent every decision leaf (`system_one`, `deterministic`, `heuristic`, `human`) with a 3-valued verdict (`pass \| fail \| abstain`) and `#598`-grounded metadata keeping `confidence` (concentration, NOT `P(correct)`) separate from `max_prob` (`max(probabilities)` for Brier/ECE) and per-question `min_confidence`. | `e0da/tau#601` (Stage 1 Grill); `e0da/tau#598` & `OmniJev/Flide` `flide/formats/answers.py:21-45`. | Combinators operate strictly on 3-valued verdicts derived from per-question calibrated thresholds, never multiplying raw generative-style confidences; `system_one` leaves below `min_confidence` emit `abstain`, and `human` leaves always emit `pass` or `fail`. |
+| **REQ-2** | Implement all 7 combinators (`all`, `any`, `k-of-n`, `sequence` with short-circuit, selective-functor `branch` with statically declared targets, per-item `map`, and `fallback` ending in a human) under Strong Kleene logic ($K_3$). | `e0da/tau#601` (Stage 1 Grill); Kleene (1952) $K_3$; Mokhov et al. (2019) Selective Applicative Functors. | `all` is `fail`-dominant, `any` is `pass`-dominant, `k-of-n` generalizes both (`k=n` equals `all`, `k=1` equals `any`), `sequence` short-circuits on `fail` without changing the verdict, `branch` only enters declared nodes, `map` evaluates items independently, and `fallback` routes `abstain` to the next resolver ending in a human. |
+| **REQ-3** | Formally verify all 8 algebraic and structural laws in Quint (`docs/models/0016-decision-graph.md`, `decision_graph.qnt`) with Apalache (`NoError`) and prove every law load-bearing via seeded defects (`decision_graph_defects.qnt`). | `e0da/tau#601`; `docs/guides/model-to-ship.md`. | `quint verify --max-steps=5 --invariant=inv_all` exits `NoError` and all 8 seeded defects trigger concrete invariant violations. |
+| **REQ-4** | Model and validate both worked examples in the same algebra: `tau pr ready` (5-condition `all` sign-off) and `risk` decomposition (5 atomic `noul` leaves + deterministic combiner + `fallback` to `human_review`). | `e0da/tau#601` (Stage 1 Grill); `docs/specs/classification-telemetry.md` (composite `risk` abstaining ~40% on held-out cases). | `tau pr ready` passes iff all 5 conditions (`ci_green`, `approved`, `no_unresolved_threads`, `carried_approval_patch_id`, `not_draft`) pass; decomposed `risk` evaluates 5 atomic `noul` leaves (`touches_accounting`, `touches_auth`, `touches_data_migration`, `touches_public_api`, `missing_tests`), combines them deterministically, and falls back to `human_review` on `abstain`. |
+| **REQ-5** | Enforce the Validation Gate before migrating any existing system: all 8 Quint laws pass in Apalache, both worked examples pass, and decomposed `risk` beats the single `risk` question on the same held-out cases. | `e0da/tau#601` (Validation Gate). | No legacy decision path is replaced until the decomposed `risk` benchmark beats the baseline single `risk` question on held-out cases alongside green Apalache proofs. |
+| **REQ-6** | Execute migrations via a strangler-fig shadow differential-testing contract: wrap the existing system, run the decision graph in shadow on real decisions while the old path still decides, log every reproducible disagreement as a finding, cut over only after agreement, and delete the old path; register `Decision leaf` and `Decision combinator` in `schemas/vocabulary.cue` and `GLOSSARY.md` without colliding with `rung` or `route`. | `e0da/tau#601` (Strangler-Fig Migration Plan & TEP-3 check); `tep-3`. | Shadow runs never alter live decisions until cutover, non-reproducible disagreements are excluded as evidence, overlay-specific configs remain in their respective overlay repos reusing `tau`'s generic engine, and `GLOSSARY.md` defines `Decision leaf` and `Decision combinator` cleanly. |
+
+## Precedent
+
+| Source / Precedent | Evidence Tier & What Was Checked | Key Fact Learned & Design Impact |
+| --- | --- | --- |
+| **Strong Kleene Three-Valued Logic ($K_3$)** (Kleene, 1952) | Formal logic standard | Exact truth tables for `all` (`fail` dominates, then `abstain`, else `pass`) and `any` (`pass` dominates, then `abstain`, else `fail`), guaranteeing commutativity, monotonicity, and `k-of-n` endpoint equivalence. |
+| **Selective Applicative Functors** (Mokhov et al., ICFP 2019) | Formal PL standard | `branch` chooses dynamically among statically declared targets (`declared_nodes`), enabling static reachability, acyclicity, and termination checks before execution. |
+| **Upstream `OmniJev/Flide`** (`flide/formats/answers.py:21-45`) & `e0da/tau#598` | `[OneJev-native]` Direct source inspection | System One `confidence` is distribution concentration, not `P(correct)`; combinators must compose calibrated 3-valued verdicts rather than multiplying raw confidences. |
+| **Existing `e0da/tau` Codebase** (`docs/models/0015-multimodal-parallel-ladder.md`, `docs/specs/classification-telemetry.md`) | Direct source inspection | Composite `risk` abstains ~40% on held-out cases; decomposing it into 5 atomic `noul` leaves + deterministic combiner + `fallback` to `human_review` is the concrete Stage 4 benchmark target. |
+
+## Glossary & Collision Resolution
+
+| Term | Canonical Meaning in `tau` | Collision Resolved |
+| --- | --- | --- |
+| `Decision leaf` | An atomic node in a decision graph (System One question, deterministic check, heuristic, or human reviewer) returning a 3-valued verdict (`pass`, `fail`, or `abstain`) plus `#598`-grounded confidence/probability metadata and evidence. | Disjoint from ladder `rung` (model tier) and terminal `route` (final disposition). |
+| `Decision combinator` | A pure composition operator (`all`, `any`, `k-of-n`, `sequence`, `branch`, `map`, `fallback`) combining 3-valued verdicts from leaves or subgraphs under Strong Kleene ($K_3$) and selective-functor laws. | Disjoint from ladder `rung` and terminal `route`. |
+| `Decision graph` | Directed graph of small reliable `decision node`s connected by `decision edge`s to terminal decisions or human review. | Already registered in `schemas/vocabulary.cue`; extended by `Decision leaf` and `Decision combinator`. |
+
+## Algebra, Laws, and Worked Examples
+
+### 1. Verdict Domain and 7 Combinators
+
+- **Verdicts:** `pass | fail | abstain` with monotonicity order `fail (0) < abstain (1) < pass (2)`.
+- **`all(xs)`:** `fail` if any `fail`; else `abstain` if any `abstain`; else `pass` (`all([]) = pass`).
+- **`any(xs)`:** `pass` if any `pass`; else `abstain` if any `abstain`; else `fail` (`any([]) = fail`).
+- **`k-of-n(k, xs)` (`1 <= k <= n`):** `pass` if `count(pass) >= k`; `fail` if `count(pass) + count(abstain) < k`; else `abstain`.
+- **`sequence(xs)`:** Evaluates cheapest-first left-to-right, short-circuiting on the first `fail` while preserving the exact `all(xs)` verdict.
+- **`branch(declared_nodes, target)`:** Selective-functor dispatch whose reachable targets are statically declared up front.
+- **`map(node, items, reducer)`:** Evaluates `node` independently over each item (enabling shared-state prefill / parallel execution) and reduces item verdicts with `all`, `any`, or `k-of-n`.
+- **`fallback(primary, secondary, human)`:** Returns `primary` if `pass | fail`, evaluates `secondary` only on `abstain`, and terminates in `human` (`pass | fail`) if all automated resolvers abstain.
+
+### 2. Eight Apalache-Verified Laws
+
+1. Order invariance of verdict in `all`, `any`, and `k-of-n` (order affects cost only).
+2. `sequence` short-circuit equals full `all` evaluation verdict (with `seq_cost <= full_cost`).
+3. `fail` dominates in `all`.
+4. `all` with no `fail` and `>= 1` `abstain` yields `abstain`, never `pass`.
+5. Monotonicity: a condition moving toward `pass` never moves sign-off toward `fail`.
+6. `k-of-n` with `k = n` equals `all`, and with `k = 1` equals `any`.
+7. Every path terminates in a `pass`/`fail` decision or a `human` terminal within bounded depth.
+8. `branch` reaches only nodes declared up front.
+
+### 3. Validation Gate & Strangler-Fig Shadow Contract
+
+Before migrating any existing system (`tau pr ready`, classifier ladder, miss routing, or overlay-specific graphs whose config stays in their respective overlay repos):
+
+1. All 8 Quint laws pass in Apalache (`NoError`).
+2. Both worked examples (`tau pr ready` and `risk` decomposition) pass.
+3. Decomposed `risk` beats the baseline single `risk` question on the same held-out cases.
+
+During migration:
+
+1. Wrap the existing system without changing its live decision path.
+2. Run the decision graph in shadow on real decisions while the legacy path still decides.
+3. Log every reproducible disagreement as a finding (differential testing on real inputs; non-reproducible disagreements do not count as evidence).
+4. Cut over only once both paths agree, then delete the legacy path.
+
+## Requirement -> Gherkin Scenario Map
+
+| Requirement | Gherkin Scenario(s) | Real vs. Harness |
+| --- | --- | --- |
+| REQ-1 | `Evaluate decision leaves with 3-valued verdicts and separate concentration confidence and max_prob metadata` | Domain unit contract |
+| REQ-2 | `Compose 3-valued verdicts across all 7 combinators under Strong Kleene and selective-functor semantics` | Algebra property & unit contract |
+| REQ-3 | `Verify all 8 decision-graph laws with Apalache and catch all 8 seeded defects` | Real Apalache + Quint (`decision_graph.qnt` & `decision_graph_defects.qnt`) |
+| REQ-4 | `Evaluate tau pr ready and decomposed risk worked examples in the same algebra` | Worked-example contract |
+| REQ-5 | `@live Benchmark decomposed risk against single risk on held-out cases before enabling migration` | Real live `OneJev1.6-9B` (`TAU_LIVE_SYSTEMONE_URL`) |
+| REQ-6 | `Run strangler-fig shadow differential testing without altering live decisions and keep TEP-3 glossary in sync` | Shadow contract + real CUE/glossary & `tau spine check` |

@@ -35,6 +35,7 @@
 | `model-0013-live-dashboard` | `model` | `draft` | [Formal Model of the Live Dashboard Deck, Channels, Attention Ledger, and Stack Folding](models/0013-live-dashboard.md) | `adr-0003`, `guide-model-to-ship` |
 | `model-0014-classifier-ladder` | `model` | `active` | [Formal Model of Self-Review Classifier Ladder and Declarative Classifier](models/0014-classifier-ladder.md) | `guide-model-to-ship` |
 | `model-0015-multimodal-parallel-ladder` | `model` | `active` | [Formal Model of Multimodal Parallel Classifier Ladder and Stage-Substance Gate](models/0015-multimodal-parallel-ladder.md) | `guide-model-to-ship`, `model-0014-classifier-ladder` |
+| `model-0016-decision-graph` | `model` | `active` | [Formal Model of Decision Graph Composition Algebra](models/0016-decision-graph.md) | `guide-model-to-ship`, `model-0015-multimodal-parallel-ladder` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
@@ -52,6 +53,7 @@
 | `spec-classification-telemetry` | `spec` | `active` | [Classification Score Soundness and Telemetry Specification](specs/classification-telemetry.md) | `tep-2`, `tep-3`, `tep-4`, `model-0015-multimodal-parallel-ladder` |
 | `spec-classifier-ladder` | `spec` | `active` | [Declarative Classifier and Self-Review Ladder Specification](specs/classifier-ladder.md) | `tep-2`, `tep-4`, `model-0014-classifier-ladder` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
+| `spec-decision-graph` | `spec` | `active` | [Decision Graph Composition Algebra and Strangler-Fig Validation Specification](specs/decision-graph.md) | `tep-2`, `tep-3`, `tep-4`, `model-0016-decision-graph` |
 | `spec-deck` | `spec` | `active` | [Decision Deck CLI Walking Skeleton Specification](specs/deck.md) | `model-0004-config-precedence` |
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
 | `spec-hosts-as-desired-state` | `spec` | `active` | [Hosts as Desired State Specification](specs/hosts-as-desired-state.md) | `tep-8`, `tep-2`, `tep-4`, `model-0012-hosts-as-desired-state` |
