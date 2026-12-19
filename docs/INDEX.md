@@ -33,6 +33,7 @@
 | `model-0011-maturity-and-spine-gate` | `model` | `active` | [Formal Model of Component Maturity and Spine Enforcement Gate](models/0011-maturity-and-spine-gate.md) | `guide-model-to-ship` |
 | `model-0012-hosts-as-desired-state` | `model` | `active` | [Formal Model of Hosts as Desired State (TEP-8)](models/0012-hosts-as-desired-state.md) | `guide-model-to-ship`, `tep-8` |
 | `model-0013-live-dashboard` | `model` | `draft` | [Formal Model of the Live Dashboard Deck, Channels, Attention Ledger, and Stack Folding](models/0013-live-dashboard.md) | `adr-0003`, `guide-model-to-ship` |
+| `model-0014-classifier-ladder` | `model` | `active` | [Formal Model of Self-Review Classifier Ladder and Declarative Classifier](models/0014-classifier-ladder.md) | `guide-model-to-ship` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
@@ -47,6 +48,7 @@
 | `spec-bus` | `spec` | `active` | [Bus Publish/Subscribe and Tracked State Specification](specs/bus.md) | `adr-0006`, `model-0006-agent-mail`, `model-0007-bus` |
 | `spec-chatgpt-export` | `spec` | `active` | [ChatGPT Export Tool Specification](specs/chatgpt-export.md) | `adr-0001`, `adr-0002`, `adr-0003`, `model-0003-chatgpt-export` |
 | `spec-ci-run` | `spec` | `active` | [Unified CI Runner Specification](specs/ci-run.md) | `tep-2`, `tep-4`, `model-0004-config-precedence` |
+| `spec-classifier-ladder` | `spec` | `active` | [Declarative Classifier and Self-Review Ladder Specification](specs/classifier-ladder.md) | `tep-2`, `tep-4`, `model-0014-classifier-ladder` |
 | `spec-config-surface` | `spec` | `active` | [Semantic Typed Config Product Surface Specification](specs/config-surface.md) | `adr-0003`, `model-0004-config-precedence` |
 | `spec-deck` | `spec` | `active` | [Decision Deck CLI Walking Skeleton Specification](specs/deck.md) | `model-0004-config-precedence` |
 | `spec-github-sensor` | `spec` | `draft` | [GitHub Sensor and Claude Harness Hook Specification](specs/github-sensor.md) | `model-0009-github-sensor`, `model-0007-bus` |
