@@ -12,6 +12,16 @@ ALL_HARNESSES: tuple[Harness, ...] = (
     CodexHarness(),
     AntigravityHarness(),
 )
+_HARNESS_BY_KIND: dict[str, Harness] = {h.kind: h for h in ALL_HARNESSES}
+
+
+def get_harness(kind: str) -> Harness:
+    """Resolve a harness adapter by canonical kind name."""
+    harness = _HARNESS_BY_KIND.get(kind)
+    if harness is None:
+        supported = ", ".join(sorted(_HARNESS_BY_KIND))
+        raise ValueError(f"Unknown harness {kind!r} (expected one of: {supported})")
+    return harness
 
 
 def classify_any_screen(screen: str) -> ScreenState:

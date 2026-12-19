@@ -4,9 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-DEFAULT_HARNESS = "claude"
-CLAUDE_BLOCK_EXIT = 2
-
 _FAIL_OPEN_MARKERS = (
     "doesn't exist in the config",
     "no config files with names",
@@ -21,16 +18,16 @@ def _is_missing_config_or_hook(stdout: str, stderr: str) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class HookResult:
-    """Exit code and streams returned by `tau hook <event>`."""
+    """Exit code and streams returned by `tau harness-hook run <event>`."""
 
     exit_code: int
     stdout: str
     stderr: str
 
 
-def lefthook_name(event: str, *, harness: str = DEFAULT_HARNESS) -> str:
-    """Compose the lefthook hook name for a harness and event."""
-    return f"{harness}-{event}"
+def lefthook_name(event: str) -> str:
+    """Return the canonical event-named lefthook hook group."""
+    return event.strip()
 
 
 def bridge_result(
@@ -38,15 +35,14 @@ def bridge_result(
     stdout: str,
     stderr: str,
     *,
-    harness: str = DEFAULT_HARNESS,
+    mapped_status: int | None = None,
 ) -> HookResult:
-    """Map lefthook's exit code and streams to the harness's hook contract.
+    """Map lefthook's exit code and streams to a harness-neutral hook result.
 
-    Lefthook exits 1 on a failing job, while Claude Code blocks only on exit 2.
     Missing lefthook config or a missing target hook fails open (exit 0) with a
     clear stderr message so unconfigured repos are not deadlocked (#538).
     On a real gate failure, route the failing job's message to stderr and
-    suppress stdout.
+    suppress stdout, using `mapped_status` when provided by the harness adapter.
     """
     if _is_missing_config_or_hook(stdout, stderr):
         detail = (stderr or stdout).strip()
@@ -57,6 +53,6 @@ def bridge_result(
         )
     if status == 0:
         return HookResult(exit_code=0, stdout=stdout, stderr=stderr)
-    exit_code = CLAUDE_BLOCK_EXIT if harness == DEFAULT_HARNESS and status == 1 else status
+    exit_code = status if mapped_status is None else mapped_status
     reason = stderr or stdout
     return HookResult(exit_code=exit_code, stdout="", stderr=reason)

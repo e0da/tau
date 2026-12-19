@@ -46,3 +46,11 @@ class Harness(Protocol):
     def prompt_answer(self, prompt_kind: str) -> str | None:
         """Return the text/key to answer a known startup prompt, or None if unknown."""
         ...
+
+    def normalize_hook_event(self, event: str) -> str:
+        """Normalize a native or canonical hook event name to canonical kebab-case."""
+        ...
+
+    def map_hook_exit(self, status: int) -> int:
+        """Map a lefthook exit code to this harness's blocking exit-code convention."""
+        ...

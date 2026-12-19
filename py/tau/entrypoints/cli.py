@@ -21,6 +21,9 @@ from tau.composition import (
     issue_label_read_plan,
     peel_git,
 )
+from tau.composition import (
+    harness as resolve_harness,
+)
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
@@ -44,7 +47,11 @@ def _add_harness_hook_parser(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="harness_hook_action", required=True)
     run_parser = sub.add_parser("run", help="Run lefthook for an agent harness hook event")
     run_parser.add_argument("event", help="Hook event name (e.g. pre-tool-use)")
-    run_parser.add_argument("--harness", default="claude", help="Harness name (default: claude)")
+    run_parser.add_argument(
+        "--harness",
+        required=True,
+        help="Harness name (e.g. antigravity, claude, codex)",
+    )
     check_parser = sub.add_parser("check", help="Run one named PreToolUse gate check")
     check_parser.add_argument("gate", help="Gate name (ready or main-push)")
 
@@ -974,11 +981,15 @@ def _cmd_harness_hook(args: argparse.Namespace) -> int:
     if args.harness_hook_action == "check":
         result = actions.harness_hook_check(str(args.gate), sys.stdin.read())
     else:
-        result = actions.harness_hook_run(
-            str(args.event),
-            sys.stdin.buffer.read(),
-            harness=str(args.harness),
-        )
+        try:
+            result = actions.harness_hook_run(
+                str(args.event),
+                sys.stdin.buffer.read(),
+                resolve_harness(str(args.harness)),
+            )
+        except ValueError as err:
+            sys.stderr.write(f"{err}\n")
+            return 2
     if result.stdout:
         sys.stdout.write(result.stdout)
     if result.stderr:

@@ -64,4 +64,4 @@ Feature: Ready gate and main-push gate jobs in lefthook-tau.yml
 
   Scenario: lefthook-tau.yml defines ready-gate and main-push-gate jobs
     Given the repository lefthook-tau.yml config
-    Then it defines both "ready-gate" and "main-push-gate" under "claude-pre-tool-use"
+    Then it defines both "ready-gate" and "main-push-gate" under "pre-tool-use"

@@ -19,6 +19,19 @@ def _first_matching_line(screen: str, patterns: tuple[str, ...]) -> str | None:
     return None
 
 
+_HOOK_EVENTS: dict[str, str] = {
+    "PreToolUse": "pre-tool-use",
+    "SessionStart": "session-start",
+}
+
+
+def _normalize_event(event: str) -> str:
+    stripped = event.strip()
+    if stripped in _HOOK_EVENTS:
+        return _HOOK_EVENTS[stripped]
+    return stripped.lower().replace("_", "-")
+
+
 class AntigravityHarness:
     """Harness adapter for Antigravity CLI (`agy`)."""
 
@@ -38,3 +51,9 @@ class AntigravityHarness:
     def prompt_answer(self, prompt_kind: str) -> str | None:
         del prompt_kind
         return None
+
+    def normalize_hook_event(self, event: str) -> str:
+        return _normalize_event(event)
+
+    def map_hook_exit(self, status: int) -> int:
+        return status
