@@ -120,7 +120,7 @@ components: [
 	{
 		id:             "classification_telemetry_store"
 		system:         "classifier-ladder"
-		node_path:      "py/tau/adapters/classification_telemetry/classification_fs.py"
+		node_path:      "py/tau/adapters/classification_telemetry/fs.py"
 		has_model:      true
 		has_spec:       true
 		has_tests:      true

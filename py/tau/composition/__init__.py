@@ -12,13 +12,11 @@ from pathlib import Path
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
-from tau.adapters.classification_telemetry.classification_fs import (
+from tau.adapters.classification_telemetry.fs import (
+    DEFAULT_TELEMETRY_CONFIG,
     FsClassificationTelemetryStore,
 )
-from tau.adapters.classification_telemetry.cue_loader import (
-    DEFAULT_TELEMETRY_CONFIG,
-)
-from tau.adapters.classification_telemetry.cue_loader import (
+from tau.adapters.classification_telemetry.fs import (
     load_telemetry_config as _load_telemetry_config,
 )
 from tau.adapters.classifier.cue_loader import (

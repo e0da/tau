@@ -29,10 +29,61 @@ from tau.domain.classification_telemetry import (
 
 _EXISTING_ID_RE = re.compile(r'\bid:\s*"([^"]+)"')
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_PR_HARVEST_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      headRefOid
+      state
+      files(first: 100) { nodes { path } }
+      reviews(first: 100) { nodes { submittedAt } }
+      commits(first: 100) { nodes { commit { committedDate } } }
+      reviewThreads(first: 100) {
+        nodes {
+          path
+          isResolved
+          comments(first: 20) { nodes { body } }
+        }
+      }
+    }
+  }
+}
+""".strip()
 
 
 def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _as_dict(value: Any) -> dict[str, Any] | None:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else None
+
+
+def _normalize_graphql_pr(raw: dict[str, Any], *, repo: str, pr_number: int) -> dict[str, Any]:
+    data = _as_dict(raw.get("data"))
+    repo_node = _as_dict(data.get("repository")) if data is not None else None
+    pr = _as_dict(repo_node.get("pullRequest")) if repo_node is not None else None
+    if pr is None:
+        raise RuntimeError(f"failed to harvest GitHub PR {repo}#{pr_number}: pullRequest not found")
+    files_conn = _as_dict(pr.get("files"))
+    reviews_conn = _as_dict(pr.get("reviews"))
+    commits_conn = _as_dict(pr.get("commits"))
+    raw_commit_nodes: Any = commits_conn.get("nodes", []) if commits_conn is not None else []
+    commit_nodes = cast(list[Any], raw_commit_nodes) if isinstance(raw_commit_nodes, list) else []
+    commits: list[dict[str, Any]] = []
+    for item in commit_nodes:
+        node = _as_dict(item)
+        commit_obj = _as_dict(node.get("commit")) if node is not None else None
+        if commit_obj is not None:
+            commits.append({"committedDate": commit_obj.get("committedDate", "")})
+    return {
+        "headRefOid": pr.get("headRefOid", ""),
+        "state": pr.get("state", ""),
+        "files": files_conn.get("nodes", []) if files_conn is not None else [],
+        "reviews": reviews_conn.get("nodes", []) if reviews_conn is not None else [],
+        "commits": commits,
+        "reviewThreads": pr.get("reviewThreads") or {"nodes": []},
+    }
 
 
 def harvest(
@@ -43,23 +94,30 @@ def harvest(
     telemetry: ClassificationTelemetryPort,
     cache_scope: CacheScope | None = None,
 ) -> tuple[OutcomeRecord, ...]:
-    """Fetch GitHub PR metadata via gh CLI, derive automatic outcomes, and persist them."""
+    """Fetch GitHub PR metadata and reviewThreads via gh api graphql and persist outcomes."""
     scope = validate_cache_scope(cache_scope.value if cache_scope is not None else "public")
+    if "/" not in repo:
+        raise ValueError(f"invalid GitHub repo {repo!r}: expected 'owner/name'")
+    owner, name = repo.split("/", 1)
     cmd = (
         "gh",
-        "pr",
-        "view",
-        str(pr_number),
-        "-R",
-        repo,
-        "--json",
-        "headRefOid,state,files,reviews,commits",
+        "api",
+        "graphql",
+        "-f",
+        f"query={_PR_HARVEST_QUERY}",
+        "-F",
+        f"owner={owner}",
+        "-F",
+        f"name={name}",
+        "-F",
+        f"number={pr_number}",
     )
     res = process.run(cmd)
     if res.status != 0:
         detail = res.err.strip() or res.out.strip()
         raise RuntimeError(f"failed to harvest GitHub PR {repo}#{pr_number}: {detail}")
-    payload = cast(dict[str, Any], json.loads(_ANSI_ESCAPE_RE.sub("", res.out)))
+    raw = cast(dict[str, Any], json.loads(_ANSI_ESCAPE_RE.sub("", res.out)))
+    payload = _normalize_graphql_pr(raw, repo=repo, pr_number=pr_number)
     outcomes = derive_github_pr_outcomes(
         payload,
         repo=repo,

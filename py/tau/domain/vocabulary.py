@@ -39,17 +39,22 @@ def _resource(vocabulary: Vocabulary, name: str) -> Resource:
     return vocabulary.resources[name]
 
 
-def _path(resource: Resource) -> list[str]:
+def _path(vocabulary: Vocabulary, resource: Resource) -> list[str]:
     if not resource.parent:
         return [resource.name]
     prefix = f"{resource.parent}_"
-    leaf = resource.name.removeprefix(prefix) if resource.name.startswith(prefix) else resource.name
-    return [resource.parent, leaf]
+    if resource.name.startswith(prefix):
+        leaf = resource.name.removeprefix(prefix)
+        if leaf and (
+            leaf not in vocabulary.resources or vocabulary.resources[leaf].parent != resource.parent
+        ):
+            return [resource.parent, leaf]
+    return [resource.parent, resource.name]
 
 
-def _module(resource: Resource) -> str:
+def _module(vocabulary: Vocabulary, resource: Resource) -> str:
     return (
-        f"app/{'/'.join(_path(resource))}.py"
+        f"app/{'/'.join(_path(vocabulary, resource))}.py"
         if resource.parent
         else f"app/{resource.name}/__init__.py"
     )
@@ -65,9 +70,9 @@ def derive(vocabulary: Vocabulary, resource: str, verb: str) -> Derived:
     entry = _resource(vocabulary, resource)
     if verb not in vocabulary.verbs:
         raise ValueError(f"no such verb: {verb}")
-    path = _path(entry)
+    path = _path(vocabulary, entry)
     return Derived(
-        module=_module(entry),
+        module=_module(vocabulary, entry),
         action=".".join([*path, verb]),
         cli=" ".join(["tau", *(p.replace("_", "-") for p in path), verb]),
         type_id_prefix=entry.name,
@@ -82,24 +87,25 @@ def event_type(vocabulary: Vocabulary, resource: str, event: str) -> str:
     """The CloudEvent type `tau.[<ns>.]<x>.<e>`."""
     if event not in vocabulary.events:
         raise ValueError(f"no such event word: {event}")
-    return ".".join(["tau", *_path(_resource(vocabulary, resource)), event])
+    return ".".join(["tau", *_path(vocabulary, _resource(vocabulary, resource)), event])
 
 
 def _parse_path(vocabulary: Vocabulary, path: list[str]) -> str:
     """The resource whose derived path is exactly `path`, which parses from the right."""
     if not path:
         raise ValueError("no such resource: (none)")
+    if path[-1] in vocabulary.resources:
+        entry = vocabulary.resources[path[-1]]
+        if _path(vocabulary, entry) == path:
+            return entry.name
     qualified = "_".join(path)
     if (
         len(path) > 1
         and qualified in vocabulary.resources
-        and _path(vocabulary.resources[qualified]) == path
+        and _path(vocabulary, vocabulary.resources[qualified]) == path
     ):
         return qualified
-    entry = _resource(vocabulary, path[-1])
-    if _path(entry) != path:
-        raise ValueError(f"no such resource at {'.'.join(path)}")
-    return entry.name
+    raise ValueError(f"no such resource at {'.'.join(path)}")
 
 
 def _verb(vocabulary: Vocabulary, verb: str) -> str:
@@ -141,7 +147,7 @@ def parse_module(vocabulary: Vocabulary, module: str) -> str:
         raise ValueError(f"no such module: {module}")
     *path, last = module.removeprefix("app/").removesuffix(".py").split("/")
     resource = _parse_path(vocabulary, path if last == "__init__" else [*path, last])
-    if _module(vocabulary.resources[resource]) != module:
+    if _module(vocabulary, vocabulary.resources[resource]) != module:
         raise ValueError(f"no such module: {module}")
     return resource
 

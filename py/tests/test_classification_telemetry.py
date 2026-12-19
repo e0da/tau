@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
-from tau.adapters.classification_telemetry.classification_fs import (
+from tau.adapters.classification_telemetry.fs import (
     FsClassificationTelemetryStore,
+    load_telemetry_config,
 )
-from tau.adapters.classification_telemetry.cue_loader import load_telemetry_config
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.app import classify as classify_app
 from tau.app.classify import telemetry as telemetry_app
@@ -525,3 +525,71 @@ def test_domain_edge_cases_for_high_branch_coverage() -> None:
     assert len(open_outcomes) == 1
     assert open_outcomes[0].source == "github_post_review_diff"
     assert open_outcomes[0].observed_label == "high"
+
+
+def test_harvest_graphql_review_threads(tmp_path: Path) -> None:
+    import json
+    from collections.abc import Sequence
+    from typing import cast
+
+    from tau.adapters.classification_telemetry.fs import (
+        FsClassificationTelemetryStore,
+    )
+    from tau.app.classify.telemetry import harvest
+    from tau.contracts.process import Exit
+
+    graphql_response = {
+        "data": {
+            "repository": {
+                "pullRequest": {
+                    "headRefOid": "deadbeef",
+                    "state": "MERGED",
+                    "files": {"nodes": [{"path": "py/tau/app/foo.py"}, {"path": "docs/readme.md"}]},
+                    "reviews": {"nodes": [{"submittedAt": "2026-12-19T01:00:00Z"}]},
+                    "commits": {"nodes": [{"commit": {"committedDate": "2026-12-19T02:00:00Z"}}]},
+                    "reviewThreads": {
+                        "nodes": [
+                            {
+                                "path": "py/tau/app/foo.py",
+                                "isResolved": False,
+                                "comments": {
+                                    "nodes": [{"body": "Please add a unit test for this branch."}]
+                                },
+                            }
+                        ]
+                    },
+                }
+            }
+        }
+    }
+
+    captured_cmds: list[tuple[str, ...]] = []
+
+    class _FakeProcess:
+        def run(self, argv: Sequence[str], **_kwargs: Any) -> Exit:
+            captured_cmds.append(tuple(argv))
+            return Exit(
+                argv=tuple(argv),
+                status=0,
+                stdout=json.dumps(graphql_response).encode("utf-8"),
+                stderr=b"",
+            )
+
+    store = FsClassificationTelemetryStore(tmp_path)
+    outcomes = harvest(
+        "e0da/tau",
+        600,
+        process=cast(Any, _FakeProcess()),
+        telemetry=store,
+        cache_scope=CacheScope("public"),
+    )
+    assert len(captured_cmds) == 1
+    assert captured_cmds[0][:3] == ("gh", "api", "graphql")
+    assert any("reviewThreads(first: 100)" in arg for arg in captured_cmds[0])
+    by_key = {(o.file_path, o.task_name): o for o in outcomes}
+    assert by_key[("py/tau/app/foo.py", "needs_test")].observed_label == "yes"
+    assert by_key[("py/tau/app/foo.py", "needs_test")].source == "github_review"
+    assert by_key[("py/tau/app/foo.py", "risk")].observed_label == "high"
+    assert by_key[("py/tau/app/foo.py", "risk")].source == "github_post_review_diff"
+    assert by_key[("docs/readme.md", "needs_test")].observed_label == "no"
+    assert len(store.read_outcomes(CacheScope("public"))) == len(outcomes)

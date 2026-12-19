@@ -124,6 +124,10 @@ architecture: #Architecture & {
 		schema_engine: {formerly: ["registry"], drivers: cue: {uses: ["process"]}, default: *"cue" | _}
 		source_tree: {drivers: fs: {}, default: *"fs" | _}
 		import_graph: {drivers: grimp: {owns: ["grimp"]}, default: *"grimp" | _}
+		classification_telemetry: {
+			drivers: fs: {uses: ["process"]}
+			default: *"fs" | _
+		}
 	}
 
 	programs: {

@@ -376,6 +376,19 @@
                 }
             },
             "default": "grimp"
+        },
+        "classification_telemetry": {
+            "ambient": false,
+            "drivers": {
+                "fs": {
+                    "owns": [],
+                    "data": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "fs"
         }
     },
     "programs": {

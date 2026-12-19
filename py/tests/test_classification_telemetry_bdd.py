@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, scenario, then, when
 
-from tau.adapters.classification_telemetry.classification_fs import (
+from tau.adapters.classification_telemetry.fs import (
     FsClassificationTelemetryStore,
 )
 from tau.contracts.classification import CacheScope

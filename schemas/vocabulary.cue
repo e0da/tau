@@ -888,6 +888,24 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Classification and telemetry"
 		}
+		"Decision graph": {
+			definition: "A directed graph of small reliable decision nodes connected by decision edges to terminal decisions or human review; today's ladder (a line) and per-file question bundle (one call) are its two simplest cases (distinct from a ladder `rung` and terminal `route`)."
+			source: ["tep-3", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Decision node": {
+			definition: "One unit of work in a decision graph: a single System One question (`question_id`), deterministic check, or heuristic, scored and calibrated on its own (distinct from a ladder `rung`)."
+			source: ["tep-3", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Decision edge": {
+			definition: "A directed transition out of a decision node, chosen by answer and confidence, leading to another decision node, a terminal decision, or human review (distinct from a terminal `route`)."
+			source: ["tep-3", "e0da/tau#596"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
 		"Approval": {
 			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."
 			source: ["tep-3"]

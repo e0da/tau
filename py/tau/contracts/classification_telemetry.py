@@ -136,7 +136,7 @@ class DriftReport:
     reasons: tuple[str, ...]
 
 
-class ClassificationTelemetryPort(Protocol):
+class ClassificationTelemetry(Protocol):
     """Port for cache_scope-isolated append-only classification telemetry storage."""
 
     def append_classification(self, record: ClassificationRecord) -> None:
@@ -154,3 +154,6 @@ class ClassificationTelemetryPort(Protocol):
     def read_outcomes(self, cache_scope: CacheScope) -> tuple[OutcomeRecord, ...]:
         """Read all OutcomeRecords from the exact cache_scope partition."""
         ...
+
+
+ClassificationTelemetryPort = ClassificationTelemetry

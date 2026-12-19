@@ -243,6 +243,9 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Question bundle** | A multi-question `/v1/systemone` request evaluated over one shared classification input in exact declared question order. |
 | **Classification input** | The structured payload evaluated by a classifier (named `state` on the `/v1/systemone` wire; qualified in prose so `state` remains reserved for bus tracked state). |
 | **Class label** | One named option in a `choice` or `score` classification task (qualified in prose so `label` remains distinct from bus labels and GitHub issue labels). |
+| **Decision graph** | A directed graph of small reliable decision nodes connected by decision edges to terminal decisions or human review; today's ladder (a line) and per-file question bundle (one call) are its two simplest cases (distinct from a ladder `rung` and terminal `route`). |
+| **Decision node** | One unit of work in a decision graph: a single System One question (`question_id`), deterministic check, or heuristic, scored and calibrated on its own (distinct from a ladder `rung`). |
+| **Decision edge** | A directed transition out of a decision node, chosen by answer and confidence, leading to another decision node, a terminal decision, or human review (distinct from a terminal `route`). |
 
 ## Resources
 
