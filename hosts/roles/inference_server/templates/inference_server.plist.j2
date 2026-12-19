@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{ inference_server_launchd_label }}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ inference_server_venv }}/bin/qev</string>
+    <string>serve</string>
+    <string>--gguf</string>
+    <string>{{ inference_server_model_gguf }}</string>
+{% if inference_server_mmproj %}
+    <string>--mmproj</string>
+    <string>{{ inference_server_mmproj }}</string>
+{% endif %}
+    <string>--host</string>
+    <string>{{ inference_server_host }}</string>
+    <string>--port</string>
+    <string>{{ inference_server_port }}</string>
+    <string>--max-branch-tokens</string>
+    <string>{{ inference_server_ctx }}</string>
+    <string>--parallel</string>
+    <string>{{ inference_server_parallel }}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{{ inference_server_log_dir }}/stdout.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{ inference_server_log_dir }}/stderr.log</string>
+</dict>
+</plist>

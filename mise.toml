@@ -123,6 +123,10 @@ run = "cd ex && mix run --no-halt priv/demo/start_demo.exs"
 description = "Classify every file patch in a PR in parallel via /v1/systemone (usage: mise run classify:demo <pr>)"
 run = 'uv --directory py run tau classify pr "$@" --backend-url "${TAU_LIVE_SYSTEMONE_URL:-http://127.0.0.1:8000}"'
 
+[tasks."inference:serve"]
+description = "Start a local OneJev /v1/systemone inference server via qev serve --gguf"
+run = '"${TAU_INFERENCE_VENV:-$HOME/.local/share/qev-venv}/bin/qev" serve --gguf "${TAU_INFERENCE_GGUF:-mradermacher/OneJev1.6-9B-GGUF:Q8_0}" --host "${TAU_INFERENCE_HOST:-127.0.0.1}" --port "${TAU_INFERENCE_PORT:-8000}" --max-branch-tokens "${TAU_INFERENCE_CTX:-16384}" --parallel "${TAU_INFERENCE_PARALLEL:-4}" ${TAU_INFERENCE_MMPROJ:+--mmproj "$TAU_INFERENCE_MMPROJ"}'
+
 [tasks.fmt]
 description = "Format all active workspaces"
 run = ["uv --directory py run ruff format .", "cd ex && mix format"]

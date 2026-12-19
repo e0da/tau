@@ -14,6 +14,7 @@ components: [
 		production_instances: [
 			"config/classifiers/scope_hedging.cue",
 			"config/classifiers/pr_file_review.cue",
+			"config/classifiers/screenshot_caption.cue",
 			"config/ladder/default.cue",
 		]
 	},

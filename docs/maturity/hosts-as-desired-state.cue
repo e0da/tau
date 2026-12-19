@@ -108,4 +108,16 @@ components: [
 		ci_green_runs:  1
 		evidence_fresh: true
 	},
+	{
+		id:             "role_inference_server"
+		system:         "hosts-as-desired-state"
+		node_path:      "hosts/roles/inference_server/tasks/main.yml"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
 ]

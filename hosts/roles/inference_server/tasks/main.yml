@@ -1,0 +1,104 @@
+---
+- name: Fail closed if binding inference_server to a non-loopback host
+  ansible.builtin.fail:
+    msg: >-
+      Refusing to bind inference_server to non-loopback host
+      '{{ inference_server_host }}': upstream `qev serve` is unauthenticated,
+      so bind to loopback (127.0.0.1, ::1, or localhost) and expose remotely
+      only via an SSH tunnel or an authenticating overlay reverse proxy.
+  when: inference_server_host not in ['127.0.0.1', '::1', 'localhost']
+  retries: 0
+
+- name: Check for containerized execution (/.dockerenv)
+  ansible.builtin.stat:
+    path: /.dockerenv
+  register: inference_server_dockerenv
+  check_mode: false
+  retries: 0
+
+- name: Refuse containerized execution (native Metal host required)
+  ansible.builtin.fail:
+    msg: "Refusing containerized execution (/.dockerenv detected); native Apple Silicon Metal llama.cpp is required."
+  when: inference_server_dockerenv.stat.exists | default(false)
+  retries: 0
+
+- name: Probe Rosetta translation state (read-only)
+  ansible.builtin.command:
+    cmd: "sysctl -in sysctl.proc_translated"
+  register: inference_server_rosetta_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  retries: 0
+
+- name: Refuse Rosetta translation (native Apple Silicon required)
+  ansible.builtin.fail:
+    msg: "Refusing Rosetta-translated execution (sysctl.proc_translated == 1); native Apple Silicon Metal llama.cpp is required."
+  when: (inference_server_rosetta_probe.stdout | default('') | trim) == '1'
+  retries: 0
+
+- name: Probe llama-server binary availability (read-only in check mode)
+  ansible.builtin.command:
+    cmd: "which llama-server"
+  register: inference_server_llama_probe
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  retries: 0
+
+- name: Fail loudly when llama-server binary is missing from PATH
+  ansible.builtin.fail:
+    msg: "llama-server binary not found on PATH; install native llama.cpp first."
+  when: (inference_server_llama_probe.rc | default(1)) != 0
+  retries: 0
+
+- name: Ensure uv-managed qev virtualenv exists
+  ansible.builtin.command:
+    cmd: "uv venv -p 3.12 {{ inference_server_venv }}"
+    creates: "{{ inference_server_venv }}/bin/python"
+  retries: 0
+
+- name: Install qev (OmniJev/OneJev) into virtualenv
+  ansible.builtin.command:
+    cmd: "uv pip install --python {{ inference_server_venv }}/bin/python {{ inference_server_qev_package }}"
+    creates: "{{ inference_server_venv }}/bin/qev"
+  retries: 0
+
+- name: Render qev serve command for OneJev /v1/systemone server
+  ansible.builtin.set_fact:
+    inference_server_command: >-
+      {{ inference_server_venv }}/bin/qev serve
+      --gguf {{ inference_server_model_gguf }}
+      {% if inference_server_mmproj %}--mmproj {{ inference_server_mmproj }}{% endif %}
+      --host {{ inference_server_host }}
+      --port {{ inference_server_port }}
+      --max-branch-tokens {{ inference_server_ctx }}
+      --parallel {{ inference_server_parallel }}
+  retries: 0
+
+- name: Ensure launchd log directory exists
+  ansible.builtin.file:
+    path: "{{ inference_server_log_dir }}"
+    state: directory
+    mode: "0755"
+  retries: 0
+
+- name: Render managed launchd plist for inference_server (KeepAlive)
+  ansible.builtin.template:
+    src: inference_server.plist.j2
+    dest: "{{ inference_server_launchd_plist }}"
+    mode: "0644"
+  when: ansible_os_family | default('Darwin') == 'Darwin'
+  retries: 0
+
+- name: Verify /v1/models health endpoint when server is running (read-only probe)
+  ansible.builtin.uri:
+    url: "{{ inference_server_health_url }}"
+    method: GET
+    return_content: false
+    status_code: 200
+  register: inference_server_health
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  retries: 0

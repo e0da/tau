@@ -1,0 +1,19 @@
+---
+# Generic TEP-8 inference_server role defaults for native Apple Silicon Metal hosting.
+# Operator note: adjust `sudo sysctl iogpu.wired_limit_mb=<MB>` only when resident
+# GGUF weights + KV cache exceed ~96 GB on a 128 GB unified-memory host.
+# Loopback-only binding: upstream `qev serve` has no authentication middleware,
+# so remote clients must connect over an SSH tunnel or an authenticating overlay
+# reverse proxy fronting loopback.
+inference_server_host: "127.0.0.1"
+inference_server_port: 8000
+inference_server_model_gguf: "mradermacher/OneJev1.6-9B-GGUF:Q8_0"
+inference_server_mmproj: ""
+inference_server_ctx: 16384
+inference_server_parallel: 4
+inference_server_venv: "{{ ansible_env.HOME }}/.local/share/qev-venv"
+inference_server_qev_package: "git+https://github.com/OmniJev/OneJev.git"
+inference_server_health_url: "http://{{ inference_server_host }}:{{ inference_server_port }}/v1/models"
+inference_server_launchd_label: "com.e0da.tau.inference-server"
+inference_server_launchd_plist: "{{ ansible_env.HOME }}/Library/LaunchAgents/{{ inference_server_launchd_label }}.plist"
+inference_server_log_dir: "{{ ansible_env.HOME }}/Library/Logs/tau-inference-server"

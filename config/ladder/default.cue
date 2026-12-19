@@ -18,5 +18,13 @@ classifier_rungs: [
 		blocking:      false
 		cache_scope:   "public"
 	},
+	{
+		name:          "screenshot_caption"
+		task_path:     "config/classifiers/screenshot_caption.cue"
+		precision_bar: 0.95
+		recall_bar:    0.95
+		blocking:      false
+		cache_scope:   "public"
+	},
 ]
 cache_scope: "public"
