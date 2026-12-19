@@ -347,8 +347,12 @@ def deck_validate(store: DeckStore, *, deck_path: Path, policy_path: Path | None
     return deck.validate(store, deck_path=deck_path, policy_path=policy_path)
 
 
-def docs_check(root: Path) -> DocsResult:
-    return docs.check(root)
+def docs_check(root: Path, *, cli_commands: Sequence[tuple[str, str]] | None = None) -> DocsResult:
+    return docs.check(root, cli_commands=cli_commands)
+
+
+def docs_render(root: Path, *, cli_commands: Sequence[tuple[str, str]]) -> DocsResult:
+    return docs.render(root, cli_commands=cli_commands)
 
 
 def docs_glossary_check(root: Path) -> tuple[str, ...]:

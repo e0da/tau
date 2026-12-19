@@ -55,8 +55,12 @@ sources = ["schemas/vocabulary.cue", "py/tau/**/*.py"]
 outputs = ["GLOSSARY.md"]
 run = "uv --directory py run tau docs glossary render"
 
+[tasks."docs:generate"]
+description = "Regenerate docs/INDEX.md, GLOSSARY.md, and README.md generated sections"
+run = "uv --directory py run tau docs render"
+
 [tasks."docs:check"]
-description = "Validate governed doc front matter and causal links; fail on a stale docs/INDEX.md or GLOSSARY.md"
+description = "Validate governed doc front matter and causal links; fail on stale docs/INDEX.md, GLOSSARY.md, or README.md"
 run = "uv --directory py run tau docs check"
 
 [tasks."ci:lint"]
