@@ -1,18 +1,26 @@
 # tau
 
-`e0da/tau` is a public polyglot monorepo and base layer for CLIs, TUIs, utilities, services, and ML software.
+`tau` is an engineering operating system for autonomous coding agents. It is built on a simple bet: you do not make agents reliable by asking them to "be careful" in prompts—you replace prose discipline with mechanical, composable assurance. Every invariant, boundary, and delivery step is encoded as a formal model, schema, classifier, or ratchet so mistakes fail fast and loudly instead of slipping into review.
 
-- **Public software:** `e0da/tau` → distributed via `e0da/homebrew-tap`
-- **Overlays:** public or private repositories may extend or override `tau`, the base; `tau` never names them ([TEP-0](docs/teps/0-tau-and-overlays.md))
-- **Reusable GitHub Actions:** `e0da/actions`
+## What Makes `tau` Different
 
-## Core Concepts
+- **Model before code:** Prove invariants in Quint/Apalache—and prove the model catches seeded defects—before writing runtime code. From there, implementation is driven by executable BDD specs and causal red-green tests so behavior is pinned at deep module boundaries ([Model-to-Ship](docs/guides/model-to-ship.md)).
+- **System One decision graphs, not one-shot experts:** Instead of asking one giant prompt to judge everything at once, `tau` runs fast, hardware-accelerated local System One classifiers that each answer a single calibrated question. Their outputs compose through a formally verified 3-valued (`pass | fail | abstain`) algebra ([Decision Graph Model](docs/models/0016-decision-graph.md)), with scope-isolated telemetry and outcome harvesting closing the loop ([TEP-1](docs/teps/1-assurance-by-composition.md)).
+- **Architecture and docs as checked code:** Hexagonal boundaries across polyglot workspaces (`py/`, `ex/`, `rs/`, `js/`), canonical vocabulary ([GLOSSARY.md](GLOSSARY.md)), and governed docs are enforced by CUE schemas and CI ratchets ([TEP-4](docs/teps/4-architecture.md), [TEP-7](docs/teps/7-burn-downs-and-verification-structure.md), [TEP-10](docs/teps/10-grammar.md)). Architectural drift is a build error, not a review comment.
+- **Composable overlays without coupling (`tau` + overlays):** `tau` is a public base layer that private or domain-specific repositories extend via CUE unification and progressive disclosure. Overlays inherit tau's plumbing and contribute their own config and state, while the base never knows or names its overlays ([TEP-0](docs/teps/0-tau-and-overlays.md), [TEP-2](docs/teps/2-overlays.md)).
+- **Fleet-native delivery:** Agents work across machines in isolated worktrees ([Worktrees](docs/guides/worktrees.md)), peel small stacked PRs from spike trunks ([Stacks](docs/guides/stacks.md)), and coordinate over NATS JetStream and file mailboxes ([TEP-346](docs/teps/346-agent-lanes.md), [TEP-9](docs/teps/9-event-router.md)). Every change passes an independent cold two-axis review ([PR Review](docs/guides/pr-review.md)) before a human ever looks at the PR.
 
-- **Hexagonal architecture & flat workspaces:** Runtime-native workspaces (`py/`, `ex/`, `rs/`, `js/`) with strict boundaries—pure `domain/`, isolated `adapters/`, resource-oriented `app/` (`<resource>.<verb>`), and declarative `entrypoints/`—enforced by static analysis and the architecture grammar ([TEP-4](docs/teps/4-architecture.md)).
-- **Governed documentation & TEP corpus:** ADRs, formal models (Z3/Quint), BDD specs, standards, guides, and TEPs carry CUE-validated front matter and a checked causal dependency graph (`docs/INDEX.md` and `GLOSSARY.md` are generated).
-- **Local System One classification & decision graphs:** Declarative, parallel classifier ladders and composable decision graphs power fast local PR self-review and assurance gates ([TEP-1](docs/teps/1-assurance-by-composition.md)).
-- **Stacked PRs & model-to-ship delivery:** Worktree isolation, spike-trunk peeling (`tau git peel`), guarded PR operations (`tau pr`), and a `Model → BDD Spec → Red-Green Build` spine ([Model-to-Ship](docs/guides/model-to-ship.md)).
-- **Fleet, bus & desired state:** Cross-machine NATS JetStream event bus (`tau bus`), file-backed agent mailboxes (`tau mail`), declarative host management (`tau host`), and an Elixir live dashboard (`ex/`).
+## How a Change Ships
+
+```mermaid
+flowchart LR
+    grill["Grill"] --> model["Quint Model (+ Seeded Defects)"]
+    model --> bdd["BDD Spec"]
+    bdd --> build["Red-Green Build"]
+    build --> graph["Local Classifiers & Decision Graph"]
+    graph --> review["Cold Two-Axis Review"]
+    review --> pr["Stacked PR"]
+```
 
 ## Quick Start
 
@@ -31,15 +39,21 @@ uv --directory py run tau --help
 uv --directory py run tau docs check
 ```
 
-Regenerate `docs/INDEX.md`, `GLOSSARY.md`, and the generated sections of this `README.md`:
+Regenerate `docs/INDEX.md`, `GLOSSARY.md`, and the generated reference sections below:
 
 ```sh
 mise run docs:generate
 ```
 
-## CLI Surface
+## Reference
 
-Generated directly from the live `tau` CLI parser (`mise run docs:generate`):
+- [AGENTS.md](AGENTS.md) — Repo invariants, commands, and progressive-disclosure entrypoints
+- [GLOSSARY.md](GLOSSARY.md) — Canonical vocabulary across all workspaces (generated)
+- [docs/INDEX.md](docs/INDEX.md) — Full governed documentation index (generated)
+- [docs/adrs/](docs/adrs/) — Architecture Decision Records
+
+<details>
+<summary>CLI Surface (generated from the live <code>tau</code> CLI parser)</summary>
 
 <!-- BEGIN GENERATED: cli-commands -->
 | Command | Purpose |
@@ -66,12 +80,10 @@ Generated directly from the live `tau` CLI parser (`mise run docs:generate`):
 | `tau usage` | Read and project local plan utilization |
 <!-- END GENERATED: cli-commands -->
 
-## Documentation
+</details>
 
-- [AGENTS.md](AGENTS.md) — Repo invariants, commands, and progressive-disclosure entrypoints
-- [GLOSSARY.md](GLOSSARY.md) — Canonical vocabulary across all workspaces (generated)
-- [docs/INDEX.md](docs/INDEX.md) — Full governed documentation index (generated)
-- [docs/adrs/](docs/adrs/) — Architecture Decision Records
+<details>
+<summary>Governed Documentation Links (generated from front matter)</summary>
 
 <!-- BEGIN GENERATED: docs-links -->
 ### Guides
@@ -95,14 +107,16 @@ Generated directly from the live `tau` CLI parser (`mise run docs:generate`):
 
 - [tau + overlays](docs/teps/0-tau-and-overlays.md) (`tep-0`)
 - [Assurance by Composition](docs/teps/1-assurance-by-composition.md) (`tep-1`)
-- [The Grammar](docs/teps/10-grammar.md) (`tep-10`)
-- [The TEP Process](docs/teps/11-tep-process.md) (`tep-11`)
 - [Overlays](docs/teps/2-overlays.md) (`tep-2`)
 - [Vocabulary](docs/teps/3-vocabulary.md) (`tep-3`)
-- [Agent Lanes and Their Lifecycle](docs/teps/346-agent-lanes.md) (`tep-346`)
 - [Architecture Model](docs/teps/4-architecture.md) (`tep-4`)
 - [Miss Routing and Repair](docs/teps/5-miss-routing.md) (`tep-5`)
 - [Burn-Downs and Derived Verification Structure](docs/teps/7-burn-downs-and-verification-structure.md) (`tep-7`)
 - [Hosts as Desired State](docs/teps/8-hosts-as-desired-state.md) (`tep-8`)
 - [Reactive Event Router and Job Runners](docs/teps/9-event-router.md) (`tep-9`)
+- [The Grammar](docs/teps/10-grammar.md) (`tep-10`)
+- [The TEP Process](docs/teps/11-tep-process.md) (`tep-11`)
+- [Agent Lanes and Their Lifecycle](docs/teps/346-agent-lanes.md) (`tep-346`)
 <!-- END GENERATED: docs-links -->
+
+</details>

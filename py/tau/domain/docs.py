@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,6 +126,14 @@ def render_readme_cli_section(commands: Sequence[tuple[str, str]]) -> str:
     return "\n".join(lines)
 
 
+def _natural_id_key(doc_id: str) -> tuple[tuple[int, int | str], ...]:
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part)
+        for part in re.split(r"(\d+)", doc_id)
+        if part
+    )
+
+
 def render_readme_docs_section(docs: Sequence[GovernedDoc]) -> str:
     sections = (
         ("Guides", "guide"),
@@ -135,7 +144,7 @@ def render_readme_docs_section(docs: Sequence[GovernedDoc]) -> str:
     for heading, kind in sections:
         group = sorted(
             (doc for doc in docs if doc.kind == kind and doc.status != "shelved"),
-            key=lambda doc: doc.id,
+            key=lambda doc: _natural_id_key(doc.id),
         )
         if not group:
             continue

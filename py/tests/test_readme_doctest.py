@@ -64,6 +64,27 @@ def test_update_generated_section_rejects_missing_markers() -> None:
 def test_render_readme_docs_section_skips_shelved_and_empty_groups() -> None:
     docs = [
         GovernedDoc(
+            id="tep-10",
+            kind="tep",
+            status="active",
+            title="Ten TEP",
+            path="docs/teps/10.md",
+        ),
+        GovernedDoc(
+            id="tep-2",
+            kind="tep",
+            status="active",
+            title="Two TEP",
+            path="docs/teps/2.md",
+        ),
+        GovernedDoc(
+            id="tep-346",
+            kind="tep",
+            status="active",
+            title="Three Four Six TEP",
+            path="docs/teps/346.md",
+        ),
+        GovernedDoc(
             id="tep-1",
             kind="tep",
             status="active",
@@ -83,6 +104,12 @@ def test_render_readme_docs_section_skips_shelved_and_empty_groups() -> None:
     assert "Active TEP" in rendered
     assert "Shelved TEP" not in rendered
     assert "### Guides" not in rendered
+    assert (
+        rendered.index("`tep-1`")
+        < rendered.index("`tep-2`")
+        < rendered.index("`tep-10`")
+        < rendered.index("`tep-346`")
+    )
 
 
 def test_readme_generated_sections_are_fresh() -> None:
