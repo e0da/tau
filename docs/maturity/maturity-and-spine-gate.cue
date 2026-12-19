@@ -23,6 +23,12 @@ components: [
 		mutation_score: 0
 		ci_green_runs:  1
 		evidence_fresh: true
+		production_instances: [
+			"docs/maturity/maturity-and-spine-gate.cue",
+			"docs/maturity/classifier-ladder.cue",
+			"docs/maturity/live-dashboard.cue",
+			"docs/maturity/hosts-as-desired-state.cue",
+		]
 	},
 	{
 		id:             "report"

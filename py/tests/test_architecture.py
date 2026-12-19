@@ -85,7 +85,7 @@ def test_public_app_functions_are_registered_verbs() -> None:
     )
 
 
-REPO_FOLDERS = frozenset({".config", ".github", ".vscode", "docs", "hosts", "schemas"})
+REPO_FOLDERS = frozenset({".config", ".github", ".vscode", "config", "docs", "hosts", "schemas"})
 
 
 def _tracked(*args: str) -> list[str]:

@@ -38,6 +38,7 @@ package schemas
 #GateRuleSpec: close({
 	name:          string & =~"^[a-z0-9][a-z0-9_-]*$"
 	task:          #TaskSpec
+	task_path?:    string & !=""
 	precision_bar: number & >=0.95 & <=1.0 | *0.95
 	recall_bar:    number & >=0.95 & <=1.0 | *0.95
 	blocking:      bool | *false

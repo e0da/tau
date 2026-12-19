@@ -11,6 +11,10 @@ components: [
 		mutation_score: 0
 		ci_green_runs:  1
 		evidence_fresh: true
+		production_instances: [
+			"config/classifiers/scope_hedging.cue",
+			"config/ladder/default.cue",
+		]
 	},
 	{
 		id:             "classification_domain"

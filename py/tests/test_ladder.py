@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
 from tau.app.gate import ladder as ladder_app
 from tau.contracts.classification import (
@@ -105,3 +107,63 @@ def test_ladder_freshness_error_cases() -> None:
         cache_scope=CacheScope("public"),
     )
     assert "did not pass" in (ladder_freshness_error(failed, "sha-1") or "")
+
+
+def test_cue_loader_loads_real_default_ladder_config() -> None:
+    from tau.adapters.classifier.cue_loader import load_ladder_config
+    from tau.composition import process
+
+    repo_root = Path(__file__).resolve().parents[2]
+    loaded = load_ladder_config(
+        repo_root / "config" / "ladder" / "default.cue",
+        process=process(),
+        root=repo_root,
+    )
+    assert loaded.name == "default"
+    assert loaded.deterministic_rungs == (
+        "ruff",
+        "basedpyright",
+        "lint-imports",
+        "docs:check",
+        "gitleaks",
+    )
+    assert len(loaded.classifier_rungs) == 1
+    rung = loaded.classifier_rungs[0]
+    assert rung.name == "scope_hedging"
+    assert rung.blocking is False
+    assert rung.precision_bar == 0.95
+    assert rung.recall_bar == 0.95
+
+
+def test_cue_loader_refuses_below_floor_ladder_config(tmp_path: Path) -> None:
+    from tau.adapters.classifier.cue_loader import CueValidationError, load_ladder_config
+    from tau.composition import process
+
+    repo_root = Path(__file__).resolve().parents[2]
+    bad = tmp_path / "bad_ladder.cue"
+    bad.write_text(
+        'name: "bad"\n'
+        'deterministic_rungs: ["ruff"]\n'
+        "classifier_rungs: [{\n"
+        '  name: "r1"\n'
+        "  task: {\n"
+        '    name: "t1"\n'
+        '    description: "d"\n'
+        '    labels: [{name: "a", description: "b"}]\n'
+        "    composition: {}\n"
+        "  }\n"
+        "  precision_bar: 0.50\n"
+        "  recall_bar: 0.95\n"
+        "  blocking: false\n"
+        '  cache_scope: "public"\n'
+        "}]\n"
+        'cache_scope: "public"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(CueValidationError, match="schema validation"):
+        load_ladder_config(
+            bad,
+            process=process(),
+            schema_path=repo_root / "schemas" / "classification.cue",
+            root=repo_root,
+        )

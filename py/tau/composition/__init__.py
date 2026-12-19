@@ -12,6 +12,18 @@ from pathlib import Path
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
+from tau.adapters.classifier.cue_loader import (
+    CueValidationError as CueValidationError,
+)
+from tau.adapters.classifier.cue_loader import (
+    LoadedLadderConfig,
+)
+from tau.adapters.classifier.cue_loader import (
+    load_ladder_config as _load_ladder_config,
+)
+from tau.adapters.classifier.cue_loader import (
+    load_task_spec as _load_task_spec,
+)
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_fs import FsDeckStore
@@ -48,7 +60,7 @@ from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
-from tau.contracts.classification import ClassifierPort, ContentHashCachePort
+from tau.contracts.classification import ClassifierPort, ContentHashCachePort, TaskSpec
 from tau.contracts.deck import DeckStore
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
@@ -329,6 +341,16 @@ def classifier(
 ) -> ClassifierPort:
     """Wire the local OneJev / llama.cpp classifier adapter."""
     return OneJevClassifierAdapter(base_url=base_url, model=model)
+
+
+def load_task_spec(path: Path, *, schema_path: Path | None = None) -> TaskSpec:
+    """Load and CUE-validate a classification TaskSpec from disk."""
+    return _load_task_spec(path, process=process(), schema_path=schema_path)
+
+
+def load_ladder_config(path: Path, *, schema_path: Path | None = None) -> LoadedLadderConfig:
+    """Load and CUE-validate a classifier LadderConfig from disk."""
+    return _load_ladder_config(path, process=process(), schema_path=schema_path)
 
 
 def content_hash_cache(root: Path | None = None) -> ContentHashCachePort:
