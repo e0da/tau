@@ -1013,6 +1013,8 @@ vocabulary: #Vocabulary & {
 		fix: {kind: "registered", semantics: "Restore review-fix paths from a spike trunk onto an existing peel branch and amend it."}
 		report: {kind: "registered", semantics: "Compute and display a read-only summary sorted by evidence."}
 		answer: {kind: "registered", semantics: "Record a decision answer on an open or preparing deck card and append to the ledger."}
+		pr: {kind: "registered", semantics: "Classify every file patch of a pull request or unified diff in parallel and route files to review."}
+		batch: {kind: "registered", semantics: "Execute a bounded parallel batch of evaluations while preserving exact input order."}
 		validate: {kind: "registered", semantics: "Validate every record in a file or store in a single pass without short-circuiting."}
 		add: {kind: "registered", semantics: "Evaluate pre-card policy gates and append a new card to a deck."}
 		eval: {kind: "registered", semantics: "Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration."}

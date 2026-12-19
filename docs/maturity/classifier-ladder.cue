@@ -13,6 +13,7 @@ components: [
 		evidence_fresh: true
 		production_instances: [
 			"config/classifiers/scope_hedging.cue",
+			"config/classifiers/pr_file_review.cue",
 			"config/ladder/default.cue",
 		]
 	},

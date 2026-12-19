@@ -1169,7 +1169,7 @@ def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
     run_cmd.add_argument("task_pos", nargs="?", type=Path, help="Path to CUE TaskSpec file")
     run_cmd.add_argument("--task", type=Path, default=None, help="Path to CUE TaskSpec file")
     run_cmd.add_argument("--text", required=True, help="Input text to classify")
-    run_cmd.add_argument("--backend-url", default="http://127.0.0.1:8080")
+    run_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
     run_cmd.add_argument("--model", default="onejev-local")
 
     eval_cmd = sub.add_parser("eval", help="Evaluate precision/recall against labeled fixtures")
@@ -1178,11 +1178,88 @@ def _add_classify_parser(classify_parser: argparse.ArgumentParser) -> None:
     eval_cmd.add_argument("--positive-label", default="violation")
     eval_cmd.add_argument("--precision-bar", type=float, default=0.95)
     eval_cmd.add_argument("--recall-bar", type=float, default=0.95)
-    eval_cmd.add_argument("--backend-url", default="http://127.0.0.1:8080")
+    eval_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
     eval_cmd.add_argument("--model", default="onejev-local")
+
+    pr_cmd = sub.add_parser(
+        "pr",
+        help="Classify each file patch of a PR in parallel via /v1/systemone and route to review",
+    )
+    pr_cmd.add_argument("pr_number", nargs="?", default="", help="GitHub PR number (e.g. 582)")
+    pr_cmd.add_argument("--repo", default="", help="GitHub repository in owner/repo form")
+    pr_cmd.add_argument(
+        "--diff-file",
+        type=Path,
+        default=None,
+        help="Read unified diff from a local file instead of calling gh pr diff",
+    )
+    pr_cmd.add_argument("--backend-url", default="http://127.0.0.1:8000")
+    pr_cmd.add_argument("--expected-model", default=None, help="Pin expected /v1/models identity")
+    pr_cmd.add_argument("--concurrency", type=int, default=4, help="Max concurrent requests")
+    pr_cmd.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+
+def _read_pr_diff_for_classify(args: argparse.Namespace) -> tuple[str, str] | None:
+    from tau.composition import process as build_process
+
+    result: tuple[str, str] | None = None
+    if args.diff_file is not None:
+        if args.diff_file.is_file():
+            result = (
+                args.diff_file.read_text(encoding="utf-8"),
+                args.pr_number or str(args.diff_file),
+            )
+        else:
+            print(f"error: diff file not found: {args.diff_file}", file=sys.stderr)
+    elif not args.pr_number:
+        print("error: provide a PR number or --diff-file", file=sys.stderr)
+    else:
+        cmd = ["gh", "pr", "diff", str(args.pr_number)]
+        if args.repo:
+            cmd.extend(["-R", args.repo])
+        proc = build_process().run(tuple(cmd))
+        if proc.status == 0:
+            pr_ref = f"{args.repo}#{args.pr_number}" if args.repo else f"#{args.pr_number}"
+            result = (proc.out, pr_ref)
+        else:
+            detail = proc.err.strip() or proc.out.strip()
+            print(f"error: failed to fetch PR diff: {detail}", file=sys.stderr)
+    return result
+
+
+def _cmd_classify_pr(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from tau.composition import classifier as build_classifier
+    from tau.contracts.classification import ClassifierUnavailableError
+
+    loaded = _read_pr_diff_for_classify(args)
+    if loaded is None:
+        return 2
+    diff_text, pr_ref = loaded
+    port = build_classifier(base_url=args.backend_url, model=args.expected_model or "onejev-local")
+    try:
+        report = actions.classify_pr(
+            diff_text,
+            pr_ref=pr_ref,
+            classifier=port,
+            concurrency=args.concurrency,
+            expected_model=args.expected_model,
+        )
+    except (ClassifierUnavailableError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.as_json:
+        print(json.dumps(asdict(report), indent=2, sort_keys=True))
+    else:
+        print(report.format_table())
+    return 0
 
 
 def _cmd_classify(args: argparse.Namespace) -> int:
+    if args.classify_action == "pr":
+        return _cmd_classify_pr(args)
+
     from dataclasses import asdict
 
     from tau.app import classify as classify_app
@@ -1203,19 +1280,21 @@ def _cmd_classify(args: argparse.Namespace) -> int:
         if args.classify_action == "run":
             result = classify_app.run(task, args.text, classifier=port)
             print(json.dumps(asdict(result), indent=2, sort_keys=True))
-            return 0
-        report = classify_app.eval(
-            task,
-            classifier=port,
-            positive_label=args.positive_label,
-            precision_bar=args.precision_bar,
-            recall_bar=args.recall_bar,
-        )
-        print(json.dumps(asdict(report), indent=2, sort_keys=True))
-        return 0 if report.calibrated else 1
+            exit_code = 0
+        else:
+            report = classify_app.eval(
+                task,
+                classifier=port,
+                positive_label=args.positive_label,
+                precision_bar=args.precision_bar,
+                recall_bar=args.recall_bar,
+            )
+            print(json.dumps(asdict(report), indent=2, sort_keys=True))
+            exit_code = 0 if report.calibrated else 1
     except ClassifierUnavailableError as exc:
         print(str(exc), file=sys.stderr)
         return 2
+    return exit_code
 
 
 def _add_deck_parser(deck_parser: argparse.ArgumentParser) -> None:

@@ -61,6 +61,7 @@ from tau.app.architecture import Check
 from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
+from tau.app.classify import PRReviewReport
 from tau.app.docs import DocsResult
 from tau.app.docs.migration import MigrationReport
 from tau.app.docs.prose import NoProseResult
@@ -79,6 +80,7 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.classification import BundleClassifierPort
 from tau.contracts.classification import CalibrationReport
 from tau.contracts.classification import ClassificationResult
 from tau.contracts.classification import ClassifierPort
@@ -289,6 +291,10 @@ def classify_eval(task: TaskSpec, cases: tuple[EvalCase, ...] | None = None, *, 
     return classify.eval(task, cases, classifier=classifier, positive_label=positive_label, precision_bar=precision_bar, recall_bar=recall_bar)
 
 
+def classify_pr(diff_text: str, *, pr_ref: str, classifier: BundleClassifierPort, tasks: tuple[TaskSpec, ...] | None = None, concurrency: int = 4, expected_model: str | None = None) -> PRReviewReport:
+    return classify.pr(diff_text, pr_ref=pr_ref, classifier=classifier, tasks=tasks, concurrency=concurrency, expected_model=expected_model)
+
+
 def classify_run(task: TaskSpec, text: str, *, classifier: ClassifierPort, fallback: ClassifierPort | None = None) -> ClassificationResult:
     return classify.run(task, text, classifier=classifier, fallback=fallback)
 
@@ -335,6 +341,10 @@ def docs_prose_check(root: Path) -> NoProseResult:
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
+
+
+def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, max_concurrency: int | None = None) -> tuple[LadderReport, ...]:
+    return gate_ladder.batch(items, config=config, classifier=classifier, cache=cache, max_concurrency=max_concurrency)
 
 
 def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None) -> LadderReport:

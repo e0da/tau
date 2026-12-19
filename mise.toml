@@ -119,6 +119,10 @@ description = "Start the Live Dashboard demo on http://localhost:4000 (port via 
 depends = ["ex:compile"]
 run = "cd ex && mix run --no-halt priv/demo/start_demo.exs"
 
+[tasks."classify:demo"]
+description = "Classify every file patch in a PR in parallel via /v1/systemone (usage: mise run classify:demo <pr>)"
+run = 'uv --directory py run tau classify pr "$@" --backend-url "${TAU_LIVE_SYSTEMONE_URL:-http://127.0.0.1:8000}"'
+
 [tasks.fmt]
 description = "Format all active workspaces"
 run = ["uv --directory py run ruff format .", "cd ex && mix format"]

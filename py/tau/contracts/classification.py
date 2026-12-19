@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Literal, Protocol
+from pathlib import Path
+from typing import Any, Literal, Protocol
 
 CacheScopeKind = Literal["public", "private", "principal"]
+QuestionKind = Literal["noul", "choice", "score"]
 RungStatus = Literal[
     "passed",
     "failed",
@@ -13,12 +16,22 @@ RungStatus = Literal[
     "advisory",
     "abstained",
     "unavailable",
+    "wrong_model",
     "skipped",
 ]
 
 
 class ClassifierUnavailableError(RuntimeError):
-    """Raised when the configured classifier backend cannot be reached."""
+    """Raised when the configured classifier backend cannot be reached or serves wrong model."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason_code: Literal["unavailable", "wrong_model"] = "unavailable",
+    ) -> None:
+        super().__init__(message)
+        self.reason_code = reason_code
 
 
 @dataclass(frozen=True)
@@ -57,6 +70,14 @@ class CompositionConfig:
 
 
 @dataclass(frozen=True)
+class NoulCriteria:
+    """Optional true/false criteria descriptions for a noul question."""
+
+    true: str = ""
+    false: str = ""
+
+
+@dataclass(frozen=True)
 class EvalCase:
     """Labeled fixture case for precision/recall calibration."""
 
@@ -64,6 +85,7 @@ class EvalCase:
     input_text: str
     expected_label: str
     notes: str = ""
+    image: str | None = None
 
 
 @dataclass(frozen=True)
@@ -72,10 +94,14 @@ class TaskSpec:
 
     name: str
     description: str
-    labels: tuple[LabelSpec, ...]
+    labels: tuple[LabelSpec, ...] = ()
     composition: CompositionConfig = field(default_factory=CompositionConfig)
     eval_cases: tuple[EvalCase, ...] = ()
     rule_hash: str = ""
+    kind: QuestionKind = "choice"
+    instructions: str = ""
+    noul_criteria: NoulCriteria | None = None
+    score_levels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -90,6 +116,19 @@ class ClassificationResult:
     fallback_delegated: bool = False
     model: str = ""
     raw_label: str = ""
+    kind: QuestionKind = "choice"
+    p_yes: float | None = None
+    expected_score: float | None = None
+    legend: dict[str, str] = field(default_factory=dict)
+    question_id: str = ""
+
+
+@dataclass(frozen=True)
+class BundleResult:
+    """Ordered outcome of a multi-question /v1/systemone bundle."""
+
+    results: tuple[ClassificationResult, ...]
+    model: str = ""
 
 
 @dataclass(frozen=True)
@@ -119,6 +158,7 @@ class GateRuleSpec:
     blocking: bool = False
     cache_scope: CacheScope = field(default_factory=lambda: CacheScope("public"))
     positive_label: str = "violation"
+    expected_model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -155,6 +195,25 @@ class ClassifierPort(Protocol):
 
     def classify(self, task: TaskSpec, text: str) -> ClassificationResult:
         """Classify text under task and return raw or calibrated ClassificationResult."""
+        ...
+
+
+class BundleClassifierPort(ClassifierPort, Protocol):
+    """Port for multi-question /v1/systemone bundle classification."""
+
+    def check_model_identity(self, expected_model: str | None = None) -> str:
+        """Verify served model identity via GET /v1/models."""
+        ...
+
+    def classify_bundle(
+        self,
+        state: str | dict[str, Any],
+        tasks: Sequence[TaskSpec],
+        *,
+        image_paths: Sequence[Path] = (),
+        expected_model: str | None = None,
+    ) -> tuple[ClassificationResult, ...]:
+        """Evaluate all tasks over one shared state in declared order."""
         ...
 
 

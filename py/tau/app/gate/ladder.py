@@ -1,16 +1,19 @@
-"""Transport-agnostic self-review classifier ladder actions (#554)."""
+"""Transport-agnostic self-review classifier ladder actions (#554, #583)."""
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal, cast
 
 from tau.contracts.classification import (
+    CacheKey,
     CacheScope,
     CalibrationReport,
+    ClassificationResult,
     ClassifierPort,
     ClassifierUnavailableError,
     ContentHashCachePort,
@@ -18,6 +21,7 @@ from tau.contracts.classification import (
     LadderReport,
     LadderRungResult,
     RungStatus,
+    TaskSpec,
 )
 from tau.domain.classification import hash_text, make_cache_key
 from tau.domain.ladder import (
@@ -39,6 +43,7 @@ class LadderRunConfig:
     calibrations: dict[str, CalibrationReport] = field(default_factory=dict)
     cache_scope: CacheScope = PUBLIC_SCOPE
     status_path: Path | None = None
+    max_concurrency: int = 4
 
 
 def _run_deterministic_rungs(
@@ -66,25 +71,13 @@ def _save_report(path: Path, report: LadderReport) -> None:
     path.write_text(json.dumps(asdict(report), indent=2, sort_keys=True), encoding="utf-8")
 
 
-def _run_classifier_rule(
+def _evaluate_and_cache(
     rule: GateRuleSpec,
-    diff_text: str,
-    content_hash: str,
+    prediction: ClassificationResult,
+    key: CacheKey,
     cfg: LadderRunConfig,
-    *,
-    classifier: ClassifierPort | None,
     cache: ContentHashCachePort | None,
 ) -> LadderRungResult:
-    rule_hash = rule.task.rule_hash or hash_text(rule.task.name)
-    key = make_cache_key(content_hash, rule_hash, cfg.cache_scope)
-    if cache is not None and (cached := cache.get(key)) is not None:
-        return cached
-    if classifier is None:
-        return unavailable_classifier_rung(rule, "no classifier backend configured")
-    try:
-        prediction = classifier.classify(rule.task, diff_text)
-    except ClassifierUnavailableError as exc:
-        return unavailable_classifier_rung(rule, str(exc))
     cal = cfg.calibrations.get(rule.name)
     evaluated = evaluate_classifier_rung(
         rule,
@@ -96,6 +89,116 @@ def _run_classifier_rule(
     if cache is not None:
         cache.put(key, evaluated)
     return evaluated
+
+
+_PendingRung = tuple[int, GateRuleSpec, CacheKey]
+
+
+def _verify_expected_model(
+    expected_model: str,
+    check_fn: object,
+    checked: dict[str, ClassifierUnavailableError | None],
+) -> ClassifierUnavailableError | None:
+    if expected_model not in checked:
+        if not callable(check_fn):
+            checked[expected_model] = ClassifierUnavailableError(
+                "classifier does not support model identity verification",
+                reason_code="unavailable",
+            )
+        else:
+            try:
+                check_fn(expected_model)
+                checked[expected_model] = None
+            except ClassifierUnavailableError as exc:
+                checked[expected_model] = exc
+    return checked[expected_model]
+
+
+def _filter_expected_models(
+    uncached: list[_PendingRung],
+    classifier: ClassifierPort,
+    resolved: dict[int, LadderRungResult],
+) -> list[_PendingRung]:
+    check_fn = getattr(classifier, "check_model_identity", None)
+    checked: dict[str, ClassifierUnavailableError | None] = {}
+    remaining: list[_PendingRung] = []
+    for idx, rule, key in uncached:
+        if rule.expected_model is None:
+            remaining.append((idx, rule, key))
+            continue
+        err = _verify_expected_model(rule.expected_model, check_fn, checked)
+        if err is not None:
+            resolved[idx] = unavailable_classifier_rung(
+                rule, str(err), wrong_model=err.reason_code == "wrong_model"
+            )
+        else:
+            remaining.append((idx, rule, key))
+    return remaining
+
+
+def _execute_uncached_rungs(
+    remaining: list[_PendingRung],
+    diff_text: str,
+    cfg: LadderRunConfig,
+    classifier: ClassifierPort,
+    cache: ContentHashCachePort | None,
+    resolved: dict[int, LadderRungResult],
+) -> None:
+    bundle_fn = getattr(classifier, "classify_bundle", None)
+    if callable(bundle_fn) and len(remaining) > 1:
+        tasks: tuple[TaskSpec, ...] = tuple(rule.task for _, rule, _ in remaining)
+        try:
+            predictions = cast(tuple[ClassificationResult, ...], bundle_fn(diff_text, tasks))
+        except ClassifierUnavailableError as exc:
+            for idx, rule, _ in remaining:
+                resolved[idx] = unavailable_classifier_rung(
+                    rule, str(exc), wrong_model=exc.reason_code == "wrong_model"
+                )
+            return
+        for (idx, rule, key), prediction in zip(remaining, predictions, strict=True):
+            resolved[idx] = _evaluate_and_cache(rule, prediction, key, cfg, cache)
+        return
+
+    for idx, rule, key in remaining:
+        try:
+            prediction = classifier.classify(rule.task, diff_text)
+        except ClassifierUnavailableError as exc:
+            resolved[idx] = unavailable_classifier_rung(
+                rule, str(exc), wrong_model=exc.reason_code == "wrong_model"
+            )
+        else:
+            resolved[idx] = _evaluate_and_cache(rule, prediction, key, cfg, cache)
+
+
+def _run_classifier_rungs(
+    rules: tuple[GateRuleSpec, ...],
+    diff_text: str,
+    content_hash: str,
+    cfg: LadderRunConfig,
+    *,
+    classifier: ClassifierPort | None,
+    cache: ContentHashCachePort | None,
+) -> list[LadderRungResult]:
+    if not rules:
+        return []
+    resolved: dict[int, LadderRungResult] = {}
+    uncached: list[_PendingRung] = []
+    for idx, rule in enumerate(rules):
+        rule_hash = rule.task.rule_hash or hash_text(rule.task.name)
+        key = make_cache_key(content_hash, rule_hash, cfg.cache_scope)
+        if cache is not None and (cached := cache.get(key)) is not None:
+            resolved[idx] = cached
+        elif classifier is None:
+            resolved[idx] = unavailable_classifier_rung(rule, "no classifier backend configured")
+        else:
+            uncached.append((idx, rule, key))
+
+    if uncached and classifier is not None:
+        remaining = _filter_expected_models(uncached, classifier, resolved)
+        if remaining:
+            _execute_uncached_rungs(remaining, diff_text, cfg, classifier, cache, resolved)
+
+    return [resolved[idx] for idx in range(len(rules))]
 
 
 def run(
@@ -111,21 +214,45 @@ def run(
     rung_results, det_failed = _run_deterministic_rungs(cfg.deterministic_checks)
     if not det_failed:
         content_hash = hash_text(diff_text)
-        for rule in cfg.classifier_rules:
-            rung_results.append(
-                _run_classifier_rule(
-                    rule,
-                    diff_text,
-                    content_hash,
-                    cfg,
-                    classifier=classifier,
-                    cache=cache,
-                )
+        rung_results.extend(
+            _run_classifier_rungs(
+                cfg.classifier_rules,
+                diff_text,
+                content_hash,
+                cfg,
+                classifier=classifier,
+                cache=cache,
             )
+        )
     report = summarize_ladder(head_sha, tuple(rung_results), cache_scope=cfg.cache_scope)
     if cfg.status_path is not None:
         _save_report(cfg.status_path, report)
     return report
+
+
+def batch(
+    items: Sequence[tuple[str, str]],
+    *,
+    config: LadderRunConfig | None = None,
+    classifier: ClassifierPort | None = None,
+    cache: ContentHashCachePort | None = None,
+    max_concurrency: int | None = None,
+) -> tuple[LadderReport, ...]:
+    """Run the ladder over multiple (head_sha, diff_text) items with bounded concurrency."""
+    cfg = config if config is not None else LadderRunConfig()
+    workers = max_concurrency if max_concurrency is not None else cfg.max_concurrency
+    if workers < 1:
+        raise ValueError(f"max_concurrency must be >= 1, got {workers}")
+    if not items:
+        return ()
+
+    def _run_one(item: tuple[str, str]) -> LadderReport:
+        head_sha, diff_text = item
+        return run(head_sha, diff_text, config=cfg, classifier=classifier, cache=cache)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_run_one, item) for item in items]
+        return tuple(future.result() for future in futures)
 
 
 def status(status_path: Path) -> LadderReport | None:
