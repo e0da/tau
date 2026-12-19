@@ -19,6 +19,9 @@ from tau.domain.decision_graph import (
     PASS,
     SequenceStep,
     Verdict,
+    collapse_risk_to_binary,
+    compute_brier_score,
+    compute_ece,
     eval_all,
     eval_any,
     eval_branch,
@@ -29,6 +32,9 @@ from tau.domain.decision_graph import (
     evaluate_leaf,
     evaluate_pr_ready,
     evaluate_risk_decomposition,
+    exact_mcnemar_pvalue,
+    paired_bootstrap_calibration_ci,
+    paired_exact_mcnemar,
     run_shadow,
     verdict_rank,
 )
@@ -292,3 +298,79 @@ def test_cue_schemas_and_risk_config_vet() -> None:
         check=False,
     )
     assert res_bundle.returncode == 0, res_bundle.stderr
+
+
+def test_collapse_risk_to_binary() -> None:
+    assert collapse_risk_to_binary("low") == "low"
+    assert collapse_risk_to_binary("moderate") == "low"
+    assert collapse_risk_to_binary("0") == "low"
+    assert collapse_risk_to_binary("1") == "low"
+    assert collapse_risk_to_binary("high") == "high"
+    assert collapse_risk_to_binary("critical") == "high"
+    assert collapse_risk_to_binary("2") == "high"
+    assert collapse_risk_to_binary("3") == "high"
+    assert collapse_risk_to_binary("abstain") == "abstain"
+    assert collapse_risk_to_binary("human_review") == "abstain"
+    with pytest.raises(ValueError, match="Unknown risk label"):
+        collapse_risk_to_binary("unknown")
+
+
+def test_exact_mcnemar_pvalue_and_paired_counts() -> None:
+    assert exact_mcnemar_pvalue(0, 0) == pytest.approx(1.0)
+    assert exact_mcnemar_pvalue(1, 0) == pytest.approx(1.0)
+    assert exact_mcnemar_pvalue(0, 5) == pytest.approx(2.0 / 32.0)
+    assert exact_mcnemar_pvalue(0, 6) == pytest.approx(2.0 / 64.0)
+    assert exact_mcnemar_pvalue(1, 9) == pytest.approx(2.0 * (1 + 10) / 1024.0)
+    assert exact_mcnemar_pvalue(3, 7) == pytest.approx(exact_mcnemar_pvalue(7, 3))
+
+    with pytest.raises(ValueError, match="non-negative"):
+        exact_mcnemar_pvalue(-1, 2)
+
+    base = [True, True, False, False, False, False, False, False]
+    cand = [True, False, True, True, True, True, True, True]
+    res = paired_exact_mcnemar(base, cand)
+    assert res.n == 8
+    assert res.both_true == 1
+    assert res.baseline_only == 1
+    assert res.candidate_only == 6
+    assert res.both_false == 0
+    assert res.p_value == pytest.approx(exact_mcnemar_pvalue(1, 6))
+
+    with pytest.raises(ValueError, match="Length mismatch"):
+        paired_exact_mcnemar([True], [True, False])
+
+
+def test_paired_bootstrap_calibration_ci_determinism_and_bounds() -> None:
+    # Candidate is strictly better calibrated than baseline on n=20 examples.
+    base_probs = [0.95] * 10 + [0.90] * 10
+    base_outcomes = [True] * 10 + [False] * 10
+    cand_probs = [0.95] * 18 + [0.60] * 2
+    cand_outcomes = [True] * 18 + [False] * 2
+
+    assert compute_brier_score(cand_probs, cand_outcomes) < compute_brier_score(
+        base_probs, base_outcomes
+    )
+    assert compute_ece(cand_probs, cand_outcomes) < compute_ece(base_probs, base_outcomes)
+
+    ci1 = paired_bootstrap_calibration_ci(
+        base_probs,
+        base_outcomes,
+        cand_probs,
+        cand_outcomes,
+        n_resamples=500,
+        seed=42,
+    )
+    ci2 = paired_bootstrap_calibration_ci(
+        base_probs,
+        base_outcomes,
+        cand_probs,
+        cand_outcomes,
+        n_resamples=500,
+        seed=42,
+    )
+    assert ci1 == ci2
+    assert ci1.n == 20
+    assert ci1.brier_delta < 0.0
+    assert ci1.brier_ci_low <= ci1.brier_delta <= ci1.brier_ci_high < 0.0
+    assert ci1.ece_delta < 0.0
+    assert ci1.ece_ci_low <= ci1.ece_delta <= ci1.ece_ci_high < 0.0
