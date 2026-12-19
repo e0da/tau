@@ -418,8 +418,10 @@ module multimodal_parallel_ladder {
 
   val inv_model_identity_fail_closed: bool =
     identity_checks.forall(c =>
-      (c.expected_model != "" and (not(c.models_reachable) or c.served_model != c.expected_model))
-        implies (c.rung_status != "passed" and (c.rung_status == "unavailable" or c.rung_status == "wrong_model"))
+      c.expected_model != "" implies and {
+        not(c.models_reachable) implies (c.rung_status != "passed" and c.rung_status == "unavailable"),
+        (c.models_reachable and c.served_model != c.expected_model) implies (c.rung_status != "passed" and c.rung_status == "wrong_model"),
+      }
     )
 
   val inv_advisory_vision_rung: bool =

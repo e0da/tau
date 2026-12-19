@@ -21,6 +21,7 @@ from tau.domain.spine_gate import (
     evaluate_stage_substance,
     extract_spine_links,
     format_stage_substance_report,
+    spec_has_populated_precedent,
     spec_has_precedent_section,
 )
 
@@ -281,3 +282,122 @@ def test_stage_substance_cli_json_and_exit_codes(
     )
     assert "Which requirement has no source? none" in report
     assert "Which scenario touches the real system? Live run" in report
+
+    # Plain-text stdout on passing check (exit 0)
+    with pytest.raises(SystemExit) as exc:
+        main(["spine", "check", "--spec", str(spec), "--feature", str(feature)])
+    assert exc.value.code == 0
+    plain_pass = capsys.readouterr().out
+    assert "Which requirement has no source? none" in plain_pass
+    assert "Stage substance check PASSED" in plain_pass
+
+    # Failed check (exit 1)
+    bad_feature = tmp_path / "bad.feature"
+    bad_feature.write_text(
+        "Feature: Mocked\n  @REQ-1\n  Scenario: Unit only\n    Given mock\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit) as exc:
+        main(["spine", "check", "--spec", str(spec), "--feature", str(bad_feature)])
+    assert exc.value.code == 1
+    plain_fail = capsys.readouterr().out
+    assert "Stage substance check FAILED" in plain_fail
+    assert "Which scenario touches the real system? none" in plain_fail
+
+    # Missing spec / feature files (exit 2)
+    with pytest.raises(SystemExit) as exc:
+        main(["spine", "check", "--spec", str(tmp_path / "missing.md"), "--feature", str(feature)])
+    assert exc.value.code == 2
+    assert "--spec not found" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            ["spine", "check", "--spec", str(spec), "--feature", str(tmp_path / "missing.feature")]
+        )
+    assert exc.value.code == 2
+    assert "--feature not found" in capsys.readouterr().err
+
+
+def test_stage_substance_ignores_tables_without_source_column() -> None:
+    feature = "Feature: F\n  @live @REQ-1\n  Scenario: S\n    Given x\n"
+
+    # No-source-col table must NOT fabricate sources (false-pass)
+    spec_no_source = (
+        "# Spec\n\n"
+        "| ID | Requirement | Owner |\n"
+        "| --- | --- | --- |\n"
+        "| REQ-1 | Do thing | Alice |\n\n"
+        "## Precedent\n\nChecked upstream.\n"
+    )
+    res_no_source = evaluate_stage_substance(spec_no_source, feature)
+    assert not res_no_source.ok
+    assert res_no_source.requirement_ids == ()
+
+    # 2-col mapping table after sourced table must NOT poison unsourced_requirements (false-fail)
+    spec_with_mapping = (
+        "# Spec\n\n"
+        "| ID | Requirement | Source |\n"
+        "| --- | --- | --- |\n"
+        "| REQ-1 | Do thing | Issue #583 |\n\n"
+        "| Requirement | Scenario |\n"
+        "| --- | --- |\n"
+        "| REQ-1 | S |\n\n"
+        "## Precedent\n\nChecked upstream.\n"
+    )
+    res_with_mapping = evaluate_stage_substance(spec_with_mapping, feature)
+    assert res_with_mapping.ok
+    assert res_with_mapping.unsourced_requirements == ()
+
+
+@pytest.mark.parametrize(
+    "spec_text",
+    [
+        "# Spec\n\n## Precedent & Prior Art\n\nTBD\n",
+        "# Spec\n\n## Precedent\n\n<!-- TODO: fill in -->\n",
+        "# Spec\n\n## Precedent\n\n| Project | Lesson |\n",
+        "# Spec\n\n## Precedent\n\n| Project | Lesson |\n| --- | --- |\n| TBD | - |\n",
+        "# Spec\n\n## Precedent\n\n- TBD\n* none\n+ N/A\n> TODO\n1. unknown\n",
+    ],
+)
+def test_spec_has_populated_precedent_rejects_placeholders(spec_text: str) -> None:
+    assert not spec_has_populated_precedent(spec_text)
+
+
+def test_stage_substance_handles_escaped_pipes_before_tbd_source() -> None:
+    spec = (
+        "# Spec\n\n"
+        "| ID | Requirement | Primary Source |\n"
+        "| --- | --- | --- |\n"
+        r'| REQ-1 | Support "noul" \| "choice" | TBD |'
+        "\n\n"
+        "## Precedent\n\nChecked upstream.\n"
+    )
+    feature = "Feature: F\n  @live @REQ-1\n  Scenario: S\n    Given x\n"
+    result = evaluate_stage_substance(spec, feature)
+    assert not result.ok
+    assert result.unsourced_requirements == ("REQ-1",)
+
+
+def test_stage_substance_ignores_inline_comment_tags_and_examples_tag_leak() -> None:
+    spec = (
+        "# Spec\n\n"
+        "| ID | Requirement | Source |\n"
+        "| --- | --- | --- |\n"
+        "| REQ-1 | First | #583 |\n\n"
+        "## Precedent\n\nChecked upstream.\n"
+    )
+    feature = (
+        "Feature: Tag hygiene\n"
+        "  @REQ-1 # @live\n"
+        "  Scenario Outline: Commented live tag\n"
+        "    Given <x>\n"
+        "    @live\n"
+        "    Examples:\n"
+        "      | x |\n"
+        "      | 1 |\n"
+        "  Scenario: Next scenario should not inherit Examples tag\n"
+        "    Given y\n"
+    )
+    result = evaluate_stage_substance(spec, feature)
+    assert not result.ok
+    assert result.real_system_scenarios == ()

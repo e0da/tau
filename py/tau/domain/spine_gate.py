@@ -64,11 +64,13 @@ _TAG_TOKEN_RE = re.compile(r"@[A-Za-z0-9_.-]+")
 _SCENARIO_RE = re.compile(r"^\s*Scenario(?: Outline)?:\s*(.+?)\s*$")
 _NEXT_H2_RE = re.compile(r"^##\s+", re.MULTILINE)
 _TABLE_SEP_RE = re.compile(r"^\|?[\s:|-]+\|?$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_LIST_OR_QUOTE_PREFIX_RE = re.compile(r"^(?:(?:[-*+>]|(?:\d+[.)]))\s+)+")
+_UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 _PLACEHOLDER_VALUES = frozenset(
     {"", "-", "--", "—", "tbd", "none", "n/a", "na", "todo", "?", "unknown"}
 )
 _REAL_SYSTEM_TAGS = frozenset({"@live", "@real-system"})
-_DEFAULT_SOURCE_COL = 2
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,9 @@ class StageSubstanceResult:
     real_system_scenarios: tuple[str, ...]
     has_precedent: bool
     errors: tuple[str, ...]
+
+    def format_report(self) -> str:
+        return format_stage_substance_report(self)
 
 
 @dataclass(frozen=True)
@@ -290,20 +295,20 @@ def _split_md_row(line: str) -> list[str]:
     stripped = line.strip()
     if stripped.startswith("|"):
         stripped = stripped[1:]
-    if stripped.endswith("|"):
+    if stripped.endswith("|") and not stripped.endswith(r"\|"):
         stripped = stripped[:-1]
-    return [part.strip() for part in stripped.split("|")]
+    return [part.replace(r"\|", "|").strip() for part in _UNESCAPED_PIPE_RE.split(stripped)]
 
 
 def _is_substantive_cell(cell: str) -> bool:
     return _clean_cell(cell).lower() not in _PLACEHOLDER_VALUES
 
 
-def _detect_source_col(cells: list[str]) -> int:
+def _detect_source_col(cells: list[str]) -> int | None:
     for idx, header in enumerate(cells):
         if "source" in _clean_cell(header).lower():
             return idx
-    return _DEFAULT_SOURCE_COL
+    return None
 
 
 def _record_req_row(
@@ -326,43 +331,69 @@ def _record_req_row(
 def _parse_sourced_requirements(spec_text: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     req_ids: list[str] = []
     unsourced: list[str] = []
+    in_table = False
     source_col_idx: int | None = None
 
     for raw_line in spec_text.splitlines():
         stripped = raw_line.strip()
         if not stripped.startswith("|") or "|" not in stripped[1:]:
+            in_table = False
             source_col_idx = None
             continue
         if _TABLE_SEP_RE.match(stripped):
             continue
         cells = _split_md_row(stripped)
-        if source_col_idx is None:
+        if not in_table:
+            in_table = True
             source_col_idx = _detect_source_col(cells)
-        _record_req_row(cells, source_col_idx, req_ids, unsourced)
+            continue
+        if source_col_idx is not None:
+            _record_req_row(cells, source_col_idx, req_ids, unsourced)
 
     return tuple(req_ids), tuple(unsourced)
 
 
-def spec_has_populated_precedent(spec_text: str) -> bool:
-    """Return True if a spec document has a non-empty, non-placeholder '## Precedent' section."""
+def _extract_precedent_body(spec_text: str) -> str | None:
     heading = _PRECEDENT_HEADING_RE.search(spec_text)
     if heading is None:
-        return False
-    after_heading = spec_text[heading.end() :]
+        return None
+    newline_idx = spec_text.find("\n", heading.end())
+    if newline_idx == -1:
+        return None
+    after_heading = spec_text[newline_idx + 1 :]
     next_h2 = _NEXT_H2_RE.search(after_heading)
     section_body = after_heading[: next_h2.start()] if next_h2 is not None else after_heading
-    meaningful_lines: list[str] = []
+    return _HTML_COMMENT_RE.sub("", section_body)
+
+
+def _is_substantive_precedent_line(stripped: str, *, in_table_body: bool) -> bool:
+    if stripped.startswith("|"):
+        if not in_table_body:
+            return False
+        cells = [_clean_cell(c) for c in _split_md_row(stripped)]
+        return any(c.lower() not in _PLACEHOLDER_VALUES for c in cells)
+    text = _LIST_OR_QUOTE_PREFIX_RE.sub("", stripped)
+    return _clean_cell(text).lower() not in _PLACEHOLDER_VALUES
+
+
+def spec_has_populated_precedent(spec_text: str) -> bool:
+    """Return True if a spec document has a non-empty, non-placeholder '## Precedent' section."""
+    section_body = _extract_precedent_body(spec_text)
+    if section_body is None:
+        return False
+    in_table_body = False
     for raw_line in section_body.splitlines():
         stripped = raw_line.strip()
-        if not stripped or _TABLE_SEP_RE.match(stripped):
-            continue
-        if stripped.startswith("|"):
-            cells = [_clean_cell(c) for c in _split_md_row(stripped)]
-            if any(c.lower() not in _PLACEHOLDER_VALUES for c in cells):
-                meaningful_lines.append(stripped)
-        elif _clean_cell(stripped).lower() not in _PLACEHOLDER_VALUES:
-            meaningful_lines.append(stripped)
-    return bool(meaningful_lines)
+        if not stripped:
+            in_table_body = False
+        elif _TABLE_SEP_RE.match(stripped):
+            in_table_body = True
+        else:
+            if _is_substantive_precedent_line(stripped, in_table_body=in_table_body):
+                return True
+            if not stripped.startswith("|"):
+                in_table_body = False
+    return False
 
 
 def _record_scenario(
@@ -391,9 +422,10 @@ def _parse_feature_scenarios(
         if not stripped or stripped.startswith("#"):
             continue
         if stripped.startswith("@"):
-            pending_tags.extend(_TAG_TOKEN_RE.findall(stripped))
+            tag_part = stripped.split("#", 1)[0]
+            pending_tags.extend(_TAG_TOKEN_RE.findall(tag_part))
             in_scenario = False
-        elif stripped.startswith(("Feature:", "Background:", "Rule:")):
+        elif stripped.startswith(("Feature:", "Background:", "Rule:", "Examples:")):
             pending_tags.clear()
             in_scenario = False
         elif (scenario_match := _SCENARIO_RE.match(raw_line)) is not None:

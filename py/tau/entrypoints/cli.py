@@ -12,7 +12,6 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
-from tau.app import spine as spine_app
 from tau.app.host import HostRunOptions
 from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyReport
 from tau.app.mail import CODECS
@@ -39,7 +38,6 @@ from tau.domain.ci_stats import render_summary_table
 from tau.domain.deck import card_to_dict, render_table
 from tau.domain.host import exit_code_for_outcome
 from tau.domain.maturity import render_report_json, render_report_table
-from tau.domain.spine_gate import format_stage_substance_report
 
 
 def _add_usage_parser(usage_parser: argparse.ArgumentParser) -> None:
@@ -1766,14 +1764,14 @@ def _cmd_spine(args: argparse.Namespace) -> int:
         if not args.feature.is_file():
             print(f"error: --feature not found: {args.feature}", file=sys.stderr)
             return 2
-        result = spine_app.check(
+        result = actions.spine_check(
             args.spec.read_text(encoding="utf-8"),
             args.feature.read_text(encoding="utf-8"),
         )
         if args.as_json:
             print(json.dumps(asdict(result), indent=2))
         else:
-            print(format_stage_substance_report(result))
+            print(result.format_report())
         return 0 if result.ok else 1
     return 2
 

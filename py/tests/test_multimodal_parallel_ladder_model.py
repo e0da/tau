@@ -60,4 +60,8 @@ def test_multimodal_parallel_ladder_seeded_defects_violate(
         f"--invariant={invariant}",
         str(DEFECTS_FILE),
     )
+    output = res.stdout + res.stderr
     assert res.returncode != 0, f"Expected violation for {step_action} vs {invariant}"
+    assert "violation" in output.lower() or "Found an issue" in output, (
+        f"Expected Quint violation message for {step_action} vs {invariant}, got:\n{output}"
+    )

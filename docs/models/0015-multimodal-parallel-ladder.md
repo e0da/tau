@@ -48,7 +48,7 @@ Level 2 Quint model for `e0da/tau#583` (native `/v1/systemone` OneJev adapter, m
 1. `inv_systemone_primitive_soundness` — `noul` probability is in `0..100`, `choice`/`score` probability vectors are non-negative and sum to `100`, and abstention and confidence bounds hold per primitive.
 2. `inv_bundle_order_and_completeness` — Every multi-question `/v1/systemone` bundle evaluates all requested questions over the shared state and emits results in exact declared question order.
 3. `inv_parallel_batch_and_routing` — `in_flight <= max_concurrency`, emitted per-file batch results match exact input file order regardless of completion order, and low-confidence, abstained, or high-risk files are always routed to human review.
-4. `inv_model_identity_fail_closed` — When `expected_model` is pinned and `GET /v1/models` is unreachable or mismatches, rung status is `unavailable` or `wrong_model` and never `passed`.
+4. `inv_model_identity_fail_closed` — When `expected_model` is pinned, unreachable `GET /v1/models` yields `unavailable`, a mismatched served model yields `wrong_model`, and neither ever yields `passed`.
 5. `inv_advisory_vision_rung` — `screenshot_caption` stays strictly non-blocking unless calibrated with BOTH measured `precision >= 95` and `recall >= 95`.
 6. `inv_stage_substance_gate` — Stage check passes iff `req_count > 0`, zero unsourced requirements, 100% requirement-to-scenario mapping, `>= 1` real-system scenario, and populated `## Precedent`.
 
@@ -63,7 +63,7 @@ quint verify --max-steps=5 --invariant=inv_all \
 
 - **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 20 verification condition(s)`.
 - **Depth:** `--max-steps=5`.
-- **Result:** `The outcome is: NoError` — `[ok] No violation found (4913ms)`.
+- **Result:** `The outcome is: NoError` — `[ok] No violation found (5098ms)`.
 
 ### Simulation & Seeded-Defect Counterexamples
 
@@ -72,7 +72,7 @@ quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
   docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt
 ```
 
-Result: `[ok] No violation found (57ms at 35088 traces/second)` across 2,000 traces (max 20 steps).
+Result: `[ok] No violation found (53ms at 37736 traces/second)` across 2,000 traces (max 20 steps).
 
 Every invariant is proven load-bearing via concrete counterexamples in `multimodal_parallel_ladder_defects.qnt` (all 7 seeded defects verified by `py/tests/test_multimodal_parallel_ladder_model.py`):
 
