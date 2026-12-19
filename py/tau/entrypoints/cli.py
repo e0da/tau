@@ -739,8 +739,21 @@ def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
     plan_p.add_argument("--json", dest="as_json", action="store_true")
     plan_p.add_argument("files", nargs="*", metavar="FILE", help="Changed file paths")
 
+    ladder_p = sub.add_parser("ladder", help="Self-review classifier ladder (#554)")
+    ladder_sub = ladder_p.add_subparsers(dest="ladder_action", required=True)
+    run_p = ladder_sub.add_parser("run", help="Run deterministic-first classifier ladder")
+    run_p.add_argument("--head-sha", required=True, help="Current PR head SHA")
+    run_p.add_argument("--diff-text", default="", help="Diff text to evaluate")
+    run_p.add_argument("--cache-scope", default="public")
+    run_p.add_argument("--status-file", type=Path, default=Path(".tau/ladder-status.json"))
+
+    status_p = ladder_sub.add_parser("status", help="Show latest persisted ladder status")
+    status_p.add_argument("--status-file", type=Path, default=Path(".tau/ladder-status.json"))
+
 
 def _cmd_gate(args: argparse.Namespace) -> int:
+    if args.gate_action == "ladder":
+        return _cmd_gate_ladder(args)
     tier = "T2" if str(args.tier) == "T2" else "T1"
     result = actions.gate_plan([str(f) for f in args.files], tier=tier)
     if args.as_json:
@@ -763,6 +776,29 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     for name, reason in result.skipped:
         print(f"skip {name:<12} ({reason})")
     return 0
+
+
+def _cmd_gate_ladder(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from tau.app.gate import ladder as ladder_app
+    from tau.domain.classification import validate_cache_scope
+
+    if args.ladder_action == "status":
+        report = ladder_app.status(args.status_file)
+        if report is None:
+            print(json.dumps({"status": "missing"}))
+            return 1
+        print(json.dumps(asdict(report), indent=2, sort_keys=True))
+        return 0 if report.passed else 1
+    scope = validate_cache_scope(str(args.cache_scope))
+    report = ladder_app.run(
+        str(args.head_sha),
+        str(args.diff_text),
+        config=ladder_app.LadderRunConfig(cache_scope=scope, status_path=args.status_file),
+    )
+    print(json.dumps(asdict(report), indent=2, sort_keys=True))
+    return 0 if report.passed else 1
 
 
 def _add_lane_parser(parser: argparse.ArgumentParser) -> None:

@@ -1,0 +1,87 @@
+system: "classifier-ladder"
+components: [
+	{
+		id:             "classification_schemas"
+		system:         "classifier-ladder"
+		node_path:      "schemas/classification.cue"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "classification_domain"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/domain/classification.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "ladder_domain"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/domain/ladder.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "onejev_adapter"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/adapters/classifier/onejev.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "content_hash_cache"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/adapters/cache/content_hash_fs.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "ladder_app"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/app/gate/ladder.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+	{
+		id:             "ladder_cli"
+		system:         "classifier-ladder"
+		node_path:      "py/tau/entrypoints/cli.py"
+		has_model:      true
+		has_spec:       true
+		has_tests:      true
+		has_traces:     true
+		mutation_score: 0
+		ci_green_runs:  1
+		evidence_fresh: true
+	},
+]

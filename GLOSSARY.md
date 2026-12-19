@@ -279,6 +279,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `trace` | — | `traces` |
 | `architecture` | — | `architectures` |
 | `gate` | — | `gates` |
+| `ladder` | `gate` | `ladders` |
 | `harness_hook` | — | `harness_hooks` |
 | `lane` | — | `lanes` |
 | `host` | — | `hosts` |
