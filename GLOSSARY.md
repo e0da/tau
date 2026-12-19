@@ -241,6 +241,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `glossary` | `docs` | `glossaries` |
 | `overlay` | — | `overlays` |
 | `maturity` | — | `maturity` |
+| `classify` | — | `classify` |
 | `subscription` | `bus` | `subscriptions` |
 | `state` | `bus` | `states` |
 | `member` | `bus` | `members` |
@@ -327,6 +328,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `answer` | Registered | Record a decision answer on an open or preparing deck card and append to the ledger. |
 | `validate` | Registered | Validate every record in a file or store in a single pass without short-circuiting. |
 | `add` | Registered | Evaluate pre-card policy gates and append a new card to a deck. |
+| `eval` | Registered | Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration. |
 
 ## Event words
 

@@ -11,6 +11,8 @@ from pathlib import Path
 
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.bus_server.nats import NatsBusServer
+from tau.adapters.cache.content_hash_fs import FsContentHashCache
+from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_fs import FsDeckStore
 from tau.adapters.gh_app import app_token
@@ -46,6 +48,7 @@ from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
+from tau.contracts.classification import ClassifierPort, ContentHashCachePort
 from tau.contracts.deck import DeckStore
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
@@ -317,6 +320,21 @@ def host_driver() -> HostDriver:
 def deck_store() -> DeckStore:
     """Wire the filesystem decision deck store."""
     return FsDeckStore()
+
+
+def classifier(
+    base_url: str = "http://127.0.0.1:8080",
+    *,
+    model: str = "onejev-local",
+) -> ClassifierPort:
+    """Wire the local OneJev / llama.cpp classifier adapter."""
+    return OneJevClassifierAdapter(base_url=base_url, model=model)
+
+
+def content_hash_cache(root: Path | None = None) -> ContentHashCachePort:
+    """Wire the scope-partitioned filesystem content-hash cache."""
+    cache_root = root if root is not None else Path.home() / ".cache" / "tau" / "classifier"
+    return FsContentHashCache(cache_root)
 
 
 def default_deck_path() -> Path:
