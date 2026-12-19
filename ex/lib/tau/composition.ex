@@ -6,5 +6,5 @@ defmodule Tau.Composition do
   use Boundary,
     top_level?: true,
     deps: [Tau.Contracts, Tau.Domain, Tau.App, Tau.Adapters],
-    exports: [Journal]
+    exports: [Journal, Dashboard]
 end

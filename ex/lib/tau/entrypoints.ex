@@ -7,5 +7,13 @@ defmodule Tau.Entrypoints do
   use Boundary,
     top_level?: true,
     deps: [Tau.Contracts, Tau.Composition],
-    exports: [Journal.Supervisor, Journal.Router]
+    exports: [
+      Journal.Supervisor,
+      Journal.Router,
+      DashboardWeb.Endpoint,
+      DashboardWeb.Router,
+      DashboardWeb.Layouts,
+      DashboardWeb.DashboardLive,
+      DashboardWeb.ApiController
+    ]
 end
