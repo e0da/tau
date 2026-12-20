@@ -4,6 +4,8 @@ package schemas
 // Level and confidence are strictly computed from evidence; closed definitions
 // reject any manifest that attempts to hand-enter `level` or `confidence`.
 
+#MaturityLevel: "stub" | "modeled" | "tested" | "proven"
+
 #ComponentEvidence: close({
 	id:             string & =~"^[a-z0-9][a-z0-9_-]*$"
 	system:         string & =~"^[a-z0-9][a-z0-9_-]*$"

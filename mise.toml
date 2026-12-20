@@ -163,6 +163,12 @@ run = "uv --directory py run tau architecture check"
 description = "Run executable Z3 and Quint formal model checks"
 run = "uv --directory py run pytest -k model"
 
+[tasks."models:coverage"]
+description = "Generate models/COVERAGE.md from schemas/models.cue"
+sources = ["schemas/models.cue", "py/tau_dev/models_coverage.py"]
+outputs = ["models/COVERAGE.md"]
+run = "uv --directory py run python -m tau_dev.models_coverage"
+
 [tasks.test]
 description = "Run tests across active workspaces with >=90% domain branch coverage"
 depends = ["ex:deps"]

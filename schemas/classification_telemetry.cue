@@ -38,6 +38,8 @@
 
 #OutcomeSource: "github_review" | "github_post_review_diff" | "github_test_check" | "manual_correction" | "post_review_blocker_fix" | "post_merge_fix_or_revert" | "linked_miss_issue"
 
+#ReworkProvenanceTier: "linked_miss_issue" | "post_review_blocker_fix" | "post_merge_fix_or_revert" | "clean_matured"
+
 #OutcomeRecord: close({
 	outcome_id:     string & =~"^.+$"
 	recorded_at:    string & =~"^.+$"
