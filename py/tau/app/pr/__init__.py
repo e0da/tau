@@ -348,7 +348,12 @@ def _load_snapshot_json(
     pr_number: int,
     captured_at: str | None,
 ) -> PrSnapshot:
-    raw = json.loads(from_json.read_text(encoding="utf-8"))
+    raw_obj: object = json.loads(from_json.read_text(encoding="utf-8"))
+    if not isinstance(raw_obj, dict):
+        raise PrProvenanceError(
+            f"Expected JSON object in {from_json}, got {type(raw_obj).__name__}."
+        )
+    raw = cast(dict[str, Any], raw_obj)
     if "repo" in raw and str(raw["repo"]) != repo:
         raise PrProvenanceError(
             f"Snapshot JSON repo {raw['repo']!r} does not match CLI argument {repo!r}."

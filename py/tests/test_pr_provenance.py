@@ -1023,3 +1023,125 @@ def test_pr_provenance_workflow_policy() -> None:
                 in_run_block = False
             else:
                 assert "${{" not in line, f"Unsafe expression in run block: {line}"
+
+
+def test_github_payload_skips_non_failing_conclusions() -> None:
+    snap = snapshot_from_github_payload(
+        repo="e0da/tau",
+        pr={"number": 644, "head": {"sha": "abc12345"}, "merged": False},
+        commits=[{"sha": "abc12345"}],
+        reviews=[],
+        check_runs=[
+            {
+                "head_sha": "abc12345",
+                "name": "ci",
+                "conclusion": "success",
+                "completed_at": "2026-12-20T12:00:00Z",
+            },
+            {
+                "head_sha": "abc12345",
+                "name": "codeql-fork-skip",
+                "conclusion": "skipped",
+                "completed_at": "2026-12-20T12:00:01Z",
+            },
+            {
+                "head_sha": "abc12345",
+                "name": "advisory-note",
+                "conclusion": "neutral",
+                "completed_at": "2026-12-20T12:00:02Z",
+            },
+            {
+                "head_sha": "abc12345",
+                "name": "superseded",
+                "conclusion": "stale",
+                "completed_at": "2026-12-20T12:00:03Z",
+            },
+            {
+                "head_sha": "abc12345",
+                "name": "empty-conclusion",
+                "conclusion": "",
+                "completed_at": "2026-12-20T12:00:04Z",
+            },
+        ],
+        captured_at="2026-12-20T12:05:00Z",
+    )
+    assert snap.failed_check_names == frozenset()
+    assert len(snap.checks) == 1
+    assert snap.checks[0].name == "ci"
+    assert snap.checks[0].passed is True
+
+
+def test_github_payload_appends_pr_head_when_missing_from_commits() -> None:
+    snap = snapshot_from_github_payload(
+        repo="e0da/tau",
+        pr={"number": 644, "head": {"sha": "head9999"}, "merged": False},
+        commits=[{"sha": "old11111"}, {"sha": "old22222"}],
+        reviews=[
+            {
+                "commit_id": "head9999",
+                "state": "APPROVED",
+                "submitted_at": "2026-12-20T12:01:00Z",
+                "user": {"login": "reviewer"},
+            }
+        ],
+        check_runs=[
+            {
+                "head_sha": "head9999",
+                "name": "ci",
+                "conclusion": "success",
+                "completed_at": "2026-12-20T12:00:30Z",
+            }
+        ],
+        captured_at="2026-12-20T12:05:00Z",
+    )
+    assert snap.heads == ("old11111", "old22222", "head9999")
+    assert snap.heads[-1] == "head9999"
+    assert "head9999" in snap.retained_heads
+    assert len(snap.checks) == 1
+    assert snap.checks[0].head == "head9999"
+
+
+def test_github_payload_sorts_undated_reviews_after_dated_reviews() -> None:
+    snap = snapshot_from_github_payload(
+        repo="e0da/tau",
+        pr={"number": 644, "head": {"sha": "h2"}, "merged": False},
+        commits=[{"sha": "h1"}, {"sha": "h2"}],
+        reviews=[
+            {"commit_id": "h2", "state": "COMMENTED", "submitted_at": None, "user": {"login": "a"}},
+            {
+                "commit_id": "h1",
+                "state": "CHANGES_REQUESTED",
+                "submitted_at": "2026-12-20T11:00:00Z",
+                "user": {"login": "b"},
+            },
+        ],
+        check_runs=[],
+        captured_at="2026-12-20T12:05:00Z",
+    )
+    assert [r.kind for r in snap.reviews] == ["REQUEST_CHANGES", "COMMENTED"]
+    assert [r.seq for r in snap.reviews] == [1, 2]
+
+
+def test_pr_snapshot_cli_rejects_non_dict_from_json(tmp_path: object) -> None:
+    from pathlib import Path as _Path
+
+    from tau.entrypoints.cli import main as _cli_main
+
+    base = _Path(str(tmp_path))
+    bad = base / "bad.json"
+    bad.write_text("[]", encoding="utf-8")
+    out = base / "out.json"
+    with pytest.raises(SystemExit) as exc_info:
+        _cli_main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "644",
+                "--from-json",
+                str(bad),
+                "--out",
+                str(out),
+            ]
+        )
+    assert exc_info.value.code == 1

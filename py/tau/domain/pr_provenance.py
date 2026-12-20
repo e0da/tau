@@ -472,7 +472,7 @@ _HEX_SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
 def _extract_github_reviews(
     reviews: Sequence[Mapping[str, Any]],
 ) -> tuple[PrReviewRecord, ...]:
-    mapped: list[tuple[str, int, str, ReviewKind, str | None, str]] = []
+    mapped: list[tuple[bool, str, int, str, ReviewKind, str | None, str]] = []
     for idx, item in enumerate(reviews):
         state = str(item.get("state") or "").upper()
         kind = _GITHUB_REVIEW_STATE_MAP.get(state)
@@ -487,8 +487,10 @@ def _extract_github_reviews(
             if isinstance(user, Mapping)
             else ""
         )
-        mapped.append((submitted_at or "", idx, commit_id, kind, submitted_at, author))
-    mapped.sort(key=lambda entry: (entry[0], entry[1]))
+        mapped.append(
+            (submitted_at is None, submitted_at or "", idx, commit_id, kind, submitted_at, author)
+        )
+    mapped.sort(key=lambda entry: (entry[0], entry[1], entry[2]))
     return tuple(
         PrReviewRecord(
             head=commit_id,
@@ -497,9 +499,15 @@ def _extract_github_reviews(
             submitted_at=submitted_at,
             author=author,
         )
-        for seq, (_sort_ts, _idx, commit_id, kind, submitted_at, author) in enumerate(
-            mapped, start=1
-        )
+        for seq, (
+            _missing_ts,
+            _sort_ts,
+            _idx,
+            commit_id,
+            kind,
+            submitted_at,
+            author,
+        ) in enumerate(mapped, start=1)
     )
 
 
@@ -515,16 +523,15 @@ def _extract_github_heads(
         if sha and sha not in seen_current:
             seen_current.add(sha)
             current_heads.append(sha)
-    if not current_heads:
-        head_obj = pr.get("head")
-        head_sha = (
-            str(cast(Mapping[str, Any], head_obj).get("sha") or "")
-            if isinstance(head_obj, Mapping)
-            else ""
-        )
-        if head_sha:
-            current_heads.append(head_sha)
-            seen_current.add(head_sha)
+    head_obj = pr.get("head")
+    head_sha = (
+        str(cast(Mapping[str, Any], head_obj).get("sha") or "")
+        if isinstance(head_obj, Mapping)
+        else ""
+    )
+    if head_sha and head_sha not in seen_current:
+        current_heads.append(head_sha)
+        seen_current.add(head_sha)
 
     unretained_reviewed: list[str] = []
     seen_unretained: set[str] = set()
@@ -542,9 +549,13 @@ def _extract_github_check_runs(
     known_heads: frozenset[str],
 ) -> tuple[PrCheckRun, ...]:
     extracted: list[PrCheckRun] = []
+    non_outcome = frozenset({"skipped", "neutral", "stale"})
     for run in check_runs:
         conclusion = run.get("conclusion")
-        if conclusion is None:
+        if not conclusion:
+            continue
+        conclusion_norm = str(conclusion).lower()
+        if conclusion_norm in non_outcome:
             continue
         head = str(run.get("head_sha") or "")
         name = str(run.get("name") or "")
@@ -556,7 +567,7 @@ def _extract_github_check_runs(
             PrCheckRun(
                 head=head,
                 name=name,
-                passed=str(conclusion) == "success",
+                passed=conclusion_norm == "success",
                 completed_at=completed_at,
             )
         )
