@@ -73,7 +73,7 @@ models: #ModelsRegistry & {
 		status:          "prose-only"
 		schemas:         ["schemas/channels.cue"]
 		implementations: ["py/tau/domain/channels.py"]
-		terms:           ["Channel", "Context", "Config"]
+		terms:           ["Channel", "Scope", "Config"]
 		ports:           ["config", "env"]
 		invariants:      []
 	}
@@ -103,7 +103,7 @@ models: #ModelsRegistry & {
 		status:          "prose-only"
 		schemas:         []
 		implementations: ["py/tau/domain/config.py"]
-		terms:           ["Config", "Config level", "Context", "Env"]
+		terms:           ["Config", "Config level", "Scope", "Env"]
 		ports:           ["config", "env"]
 		invariants:      []
 	}
@@ -434,12 +434,12 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0020": {
-		title:       "PR Provenance and Durable Snapshot Retention"
+		title:       "PR Provenance and Durable PR Record Retention"
 		doc:         "docs/models/0020-pr-provenance.md"
 		status:      "simulated"
 		qnt:         "models/pr_provenance/pr_provenance.qnt"
 		defects_qnt: "models/pr_provenance/pr_provenance_defects.qnt"
-		terms:       ["pr", "Review"]
+		terms:       ["pr", "Review", "PR record"]
 		ports:       ["forge"]
 		invariants: [
 			"inv_snapshot_complete_at_merge",

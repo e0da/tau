@@ -122,9 +122,10 @@ vocabulary: #Vocabulary & {
 			never:      [{pattern: "\\b(review )?receipts?\\b", use: "review (GitHub keeps it); a judged result outside a pull request is a verdict record"}]
 		}
 		store: {
-			pref_label: "store"
-			definition: "A durable place where records or values live, and the authority for them."
-			source:     ["Data store"]
+			pref_label:   "store"
+			definition:   "A durable place where records or values live, hosted by a backing service or host. Takes an explicit OntoClean role: `owner` (authority), `mirror` (replicated copy with a freshness rule), `cache` (discardable derived copy), or `outbox` (staged outbound buffer)."
+			source:       ["Data store", "Guarino & Welty, OntoClean", "e0da/tau#651"]
+			history_note: ["Added OntoClean roles (owner, mirror, cache, outbox) in v2 (#651)."]
 		}
 		cache: {
 			pref_label: "cache"
@@ -201,12 +202,19 @@ vocabulary: #Vocabulary & {
 			source:     ["CUE", "TEP-2"]
 			plural:     "registries"
 		}
+		model: {
+			pref_label:   "model"
+			definition:   "A checked formal representation of a system slice; always qualified by kind per C7 (`behavioral model`, `structural model`, `data model`, `UI model`, `assurance model`), composed into a `system model`. Never an LLM (say LLM)."
+			source:       ["guide-model-to-ship", "e0da/tau#651"]
+			history_note: ["Promoted from term to qualified primitive in v2 (#651)."]
+			never:        [{pattern: "(?i)\\b(LLM|foundation) models?\\b", use: "LLM"}]
+		}
 	}
 	groups: {
 		"Architecture (hexagonal)":           {intro: "Create only the layer directories a package actually uses (a pure library omits `entrypoints/`; a `script` uses no layer directories)."}
 		"API model":                          {}
 		"Vocabulary":                         {}
-		"Runtime":                            {}
+		"Operating environment":              {}
 		"Bus participants":                   {intro: "The bus is tau's cross-machine publish/subscribe system for agents and services (ADR-0006, model-0007, `docs/specs/bus.md`). Its sections run from the bottom up: who takes part, how messages move, what is built on messages, then how agents notice. NATS words live only in the transport section and in `tau.adapters.bus.nats`."}
 		"Bus messages":                       {}
 		"Bus tracked state":                  {}
@@ -221,16 +229,17 @@ vocabulary: #Vocabulary & {
 	}
 	terms: {
 		layer: {
-			pref_label: "Layer"
-			definition: "One of TEP-4's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level."
-			source:     ["tep-4"]
-			never:      [{pattern: "\\bconfig layers?\\b", use: "config level"}, {pattern: "\\bmax_layer_lines\\b", use: "max_pr_lines"}]
-			head:       "domain"
-			group:      "Architecture (hexagonal)"
+			pref_label:   "Layer"
+			definition:   "One of TEP-4's six hexagonal code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), an overlay tier (see Ring), a model zoom level (see Level of detail), a TEP-12 STPA role (`process model`, `sensor`, `controller`, `actuator`, `adaptation`, `governor`), or a config level."
+			source:       ["tep-4", "e0da/tau#651"]
+			history_note: ["Clarified in v2 (#651): restricted to TEP-4 code layers; TEP-12 uses STPA roles, overlays use Ring, models use Level of detail."]
+			never:        [{pattern: "\\bconfig layers?\\b", use: "config level"}, {pattern: "\\bmax_layer_lines\\b", use: "max_pr_lines"}]
+			head:         "domain"
+			group:        "Architecture (hexagonal)"
 		}
 		contracts_dir: {
 			pref_label: "contracts/"
-			definition: "The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau."
+			definition: "The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Scope accessors. It imports nothing in tau."
 			source:     ["tep-4"]
 			head:       "domain"
 			group:      "Architecture (hexagonal)"
@@ -265,7 +274,7 @@ vocabulary: #Vocabulary & {
 		}
 		composition_root: {
 			pref_label:    "Composition root"
-			definition:    "`tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`."
+			definition:    "`tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Scope, and binds the drivers into the actions. Nothing else imports `adapters/`."
 			source:        ["tep-4"]
 			hidden_labels: ["tau.bootstrap", "tau/bootstrap", "bootstrap layer", "bootstrap:render", "import bootstrap"]
 			head:          "domain"
@@ -290,7 +299,7 @@ vocabulary: #Vocabulary & {
 			definition:    "The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-1 OV2). *Contract* names only the `contracts` layer."
 			source:        ["tep-4", "tep-1"]
 			hidden_labels: ["contract suite", "contract suites", "contract test", "contract tests", "tau.testing.contracts", "testing/contracts"]
-			head:          "domain"
+			head:          "check"
 			group:         "Architecture (hexagonal)"
 		}
 		tau_dev: {
@@ -330,11 +339,12 @@ vocabulary: #Vocabulary & {
 			group:      "Architecture (hexagonal)"
 		}
 		context: {
-			pref_label: "Context"
-			definition: "Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function."
-			source:     ["adr-0003"]
-			head:       "domain"
-			group:      "Architecture (hexagonal)"
+			pref_label:   "Scope"
+			definition:   "Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function. Distinct from an LLM `context window`, a C4 `system context view`, and the `pr.context` PR-review resource."
+			source:       ["adr-0003", "e0da/tau#651"]
+			history_note: ["Renamed from Context to Scope in v2 (#651) to avoid collision with LLM context windows and C4 system context views."]
+			head:         "domain"
+			group:        "Architecture (hexagonal)"
 		}
 		action: {
 			pref_label: "Action"
@@ -419,92 +429,100 @@ vocabulary: #Vocabulary & {
 			source:        ["tep-3"]
 			hidden_labels: ["archetype"]
 			head:          "domain"
-			group:         "Runtime"
+			group:         "Operating environment"
+		}
+		process: {
+			pref_label:   "Process"
+			definition:   "A deployed or running execution of a package or command, classified by kind: `invocation` (one-shot run), `daemon` (host-supervised background worker), or `service` (long-running app with a control plane)."
+			source:       ["e0da/tau#651"]
+			history_note: ["Added in v2 (#651) for running executions when Runtime was retired as the language-directory noun."]
+			head:         "domain"
+			group:        "Operating environment"
 		}
 		env: {
 			pref_label: "Env"
 			definition: "Sole import-fenced adapter allowed to read raw process environment variables."
 			source:     ["adr-0003"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		config: {
 			pref_label: "Config"
 			definition: "Synchronous, typed, hierarchical configuration queried by path with explicit precedence across config levels."
 			source:     ["model-0004-config-precedence"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		config_level: {
 			pref_label:    "Config level"
-			definition:    "One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Context`)."
+			definition:    "One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Scope`)."
 			source:        ["tep-3", "model-0004-config-precedence"]
 			hidden_labels: ["config layer", "config tier"]
 			head:          "domain"
-			group:         "Runtime"
+			group:         "Operating environment"
 		}
 		feature_flag: {
 			pref_label: "Feature flag"
 			definition: "Strictly boolean hierarchical toggle controlling flat `if/else` routing, optimized for deletion."
 			source:     ["model-0001-software-channels"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		channel: {
 			pref_label: "Channel"
 			definition: "Named, cascading inheritable map of feature flags (`stable` total base → `beta` → `alpha` → dev/test overrides), supporting live switching. Never a messaging term."
 			source:     ["model-0001-software-channels"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		observer: {
 			pref_label: "Observer"
 			definition: "An in-process callback registered with `observe(...)` on config or a channel, called when its value changes. Never a bus subscription."
 			source:     ["model-0004-config-precedence"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		identity: {
 			pref_label: "Identity"
 			definition: "Who an action acts as. Resolved once by the entrypoint's `app/` call and passed explicitly; never read ambiently deep in `app/`."
 			source:     ["standard-api-and-entrypoints"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		control_surface: {
 			pref_label: "Control surface"
 			definition: "Any explicit interface through which a human or agent invokes or observes a capability (CLI, harness hook, TUI, GUI, HTTP/WebSocket, MCP, Unix socket, `mise` task, or library import)."
 			source:     ["adr-0004"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		control_plane: {
 			pref_label: "Control plane"
 			definition: "The composed set of control surfaces (plus live full-duplex introspection on `service` apps) that lets humans and agents operate, debug, test, and evolve a system."
 			source:     ["adr-0003"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		control_socket: {
 			pref_label: "Control socket"
 			definition: "Default local Unix-domain-socket adapter implementing a `service` control plane, exposing the same action names as the CLI."
 			source:     ["adr-0003"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		backing_service: {
 			pref_label: "Backing service"
 			definition: "External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`."
 			source:     ["The Twelve-Factor App, IV"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		telemetry: {
 			pref_label: "Telemetry"
 			definition: "Structured operational and CI signals: OpenTelemetry (OTel) traces/metrics and JSONL event logs."
 			source:     ["OpenTelemetry"]
 			head:       "domain"
-			group:      "Runtime"
+			group:      "Operating environment"
 		}
 		host: {
 			pref_label: "Host"
@@ -515,8 +533,8 @@ vocabulary: #Vocabulary & {
 		}
 		agent: {
 			pref_label: "Agent"
-			definition: "An LLM working in a harness session. Addressed by its member or label, never by its LLM's name."
-			source:     ["model-0007-bus"]
+			definition: "An LLM working in a harness session. Addressed by its member or label, never by its LLM's name. Narrowly scoped: `OneJev` is a System One classifier and non-LLM compute uses `compute modality`."
+			source:     ["model-0007-bus", "e0da/tau#651"]
 			head:       "domain"
 			group:      "Bus participants"
 		}
@@ -634,17 +652,18 @@ vocabulary: #Vocabulary & {
 			group:      "Bus tracked state"
 		}
 		snapshot: {
-			pref_label: "Snapshot"
-			definition: "The current value, routed to a member's own address when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told."
-			source:     ["model-0007-bus"]
-			head:       "domain"
-			group:      "Bus tracked state"
+			pref_label:   "Retained value"
+			definition:   "The current value, routed to a member's own address when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told."
+			source:       ["MQTT v5.0 retained messages", "model-0007-bus", "e0da/tau#651"]
+			history_note: ["Renamed from Snapshot to Retained value in v2 (#651) to align with MQTT and distinguish bus state delivery from PR provenance records."]
+			head:         "domain"
+			group:        "Bus tracked state"
 		}
 		history: {
 			pref_label: "History"
 			definition: "The log of a key's last values with their revisions. Exports as JSONL."
 			source:     ["model-0007-bus"]
-			head:       "domain"
+			head:       "log"
 			group:      "Bus tracked state"
 		}
 		trigger: {
@@ -690,17 +709,18 @@ vocabulary: #Vocabulary & {
 			group:      "Bus reactions"
 		}
 		harness_hook: {
-			pref_label: "Harness hook"
-			definition: "A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. An entrypoint, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down."
-			source:     ["model-0006-agent-mail"]
-			head:       "domain"
-			group:      "Agent attention"
+			pref_label:   "Harness hook"
+			definition:   "A harness's own lifecycle extension point (such as pre-tool, post-tool, or stop hooks) invoked as an entrypoint to inject context, steer, or gate an agent session. Never a git hook."
+			source:       ["model-0006-agent-mail", "e0da/tau#651"]
+			history_note: ["Generalized in v2 (#651) to remove hardcoded CLI and storage implementation details."]
+			head:         "domain"
+			group:        "Agent attention"
 		}
 		hook_decision: {
 			pref_label: "Hook decision"
 			definition: "One harness hook's outcome (`inject`, `block` or `allow`), identified by a `hook_decision` TypeID."
 			source:     ["model-0006-agent-mail", "tep-3"]
-			head:       "domain"
+			head:       "verdict"
 			group:      "Agent attention"
 		}
 		wake: {
@@ -771,7 +791,7 @@ vocabulary: #Vocabulary & {
 			pref_label: "KV bucket"
 			definition: "A hub key-value store: `bus_labels` (create claims), `bus_seen` (taken ids, 30-day TTL), `bus_state` (tracked state, history 16)."
 			source:     ["NATS JetStream key-value"]
-			head:       "domain"
+			head:       "store"
 			group:      "Bus transport (NATS, adapter-only)"
 		}
 		dedupe_window: {
@@ -793,30 +813,33 @@ vocabulary: #Vocabulary & {
 			definition: "Agent mail's store of every agent's inbox."
 			source:     ["model-0006-agent-mail"]
 			never:      [{pattern: "\\b(bus|member'?s?) mailbox(es)?\\b", use: "address (a member's reserved topics)"}]
-			head:       "domain"
+			head:       "store"
 			group:      "Agent mail"
 		}
-		runtime: {
-			pref_label:    "Runtime"
-			definition:    "A language and its toolchain, one workspace each (`py/`, `rs/`, `ex/`, `js/`)."
-			source:        ["tep-3", "adr-0002"]
+		workspace: {
+			pref_label:    "Workspace"
+			definition:    "Top-level language directory (`py/`, `ex/`, `rs/`, `js/`) owning shared lint, typecheck, and boundary rules for that language and toolchain."
+			source:        ["adr-0001", "adr-0002", "e0da/tau#651"]
 			hidden_labels: ["substrate"]
+			history_note:  ["Absorbed the language-directory sense of Runtime in v2 (#651)."]
 			head:          "domain"
 			group:         "Repository and delivery"
 		}
-		workspace: {
-			pref_label: "Workspace"
-			definition: "Top-level runtime directory (`py/`, `ex/`, `rs/`, `js/`) owning shared lint, typecheck, and boundary rules."
-			source:     ["adr-0001"]
-			head:       "domain"
-			group:      "Repository and delivery"
-		}
 		package: {
-			pref_label: "Package"
-			definition: "Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `entrypoints/` exposed in `[project.scripts]`; never a loose executable."
-			source:     ["adr-0001"]
-			head:       "domain"
-			group:      "Repository and delivery"
+			pref_label:   "Package"
+			definition:   "Single flat language-native package per workspace (`py/`, `ex/`, `rs/`, `js/`), declared by its workspace manifest (`pyproject.toml`, `mix.exs`, `Cargo.toml`, `package.json`). Programs are thin files under `entrypoints/` exposed through the manifest; never a loose executable."
+			source:       ["adr-0001", "e0da/tau#651"]
+			history_note: ["Generalized across polyglot workspaces in v2 (#651)."]
+			head:         "domain"
+			group:        "Repository and delivery"
+		}
+		ring: {
+			pref_label:   "Ring"
+			definition:   "An overlay tier in the `tau + overlays` chain, distinct from a hexagonal code `Layer`."
+			source:       ["tep-2", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) to distinguish overlay tiers from hexagonal code layers."]
+			head:         "domain"
+			group:        "Repository and delivery"
 		}
 		module: {
 			pref_label: "Module"
@@ -879,18 +902,75 @@ vocabulary: #Vocabulary & {
 			head:       "domain"
 			group:      "Repository and delivery"
 		}
-		model: {
-			pref_label: "Model"
-			definition: "Executable mathematical or state-machine representation verified before freezing a spec (Quint, Z3, explicit-state search). Never an LLM (say LLM)."
-			source:     ["guide-model-to-ship"]
-			head:       "domain"
-			group:      "Process, modeling and verification"
+		behavioral_model: {
+			pref_label:   "Behavioral model"
+			definition:   "Executable state-machine or temporal model verified before freezing a spec (Quint, Apalache, Z3, explicit-state search)."
+			source:       ["guide-model-to-ship", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) as a qualified kind of the `model` primitive."]
+			head:         "model"
+			group:        "Process, modeling and verification"
+		}
+		structural_model: {
+			pref_label:   "Structural model"
+			definition:   "Checked representation of layers, ports, drivers, boundaries, and programs (such as `schemas/architecture.cue`)."
+			source:       ["tep-4", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) as a qualified kind of the `model` primitive."]
+			head:         "model"
+			group:        "Process, modeling and verification"
+		}
+		data_model: {
+			pref_label:   "Data model"
+			definition:   "Checked representation of domain types, records, schemas, and invariants (such as `schemas/*.cue`)."
+			source:       ["tep-3", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) as a qualified kind of the `model` primitive."]
+			head:         "model"
+			group:        "Process, modeling and verification"
+		}
+		ui_model: {
+			pref_label:   "UI model"
+			definition:   "Checked representation of UI objects, concepts, design tokens, and layout primitives (such as `schemas/ui.cue` and `schemas/design_tokens.cue`)."
+			source:       ["schemas/ui.cue", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) as a qualified kind of the `model` primitive."]
+			head:         "model"
+			group:        "Process, modeling and verification"
+		}
+		assurance_model: {
+			pref_label:   "Assurance model"
+			definition:   "Checked representation of verification gates, truth labels, calibration rules, and graduation criteria (such as `schemas/assurance.cue`)."
+			source:       ["schemas/assurance.cue", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) as a qualified kind of the `model` primitive."]
+			head:         "model"
+			group:        "Process, modeling and verification"
+		}
+		system_model: {
+			pref_label:   "System model"
+			definition:   "The composed set of behavioral, structural, data, UI, and assurance models describing a system across its levels of detail."
+			source:       ["e0da/tau#651"]
+			history_note: ["Added in v2 (#651) as the composition of qualified `model` kinds."]
+			head:         "model"
+			group:        "Process, modeling and verification"
+		}
+		level_of_detail: {
+			pref_label:   "Level of detail"
+			definition:   "Zoom level in a system model (for example, C4 system context view, container, component, or code view), distinct from a hexagonal code `Layer`."
+			source:       ["C4 model", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) to distinguish model zoom levels from hexagonal code layers."]
+			head:         "domain"
+			group:        "Process, modeling and verification"
+		}
+		pr_record: {
+			pref_label:   "PR record"
+			definition:   "Durable point-in-time provenance record of a pull request's reviewed heads, check outcomes, and review verdicts."
+			source:       ["model-0020-pr-provenance", "e0da/tau#651"]
+			history_note: ["Added in v2 (#651) to replace the PR provenance sense of Snapshot."]
+			head:         "record"
+			group:        "Process, modeling and verification"
 		}
 		adr: {
 			pref_label: "ADR"
 			definition: "Architecture Decision Record linking a consequential decision, alternatives considered, and rationale to code and specs."
 			source:     ["Nygard, Documenting Architecture Decisions (2011)", "adr-0000"]
-			head:       "domain"
+			head:       "record"
 			group:      "Process, modeling and verification"
 		}
 		tep: {
@@ -940,7 +1020,7 @@ vocabulary: #Vocabulary & {
 			pref_label: "GitHub issue"
 			definition: "A record filed in the owning repository. Its GitHub labels record its classification."
 			source:     ["tau#375", "tau#417"]
-			head:       "domain"
+			head:       "record"
 			group:      "Process, modeling and verification"
 		}
 		github_issue_label: {
@@ -954,15 +1034,16 @@ vocabulary: #Vocabulary & {
 			pref_label: "Git hook"
 			definition: "A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook."
 			source:     ["git hooks", "lefthook"]
-			head:       "domain"
+			head:       "gate"
 			group:      "Process, modeling and verification"
 		}
 		review: {
 			pref_label:    "Review"
-			definition:    "A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy."
-			source:        ["tep-3", "GitHub pull request reviews"]
+			definition:    "A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub is the authority; tau may maintain a mirror of `PR record`s with an explicit freshness rule."
+			source:        ["tep-3", "GitHub pull request reviews", "e0da/tau#651"]
 			hidden_labels: ["review receipt"]
-			head:          "domain"
+			history_note:  ["Updated in v2 (#651) from 'tau keeps no copy' to authority-vs-mirror with explicit freshness rules."]
+			head:          "record"
 			group:         "Process, modeling and verification"
 		}
 		review_verdict: {
@@ -1208,14 +1289,14 @@ vocabulary: #Vocabulary & {
 			pref_label: "Design gap"
 			definition: "Sanctioned gap record (planned `design-gap` issue kind under #638) filed when the closed UI boundary lacks a needed affordance or primitive, instead of bypassing policy with raw styles."
 			source:     ["e0da/tau#638"]
-			head:       "domain"
+			head:       "record"
 			group:      "UI and design system"
 		}
 		approval: {
 			pref_label: "Approval"
 			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."
 			source:     ["tep-3"]
-			head:       "domain"
+			head:       "verdict"
 			group:      "Process, modeling and verification"
 		}
 		change_kind: {
@@ -1243,14 +1324,14 @@ vocabulary: #Vocabulary & {
 			pref_label: "Operator"
 			definition: "The person who runs tau and controls its stores and config."
 			source:     ["tep-3"]
-			head:       "domain"
+			head:       "owner"
 			group:      "Process, modeling and verification"
 		}
 		maintainer: {
 			pref_label: "Maintainer"
 			definition: "The person who approves and merges a change (GitHub's word)."
 			source:     ["tep-3", "GitHub"]
-			head:       "domain"
+			head:       "owner"
 			group:      "Process, modeling and verification"
 		}
 		corrective_action: {

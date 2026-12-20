@@ -15,7 +15,7 @@ Canonical vocabulary for tau and its overlays. Use one exact term per concept ac
 | **key** | A name that addresses one value in a store or cache, such as the tracked-state key `pr.73.review`. | Key-value stores; Bazel action key |
 | **subject** | What a record or verdict is about. | RDF triple subject |
 | **verdict** | The outcome of judging a subject: one value from a closed set that belongs to the kind of judging. Always qualified by that kind: review verdict, test verdict, entailment verdict. | NLI labels; test verdicts |
-| **store** | A durable place where records or values live, and the authority for them. | Data store |
+| **store** | A durable place where records or values live, hosted by a backing service or host. Takes an explicit OntoClean role: `owner` (authority), `mirror` (replicated copy with a freshness rule), `cache` (discardable derived copy), or `outbox` (staged outbound buffer). | Data store; Guarino & Welty, OntoClean; e0da/tau#651 |
 | **cache** | Values derived from a source and reused while their key is unchanged. Discardable; never the only copy. | Bazel action cache |
 | **source** | What a derived thing is taken from: the code a build compiles, the store a cache copies, the document a quote cites. Kept with its digests, so the derivation can be checked. | Build and archival usage |
 | **pin** | A reference fixed to one exact version: a commit, or a tool's exact version. A tag only names a pin; a pin bump moves one. | Lockfiles; TEP-2 |
@@ -30,6 +30,7 @@ Canonical vocabulary for tau and its overlays. Use one exact term per concept ac
 | **verb** | The action on a resource, drawn only from the verb registry. | Google AIP-131 to AIP-136 |
 | **namespace** | The parent resource of a child resource (AIP-122), one level deep: `app/<namespace>/<resource>.py`. Never called a domain. | Google AIP-122 |
 | **registry** | A CUE map of named entries that grows only by new entries under an owned name (TEP-2); an existing entry never changes. | CUE; TEP-2 |
+| **model** | A checked formal representation of a system slice; always qualified by kind per C7 (`behavioral model`, `structural model`, `data model`, `UI model`, `assurance model`), composed into a `system model`. Never an LLM (say LLM). | guide-model-to-ship; e0da/tau#651 |
 
 ## Architecture (hexagonal)
 
@@ -37,13 +38,13 @@ Create only the layer directories a package actually uses (a pure library omits 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Layer** | One of TEP-4's six code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), a repo or a config level. |
-| **`contracts/`** | The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Context accessors. It imports nothing in tau. |
+| **Layer** | One of TEP-4's six hexagonal code layers: `contracts`, `domain`, `app`, `adapters`, `composition` and `entrypoints`. Never a pull request (see Stacked PR), an overlay tier (see Ring), a model zoom level (see Level of detail), a TEP-12 STPA role (`process model`, `sensor`, `controller`, `actuator`, `adaptation`, `governor`), or a config level. |
+| **`contracts/`** | The `contracts` layer: ports (Protocols), boundary types generated from CUE, error kinds and the Scope accessors. It imports nothing in tau. |
 | **`domain/`** | The `domain` layer: pure, synchronous logic over contract types, with no framework or raw IO imports and no exception swallowing. It imports `contracts`. |
 | **`app/`** | The `app` layer: actions, `[<namespace>.]<resource>.<verb>`, each taking the ports it needs as keyword-only parameters. No CLI, HTTP or UI formatting, and no `input()` or `print()`. It imports `domain` and `contracts`. |
 | **`adapters/`** | The `adapters` layer, the hexagon's driven adapters: how tau calls out. One folder per port and one driver file each, `adapters/<port>/<driver>.py`. A driver imports `contracts` and the libraries it owns, and decides nothing. |
 | **`entrypoints/`** | The `entrypoints` layer, the hexagon's driving adapters: how the outside calls in (CLI, harness hooks, git hooks, control socket, HTTP, MCP). Each parses input, calls the composition root's bound actions, renders output and maps errors to exit codes. It imports `composition` and `contracts`. |
-| **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Context, and binds the drivers into the actions. Nothing else imports `adapters/`. |
+| **Composition root** | `tau.composition`, the `composition` layer: the one package that picks a driver for each port, loads config into the Scope, and binds the drivers into the actions. Nothing else imports `adapters/`. |
 | **Port** | A `contracts/` Protocol naming one capability `app/` needs from the outside world (`Terminal`, `Bus`, `Git`). Its payload types are generated from its CUE schema. |
 | **Driver** | One adapter implementing one port, at `adapters/<port>/<driver>.py`, named for its technology (`rex`, `nats`, `gh`). It imports `contracts/` and the libraries it owns, and decides nothing. |
 | **Conformance suite** | The checks every driver of a port and its fake must pass: `class <Port>Conformance` in `tau/testing/conformance/<port>.py`, run by one `Test<Driver><Port>` subclass per driver and by `TestFake<Port>`. An overlay runs tau's suite against its own driver (TEP-1 OV2). *Contract* names only the `contracts` layer. |
@@ -52,7 +53,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Owned library** | A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import. |
 | **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
 | **Trust boundary** | Edge where untrusted input enters a system (CLI args, harness hook payloads, HTTP/socket payloads, external APIs, config files, env vars) and is parsed once into strict domain types. |
-| **Context** | Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function. |
+| **Scope** | Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function. Distinct from an LLM `context window`, a C4 `system context view`, and the `pr.context` PR-review resource. |
 
 ## API model
 
@@ -75,14 +76,15 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Derivation** | The fixed mapping from a resource noun to every name derived from it: module, action, CLI, TypeID prefix, CUE definition, CloudEvent type, topic, collection, message (C4). |
 | **Event word** | A registered past participle naming what happened to a resource (`created`, `updated`, `deleted`, `changed`). The last segment of a CloudEvent type. No event word is a resource noun. |
 
-## Runtime
+## Operating environment
 
 | Term | Meaning |
 | :--- | :--- |
 | **Package kind** | A package's shape: `script` (flat POSIX or single file), `tool` (library and CLI) or `service` (long-running app with control plane, telemetry and channels). |
+| **Process** | A deployed or running execution of a package or command, classified by kind: `invocation` (one-shot run), `daemon` (host-supervised background worker), or `service` (long-running app with a control plane). |
 | **Env** | Sole import-fenced adapter allowed to read raw process environment variables. |
 | **Config** | Synchronous, typed, hierarchical configuration queried by path with explicit precedence across config levels. |
-| **Config level** | One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Context`). |
+| **Config level** | One of config's precedence levels (`Default`, `File`, `Env`, `Override`, `Scope`). |
 | **Feature flag** | Strictly boolean hierarchical toggle controlling flat `if/else` routing, optimized for deletion. |
 | **Channel** | Named, cascading inheritable map of feature flags (`stable` total base → `beta` → `alpha` → dev/test overrides), supporting live switching. Never a messaging term. |
 | **Observer** | An in-process callback registered with `observe(...)` on config or a channel, called when its value changes. Never a bus subscription. |
@@ -100,7 +102,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | Term | Meaning |
 | :--- | :--- |
 | **Host** | A machine on the tailnet, addressed by its bare hostname. Runs one leaf. Never a terminal or pane. |
-| **Agent** | An LLM working in a harness session. Addressed by its member or label, never by its LLM's name. |
+| **Agent** | An LLM working in a harness session. Addressed by its member or label, never by its LLM's name. Narrowly scoped: `OneJev` is a System One classifier and non-LLM compute uses `compute modality`. |
 | **Harness** | The agent program a pane runs (Claude Code, Antigravity). Harness hooks connect it to the bus. Never an address. |
 | **Pane** | One terminal pane that runs one agent session. |
 | **Terminal** | Port (`contracts.terminal.Terminal`) for the program that holds panes: gives a pane's identity and shows its label. Rex is one driver. |
@@ -127,7 +129,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Revision** | The number of a key's current value. Every write makes a new one. |
 | **Compare-and-set (CAS)** | A write that lands only if the key is still at the revision the writer read. A stale writer re-reads, re-applies its partial update, and retries, so no update is lost (model-0007 invariant 2). |
 | **Change** | The message published on `state.<key>` when a write changes the value: the whole new value and its revision, never the patch. A write that changes nothing publishes nothing. |
-| **Snapshot** | The current value, routed to a member's own address when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told. |
+| **Retained value** | The current value, routed to a member's own address when it subscribes to `state.<key>`, with `state.<key>` as its message topic, so a late subscriber starts current and no one else is told. |
 | **History** | The log of a key's last values with their revisions. Exports as JSONL. |
 
 ## Bus reactions
@@ -145,7 +147,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Harness hook** | A harness's own extension point (Claude Code `PostToolUse`/`Stop`, Antigravity `PreInvocation`/`Stop`) running `tau mail hook run`. An entrypoint, never a git hook. Each hook decision (inject, block, allow) is logged to a local JSONL file on its host, never through NATS, so hooks stay fast and keep logging when the bus is down. |
+| **Harness hook** | A harness's own lifecycle extension point (such as pre-tool, post-tool, or stop hooks) invoked as an entrypoint to inject context, steer, or gate an agent session. Never a git hook. |
 | **Hook decision** | One harness hook's outcome (`inject`, `block` or `allow`), identified by a `hook_decision` TypeID. |
 | **Wake** | A hint that an inbox may have changed. May be lost; correctness never depends on it. |
 | **Steering** | Delivering messages into a running turn (between tool calls) rather than queuing them for the next one. |
@@ -175,9 +177,9 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Runtime** | A language and its toolchain, one workspace each (`py/`, `rs/`, `ex/`, `js/`). |
-| **Workspace** | Top-level runtime directory (`py/`, `ex/`, `rs/`, `js/`) owning shared lint, typecheck, and boundary rules. |
-| **Package** | Single flat runtime-native package per workspace (`py/tau/` and `py/pyproject.toml`). Programs are thin files under `entrypoints/` exposed in `[project.scripts]`; never a loose executable. |
+| **Workspace** | Top-level language directory (`py/`, `ex/`, `rs/`, `js/`) owning shared lint, typecheck, and boundary rules for that language and toolchain. |
+| **Package** | Single flat language-native package per workspace (`py/`, `ex/`, `rs/`, `js/`), declared by its workspace manifest (`pyproject.toml`, `mix.exs`, `Cargo.toml`, `package.json`). Programs are thin files under `entrypoints/` exposed through the manifest; never a loose executable. |
+| **Ring** | An overlay tier in the `tau + overlays` chain, distinct from a hexagonal code `Layer`. |
 | **Module** | Cohesive unit inside a package following the deep-module principle: a narrow public interface hiding substantial internal complexity. |
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Metapackage** | A Homebrew formula that installs a curated set of artifacts for a seat or role. |
@@ -191,7 +193,14 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Model** | Executable mathematical or state-machine representation verified before freezing a spec (Quint, Z3, explicit-state search). Never an LLM (say LLM). |
+| **Behavioral model** | Executable state-machine or temporal model verified before freezing a spec (Quint, Apalache, Z3, explicit-state search). |
+| **Structural model** | Checked representation of layers, ports, drivers, boundaries, and programs (such as `schemas/architecture.cue`). |
+| **Data model** | Checked representation of domain types, records, schemas, and invariants (such as `schemas/*.cue`). |
+| **UI model** | Checked representation of UI objects, concepts, design tokens, and layout primitives (such as `schemas/ui.cue` and `schemas/design_tokens.cue`). |
+| **Assurance model** | Checked representation of verification gates, truth labels, calibration rules, and graduation criteria (such as `schemas/assurance.cue`). |
+| **System model** | The composed set of behavioral, structural, data, UI, and assurance models describing a system across its levels of detail. |
+| **Level of detail** | Zoom level in a system model (for example, C4 system context view, container, component, or code view), distinct from a hexagonal code `Layer`. |
+| **PR record** | Durable point-in-time provenance record of a pull request's reviewed heads, check outcomes, and review verdicts. |
 | **ADR** | Architecture Decision Record linking a consequential decision, alternatives considered, and rationale to code and specs. |
 | **TEP** | Tau Enhancement Proposal: a governed design doc for a change that spans the repo. |
 | **Spec** | Behavioral specification (`docs/specs/<slug>.md`) linked to an upstream model doc and backed by an executable Gherkin `.feature` file run in `mise run test`. |
@@ -202,7 +211,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **GitHub issue** | A record filed in the owning repository. Its GitHub labels record its classification. |
 | **GitHub issue label** | Repository metadata with a name, RGB color, and description that GitHub can attach to issues for filtering. |
 | **Git hook** | A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook. |
-| **Review** | A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy. |
+| **Review** | A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub is the authority; tau may maintain a mirror of `PR record`s with an explicit freshness rule. |
 | **Review verdict** | A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9). |
 | **ITF** | Informal Trace Format: JSON trace interchange format emitted by Quint (`--out-itf`) and Apalache encoding state-machine executions (`#meta`, `vars`, `states`) for deterministic replay against implementations. |
 | **ITF replay driver** | Executable test registered in `schemas/models.cue` `itf_drivers` that runs a Quint model to produce live ITF traces and replays every step against the pure-domain implementation to verify conformance. |
@@ -443,7 +452,7 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | take once | At-most-once processing |
 | take-once | At-most-once processing |
 | silent stop | Lost wakeup |
-| substrate | Runtime |
+| substrate | Workspace |
 | formula bundle | Metapackage |
 | private overlay | Overlay |
 | effective tau | tau + overlays |
@@ -461,6 +470,7 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\bconfig tiers?\b` | config level |
 | `\b(complexity\|package) tiers?\b` | package kind |
 | `\bhuman owner\b` | maintainer |
+| `(?i)\b(LLM\|foundation) models?\b` | LLM |
 | `\bconfig layers?\b` | config level |
 | `\bmax_layer_lines\b` | max_pr_lines |
 | `\b(bus\|member'?s?) mailbox(es)?\b` | address (a member's reserved topics) |
