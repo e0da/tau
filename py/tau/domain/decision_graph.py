@@ -1388,3 +1388,349 @@ def evaluate_dag_traced(
         eval_counts=dict(executor.eval_counts),
         trace=root_trace,
     )
+
+
+def _validate_human_verdict(human_verdict: Verdict) -> None:
+    if human_verdict not in (PASS, FAIL):
+        raise ValueError(f"human_verdict must be 'pass' or 'fail', got {human_verdict!r}")
+
+
+def _coerce_named_verdicts(
+    items: Mapping[str, Verdict] | Sequence[tuple[str, Verdict]],
+) -> tuple[tuple[str, Verdict], ...]:
+    pairs = tuple(items.items()) if isinstance(items, Mapping) else tuple(items)
+    for name, verdict in pairs:
+        if verdict not in VERDICTS:
+            raise ValueError(f"Unknown verdict for {name!r}: {verdict!r}")
+    return pairs
+
+
+def evaluate_asymmetric_deferral(
+    score: float,
+    tau_low: float,
+    tau_high: float,
+    next_tier_fn: Callable[[], TraceNode | Verdict],
+    human_verdict: Verdict,
+    *,
+    node_id: str = "asymmetric_deferral",
+) -> TraceNode:
+    """Quint-0018 topology 1: dual-threshold asymmetric deferral with escalation."""
+    _validate_unit_interval("score", score)
+    _validate_unit_interval("tau_low", tau_low)
+    _validate_unit_interval("tau_high", tau_high)
+    if tau_low > tau_high:
+        raise ValueError(f"Expected tau_low <= tau_high, got {tau_low} > {tau_high}")
+    _validate_human_verdict(human_verdict)
+
+    if score < tau_low:
+        gate_node = TraceNode(
+            node_id="threshold_gate",
+            kind="heuristic",
+            verdict=PASS,
+            reason=f"score={score:.4f} < tau_low={tau_low:.4f}",
+        )
+        skipped_tier = TraceNode(
+            node_id="next_tier",
+            kind="resolver",
+            verdict=ABSTAIN,
+            short_circuited=True,
+            reason="skipped (below tau_low)",
+        )
+        return TraceNode(
+            node_id=node_id,
+            kind="asymmetric_deferral",
+            verdict=PASS,
+            short_circuited=True,
+            reason="resolved_by=threshold_gate",
+            children=(gate_node, skipped_tier),
+        )
+
+    if score > tau_high:
+        gate_node = TraceNode(
+            node_id="threshold_gate",
+            kind="heuristic",
+            verdict=FAIL,
+            reason=f"score={score:.4f} > tau_high={tau_high:.4f}",
+        )
+        skipped_tier = TraceNode(
+            node_id="next_tier",
+            kind="resolver",
+            verdict=ABSTAIN,
+            short_circuited=True,
+            reason="skipped (above tau_high)",
+        )
+        return TraceNode(
+            node_id=node_id,
+            kind="asymmetric_deferral",
+            verdict=FAIL,
+            short_circuited=True,
+            reason="resolved_by=threshold_gate",
+            children=(gate_node, skipped_tier),
+        )
+
+    gate_node = TraceNode(
+        node_id="threshold_gate",
+        kind="heuristic",
+        verdict=ABSTAIN,
+        reason=f"tau_low={tau_low:.4f} <= score={score:.4f} <= tau_high={tau_high:.4f}",
+    )
+
+    def _eval_next_tier() -> TraceNode:
+        res = next_tier_fn()
+        if isinstance(res, TraceNode):
+            return res
+        return TraceNode(node_id="next_tier", kind="system_one", verdict=res)
+
+    fallback_node = trace_fallback(
+        [
+            ("next_tier", _eval_next_tier),
+            (
+                "human_review",
+                lambda: TraceNode(
+                    node_id="human_review",
+                    kind="human",
+                    verdict=human_verdict,
+                    reason="escalated on abstain",
+                ),
+            ),
+        ],
+        node_id="deferral_fallback",
+    )
+    return TraceNode(
+        node_id=node_id,
+        kind="asymmetric_deferral",
+        verdict=fallback_node.verdict,
+        short_circuited=fallback_node.short_circuited,
+        reason=fallback_node.reason,
+        children=(gate_node, fallback_node),
+    )
+
+
+def evaluate_router_specialist(
+    router_fn: Callable[[], tuple[Verdict, Sequence[str]]],
+    specialist_subgraphs: Mapping[str, Callable[[], TraceNode]],
+    union_fallback_fn: Callable[[], TraceNode],
+    *,
+    reducer: ReducerKind = "all",
+    node_id: str = "router_specialist",
+) -> TraceNode:
+    """Quint-0018 topology 2: router-to-specialist DAG with conservative union fallback."""
+    if not specialist_subgraphs:
+        raise ValueError("specialist_subgraphs must be non-empty")
+
+    router_verdict, raw_targets = router_fn()
+    if router_verdict not in VERDICTS:
+        raise ValueError(f"Unknown router verdict: {router_verdict!r}")
+    targets = tuple(raw_targets)
+
+    if router_verdict == ABSTAIN:
+        router_node = TraceNode(
+            node_id="router",
+            kind="system_one",
+            verdict=ABSTAIN,
+            reason="router abstained; running conservative union fallback",
+        )
+        union_node = union_fallback_fn()
+        return TraceNode(
+            node_id=node_id,
+            kind="router_specialist",
+            verdict=union_node.verdict,
+            reason="resolved_by=union_fallback",
+            children=(router_node, union_node),
+        )
+
+    if not targets:
+        raise ValueError("router returned non-abstain verdict with empty targets")
+    unknown = [t for t in targets if t not in specialist_subgraphs]
+    if unknown:
+        raise ValueError(
+            f"router targets {unknown!r} not in specialist_subgraphs {sorted(specialist_subgraphs)}"
+        )
+
+    router_node = TraceNode(
+        node_id="router",
+        kind="system_one",
+        verdict=router_verdict,
+        reason=f"targets={','.join(targets)}",
+    )
+    declared = frozenset(specialist_subgraphs.keys())
+    specialist_nodes = tuple(
+        trace_branch(
+            declared_nodes=declared,
+            target=t,
+            evaluator=lambda selected: specialist_subgraphs[selected](),
+            node_id=f"specialist:{t}",
+        )
+        for t in targets
+    )
+    combined = (
+        trace_all(specialist_nodes, node_id="specialists")
+        if reducer == "all"
+        else trace_any(specialist_nodes, node_id="specialists")
+        if reducer == "any"
+        else trace_k_of_n(1, specialist_nodes, node_id="specialists")
+    )
+    skipped_union = TraceNode(
+        node_id="union_fallback",
+        kind="resolver",
+        verdict=ABSTAIN,
+        short_circuited=True,
+        reason="skipped (routed to specialists)",
+    )
+    return TraceNode(
+        node_id=node_id,
+        kind="router_specialist",
+        verdict=combined.verdict,
+        short_circuited=True,
+        reason=f"resolved_by=specialists({','.join(targets)})",
+        children=(router_node, combined, skipped_union),
+    )
+
+
+def evaluate_confirm_before_escalate(
+    cheap_leaves: Mapping[str, Verdict] | Sequence[tuple[str, Verdict]],
+    verifier_fn: Callable[[str], TraceNode | Verdict],
+    human_verdict: Verdict,
+    *,
+    node_id: str = "confirm_before_escalate",
+) -> TraceNode:
+    """Quint-0018 topology 3: verify only triggered (fail/abstain) leaves; escalate abstain."""
+    _validate_human_verdict(human_verdict)
+    pairs = _coerce_named_verdicts(cheap_leaves)
+
+    leaf_traces: list[TraceNode] = []
+    for leaf_id, cheap_verdict in pairs:
+        cheap_node = TraceNode(
+            node_id=f"{leaf_id}:cheap",
+            kind="system_one",
+            verdict=cheap_verdict,
+            reason="clear" if cheap_verdict == PASS else "triggered",
+        )
+        if cheap_verdict == PASS:
+            skipped_verifier = TraceNode(
+                node_id=f"{leaf_id}:verifier",
+                kind="resolver",
+                verdict=ABSTAIN,
+                short_circuited=True,
+                reason="skipped (cheap leaf clear)",
+            )
+            leaf_traces.append(
+                TraceNode(
+                    node_id=leaf_id,
+                    kind="confirm_leaf",
+                    verdict=PASS,
+                    short_circuited=True,
+                    reason="clear_by_cheap_leaf",
+                    children=(cheap_node, skipped_verifier),
+                )
+            )
+            continue
+
+        def _run_verifier(target_id: str = leaf_id) -> TraceNode:
+            res = verifier_fn(target_id)
+            if isinstance(res, TraceNode):
+                return res
+            return TraceNode(node_id=f"{target_id}:verifier", kind="system_one", verdict=res)
+
+        fb = trace_fallback(
+            [
+                (f"{leaf_id}:verifier", _run_verifier),
+                (
+                    f"{leaf_id}:human_review",
+                    lambda target_id=leaf_id: TraceNode(
+                        node_id=f"{target_id}:human_review",
+                        kind="human",
+                        verdict=human_verdict,
+                        reason="escalated on verifier abstain",
+                    ),
+                ),
+            ],
+            node_id=f"{leaf_id}:confirm_fallback",
+        )
+        leaf_traces.append(
+            TraceNode(
+                node_id=leaf_id,
+                kind="confirm_leaf",
+                verdict=fb.verdict,
+                short_circuited=fb.short_circuited,
+                reason=fb.reason,
+                children=(cheap_node, fb),
+            )
+        )
+
+    combined = trace_all(leaf_traces, node_id="confirmed_leaves")
+    return TraceNode(
+        node_id=node_id,
+        kind="confirm_before_escalate",
+        verdict=combined.verdict,
+        reason=combined.reason,
+        children=(combined,),
+    )
+
+
+def evaluate_pr_topk_aggregator(
+    file_verdicts: Mapping[str, Verdict] | Sequence[tuple[str, Verdict]],
+    budget_k: int,
+    human_verdict: Verdict,
+    *,
+    node_id: str = "pr_topk_aggregator",
+) -> TraceNode:
+    """Quint-0018 topology 4: top-k PR aggregator; never drops FAIL, escalates overflow."""
+    if budget_k < 0:
+        raise ValueError(f"budget_k must be >= 0, got {budget_k}")
+    _validate_human_verdict(human_verdict)
+    pairs = _coerce_named_verdicts(file_verdicts)
+
+    inspected = pairs[:budget_k]
+    overflow = pairs[budget_k:]
+
+    children: list[TraceNode] = [
+        TraceNode(node_id=path, kind="leaf", verdict=verdict, reason="inspected")
+        for path, verdict in inspected
+    ]
+    for path, _ in overflow:
+        children.append(
+            TraceNode(
+                node_id=path,
+                kind="leaf",
+                verdict=ABSTAIN,
+                short_circuited=True,
+                reason=f"uninspected overflow above budget_k={budget_k}",
+            )
+        )
+
+    combined = trace_all(children, node_id="topk_files")
+    if combined.verdict != ABSTAIN:
+        skipped_human = TraceNode(
+            node_id="human_review",
+            kind="human",
+            verdict=ABSTAIN,
+            short_circuited=True,
+            reason="skipped (resolved within budget_k)",
+        )
+        return TraceNode(
+            node_id=node_id,
+            kind="pr_topk_aggregator",
+            verdict=combined.verdict,
+            short_circuited=True,
+            reason=f"resolved_by=topk_files (inspected={len(inspected)}, overflow={len(overflow)})",
+            children=(combined, skipped_human),
+        )
+
+    human_node = TraceNode(
+        node_id="human_review",
+        kind="human",
+        verdict=human_verdict,
+        reason=(
+            f"escalated (overflow={len(overflow)} above budget_k={budget_k})"
+            if overflow
+            else "escalated on abstain within budget_k"
+        ),
+    )
+    return TraceNode(
+        node_id=node_id,
+        kind="pr_topk_aggregator",
+        verdict=human_verdict,
+        reason=f"resolved_by=human_review (inspected={len(inspected)}, overflow={len(overflow)})",
+        children=(combined, human_node),
+    )
