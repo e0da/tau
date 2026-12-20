@@ -49,3 +49,7 @@ class CliGit:
         diff = self._git("diff", "--no-ext-diff", "--no-textconv", start, end).stdout
         # --verbatim keeps whitespace: in Python an indent is a code change.
         return self._git("patch-id", "--verbatim", stdin=diff).out.split(" ", 1)[0]
+
+    def commit_files(self, revision: str) -> tuple[str, ...]:
+        out = self._git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", revision).out
+        return tuple(line for line in out.splitlines() if line)

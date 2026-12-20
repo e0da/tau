@@ -203,3 +203,22 @@ def leaf(nats_cluster: str) -> Generator[str]:
     asyncio.run(_reset_jetstream(nats_cluster))
     with env.scope({"TAU_BUS_URL": nats_cluster, "TAU_BUS_DOMAIN": "t1"}):
         yield nats_cluster
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Warm up the per-worker persistent Quint session for specs declared by collected tests."""
+    if config.pluginmanager.hasplugin("dsession"):
+        return
+    specs: list[Path] = []
+    seen: set[Path] = set()
+    for item in items:
+        mod = getattr(item, "module", None)
+        for raw in getattr(mod, "QUINT_WARMUP_SPECS", ()):
+            path = Path(raw)
+            if path.is_file() and path not in seen:
+                seen.add(path)
+                specs.append(path)
+    if specs:
+        from tau.testing.quint import warmup_quint_specs
+
+        warmup_quint_specs(specs)

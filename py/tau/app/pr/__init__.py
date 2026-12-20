@@ -16,6 +16,7 @@ from tau.domain.pr_gate import (
     evaluate_pr,
     merge_state_error,
     pr_body_errors,
+    verify_fix_claim,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
@@ -136,13 +137,30 @@ def _evaluate(pr: PullRequest, git: Git, *, allow_draft: bool) -> list[str]:
     return evaluate_pr(pr, allow_draft=allow_draft, same_change=_same_change(pr, git))
 
 
+def _check_fix_claim(fix_claim: str, *, commit: str | None, git: Git | None) -> int:
+    if not commit:
+        raise ValueError("pass commit when checking a fix claim")
+    if git is None:
+        raise ValueError("git port is required when checking a fix claim")
+    changed_files = git.commit_files(commit)
+    errors = verify_fix_claim(fix_claim, commit_sha=commit, changed_files=changed_files)
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    return 1 if errors else 0
+
+
 def check(
     pr_number: int | None = None,
     *,
     body: str | None = None,
+    fix_claim: str | None = None,
+    commit: str | None = None,
     gh: Forge | None = None,
+    git: Git | None = None,
 ) -> int:
-    """Validate a PR body from an explicit string or by fetching `pr_number` from the forge."""
+    """Validate a PR body or a diff-hunk-verified fix claim."""
+    if fix_claim is not None:
+        return _check_fix_claim(fix_claim, commit=commit, git=git)
     changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
