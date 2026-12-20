@@ -233,6 +233,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 
 | Term | Meaning |
 | :--- | :--- |
+| **OneJev** | Local single-pass calibrated System One classifier invoked via `qev`. |
 | **Noul** | TypeSafe System One binary question primitive (`noul`) returning `p_yes` in `[0, 1]` and confidence `max(p_yes, 1 - p_yes)`. |
 | **Choice** | TypeSafe System One categorical question primitive (`choice`) over disjoint class labels returning per-label probabilities and uniform-rescaled confidence `(max(p) - 1/k) / (1 - 1/k)`. |
 | **Score** | TypeSafe System One ordinal question primitive (`score`) over ordered levels `0..k-1` returning `expected_score` and center-MAD confidence normalized against `center = (k - 1) / 2`. |
@@ -434,3 +435,4 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\btau stacks?\b` | tau + overlays (stack is reserved for PR stacks) |
 | `\beffective tau\b` | tau + overlays (rejected alternative) |
 | `\b(stack\|downstack\|upstack) layers?\b` | branch |
+| `(?i)\bOneJev\b[^.\n]{0,40}\b(LLM\|chatbot)\b\|\b(LLM\|chatbot)\b[^.\n]{0,40}\bOneJev\b` | OneJev (a local System One classifier) |
