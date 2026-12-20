@@ -305,6 +305,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `harness_hook` | — | `harness_hooks` |
 | `lane` | — | `lanes` |
 | `spine` | — | `spines` |
+| `assurance` | — | `assurance` |
 | `host` | — | `hosts` |
 | `deck` | — | `decks` |
 | `outcome` | `classify` | `outcomes` |
@@ -362,6 +363,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `promote_cases` | Registered | Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance. |
 | `calibrate` | Registered | Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples. |
 | `drift` | Registered | Evaluate agreement and abstention drift between two model runs over shared artifacts. |
+| `explain` | Registered | Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling. |
 
 ## Event words
 

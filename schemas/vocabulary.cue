@@ -1122,6 +1122,7 @@ vocabulary: #Vocabulary & {
 		promote_cases: {kind: "registered", semantics: "Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance."}
 		calibrate: {kind: "registered", semantics: "Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples."}
 		drift: {kind: "registered", semantics: "Evaluate agreement and abstention drift between two model runs over shared artifacts."}
+		explain: {kind: "registered", semantics: "Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1173,6 +1174,7 @@ vocabulary: #Vocabulary & {
 		lane: {plural: "lanes"}
 		maturity: {plural: "maturity"}
 		spine: {}
+		assurance: {plural: "assurance"}
 		host: {plural: "hosts"}
 		deck: {}
 		classify: {plural: "classify"}

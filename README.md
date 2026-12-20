@@ -59,6 +59,7 @@ mise run docs:generate
 | Command | Purpose |
 | :--- | :--- |
 | `tau architecture` | Judge a checkout against the grammar (TEP-10) |
+| `tau assurance` | TEP-12 v0 K_3 assurance verdict explanation |
 | `tau bus` | Publish, subscribe and track state across machines |
 | `tau ci` | Run CI, and read or post its results |
 | `tau classify` | Declarative classification (#507) |

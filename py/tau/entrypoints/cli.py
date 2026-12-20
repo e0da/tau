@@ -35,6 +35,7 @@ from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
+from tau.domain.decision_graph import PrFileChange
 from tau.domain.deck import card_to_dict, render_table
 from tau.domain.host import exit_code_for_outcome
 from tau.domain.maturity import render_report_json, render_report_table
@@ -447,6 +448,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
     _add_maturity_parser(sub.add_parser("maturity", help="Check and report component maturity"))
     _add_spine_parser(sub.add_parser("spine", help="Model-to-ship spine substance checks (#584)"))
+    _add_assurance_parser(
+        sub.add_parser("assurance", help="TEP-12 v0 K_3 assurance verdict explanation")
+    )
     _add_host_parser(sub.add_parser("host", help="Plan, apply, and check host desired state"))
     _add_mail_parser(sub.add_parser("mail", help="Message other agents through a file mailbox"))
     _add_bus_parser(
@@ -2206,6 +2210,73 @@ def _cmd_spine(args: argparse.Namespace) -> int:
     return 2
 
 
+def _parse_file_change(spec: str) -> PrFileChange:
+    file_spec_parts = 3
+    parts = spec.rsplit(":", 2)
+    if len(parts) != file_spec_parts:
+        raise ValueError(f"Expected --file in 'path:additions:deletions' form, got {spec!r}")
+    path, additions_raw, deletions_raw = parts
+    return PrFileChange(path=path, additions=int(additions_raw), deletions=int(deletions_raw))
+
+
+def _add_assurance_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="assurance_action", required=True)
+    explain = sub.add_parser(
+        "explain",
+        help="Explain the TEP-12 v0 K_3 assurance verdict and audit roll for a PR",
+    )
+    explain.add_argument(
+        "--pr", dest="pr_id", required=True, help="PR identifier (e.g. e0da/tau#1)"
+    )
+    explain.add_argument(
+        "--file",
+        dest="files",
+        action="append",
+        default=[],
+        help="Changed file in 'path:additions:deletions' form (repeatable)",
+    )
+    explain.add_argument(
+        "--config-hash",
+        default=None,
+        help="Pre-registered config SHA-256 hash (defaults to hash of current flags)",
+    )
+    explain.add_argument(
+        "--audit-pass-rate",
+        type=float,
+        default=0.10,
+        help="Deterministic audit sampling rate for pass verdicts (default: 0.10)",
+    )
+    explain.add_argument(
+        "--mode",
+        choices=("advisory", "enforcing"),
+        default="advisory",
+        help="Assurance operating mode (default: advisory)",
+    )
+    explain.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+
+def _cmd_assurance(args: argparse.Namespace) -> int:
+    if args.assurance_action == "explain":
+        try:
+            files = tuple(_parse_file_change(spec) for spec in args.files)
+            result = actions.assurance_explain(
+                str(args.pr_id),
+                files,
+                config_hash=args.config_hash,
+                audit_pass_rate=float(args.audit_pass_rate),
+                mode=str(args.mode),
+            )
+        except ValueError as err:
+            print(f"error: {err}", file=sys.stderr)
+            return 2
+        if args.as_json:
+            print(json.dumps(asdict(result), indent=2))
+        else:
+            print(result.review_brief)
+        return 1 if result.verdict == "fail" and result.mode == "enforcing" else 0
+    return 2
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if (command := _COMMANDS.get(str(args.command))) is not None:
@@ -2216,7 +2287,16 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
-    if args.command in ("mail", "bus", "repo", "overlay", "maturity", "host", "spine"):
+    if args.command in (
+        "mail",
+        "bus",
+        "repo",
+        "overlay",
+        "maturity",
+        "host",
+        "spine",
+        "assurance",
+    ):
         handlers = {
             "mail": _cmd_mail,
             "bus": _cmd_bus,
@@ -2225,6 +2305,7 @@ def main(argv: list[str] | None = None) -> None:
             "maturity": _cmd_maturity,
             "host": _cmd_host,
             "spine": _cmd_spine,
+            "assurance": _cmd_assurance,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":
