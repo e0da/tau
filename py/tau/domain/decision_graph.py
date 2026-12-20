@@ -1745,12 +1745,12 @@ class CostWeights:
     c_esc: float = 2.0
 
     def __post_init__(self) -> None:
-        if self.c_fn < 0.0:
-            raise ValueError(f"c_fn must be >= 0, got {self.c_fn}")
-        if self.c_fp < 0.0:
-            raise ValueError(f"c_fp must be >= 0, got {self.c_fp}")
-        if self.c_esc < 0.0:
-            raise ValueError(f"c_esc must be >= 0, got {self.c_esc}")
+        if not math.isfinite(self.c_fn) or self.c_fn < 0.0:
+            raise ValueError(f"c_fn must be finite and >= 0, got {self.c_fn}")
+        if not math.isfinite(self.c_fp) or self.c_fp < 0.0:
+            raise ValueError(f"c_fp must be finite and >= 0, got {self.c_fp}")
+        if not math.isfinite(self.c_esc) or self.c_esc < 0.0:
+            raise ValueError(f"c_esc must be finite and >= 0, got {self.c_esc}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1824,7 +1824,12 @@ def evaluate_thresholds(
     tau_high: float,
     costs: CostWeights = CostWeights(),
 ) -> ThresholdDecisionSummary:
-    """Evaluate asymmetric deferral thresholds ``(tau_low, tau_high)`` on scored outcomes."""
+    """Evaluate asymmetric deferral thresholds ``(tau_low, tau_high)`` on scored outcomes.
+
+    Scores in ``[0, 1]`` map to ``low`` when ``score < tau_low``, ``high`` when
+    ``score >= tau_high``, and ``escalate`` otherwise. Because ``tau_high <= 1.0``,
+    ``score == 1.0`` always maps to ``high``.
+    """
     if not (0.0 <= tau_low <= tau_high <= 1.0):
         raise ValueError(
             f"thresholds must satisfy 0.0 <= tau_low <= tau_high <= 1.0, "
@@ -1864,7 +1869,11 @@ def fit_conditional_cost_thresholds(
     outcomes: Sequence[ScoredOutcome],
     costs: CostWeights = CostWeights(),
 ) -> tuple[float, float]:
-    """Fit ``(tau_low, tau_high)`` minimizing regret via deterministic grid search."""
+    """Fit ``(tau_low, tau_high)`` minimizing regret via deterministic grid search.
+
+    Searches cutpoints in ``[0, 1]`` under ``score < tau_low`` (``low``) and
+    ``score >= tau_high`` (``high``), so ``score == 1.0`` always maps to ``high``.
+    """
     if not outcomes:
         return (0.0, 1.0)
     cutpoints = sorted({0.0, 1.0, *(o.score for o in outcomes)})
@@ -1884,7 +1893,12 @@ def leave_one_group_out_calibration(
     outcomes: Sequence[ScoredOutcome],
     costs: CostWeights = CostWeights(),
 ) -> ThresholdDecisionSummary:
-    """Out-of-fold grouped CV threshold calibration preventing in-sample and same-group leakage."""
+    """Out-of-fold grouped CV threshold calibration preventing in-sample and same-group leakage.
+
+    The returned summary reports ``tau_low`` and ``tau_high`` as the per-fold medians,
+    while counts, regret, coverage, selective precision, and selective recall are
+    aggregated across all out-of-fold evaluations.
+    """
     if not outcomes:
         return _summarize_threshold_counts(
             tau_low=0.0,

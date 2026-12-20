@@ -25,6 +25,13 @@ def test_cost_weights_validation() -> None:
         CostWeights(c_fp=-1.0)
     with pytest.raises(ValueError, match="c_esc"):
         CostWeights(c_esc=-0.01)
+    for bad in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="c_fn"):
+            CostWeights(c_fn=bad)
+        with pytest.raises(ValueError, match="c_fp"):
+            CostWeights(c_fp=bad)
+        with pytest.raises(ValueError, match="c_esc"):
+            CostWeights(c_esc=bad)
 
 
 def test_scored_outcome_validation() -> None:
@@ -35,6 +42,8 @@ def test_scored_outcome_validation() -> None:
         ScoredOutcome(group_id="pr-1", score=-0.01, actual_high=False)
     with pytest.raises(ValueError, match="score"):
         ScoredOutcome(group_id="pr-1", score=1.01, actual_high=True)
+    with pytest.raises(ValueError, match="score"):
+        ScoredOutcome(group_id="pr-1", score=float("nan"), actual_high=True)
 
 
 def test_evaluate_thresholds_validation_and_empty() -> None:
@@ -44,6 +53,10 @@ def test_evaluate_thresholds_validation_and_empty() -> None:
         evaluate_thresholds([], 0.2, 1.1)
     with pytest.raises(ValueError, match="tau_low <= tau_high"):
         evaluate_thresholds([], 0.7, 0.3)
+    with pytest.raises(ValueError, match="tau_low"):
+        evaluate_thresholds([], float("nan"), 0.5)
+    with pytest.raises(ValueError, match="tau_high"):
+        evaluate_thresholds([], 0.5, float("nan"))
 
     summary = evaluate_thresholds([], 0.2, 0.8)
     assert summary == ThresholdDecisionSummary(
@@ -91,6 +104,19 @@ def test_evaluate_thresholds_none_precision_and_recall() -> None:
     assert summary.coverage == 0.0
     assert summary.selective_precision is None
     assert summary.selective_recall is None
+
+
+def test_evaluate_thresholds_score_one_always_maps_to_high() -> None:
+    outcomes = [
+        ScoredOutcome("g1", 1.0, True),
+        ScoredOutcome("g2", 1.0, False),
+    ]
+    summary = evaluate_thresholds(outcomes, 0.0, 1.0)
+    assert summary.tp == 1
+    assert summary.fp == 1
+    assert summary.esc == 0
+    assert summary.tn == 0
+    assert summary.fn == 0
 
 
 def test_fit_conditional_cost_thresholds_empty() -> None:
