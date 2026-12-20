@@ -4,7 +4,8 @@
 // execution invariant so Apalache / Quint proves every invariant is load-bearing.
 
 module decision_graph_execution_defects {
-  import decision_graph_execution.* from "./decision_graph_execution"
+  import types.* from "./types"
+  import decision_graph_execution.* from "./execution"
 
   // Defect 1: Accepts a cyclic graph instead of refusing it -> violates inv_dag_acyclic
   action step_defect_cycle_accepted = {

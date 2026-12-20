@@ -1,4 +1,4 @@
-"""Executable Quint formal model checks for docs/models/journal/ (#393, #403)."""
+"""Executable Quint formal model checks for models/journal/ (#393, #403)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_JOURNAL_MODEL = _REPO_ROOT / "docs" / "models" / "journal" / "journal.qnt"
-_SEEDED_DEFECTS = _REPO_ROOT / "docs" / "models" / "journal" / "journal_seeded_defects.qnt"
+_JOURNAL_MODEL = _REPO_ROOT / "models" / "journal" / "journal.qnt"
+_SEEDED_DEFECTS = _REPO_ROOT / "models" / "journal" / "journal_defects.qnt"
 
 
 def _samples() -> str:

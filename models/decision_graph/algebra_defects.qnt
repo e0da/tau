@@ -3,7 +3,8 @@
 // Each action intentionally breaks one of the 8 laws to prove Apalache catches it.
 
 module decision_graph_defects {
-  import decision_graph.* from "./decision_graph"
+  import types.* from "./types"
+  import decision_graph.* from "./algebra"
 
   // Defect 1 (breaks Law 1): order-dependent combinator returns first element instead of all.
   action step_defect_order_dependent = {

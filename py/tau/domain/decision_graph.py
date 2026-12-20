@@ -1,6 +1,6 @@
 """Pure 3-valued Strong Kleene (K_3) decision graph composition engine (#601).
 
-Implements the formal model in docs/models/decision-graph/decision_graph.qnt:
+Implements the formal model in models/decision_graph/algebra.qnt:
   - 3-valued verdict domain: ``pass | fail | abstain`` (fail < abstain < pass)
   - #598-grounded leaf metadata keeping ``confidence`` (concentration, NOT P(correct))
     separate from ``max_prob`` (max(probabilities) for Brier/ECE)

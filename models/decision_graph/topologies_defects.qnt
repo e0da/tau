@@ -4,7 +4,8 @@
 // invariant so Apalache / Quint proves every invariant is load-bearing.
 
 module decision_graph_topologies_defects {
-  import decision_graph_topologies.* from "./decision_graph_topologies"
+  import types.* from "./types"
+  import decision_graph_topologies.* from "./topologies"
 
   // Defect 1: Score inside [tau_low, tau_high] silently yields PASS instead of ABSTAIN -> violates inv_asymmetric_deferral_safe
   action step_defect_deferral_silent_pass = {

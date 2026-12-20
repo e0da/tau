@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIR = REPO_ROOT / "docs/models/maturity-and-spine-gate"
+MODEL_DIR = REPO_ROOT / "models/maturity_spine_gate"
 MODEL_FILE = MODEL_DIR / "maturity_spine_gate.qnt"
 DEFECTS_FILE = MODEL_DIR / "maturity_spine_gate_defects.qnt"
 

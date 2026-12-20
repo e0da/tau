@@ -9,7 +9,7 @@ import pytest
 from pytest_bdd import parsers, scenarios, then, when
 
 _ROOT = Path(__file__).resolve().parents[2]
-_MODEL = _ROOT / "docs" / "models" / "issue-labels"
+_MODEL = _ROOT / "models" / "issue_labels"
 scenarios(str(_ROOT / "docs/specs/issue-labels.feature"))
 _CATALOG_CASES = (
     ("write_while_planning", "inv_read_only"),

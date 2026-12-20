@@ -8,8 +8,8 @@ depends_on:
   - guide-model-to-ship
   - model-0015-multimodal-parallel-ladder
 evidence:
-  - docs/models/decision-graph/decision_graph.qnt
-  - docs/models/decision-graph/decision_graph_defects.qnt
+  - models/decision_graph/algebra.qnt
+  - models/decision_graph/algebra_defects.qnt
   - py/tests/test_decision_graph_model.py
 ---
 
@@ -17,8 +17,8 @@ evidence:
 
 Level 2 Quint model for `e0da/tau#601` (3-valued `pass | fail | abstain` decision-composition algebra, `#598`-grounded System One leaf metadata, all 7 combinators, all 8 laws, and both worked examples: `tau pr ready` and `risk` decomposition).
 
-- **Model:** [decision_graph.qnt](decision-graph/decision_graph.qnt)
-- **Seeded defects:** [decision_graph_defects.qnt](decision-graph/decision_graph_defects.qnt)
+- **Model:** [decision_graph.qnt](../../models/decision_graph/algebra.qnt)
+- **Seeded defects:** [decision_graph_defects.qnt](../../models/decision_graph/algebra_defects.qnt)
 
 ## Scope & State Space
 
@@ -68,7 +68,7 @@ Level 2 Quint model for `e0da/tau#601` (3-valued `pass | fail | abstain` decisio
 
 ```bash
 quint verify --max-steps=5 --invariant=inv_all \
-  docs/models/decision-graph/decision_graph.qnt
+  models/decision_graph/algebra.qnt
 ```
 
 - **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 38 verification condition(s)`.
@@ -79,7 +79,7 @@ quint verify --max-steps=5 --invariant=inv_all \
 
 ```bash
 quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
-  docs/models/decision-graph/decision_graph.qnt
+  models/decision_graph/algebra.qnt
 ```
 
 Result: `[ok] No violation found (87ms at 22989 traces/second)` across 2,000 traces (max 20 steps).

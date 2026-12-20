@@ -1,5 +1,5 @@
 Feature: Durable knowledge and telemetry journal
-  Derived from docs/models/journal/journal.qnt (e0da/tau#403, e0da/tau#404).
+  Derived from models/journal/journal.qnt (e0da/tau#403, e0da/tau#404).
   Applies identically to the Elixir/OTP (ex/) PostgreSQL adapter and local/in-memory adapters.
 
   Scenario: Idempotent capture under duplicate and reordered deliveries (inv_idempotent_capture)

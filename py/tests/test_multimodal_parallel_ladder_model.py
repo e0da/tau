@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIR = REPO_ROOT / "docs/models/multimodal-parallel-ladder"
+MODEL_DIR = REPO_ROOT / "models/multimodal_parallel_ladder"
 MODEL_FILE = MODEL_DIR / "multimodal_parallel_ladder.qnt"
 DEFECTS_FILE = MODEL_DIR / "multimodal_parallel_ladder_defects.qnt"
 

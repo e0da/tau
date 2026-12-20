@@ -27,7 +27,7 @@ Every subsystem in this specification builds directly on existing repository con
 | PR application actions | `py/tau/app/pr/__init__.py` — transport-agnostic `pr.ready` orchestration where the head-SHA ladder gate is wired. |
 | Local hook orchestration | `lefthook-tau.yml` — declarative local hook configuration for deterministic-first pre-commit / pre-push / pre-review checks. |
 | Architecture, vocabulary & maturity schemas | `schemas/architecture.cue` (TEP-4 component registry), `schemas/vocabulary.cue` (canonical resource/verb vocabulary), and `schemas/maturity.cue` (`#551` component-completeness tracking). |
-| Formal model & Apalache proof | `docs/models/0014-classifier-ladder.md` and `docs/models/classifier-ladder/classifier_ladder.qnt` — Apalache-verified Level 2 Quint model (`inv_all` proven at `--max-steps=5`, 10 seeded defects verified) defining all safety invariants and the 7 canonical components. |
+| Formal model & Apalache proof | `docs/models/0014-classifier-ladder.md` and `models/classifier_ladder/classifier_ladder.qnt` — Apalache-verified Level 2 Quint model (`inv_all` proven at `--max-steps=5`, 10 seeded defects verified) defining all safety invariants and the 7 canonical components. |
 | Cache scope partitioning (`cache_scope`) | `ex/lib/tau/contracts/data_access.ex` — `public | private:<ring> | principal` visibility/partitioning precedent ensuring cache entries never cross-contaminate across scopes. |
 | Local inference backend | Local OneJev (`llama.cpp`) HTTP inference backend accessed strictly behind `ClassifierPort` (`py/tau/contracts/classification.py`). |
 

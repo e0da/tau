@@ -23,7 +23,7 @@ Feature: Decision graph composition algebra, Quint verification, and strangler-f
 
   @REQ-3
   Scenario: Verify all 8 decision-graph laws with Apalache and catch all 8 seeded defects
-    Given docs/models/decision-graph/decision_graph.qnt and decision_graph_defects.qnt
+    Given models/decision_graph/algebra.qnt and decision_graph_defects.qnt
     When Apalache verifies inv_all to depth 5 and checks each seeded defect action
     Then Apalache reports NoError on decision_graph.qnt
     And every seeded defect action violates its target law invariant

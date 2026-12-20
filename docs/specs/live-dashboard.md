@@ -16,7 +16,7 @@ evidence:
 
 The Live Dashboard and Attention Deck (`e0da/tau#543`) is a live, keyboard- and swipe-driven attention queue backed by a lazy typed entity graph, two non-destructive deck channels (`my_order` and `recommended`), an append-only JSONL attention ledger, stack-as-unit PR grouping, and overlay-extensible card policy rules.
 
-All formal invariants are proved in [model-0013-live-dashboard](../models/0013-live-dashboard.md) (`docs/models/live-dashboard/live_dashboard.qnt`) and verified against 13 load-bearing seeded defects.
+All formal invariants are proved in [model-0013-live-dashboard](../models/0013-live-dashboard.md) (`models/live_dashboard/live_dashboard.qnt`) and verified against 13 load-bearing seeded defects.
 
 ## Precedent
 
@@ -27,7 +27,7 @@ Every subsystem in this specification builds directly on existing `tau` artifact
 | Typed data pipeline & ports | `ex/lib/tau/app/data_access/pipeline.ex`, `ex/lib/tau/contracts/data_access.ex`, `ex/lib/tau/domain/stepper.ex` | Pure domain steppers and port-backed pipelines for lazy resolver graph traversal, batch validation, and channel projection |
 | Web server, OTP supervision & hexagonal boundaries | `ex/lib/tau/entrypoints/journal/` (Plug/Bandit + OTP supervision + `:boundary`) | Phoenix LiveView / Bandit entrypoint supervised under `Tau.Entrypoints.DashboardWeb.*` with `:boundary` enforcing hexagonal isolation |
 | Schemas & walking skeleton CLI | `schemas/architecture.cue`, `schemas/maturity.cue`, `schemas/vocabulary.cue`, `schemas/deck.cue` | CUE contracts for card kinds, views, policy rules, and deck payloads; thin `tau deck` / `tau dashboard` CLI |
-| Formal model & invariants | `docs/models/0013-live-dashboard.md`, `docs/models/live-dashboard/live_dashboard.qnt` | Level 2 Quint model proving batch validation, two-channel non-destructiveness, atomic ledger append, stack folding, completeness, and all 4 card policy rules |
+| Formal model & invariants | `docs/models/0013-live-dashboard.md`, `models/live_dashboard/live_dashboard.qnt` | Level 2 Quint model proving batch validation, two-channel non-destructiveness, atomic ledger append, stack folding, completeness, and all 4 card policy rules |
 | Append-only JSONL ledger events | Dotted JSONL event convention (`budget.set`, `slot.start`, `slot.end`, `card.sent`, `card.answered`, `policy.settled`, `card.refused`, `reconcile.proposed`, `reconcile.applied`) | Strictly append-only, concern-tagged event log driving attention budgets, deficits, interrupt borrows, reconciliation, and policy audit trails |
 
 ## Architectural Decisions (ADR)

@@ -9,18 +9,12 @@
 //   - Shadow execution isolation (zero primary mutation, recorded disagreements + trace)
 
 module decision_graph_execution {
+  import types.* from "./types"
+
   // -------------------------------------------------------------------------
   // Constants & Types
   // -------------------------------------------------------------------------
 
-  pure val PASS: str = "pass"
-  pure val FAIL: str = "fail"
-  pure val ABSTAIN: str = "abstain"
-  pure val SKIPPED: str = "skipped"
-
-  pure val VERDICTS: Set[str] = Set(PASS, FAIL, ABSTAIN)
-  pure val TRACE_STATES: Set[str] = Set(PASS, FAIL, ABSTAIN, SKIPPED)
-  pure val BINARY_VERDICTS: Set[str] = Set(PASS, FAIL)
   pure val COMBINATORS: Set[str] = Set("all", "any", "sequence", "fallback", "branch")
 
   type DagCheck = {

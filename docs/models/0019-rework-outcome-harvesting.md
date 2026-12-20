@@ -8,8 +8,8 @@ depends_on:
   - guide-model-to-ship
   - model-0014-classifier-ladder
 evidence:
-  - docs/models/rework-outcome-harvesting/rework_outcome_harvesting.qnt
-  - docs/models/rework-outcome-harvesting/rework_outcome_harvesting_defects.qnt
+  - models/rework_outcome_harvesting/rework_outcome_harvesting.qnt
+  - models/rework_outcome_harvesting/rework_outcome_harvesting_defects.qnt
   - py/tests/test_rework_outcome_harvesting_model.py
 ---
 
@@ -17,8 +17,8 @@ evidence:
 
 Level 2 Quint model for `e0da/tau#601` (Stage 2: temporal, provenance, and RA-SZZ invariants of GitHub rework outcome harvesting before merging any rework-harvester implementation).
 
-- **Model:** [rework_outcome_harvesting.qnt](rework-outcome-harvesting/rework_outcome_harvesting.qnt)
-- **Seeded defects:** [rework_outcome_harvesting_defects.qnt](rework-outcome-harvesting/rework_outcome_harvesting_defects.qnt)
+- **Model:** [rework_outcome_harvesting.qnt](../../models/rework_outcome_harvesting/rework_outcome_harvesting.qnt)
+- **Seeded defects:** [rework_outcome_harvesting_defects.qnt](../../models/rework_outcome_harvesting/rework_outcome_harvesting_defects.qnt)
 
 ## Scope & State Space
 
@@ -49,7 +49,7 @@ Level 2 Quint model for `e0da/tau#601` (Stage 2: temporal, provenance, and RA-SZ
 
 ```bash
 quint verify --max-steps=5 --invariant=inv_all \
-  docs/models/rework-outcome-harvesting/rework_outcome_harvesting.qnt
+  models/rework_outcome_harvesting/rework_outcome_harvesting.qnt
 ```
 
 - **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 5 verification condition(s)`.
@@ -60,7 +60,7 @@ quint verify --max-steps=5 --invariant=inv_all \
 
 ```bash
 quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
-  docs/models/rework-outcome-harvesting/rework_outcome_harvesting.qnt
+  models/rework_outcome_harvesting/rework_outcome_harvesting.qnt
 ```
 
 Result: `[ok] No violation found (53ms at 37736 traces/second)` across 2,000 traces (max 20 steps).
