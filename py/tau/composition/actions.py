@@ -57,6 +57,7 @@ import tau.app.spine as spine
 import tau.app.stack as stack
 import tau.app.usage as usage
 from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
@@ -623,6 +624,10 @@ def pr_wip_check(*, pulls: Pulls, cap: int = DEFAULT_WIP_CAP) -> WipStatus:
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:
     return release.build(root, tag=tag, out_dir=out_dir, notes_out=notes_out, repo=repo, git=composition.git())
+
+
+def release_check(root: Path, package: str, tag: str, existing_tags: Iterable[str]) -> None:
+    return release.check(root, package, tag, existing_tags)
 
 
 def release_get(package: str, *, path: str = '.', for_tag: str | None = None) -> ReleasePlan:

@@ -11,7 +11,7 @@ Feature: Unified CI Runner (`tau ci run`)
       | mise run check |
     And the exit code is 0
 
-  Scenario: overlay repository with run string executes all three stages in order
+  Scenario: overlay repository with run string executes all four stages in order
     Given an overlay repository with mise.toml defining `[tasks.check]` with `run = "pytest"`
     When `tau ci run` executes
     Then the stages run in exact order:
@@ -22,7 +22,7 @@ Feature: Unified CI Runner (`tau ci run`)
       | mise run check              |
     And the exit code is 0
 
-  Scenario: overlay repository with run list executes all three stages in order
+  Scenario: overlay repository with run list executes all four stages in order
     Given an overlay repository with mise.toml defining `[tasks.check]` with `run = ["lint", "test"]`
     When `tau ci run` executes
     Then the stages run in exact order:
@@ -33,7 +33,7 @@ Feature: Unified CI Runner (`tau ci run`)
       | mise run check              |
     And the exit code is 0
 
-  Scenario: overlay repository with depends list executes all three stages in order
+  Scenario: overlay repository with depends list executes all four stages in order
     Given an overlay repository with mise.toml defining `[tasks.check]` with `depends = ["lint", "test"]`
     When `tau ci run` executes
     Then the stages run in exact order:

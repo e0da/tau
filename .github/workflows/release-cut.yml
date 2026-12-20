@@ -59,12 +59,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          args=(tau release plan "$PACKAGE" --path py/tau --json)
+          if [[ ! "$PACKAGE" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+            echo "ERROR: Invalid package name: '$PACKAGE' (expected ^[a-z0-9][a-z0-9._-]*$)." >&2
+            exit 1
+          fi
+          args=(tau release plan --path py/tau --json)
           if [ -n "$EXPLICIT_TAG" ]; then
             args+=(--for-tag "$EXPLICIT_TAG")
           fi
+          args+=(-- "$PACKAGE")
           plan_json="$(mise exec -- uv --directory py run "${args[@]}")"
-          printf '%s\n' "$plan_json" > release-plan.json
+          printf '%s\n' "$plan_json" > "$RUNNER_TEMP/release-plan.json"
 
           mise exec -- uv --directory py run python - <<'PY'
           import json
@@ -72,20 +77,18 @@ jobs:
           import subprocess
           from pathlib import Path
 
-          from tau.adapters.release_build import load_pyproject_scripts
-          from tau.domain.release import check_tag_monotonic, validate_release_target
+          from tau.app.release import check as check_release_cut
 
-          plan = json.loads(Path("../release-plan.json").read_text(encoding="utf-8"))
+          plan = json.loads(
+              (Path(os.environ["RUNNER_TEMP"]) / "release-plan.json").read_text(encoding="utf-8")
+          )
           package = plan["package"]
           tag = plan["tag"]
-
-          scripts = load_pyproject_scripts(Path("pyproject.toml"))
-          validate_release_target(package, scripts.keys())
 
           existing_tags = subprocess.check_output(
               ["git", "tag", "--list", f"{package}/v*"], text=True
           ).splitlines()
-          check_tag_monotonic(tag, existing_tags)
+          check_release_cut(Path(".."), package, tag, existing_tags)
 
           gh_out = Path(os.environ["GITHUB_OUTPUT"])
           with gh_out.open("a", encoding="utf-8") as fh:
@@ -152,6 +155,10 @@ jobs:
             -f object="$HEAD_SHA" \
             -f type="commit" \
             --jq '.sha')"
+          if [ -z "$TAG_OBJ_SHA" ]; then
+            echo "ERROR: Failed to create annotated tag object for ${TAG} (empty SHA)." >&2
+            exit 1
+          fi
 
           gh api \
             --method POST \

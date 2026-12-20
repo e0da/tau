@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 _SEMVER_RE = re.compile(r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)$")
+_CLI_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _CC_RE = re.compile(
     r"^(?P<type>feat|fix|refactor|perf|test|docs|ci|build|chore)"
     r"(?:\((?P<scope>[a-z0-9._/-]+)\))?(?P<bang>!)?:\s+(?P<summary>.+)$"
@@ -36,13 +37,17 @@ class SemVer:
 
 def parse_release_tag(tag: str) -> tuple[str, SemVer]:
     """Parse a release tag formatted as '<cli>/vX.Y.Z' into (cli, SemVer)."""
-    cli, sep, ver_part = tag.strip().partition("/v")
-    if not sep or not cli:
+    if tag != tag.strip() or any(not ch.isprintable() for ch in tag):
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
+    cli, sep, ver_part = tag.partition("/v")
+    if not sep or not _CLI_NAME_RE.match(cli):
         raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
     try:
         version = SemVer.parse(f"v{ver_part}")
     except ValueError as err:
         raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}") from err
+    if tag != f"{cli}/{version.format()}":
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
     return cli, version
 
 

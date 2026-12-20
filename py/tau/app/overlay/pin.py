@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from tau.contracts.process import Process
@@ -91,6 +92,34 @@ def _resolve_sync_target(
         return None, 1
 
 
+def _write_files_atomically(
+    base: Path,
+    originals: Mapping[str, str],
+    updated: Mapping[str, str],
+    changed: list[str],
+) -> None:
+    replaced: list[str] = []
+    staged: list[Path] = []
+    try:
+        for rel in changed:
+            target = base / rel
+            tmp = target.with_name(f".{target.name}.tmp")
+            tmp.write_text(updated[rel], encoding="utf-8")
+            staged.append(tmp)
+            tmp.replace(target)
+            staged.pop()
+            replaced.append(rel)
+    except OSError:
+        for tmp in staged:
+            tmp.unlink(missing_ok=True)
+        for rel in reversed(replaced):
+            target = base / rel
+            rollback_tmp = target.with_name(f".{target.name}.rollback.tmp")
+            rollback_tmp.write_text(originals[rel], encoding="utf-8")
+            rollback_tmp.replace(target)
+        raise
+
+
 def sync(
     *,
     sha: str | None = None,
@@ -122,8 +151,7 @@ def sync(
 
     changed = [rel for rel, content in rewritten.items() if content != files[rel]]
     if not dry_run:
-        for rel in changed:
-            (base / rel).write_text(rewritten[rel], encoding="utf-8")
+        _write_files_atomically(base, files, rewritten, changed)
     mode = "DRY-RUN" if dry_run else "SYNCED"
     tag_note = f" ({tag})" if tag else ""
     print(f"[{mode}] {len(changed)} file(s) updated to {resolved_sha}{tag_note}")
