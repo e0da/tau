@@ -18,6 +18,7 @@ SCHEMAS_DIR = REPO_ROOT / "schemas"
 META_REGISTRY_SCHEMAS = frozenset(
     {
         "schemas/architecture.cue",
+        "schemas/assurance.cue",
         "schemas/doc-frontmatter.cue",
         "schemas/models.cue",
         "schemas/vocabulary.cue",

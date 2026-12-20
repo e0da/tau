@@ -14,6 +14,7 @@ _COVERAGE_REL = Path("models/COVERAGE.md")
 _META_REGISTRY_SCHEMAS = frozenset(
     {
         "schemas/architecture.cue",
+        "schemas/assurance.cue",
         "schemas/doc-frontmatter.cue",
         "schemas/models.cue",
         "schemas/vocabulary.cue",
