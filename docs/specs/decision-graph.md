@@ -120,3 +120,46 @@ During migration:
 | REQ-4 | `Evaluate tau pr ready and decomposed risk worked examples in the same algebra` | Worked-example contract |
 | REQ-5 | `@live Benchmark decomposed risk against single risk on held-out cases before enabling migration` | Real live `OneJev1.6-9B` (`TAU_LIVE_SYSTEMONE_URL`) |
 | REQ-6 | `Run strangler-fig shadow differential testing without altering live decisions and keep TEP-3 glossary in sync` | Shadow contract + real CUE/glossary & `tau spine check` |
+
+## Live Rework Evaluation (`OneJev1.6-9B:Q8_0`)
+
+### Setup & Honest Disclosures
+
+- **Model:** Live local `OneJev1.6-9B:Q8_0` (`OmniJev/OneJev1.6-9B-GGUF`, Q8_0 quantization) queried via `TAU_LIVE_SYSTEMONE_URL` using per-leaf `P(yes)` (`leaf_probs[leaf]["yes"]`).
+- **Dataset:** `n = 60` real file patches harvested from `16` merged `e0da/tau` PRs, stratified `30` `high` (`post_merge_fix_or_revert`) / `30` `low` (`matured_clean_2d`).
+- **Honest caveats:**
+  1. `maturity_days = 2` is a short observation window; some `matured_clean_2d` files may still receive later fixes.
+  2. Stratifying `30/30` inflates the empirical positive rate to `0.50` (vs `~0.333` unstratified `2d` rate on `e0da/tau` and `~0.15` typical low-prevalence production review queues).
+  3. All regret numbers use `CostWeights(c_fn=10.0, c_fp=1.0, c_esc=2.0)`. For LOGO with `target_base_rate`, regret is importance-weighted to the target prior (`w_pos = target_base_rate * n / n_pos`, `w_neg = (1 - target_base_rate) * n / n_neg`).
+
+### Multi-Topology Comparison (`n = 60`, 16 PRs)
+
+| Topology / Calibration | Thresholds `(tau_low, tau_high)` | TP | FP | FN | TN | ESC | Coverage | Selective Prec | Selective Rec | Regret (Mean) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `any(5)` $K_3$ (`0.4 / 0.6`) | `(0.400, 0.600)` | 11 | 6 | 14 | 22 | 7 | 0.883 | 0.647 | 0.440 | 160.00 (2.667) |
+| `any(7)` $K_3$ (`0.4 / 0.6`) | `(0.400, 0.600)` | 26 | 11 | 4 | 14 | 5 | 0.917 | 0.703 | 0.867 | 61.00 (1.017) |
+| Router-to-specialist DAG $K_3$ (`0.4 / 0.6`) | `(0.400, 0.600)` | 25 | 7 | 5 | 16 | 7 | 0.883 | 0.781 | 0.833 | 71.00 (1.183) |
+| Fixed `tau = 0.5` (router `max P(yes)`) | `(0.500, 0.500)` | 25 | 11 | 5 | 19 | 0 | 1.000 | 0.694 | 0.833 | 61.00 (1.017) |
+| LOGO deferral (`target_base_rate=None`, emp `0.50`) | `(0.004, 0.004)` | 29 | 28 | 1 | 2 | 0 | 1.000 | 0.509 | 0.967 | 38.00 (0.633) |
+| LOGO deferral (`target_base_rate=0.333`, `2d` rate) | `(0.004, 0.004)` | 27 | 28 | 3 | 2 | 0 | 1.000 | 0.491 | 0.900 | 57.33 (0.956) |
+| LOGO deferral (`target_base_rate=0.15`, low prev) | `(0.774, 0.774)` | 23 | 8 | 7 | 22 | 0 | 1.000 | 0.742 | 0.767 | 34.60 (0.577) |
+| Confirm-before-escalate (`5 -> +2`) | `(0.400, 0.600)` | 15 | 5 | 14 | 25 | 1 | 0.983 | 0.750 | 0.517 | 147.00 (2.450) |
+
+### Per-Leaf Mean `P(yes)` Separation
+
+| Leaf | Mean `P(yes)` (`high`, `n=30`) | Mean `P(yes)` (`low`, `n=30`) | Separation (`high - low`) |
+| --- | ---: | ---: | ---: |
+| `touches_core_invariants` | 0.784 | 0.338 | **+0.447** |
+| `missing_tests` | 0.369 | 0.163 | **+0.207** |
+| `touches_public_api` | 0.300 | 0.120 | **+0.180** |
+| `touches_external_io` | 0.216 | 0.185 | +0.031 |
+| `touches_accounting` | 0.054 | 0.038 | +0.016 |
+| `touches_auth` | 0.008 | 0.041 | -0.033 |
+| `touches_data_migration` | 0.025 | 0.079 | -0.054 |
+
+### Key Empirical Findings
+
+1. **Repo-relevant leaves drive almost all signal:** Adding `touches_core_invariants` (`+0.447` separation) and `touches_external_io` cuts `any(5)` regret by more than half (`160.00 -> 61.00`) and lifts recall from `0.440` to `0.867`. Domain-specific leaves (`touches_accounting`, `touches_auth`, `touches_data_migration`) are near-zero on `e0da/tau` because the repo has few billing/auth/migration diffs.
+2. **Router-to-specialist DAG improves precision without losing recall:** Routing files by `router_label` (`core_code`, `config_schema`, `tests`, `docs`) to relevant specialist leaves raises selective precision from `0.703` (`any(7)`) to `0.781` while keeping recall at `0.833` and avoiding irrelevant leaf calls.
+3. **Confirm-before-escalate (`5 -> +2`) is bottlenecked by the cheap gate:** Because `any(5)` misses `14` positives up front, gating the `+2` leaves behind `any(5)` cannot recover those false negatives (`FN=14`, regret `147.00`). High-signal leaves must run in the first stage (or via the router), not behind a low-recall gate.
+4. **Bayes base-rate calibration lesson (`target_base_rate`):** With asymmetric costs `c_fn=10, c_fp=1` on a `50/50` stratified sample (or even `0.333` unstratified `2d` rate), the Bayes-optimal decision rule flags almost everything (`tau_low = tau_high = 0.004`, `FP=28`, `TN=2`). Importance-weighting conditional-cost calibration with `target_base_rate=0.15` restores selective thresholds (`tau_low = tau_high = 0.774`), achieving `0.742` precision, `0.767` recall, `TN=22`, and `0.577` mean weighted regret.

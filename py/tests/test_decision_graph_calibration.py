@@ -213,3 +213,88 @@ def test_leave_one_group_out_prevents_same_group_leakage() -> None:
     assert logo.total_regret == pytest.approx(2.0)
     assert logo.tau_low == 0.8
     assert logo.tau_high == 0.8
+
+
+def test_target_base_rate_validation() -> None:
+    for bad in (0.0, 1.0, -0.1, 1.5, float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="target_base_rate"):
+            evaluate_thresholds([], 0.2, 0.8, target_base_rate=bad)
+        with pytest.raises(ValueError, match="target_base_rate"):
+            fit_conditional_cost_thresholds([], target_base_rate=bad)
+        with pytest.raises(ValueError, match="target_base_rate"):
+            leave_one_group_out_calibration([], target_base_rate=bad)
+
+
+def test_target_base_rate_matches_empirical_and_single_class_fallback() -> None:
+    outcomes = [
+        ScoredOutcome("g1", 0.1, False),
+        ScoredOutcome("g1", 0.2, True),
+        ScoredOutcome("g2", 0.4, False),
+        ScoredOutcome("g2", 0.5, True),
+        ScoredOutcome("g3", 0.8, True),
+        ScoredOutcome("g3", 0.9, False),
+    ]
+    costs = CostWeights(c_fn=10.0, c_fp=1.5, c_esc=2.5)
+    unweighted = evaluate_thresholds(outcomes, 0.3, 0.7, costs)
+    matched = evaluate_thresholds(outcomes, 0.3, 0.7, costs, target_base_rate=0.5)
+    assert matched == unweighted
+
+    all_neg = [
+        ScoredOutcome("g1", 0.1, False),
+        ScoredOutcome("g2", 0.5, False),
+        ScoredOutcome("g3", 0.9, False),
+    ]
+    assert evaluate_thresholds(all_neg, 0.3, 0.7, costs, target_base_rate=0.1) == (
+        evaluate_thresholds(all_neg, 0.3, 0.7, costs)
+    )
+
+    all_pos = [
+        ScoredOutcome("g1", 0.1, True),
+        ScoredOutcome("g2", 0.5, True),
+        ScoredOutcome("g3", 0.9, True),
+    ]
+    assert evaluate_thresholds(all_pos, 0.3, 0.7, costs, target_base_rate=0.1) == (
+        evaluate_thresholds(all_pos, 0.3, 0.7, costs)
+    )
+
+
+def test_prior_shift_avoids_zero_threshold_collapse_on_stratified_data() -> None:
+    # 50/50 stratified dataset (8 pos, 8 neg across 4 groups) where even the lowest score bin
+    # contains a positive: under c_fn=10, c_fp=1, c_esc=2, empirical 50/50 prior makes flagging
+    # everything (tau_low=0.0, tau_high=0.0) optimal, whereas target_base_rate=0.10 yields
+    # selective non-trivial thresholds (tau_low > 0).
+    outcomes = [
+        ScoredOutcome("g1", 0.05, True),
+        ScoredOutcome("g1", 0.05, False),
+        ScoredOutcome("g1", 0.10, False),
+        ScoredOutcome("g1", 0.90, True),
+        ScoredOutcome("g2", 0.05, False),
+        ScoredOutcome("g2", 0.10, False),
+        ScoredOutcome("g2", 0.15, False),
+        ScoredOutcome("g2", 0.90, True),
+        ScoredOutcome("g3", 0.05, False),
+        ScoredOutcome("g3", 0.10, False),
+        ScoredOutcome("g3", 0.15, False),
+        ScoredOutcome("g3", 0.90, True),
+        ScoredOutcome("g4", 0.80, True),
+        ScoredOutcome("g4", 0.85, True),
+        ScoredOutcome("g4", 0.90, True),
+        ScoredOutcome("g4", 0.95, True),
+    ]
+    costs = CostWeights(c_fn=10.0, c_fp=1.0, c_esc=2.0)
+
+    raw_low, raw_high = fit_conditional_cost_thresholds(outcomes, costs)
+    assert raw_low == 0.0
+    assert raw_high == 0.0
+
+    shifted_low, shifted_high = fit_conditional_cost_thresholds(
+        outcomes, costs, target_base_rate=0.10
+    )
+    assert shifted_low > 0.0
+    assert shifted_low <= shifted_high
+
+    logo_raw = leave_one_group_out_calibration(outcomes, costs)
+    logo_shifted = leave_one_group_out_calibration(outcomes, costs, target_base_rate=0.10)
+    assert logo_raw.tau_low == 0.0
+    assert logo_shifted.tau_low > 0.0
+    assert logo_shifted.tn > 0
