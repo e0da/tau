@@ -1912,11 +1912,14 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     history_p.add_argument("repo", nargs="?", default=None)
     history_p.add_argument("pr_number", type=int, nargs="?", default=None)
     history_p.add_argument("--from-snapshot", type=Path, default=None)
+    history_p.add_argument("--from-github-json", type=Path, default=None)
+    history_p.add_argument("--summary-file", type=Path, default=None)
     snapshot_p = pr_sub.add_parser("snapshot", help="Freeze a PR provenance snapshot JSON record")
     snapshot_p.add_argument("repo")
     snapshot_p.add_argument("pr_number", type=int)
     snapshot_p.add_argument("--out", type=Path, required=True)
     snapshot_p.add_argument("--from-json", type=Path, default=None)
+    snapshot_p.add_argument("--from-github-json", type=Path, default=None)
     snapshot_p.add_argument("--captured-at", default=None)
 
 
@@ -2152,6 +2155,8 @@ def _cmd_pr_history(args: argparse.Namespace) -> int:
                 args.repo,
                 args.pr_number,
                 from_snapshot=args.from_snapshot,
+                from_github_json=args.from_github_json,
+                summary_file=args.summary_file,
             ),
             end="",
         )
@@ -2168,6 +2173,7 @@ def _cmd_pr_snapshot(args: argparse.Namespace) -> int:
             int(args.pr_number),
             out=args.out,
             from_json=args.from_json,
+            from_github_json=args.from_github_json,
             captured_at=args.captured_at,
         )
     except (PrProvenanceError, ValueError, OSError, json.JSONDecodeError) as err:

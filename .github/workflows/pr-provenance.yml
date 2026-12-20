@@ -1,0 +1,67 @@
+name: PR Provenance
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+jobs:
+  provenance:
+    name: PR Provenance Summary
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Fetch PR provenance bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" > "$RUNNER_TEMP/pr.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits" \
+            | jq 'add // []' > "$RUNNER_TEMP/commits.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            | jq 'add // []' > "$RUNNER_TEMP/reviews.json"
+          gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+            | jq 'add // []' > "$RUNNER_TEMP/comments.json"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${PR_HEAD_SHA}/check-runs" \
+            | jq -s '[.[].check_runs[]?]' > "$RUNNER_TEMP/check_runs.json"
+          jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --slurpfile pr "$RUNNER_TEMP/pr.json" \
+            --slurpfile commits "$RUNNER_TEMP/commits.json" \
+            --slurpfile reviews "$RUNNER_TEMP/reviews.json" \
+            --slurpfile comments "$RUNNER_TEMP/comments.json" \
+            --slurpfile check_runs "$RUNNER_TEMP/check_runs.json" \
+            '{repo: $repo, pr: $pr[0], commits: $commits[0], reviews: $reviews[0], comments: $comments[0], check_runs: $check_runs[0]}' \
+            > "$RUNNER_TEMP/pr-github-bundle.json"
+
+      - name: Render PR provenance job summary
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mise exec uv@latest -- uv --directory py run tau pr history "$GITHUB_REPOSITORY" "$PR_NUMBER" \
+            --from-github-json "$RUNNER_TEMP/pr-github-bundle.json" \
+            --summary-file "$GITHUB_STEP_SUMMARY"

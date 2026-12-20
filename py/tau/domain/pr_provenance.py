@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from statistics import median
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 ReviewKind = Literal["REQUEST_CHANGES", "APPROVE", "COMMENTED"]
 VALID_REVIEW_KINDS: frozenset[str] = frozenset({"REQUEST_CHANGES", "APPROVE", "COMMENTED"})
@@ -139,45 +140,56 @@ class PrSnapshot:
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> PrSnapshot:
         """Deserialize and validate a snapshot from a JSON dictionary."""
-        checks = tuple(
-            PrCheckRun(
-                head=str(item["head"]),
-                name=str(item["name"]),
-                passed=bool(item["passed"]),
-                completed_at=item.get("completed_at"),
+        try:
+            checks = tuple(
+                PrCheckRun(
+                    head=str(item["head"]),
+                    name=str(item["name"]),
+                    passed=bool(item["passed"]),
+                    completed_at=item.get("completed_at"),
+                )
+                for item in raw.get("checks", ())
             )
-            for item in raw.get("checks", ())
-        )
-        reviews = tuple(
-            PrReviewRecord(
-                head=str(item["head"]),
-                kind=item["kind"],
-                seq=int(item["seq"]),
-                submitted_at=item.get("submitted_at"),
-                author=str(item.get("author", "")),
+            reviews = tuple(
+                PrReviewRecord(
+                    head=str(item["head"]),
+                    kind=item["kind"],
+                    seq=int(item["seq"]),
+                    submitted_at=item.get("submitted_at"),
+                    author=str(item.get("author", "")),
+                )
+                for item in raw.get("reviews", ())
             )
-            for item in raw.get("reviews", ())
-        )
-        fix_claims = tuple(
-            PrFixClaim(
-                target_head=str(item["target_head"]),
-                claim_head=str(item["claim_head"]),
-                created_at=item.get("created_at"),
+            fix_claims = tuple(
+                PrFixClaim(
+                    target_head=str(item["target_head"]),
+                    claim_head=str(item["claim_head"]),
+                    created_at=item.get("created_at"),
+                )
+                for item in raw.get("fix_claims", ())
             )
-            for item in raw.get("fix_claims", ())
-        )
+            repo = str(raw["repo"])
+            pr_number = int(raw["pr_number"])
+            heads = [str(h) for h in raw["heads"]]
+            retained_heads = [str(h) for h in raw.get("retained_heads", ())]
+            merged = bool(raw["merged"])
+            captured_at = str(raw["captured_at"])
+            opened_at = raw.get("opened_at")
+            merged_at = raw.get("merged_at")
+        except (KeyError, TypeError, AttributeError, ValueError) as err:
+            raise PrProvenanceError(f"Malformed PR snapshot payload: {err}") from err
         return build_pr_snapshot(
-            repo=str(raw["repo"]),
-            pr_number=int(raw["pr_number"]),
-            heads=[str(h) for h in raw["heads"]],
+            repo=repo,
+            pr_number=pr_number,
+            heads=heads,
             checks=checks,
             reviews=reviews,
             fix_claims=fix_claims,
-            retained_heads=[str(h) for h in raw.get("retained_heads", ())],
-            merged=bool(raw["merged"]),
-            captured_at=str(raw["captured_at"]),
-            opened_at=raw.get("opened_at"),
-            merged_at=raw.get("merged_at"),
+            retained_heads=retained_heads,
+            merged=merged,
+            captured_at=captured_at,
+            opened_at=opened_at,
+            merged_at=merged_at,
         )
 
 
@@ -443,6 +455,210 @@ def build_pr_snapshot(  # noqa: PLR0913, PLR0917
         merged=merged,
         captured_at=captured_at,
         timeline=_build_timeline(heads_tuple, checks_tuple, reviews_tuple, claims_tuple),
+        opened_at=opened_at,
+        merged_at=merged_at,
+    )
+
+
+_GITHUB_REVIEW_STATE_MAP: dict[str, ReviewKind] = {
+    "CHANGES_REQUESTED": "REQUEST_CHANGES",
+    "APPROVED": "APPROVE",
+    "COMMENTED": "COMMENTED",
+}
+_FIX_KEYWORD_RE = re.compile(r"\b(?:fix|fixed|fixes|fixup|addressed)\b", re.IGNORECASE)
+_HEX_SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b", re.IGNORECASE)
+
+
+def _extract_github_reviews(
+    reviews: Sequence[Mapping[str, Any]],
+) -> tuple[PrReviewRecord, ...]:
+    mapped: list[tuple[str, int, str, ReviewKind, str | None, str]] = []
+    for idx, item in enumerate(reviews):
+        state = str(item.get("state") or "").upper()
+        kind = _GITHUB_REVIEW_STATE_MAP.get(state)
+        commit_id = str(item.get("commit_id") or "")
+        if kind is None or not commit_id:
+            continue
+        submitted_raw = item.get("submitted_at")
+        submitted_at = str(submitted_raw) if submitted_raw else None
+        user = item.get("user")
+        author = (
+            str(cast(Mapping[str, Any], user).get("login") or "")
+            if isinstance(user, Mapping)
+            else ""
+        )
+        mapped.append((submitted_at or "", idx, commit_id, kind, submitted_at, author))
+    mapped.sort(key=lambda entry: (entry[0], entry[1]))
+    return tuple(
+        PrReviewRecord(
+            head=commit_id,
+            kind=kind,
+            seq=seq,
+            submitted_at=submitted_at,
+            author=author,
+        )
+        for seq, (_sort_ts, _idx, commit_id, kind, submitted_at, author) in enumerate(
+            mapped, start=1
+        )
+    )
+
+
+def _extract_github_heads(
+    pr: Mapping[str, Any],
+    commits: Sequence[Mapping[str, Any]],
+    reviews: Sequence[PrReviewRecord],
+) -> tuple[tuple[str, ...], frozenset[str]]:
+    current_heads: list[str] = []
+    seen_current: set[str] = set()
+    for commit in commits:
+        sha = str(commit.get("sha") or "")
+        if sha and sha not in seen_current:
+            seen_current.add(sha)
+            current_heads.append(sha)
+    if not current_heads:
+        head_obj = pr.get("head")
+        head_sha = (
+            str(cast(Mapping[str, Any], head_obj).get("sha") or "")
+            if isinstance(head_obj, Mapping)
+            else ""
+        )
+        if head_sha:
+            current_heads.append(head_sha)
+            seen_current.add(head_sha)
+
+    unretained_reviewed: list[str] = []
+    seen_unretained: set[str] = set()
+    for review in reviews:
+        if review.head not in seen_current and review.head not in seen_unretained:
+            seen_unretained.add(review.head)
+            unretained_reviewed.append(review.head)
+
+    ordered_heads = tuple([*unretained_reviewed, *current_heads])
+    return ordered_heads, frozenset(current_heads)
+
+
+def _extract_github_check_runs(
+    check_runs: Sequence[Mapping[str, Any]],
+    known_heads: frozenset[str],
+) -> tuple[PrCheckRun, ...]:
+    extracted: list[PrCheckRun] = []
+    for run in check_runs:
+        conclusion = run.get("conclusion")
+        if conclusion is None:
+            continue
+        head = str(run.get("head_sha") or "")
+        name = str(run.get("name") or "")
+        if not head or head not in known_heads or not name:
+            continue
+        completed_raw = run.get("completed_at")
+        completed_at = str(completed_raw) if completed_raw else None
+        extracted.append(
+            PrCheckRun(
+                head=head,
+                name=name,
+                passed=str(conclusion) == "success",
+                completed_at=completed_at,
+            )
+        )
+    return tuple(extracted)
+
+
+def _resolve_sha_in_heads(token: str, heads: Sequence[str]) -> str | None:
+    lowered = token.lower()
+    matches = [h for h in heads if h.lower() == lowered or h.lower().startswith(lowered)]
+    return matches[0] if len(matches) == 1 else None
+
+
+_MIN_HEADS_FOR_FIX_CLAIM = 2
+
+
+def _fix_claim_pair_from_comment(
+    body: str,
+    heads: Sequence[str],
+    head_order: Mapping[str, int],
+    reviewed_heads: Sequence[str],
+) -> tuple[str, str] | None:
+    if not body or not _FIX_KEYWORD_RE.search(body):
+        return None
+    matched: list[str] = []
+    for token in _HEX_SHA_RE.findall(body):
+        resolved = _resolve_sha_in_heads(token, heads)
+        if resolved is not None and resolved not in matched:
+            matched.append(resolved)
+    if not matched:
+        return None
+    if len(matched) >= _MIN_HEADS_FOR_FIX_CLAIM:
+        ordered = sorted(matched, key=lambda h: head_order[h])
+        return (ordered[0], ordered[-1])
+    claim_head = matched[0]
+    earlier_reviewed = [h for h in reviewed_heads if head_order[h] < head_order[claim_head]]
+    return (earlier_reviewed[-1], claim_head) if earlier_reviewed else None
+
+
+def _extract_github_fix_claims(
+    comments: Sequence[Mapping[str, Any]],
+    heads: Sequence[str],
+    reviews: Sequence[PrReviewRecord],
+) -> tuple[PrFixClaim, ...]:
+    if len(heads) < _MIN_HEADS_FOR_FIX_CLAIM or not comments:
+        return ()
+    head_order = {h: i for i, h in enumerate(heads)}
+    reviewed_heads = [r.head for r in reviews]
+    claims: list[PrFixClaim] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for comment in comments:
+        pair = _fix_claim_pair_from_comment(
+            str(comment.get("body") or ""), heads, head_order, reviewed_heads
+        )
+        if pair is None or pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        created_raw = comment.get("created_at")
+        created_at = str(created_raw) if created_raw else None
+        claims.append(PrFixClaim(target_head=pair[0], claim_head=pair[1], created_at=created_at))
+    return tuple(claims)
+
+
+def snapshot_from_github_payload(  # noqa: PLR0913
+    *,
+    repo: str,
+    pr: Mapping[str, Any],
+    reviews: Sequence[Mapping[str, Any]],
+    check_runs: Sequence[Mapping[str, Any]],
+    commits: Sequence[Mapping[str, Any]] = (),
+    comments: Sequence[Mapping[str, Any]] = (),
+    captured_at: str | None = None,
+) -> PrSnapshot:
+    """Normalize raw GitHub REST API payloads into a validated PrSnapshot (pure, deterministic)."""
+    try:
+        pr_number = int(pr["number"])
+        merged = bool(pr.get("merged") or pr.get("merged_at"))
+        opened_raw = pr.get("created_at")
+        opened_at = str(opened_raw) if opened_raw else None
+        merged_raw = pr.get("merged_at")
+        merged_at = str(merged_raw) if merged_raw else None
+        effective_captured_at = (
+            str(captured_at)
+            if captured_at is not None
+            else str(pr.get("updated_at") or pr.get("merged_at") or pr.get("created_at") or "")
+        )
+        normalized_reviews = _extract_github_reviews(reviews)
+        heads, retained_heads = _extract_github_heads(pr, commits, normalized_reviews)
+        normalized_checks = _extract_github_check_runs(check_runs, frozenset(heads))
+        fix_claims = _extract_github_fix_claims(comments, heads, normalized_reviews)
+    except (KeyError, TypeError, AttributeError, ValueError) as err:
+        raise PrProvenanceError(f"Malformed GitHub PR payload: {err}") from err
+
+    return build_pr_snapshot(
+        repo=repo,
+        pr_number=pr_number,
+        heads=heads,
+        checks=normalized_checks,
+        reviews=normalized_reviews,
+        fix_claims=fix_claims,
+        retained_heads=retained_heads,
+        merged=merged,
+        captured_at=effective_captured_at,
         opened_at=opened_at,
         merged_at=merged_at,
     )

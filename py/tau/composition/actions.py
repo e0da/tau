@@ -534,8 +534,8 @@ def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, pulls: Pulls | None = 
     return pr.create(spec, cap=cap, pulls=pulls, creator=creator)
 
 
-def pr_history(repo: str | None = None, pr_number: int | None = None, *, from_snapshot: Path | None = None) -> str:
-    return pr.history(repo, pr_number, from_snapshot=from_snapshot)
+def pr_history(repo: str | None = None, pr_number: int | None = None, *, from_snapshot: Path | None = None, from_github_json: Path | None = None, summary_file: Path | None = None) -> str:
+    return pr.history(repo, pr_number, from_snapshot=from_snapshot, from_github_json=from_github_json, summary_file=summary_file)
 
 
 def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
@@ -546,8 +546,8 @@ def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
 
 
-def pr_snapshot(repo: str, pr_number: int, *, out: Path, from_json: Path | None = None, captured_at: str | None = None) -> PrSnapshot:
-    return pr.snapshot(repo, pr_number, out=out, from_json=from_json, captured_at=captured_at)
+def pr_snapshot(repo: str, pr_number: int, *, out: Path, from_json: Path | None = None, from_github_json: Path | None = None, captured_at: str | None = None) -> PrSnapshot:
+    return pr.snapshot(repo, pr_number, out=out, from_json=from_json, from_github_json=from_github_json, captured_at=captured_at)
 
 
 def pr_sync(pr_number: int, *, gh: Forge | None = None) -> int:

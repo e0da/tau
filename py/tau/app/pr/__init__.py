@@ -6,6 +6,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
@@ -23,6 +24,7 @@ from tau.domain.pr_provenance import (
     PrProvenanceError,
     PrSnapshot,
     render_pr_history_markdown,
+    snapshot_from_github_payload,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
@@ -256,45 +258,96 @@ def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     return 0
 
 
+def _load_github_bundle(
+    path: Path,
+    *,
+    repo: str | None = None,
+    pr_number: int | None = None,
+    captured_at: str | None = None,
+) -> PrSnapshot:
+    raw_bundle: Any = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw_bundle, dict) or "pr" not in raw_bundle:
+        raise PrProvenanceError("GitHub bundle JSON must be an object containing a 'pr' field.")
+    bundle = cast(dict[str, Any], raw_bundle)
+    pr_obj: Any = bundle["pr"]
+    bundle_repo: Any = bundle.get("repo")
+    if not bundle_repo and isinstance(pr_obj, dict):
+        pr_map = cast(dict[str, Any], pr_obj)
+        base: Any = pr_map.get("base")
+        if isinstance(base, dict):
+            base_repo: Any = cast(dict[str, Any], base).get("repo")
+            if isinstance(base_repo, dict):
+                bundle_repo = cast(dict[str, Any], base_repo).get("full_name")
+    effective_repo = repo or (str(bundle_repo) if bundle_repo else "")
+    if not effective_repo:
+        raise PrProvenanceError(
+            "Repository could not be determined from GitHub bundle; pass REPO on the CLI."
+        )
+    if repo is not None and bundle_repo and str(bundle_repo) != repo:
+        raise PrProvenanceError(
+            f"GitHub bundle repo {bundle_repo!r} does not match requested repo {repo!r}."
+        )
+    pr_payload: dict[str, Any] = cast(dict[str, Any], pr_obj)
+    snap = snapshot_from_github_payload(
+        repo=effective_repo,
+        pr=pr_payload,
+        reviews=bundle.get("reviews") or (),
+        check_runs=bundle.get("check_runs") or (),
+        commits=bundle.get("commits") or (),
+        comments=bundle.get("comments") or (),
+        captured_at=captured_at,
+    )
+    if pr_number is not None and snap.pr_number != pr_number:
+        raise PrProvenanceError(
+            f"GitHub bundle pr_number {snap.pr_number!r} does not match requested PR #{pr_number}."
+        )
+    return snap
+
+
 def history(
     repo: str | None = None,
     pr_number: int | None = None,
     *,
     from_snapshot: Path | None = None,
+    from_github_json: Path | None = None,
+    summary_file: Path | None = None,
 ) -> str:
     """Render a PR provenance timeline summary as Markdown."""
-    if from_snapshot is None:
+    if from_snapshot is not None and from_github_json is not None:
+        raise PrProvenanceError("Pass either --from-snapshot or --from-github-json, not both.")
+    if from_github_json is not None:
+        snap = _load_github_bundle(from_github_json, repo=repo, pr_number=pr_number)
+    elif from_snapshot is not None:
+        raw = json.loads(from_snapshot.read_text(encoding="utf-8"))
+        snap = PrSnapshot.from_dict(raw)
+        if repo is not None and snap.repo != repo:
+            raise PrProvenanceError(
+                f"Snapshot repo {snap.repo!r} does not match requested repo {repo!r}."
+            )
+        if pr_number is not None and snap.pr_number != pr_number:
+            raise PrProvenanceError(
+                f"Snapshot pr_number {snap.pr_number!r} does not match requested PR #{pr_number}."
+            )
+    else:
         raise PrProvenanceError(
             "Live forge provenance fetch is not yet wired; "
-            "pass --from-snapshot <path> to render a saved provenance snapshot."
+            "pass --from-snapshot <path> or --from-github-json <path>."
         )
-    raw = json.loads(from_snapshot.read_text(encoding="utf-8"))
-    snap = PrSnapshot.from_dict(raw)
-    if repo is not None and snap.repo != repo:
-        raise PrProvenanceError(
-            f"Snapshot repo {snap.repo!r} does not match requested repo {repo!r}."
-        )
-    if pr_number is not None and snap.pr_number != pr_number:
-        raise PrProvenanceError(
-            f"Snapshot pr_number {snap.pr_number!r} does not match requested PR #{pr_number}."
-        )
-    return render_pr_history_markdown(snap)
+    rendered = render_pr_history_markdown(snap)
+    if summary_file is not None:
+        summary_file.parent.mkdir(parents=True, exist_ok=True)
+        with summary_file.open("a", encoding="utf-8") as fh:
+            fh.write(rendered if rendered.endswith("\n") else rendered + "\n")
+    return rendered
 
 
-def snapshot(
+def _load_snapshot_json(
+    from_json: Path,
+    *,
     repo: str,
     pr_number: int,
-    *,
-    out: Path,
-    from_json: Path | None = None,
-    captured_at: str | None = None,
+    captured_at: str | None,
 ) -> PrSnapshot:
-    """Freeze a validated PR provenance snapshot JSON record to disk."""
-    if from_json is None:
-        raise PrProvenanceError(
-            "Live forge provenance capture is not yet wired; "
-            "pass --from-json <path> to freeze a provenance snapshot."
-        )
     raw = json.loads(from_json.read_text(encoding="utf-8"))
     if "repo" in raw and str(raw["repo"]) != repo:
         raise PrProvenanceError(
@@ -309,7 +362,37 @@ def snapshot(
     raw.setdefault("pr_number", pr_number)
     if captured_at is not None or not raw.get("captured_at"):
         raw["captured_at"] = captured_at or datetime.now(UTC).isoformat()
-    snap = PrSnapshot.from_dict(raw)
+    return PrSnapshot.from_dict(raw)
+
+
+def snapshot(
+    repo: str,
+    pr_number: int,
+    *,
+    out: Path,
+    from_json: Path | None = None,
+    from_github_json: Path | None = None,
+    captured_at: str | None = None,
+) -> PrSnapshot:
+    """Freeze a validated PR provenance snapshot JSON record to disk."""
+    if from_json is not None and from_github_json is not None:
+        raise PrProvenanceError("Pass either --from-json or --from-github-json, not both.")
+    if from_github_json is not None:
+        snap = _load_github_bundle(
+            from_github_json,
+            repo=repo,
+            pr_number=pr_number,
+            captured_at=captured_at or datetime.now(UTC).isoformat(),
+        )
+    elif from_json is not None:
+        snap = _load_snapshot_json(
+            from_json, repo=repo, pr_number=pr_number, captured_at=captured_at
+        )
+    else:
+        raise PrProvenanceError(
+            "Live forge provenance capture is not yet wired; "
+            "pass --from-json <path> or --from-github-json <path>."
+        )
     serialized = json.dumps(snap.to_dict(), indent=2) + "\n"
     if out.exists():
         existing = out.read_text(encoding="utf-8")

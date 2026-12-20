@@ -15,6 +15,7 @@ from tau.domain.pr_provenance import (
     compute_flow_report,
     render_flow_report_markdown,
     render_pr_history_markdown,
+    snapshot_from_github_payload,
     validate_provenance_invariants,
 )
 
@@ -600,7 +601,7 @@ def test_cli_pr_provenance_guards_and_immutability(
 
     # Overwriting with different content is refused
     modified = snap.to_dict()
-    modified["captured_at"] = "2026-12-20T09:99:99Z"
+    modified["captured_at"] = "2026-12-20T09:00:00Z"
     raw_in2 = base / "input2.json"
     raw_in2.write_text(json.dumps(modified), encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
@@ -749,3 +750,276 @@ def test_cli_issue_create_modality_validation(
         )
     assert exc.value.code == 1
     assert "only valid for --kind miss" in capsys.readouterr().err
+
+
+def _sample_github_bundle() -> dict[str, object]:
+    return {
+        "repo": "e0da/tau",
+        "pr": {
+            "number": 637,
+            "merged": False,
+            "created_at": "2026-12-20T00:00:00Z",
+            "updated_at": "2026-12-20T02:00:00Z",
+            "merged_at": None,
+            "head": {"sha": "bbbbbbb2222222"},
+        },
+        "commits": [
+            {"sha": "aaaaaaa1111111"},
+            {"sha": "bbbbbbb2222222"},
+        ],
+        "reviews": [
+            {
+                "state": "APPROVED",
+                "commit_id": "bbbbbbb2222222",
+                "submitted_at": "2026-12-20T01:30:00Z",
+                "user": {"login": "bob"},
+            },
+            {
+                "state": "PENDING",
+                "commit_id": "bbbbbbb2222222",
+                "submitted_at": "2026-12-20T01:35:00Z",
+                "user": {"login": "carol"},
+            },
+            {
+                "state": "CHANGES_REQUESTED",
+                "commit_id": "aaaaaaa1111111",
+                "submitted_at": "2026-12-20T00:30:00Z",
+                "user": {"login": "alice"},
+            },
+            {
+                "state": "DISMISSED",
+                "commit_id": "aaaaaaa1111111",
+                "submitted_at": "2026-12-20T00:45:00Z",
+                "user": {"login": "alice"},
+            },
+            {
+                "state": "COMMENTED",
+                "commit_id": "bbbbbbb2222222",
+                "submitted_at": "2026-12-20T01:40:00Z",
+                "user": {"login": "dave"},
+            },
+        ],
+        "check_runs": [
+            {
+                "head_sha": "aaaaaaa1111111",
+                "name": "lint",
+                "conclusion": "failure",
+                "completed_at": "2026-12-20T00:05:00Z",
+            },
+            {
+                "head_sha": "bbbbbbb2222222",
+                "name": "lint",
+                "conclusion": "success",
+                "completed_at": "2026-12-20T01:05:00Z",
+            },
+            {
+                "head_sha": "bbbbbbb2222222",
+                "name": "in-progress-job",
+                "conclusion": None,
+                "completed_at": None,
+            },
+        ],
+        "comments": [
+            {
+                "body": "Addressed review feedback in bbbbbbb2222222.",
+                "created_at": "2026-12-20T01:10:00Z",
+            }
+        ],
+    }
+
+
+def test_snapshot_from_github_payload_normalization() -> None:
+    bundle = _sample_github_bundle()
+    snap = snapshot_from_github_payload(
+        repo="e0da/tau",
+        pr=bundle["pr"],  # type: ignore[arg-type]
+        reviews=bundle["reviews"],  # type: ignore[arg-type]
+        check_runs=bundle["check_runs"],  # type: ignore[arg-type]
+        commits=bundle["commits"],  # type: ignore[arg-type]
+        comments=bundle["comments"],  # type: ignore[arg-type]
+    )
+    assert snap.repo == "e0da/tau"
+    assert snap.pr_number == 637
+    assert snap.heads == ("aaaaaaa1111111", "bbbbbbb2222222")
+    assert snap.retained_heads == frozenset({"aaaaaaa1111111", "bbbbbbb2222222"})
+    assert [(r.seq, r.kind, r.head, r.author) for r in snap.reviews] == [
+        (1, "REQUEST_CHANGES", "aaaaaaa1111111", "alice"),
+        (2, "APPROVE", "bbbbbbb2222222", "bob"),
+        (3, "COMMENTED", "bbbbbbb2222222", "dave"),
+    ]
+    assert [(c.head, c.name, c.passed) for c in snap.checks] == [
+        ("aaaaaaa1111111", "lint", False),
+        ("bbbbbbb2222222", "lint", True),
+    ]
+    assert snap.fix_claims == (
+        PrFixClaim(
+            target_head="aaaaaaa1111111",
+            claim_head="bbbbbbb2222222",
+            created_at="2026-12-20T01:10:00Z",
+        ),
+    )
+
+
+def test_snapshot_from_github_payload_force_pushed_unretained_head() -> None:
+    # Reviewed commit 1111111 is no longer in current commits after force-push.
+    snap = snapshot_from_github_payload(
+        repo="e0da/tau",
+        pr={
+            "number": 642,
+            "merged": False,
+            "created_at": "2026-12-20T00:00:00Z",
+            "updated_at": "2026-12-20T01:00:00Z",
+            "head": {"sha": "2222222aaaaaaa"},
+        },
+        reviews=[
+            {
+                "state": "CHANGES_REQUESTED",
+                "commit_id": "1111111aaaaaaa",
+                "submitted_at": "2026-12-20T00:20:00Z",
+                "user": {"login": "alice"},
+            }
+        ],
+        check_runs=[],
+        commits=[],
+    )
+    assert snap.heads == ("1111111aaaaaaa", "2222222aaaaaaa")
+    assert snap.retained_heads == frozenset({"2222222aaaaaaa"})
+    assert snap.reviewed_heads == frozenset({"1111111aaaaaaa"})
+    md = render_pr_history_markdown(snap)
+    assert "Unretained reviewed heads at GC risk: `1111111aaaaaaa`." in md
+    assert "**Unreviewed latest head:** `2222222aaaaaaa`" in md
+
+
+def test_malformed_snapshot_and_github_payload_raise_provenance_error() -> None:
+    with pytest.raises(PrProvenanceError, match="Malformed PR snapshot payload"):
+        PrSnapshot.from_dict({"repo": "e0da/tau"})
+
+    with pytest.raises(PrProvenanceError, match="Malformed PR snapshot payload"):
+        PrSnapshot.from_dict(["not", "a", "dict"])  # type: ignore[arg-type]
+
+    with pytest.raises(PrProvenanceError, match="Malformed GitHub PR payload"):
+        snapshot_from_github_payload(repo="e0da/tau", pr={}, reviews=[], check_runs=[])
+
+
+def test_cli_github_json_and_summary_file(
+    tmp_path: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    from pathlib import Path
+
+    from tau.entrypoints.cli import main
+
+    base = Path(str(tmp_path))
+    bundle_path = base / "github-bundle.json"
+    bundle_path.write_text(json.dumps(_sample_github_bundle()), encoding="utf-8")
+    summary_path = base / "step-summary.md"
+    out_snap = base / "frozen.json"
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "history",
+                "e0da/tau",
+                "637",
+                "--from-github-json",
+                str(bundle_path),
+                "--summary-file",
+                str(summary_path),
+            ]
+        )
+    assert exc.value.code == 0
+    stdout = capsys.readouterr().out
+    assert "## PR Provenance: e0da/tau#637" in stdout
+    summary_text = summary_path.read_text(encoding="utf-8")
+    assert summary_text == stdout
+    assert summary_text.endswith("\n")
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "637",
+                "--from-github-json",
+                str(bundle_path),
+                "--out",
+                str(out_snap),
+                "--captured-at",
+                "2026-12-20T02:00:00Z",
+            ]
+        )
+    assert exc.value.code == 0
+    capsys.readouterr()
+    assert out_snap.is_file()
+
+    # Conflicting flags rejected on history and snapshot
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "history",
+                "--from-snapshot",
+                str(out_snap),
+                "--from-github-json",
+                str(bundle_path),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "not both" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "637",
+                "--from-json",
+                str(out_snap),
+                "--from-github-json",
+                str(bundle_path),
+                "--out",
+                str(base / "other.json"),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "not both" in capsys.readouterr().err
+
+
+def test_pr_provenance_workflow_policy() -> None:
+    import re
+    from pathlib import Path
+
+    workflow_path = (
+        Path(__file__).resolve().parents[2] / ".github" / "workflows" / "pr-provenance.yml"
+    )
+    text = workflow_path.read_text(encoding="utf-8")
+
+    # Read-only permissions ONLY: zero write permissions anywhere
+    assert "permissions:\n  contents: read\n  pull-requests: read\n  checks: read\n" in text
+    assert ": write" not in text
+
+    # Every action `uses:` must be pinned to a full 40-char hex commit SHA
+    uses_lines = re.findall(r"^\s*uses:\s*([^\s#]+)", text, flags=re.MULTILINE)
+    assert len(uses_lines) >= 3
+    sha_pin_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+    for ref in uses_lines:
+        assert sha_pin_re.match(ref), f"Unpinned action: {ref}"
+
+    # No `${{` expression interpolation inside `run:` shell blocks (CodeQL-safe)
+    in_run_block = False
+    run_indent = 0
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        indent = len(line) - len(stripped)
+        if re.match(r"^-?\s*run:\s*\|", stripped):
+            in_run_block = True
+            run_indent = indent
+            continue
+        if in_run_block:
+            if stripped and indent <= run_indent:
+                in_run_block = False
+            else:
+                assert "${{" not in line, f"Unsafe expression in run block: {line}"
