@@ -1,0 +1,350 @@
+package schemas
+
+// The executable models registry (Part of #617).
+// Binds every formal model in docs/models/ to its doc, Quint specs, schemas,
+// vocabulary terms (TEP-3), architecture ports (TEP-4), and verified invariants.
+
+#ModelStatus: "prose-only" | "simulated" | "verified"
+
+_vocab_names: {
+	for k, _ in vocabulary.terms {(k): true}
+	for k, _ in vocabulary.resources {(k): true}
+	for k, _ in vocabulary.events {(k): true}
+}
+
+#ModelEntry: {
+	id:           string & !=""
+	title:        string & !=""
+	doc:          string & !=""
+	status:       #ModelStatus
+	qnt?:         string & !=""
+	defects_qnt?: string & !=""
+	schemas: [...string]
+	terms: [...or([for k, _ in _vocab_names {k}])]
+	ports: [...or([for p, _ in architecture.ports {p}])]
+	invariants: [...string]
+
+	if status != "prose-only" {
+		qnt: string & !=""
+	}
+	if status == "verified" {
+		invariants: [string & !="", ...string]
+	}
+}
+
+#ModelsRegistry: [string]~(K, _): #ModelEntry & {id: K}
+
+models: #ModelsRegistry & {
+	"0001": {
+		title:      "Software Channel Inheritance & Context Precedence"
+		doc:        "docs/models/0001-software-channels.md"
+		status:     "prose-only"
+		schemas:    ["schemas/channels.cue"]
+		terms:      ["Channel", "Context", "Config"]
+		ports:      ["config", "env"]
+		invariants: []
+	}
+	"0002": {
+		title:      "Release Pipeline & Tag Invariants"
+		doc:        "docs/models/0002-release-pipeline.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["release", "formula", "Provenance / Attestation"]
+		ports:      ["build", "git", "forge"]
+		invariants: []
+	}
+	"0003": {
+		title:      "ChatGPT Export DAG & Atomic Bundle Invariants"
+		doc:        "docs/models/0003-chatgpt-export.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["chatgpt", "bundle", "conversation"]
+		ports:      ["chatgpt", "browser", "archive"]
+		invariants: []
+	}
+	"0004": {
+		title:      "Semantic Config Precedence & Context Isolation"
+		doc:        "docs/models/0004-config-precedence.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["Config", "Config level", "Context", "Env"]
+		ports:      ["config", "env"]
+		invariants: []
+	}
+	"0005": {
+		title:      "Causal Graph & Pinned Provenance"
+		doc:        "docs/models/0005-causal-graph.md"
+		status:     "prose-only"
+		schemas:    ["schemas/doc-frontmatter.cue"]
+		terms:      ["Governed doc", "docs", "index"]
+		ports:      ["doc_store"]
+		invariants: []
+	}
+	"0006": {
+		title:      "Agent Mail"
+		doc:        "docs/models/0006-agent-mail.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["Mailbox", "Inbox", "Message", "mail"]
+		ports:      ["mail_store"]
+		invariants: []
+	}
+	"0007": {
+		title:      "The Bus"
+		doc:        "docs/models/0007-bus.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["bus", "Topic", "Subscription", "Durable consumer", "At-most-once processing"]
+		ports:      ["bus", "bus_server"]
+		invariants: []
+	}
+	"0008-usage": {
+		title:      "Plan Usage Window Model"
+		doc:        "docs/models/0008-usage.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["usage", "Telemetry"]
+		ports:      ["quota_source", "usage_store"]
+		invariants: []
+	}
+	"0008-waits": {
+		title:      "Operational Waits"
+		doc:        "docs/models/0008-waits.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["Wake", "Lost wakeup", "Idle gate"]
+		ports:      ["bus", "terminal"]
+		invariants: []
+	}
+	"0009": {
+		title:      "GitHub Sensor and Harness Hook"
+		doc:        "docs/models/0009-github-sensor.md"
+		status:     "prose-only"
+		schemas:    ["schemas/github-sensor.cue"]
+		terms:      ["Harness hook", "Hook decision", "Trigger", "Trigger run"]
+		ports:      ["forge", "harness", "bus"]
+		invariants: []
+	}
+	"0010": {
+		title:      "Member Naming"
+		doc:        "docs/models/0010-member-naming.md"
+		status:     "prose-only"
+		schemas:    []
+		terms:      ["Member", "Identity", "Address"]
+		ports:      []
+		invariants: []
+	}
+	"0011": {
+		title:       "Component Maturity and Spine Enforcement Gate"
+		doc:         "docs/models/0011-maturity-and-spine-gate.md"
+		status:      "verified"
+		qnt:         "docs/models/maturity-and-spine-gate/maturity_spine_gate.qnt"
+		defects_qnt: "docs/models/maturity-and-spine-gate/maturity_spine_gate_defects.qnt"
+		schemas:     ["schemas/maturity.cue"]
+		terms:       ["maturity", "spine", "gate", "Gate run"]
+		ports:       ["doc_store", "schema_engine"]
+		invariants: [
+			"inv_completeness",
+			"inv_exact_level_soundness",
+			"inv_confidence_monotonicity",
+			"inv_max_one_draft_unit",
+			"inv_deadlock_free",
+			"inv_gate_b_runtime_spine",
+			"inv_gate_b_no_stateful_exemption",
+			"inv_gate_c_no_unquoted_deferral",
+			"inv_gate_d_outbound_deny_filter",
+			"inv_all",
+		]
+	}
+	"0012": {
+		title:       "Hosts as Desired State (TEP-8)"
+		doc:         "docs/models/0012-hosts-as-desired-state.md"
+		status:      "verified"
+		qnt:         "docs/models/hosts-as-desired-state/hosts_desired_state.qnt"
+		defects_qnt: "docs/models/hosts-as-desired-state/hosts_desired_state_defects.qnt"
+		schemas:     ["schemas/host-role.cue"]
+		terms:       ["Host", "host", "Overlay", "state"]
+		ports:       ["git", "process"]
+		invariants: [
+			"inv_convergence_and_idempotency",
+			"inv_role_conflict_and_guarantees",
+			"inv_privilege_discipline",
+			"inv_failure_classification_and_no_retry",
+			"inv_event_first_unpushed_and_loud_push",
+			"inv_completeness_551",
+			"inv_all",
+		]
+	}
+	"0013": {
+		title:       "Live Dashboard"
+		doc:         "docs/models/0013-live-dashboard.md"
+		status:      "verified"
+		qnt:         "docs/models/live-dashboard/live_dashboard.qnt"
+		defects_qnt: "docs/models/live-dashboard/live_dashboard_defects.qnt"
+		schemas:     ["schemas/dashboard.cue", "schemas/deck.cue"]
+		terms:       ["deck", "Stack", "Question bundle", "Observer"]
+		ports:       ["bus"]
+		invariants: [
+			"inv_batch_validation_and_optional_edges",
+			"inv_two_channel_non_destructive",
+			"inv_atomic_answer_and_append_only_ledger",
+			"inv_stack_as_unit_and_folding",
+			"inv_completeness_551",
+			"inv_card_policy_rules",
+			"inv_all",
+		]
+	}
+	"0014": {
+		title:       "Self-Review Classifier Ladder and Declarative Classifier"
+		doc:         "docs/models/0014-classifier-ladder.md"
+		status:      "verified"
+		qnt:         "docs/models/classifier-ladder/classifier_ladder.qnt"
+		defects_qnt: "docs/models/classifier-ladder/classifier_ladder_defects.qnt"
+		schemas:     ["schemas/classification.cue", "schemas/classification_telemetry.cue"]
+		terms:       ["classify", "ladder", "Abstain", "Calibration", "Classification verdict"]
+		ports:       ["classification_telemetry"]
+		invariants: [
+			"inv_abstention_and_fallback_soundness",
+			"inv_calibration_gated_blocking",
+			"inv_deterministic_first_ordering",
+			"inv_content_hash_cache_soundness",
+			"inv_pre_review_head_sha_and_no_false_pass",
+			"inv_completeness_551",
+			"inv_all",
+		]
+	}
+	"0015": {
+		title:       "Multimodal Parallel Classifier Ladder and Stage-Substance Gate"
+		doc:         "docs/models/0015-multimodal-parallel-ladder.md"
+		status:      "verified"
+		qnt:         "docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt"
+		defects_qnt: "docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder_defects.qnt"
+		schemas:     ["schemas/classification.cue", "schemas/classification_telemetry.cue"]
+		terms:       ["classify", "classify_telemetry", "ladder", "Score", "Outcome"]
+		ports:       ["classification_telemetry"]
+		invariants: [
+			"inv_systemone_primitive_soundness",
+			"inv_bundle_order_and_completeness",
+			"inv_parallel_batch_and_routing",
+			"inv_model_identity_fail_closed",
+			"inv_advisory_vision_rung",
+			"inv_stage_substance_gate",
+			"inv_score_center_mad_soundness",
+			"inv_telemetry_scope_isolation",
+			"inv_outcome_join_and_promotion",
+			"inv_all",
+		]
+	}
+	"0016": {
+		title:       "Decision Graph Composition Algebra"
+		doc:         "docs/models/0016-decision-graph.md"
+		status:      "verified"
+		qnt:         "docs/models/decision-graph/decision_graph.qnt"
+		defects_qnt: "docs/models/decision-graph/decision_graph_defects.qnt"
+		schemas:     ["schemas/decision_graph.cue"]
+		terms:       ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
+		ports:       []
+		invariants: [
+			"inv_leaf_metadata",
+			"inv_law1_order_invariance",
+			"inv_law2_sequence_short_circuit",
+			"inv_law3_fail_dominates_all",
+			"inv_law4_all_abstain_never_passes",
+			"inv_law5_monotonicity",
+			"inv_law6_k_of_n_endpoints",
+			"inv_law7_termination",
+			"inv_law8_branch_static_targets",
+			"inv_map_soundness",
+			"inv_worked_examples",
+			"inv_all",
+		]
+	}
+	"0017": {
+		title:       "Decision Graph Execution Semantics"
+		doc:         "docs/models/0017-decision-graph-execution.md"
+		status:      "verified"
+		qnt:         "docs/models/decision-graph-execution/decision_graph_execution.qnt"
+		defects_qnt: "docs/models/decision-graph-execution/decision_graph_execution_defects.qnt"
+		schemas:     ["schemas/decision_graph.cue"]
+		terms:       ["Decision graph", "Trace", "Abstain"]
+		ports:       []
+		invariants: [
+			"inv_dag_acyclic",
+			"inv_memoization_faithful",
+			"inv_trace_sound",
+			"inv_short_circuit_lazy",
+			"inv_budget_safe",
+			"inv_shadow_isolated",
+			"inv_all",
+		]
+	}
+	"0018": {
+		title:       "Advanced Decision Graph Topologies"
+		doc:         "docs/models/0018-decision-graph-topologies.md"
+		status:      "verified"
+		qnt:         "docs/models/decision-graph-topologies/decision_graph_topologies.qnt"
+		defects_qnt: "docs/models/decision-graph-topologies/decision_graph_topologies_defects.qnt"
+		schemas:     ["schemas/decision_graph.cue"]
+		terms:       ["Decision graph", "Decision combinator", "Review"]
+		ports:       []
+		invariants: [
+			"inv_asymmetric_deferral_safe",
+			"inv_router_specialist_safe",
+			"inv_confirm_before_escalate_faithful",
+			"inv_pr_topk_aggregator_safe",
+			"inv_all",
+		]
+	}
+	"0019": {
+		title:       "GitHub Rework Outcome Harvesting"
+		doc:         "docs/models/0019-rework-outcome-harvesting.md"
+		status:      "verified"
+		qnt:         "docs/models/rework-outcome-harvesting/rework_outcome_harvesting.qnt"
+		defects_qnt: "docs/models/rework-outcome-harvesting/rework_outcome_harvesting_defects.qnt"
+		schemas:     ["schemas/classification_telemetry.cue"]
+		terms:       ["Outcome", "outcome", "pr", "Review"]
+		ports:       ["forge", "classification_telemetry"]
+		invariants: [
+			"inv_prefix_sha_binding",
+			"inv_cosmetic_churn_excluded",
+			"inv_right_censoring",
+			"inv_causal_time_order",
+			"inv_precedence_deterministic",
+			"inv_all",
+		]
+	}
+	"issue-labels": {
+		title:       "GitHub Issue Label Catalog"
+		doc:         "docs/specs/issue-labels.feature"
+		status:      "verified"
+		qnt:         "docs/models/issue-labels/label_catalog.qnt"
+		defects_qnt: "docs/models/issue-labels/label_catalog_defects.qnt"
+		schemas:     ["schemas/issue-labels.cue"]
+		terms:       ["GitHub issue label", "issue_label", "Label"]
+		ports:       ["forge"]
+		invariants: [
+			"inv_read_only",
+			"inv_guard",
+			"inv_convergence",
+			"inv_refusal",
+		]
+	}
+	"journal": {
+		title:       "Journal Capture, Checkpoint, and Outbox"
+		doc:         "docs/specs/journal.feature"
+		status:      "verified"
+		qnt:         "docs/models/journal/journal.qnt"
+		defects_qnt: "docs/models/journal/journal_seeded_defects.qnt"
+		schemas:     ["schemas/journal.cue"]
+		terms:       ["journal", "Message log", "Trace"]
+		ports:       ["recorder"]
+		invariants: [
+			"inv_idempotent_capture",
+			"inv_checkpoint_monotonic",
+			"inv_outbox_integrity",
+			"inv_pinned_verdict_reproducible",
+			"inv_visibility_isolation",
+			"all_invariants",
+		]
+	}
+}
