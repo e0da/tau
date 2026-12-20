@@ -51,6 +51,7 @@ import tau.app.repo as repo
 import tau.app.repo.git_hook as repo_git_hook
 import tau.app.repo.issue_label as repo_issue_label
 import tau.app.spine as spine
+import tau.app.stack as stack
 import tau.app.usage as usage
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -140,6 +141,9 @@ from tau.contracts.pr import PRCreator
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import Thread
+from tau.contracts.stack import StackPlan
+from tau.contracts.stack import StackStatus
+from tau.contracts.stack import StackTool
 from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
@@ -519,8 +523,8 @@ def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim
     return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, gh=gh, git=composition.git())
 
 
-def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:
-    return pr.create(spec, cap=cap, pulls=pulls, creator=creator)
+def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, allow_parallel_reason: str | None = None, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:
+    return pr.create(spec, cap=cap, allow_parallel_reason=allow_parallel_reason, pulls=pulls, creator=creator)
 
 
 def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
@@ -597,6 +601,30 @@ def repo_issue_label_sync(repository: str, declared: tuple[IssueLabel, ...], *, 
 
 def spine_check(spec_text: str, feature_text: str) -> StageSubstanceResult:
     return spine.check(spec_text, feature_text)
+
+
+def stack_after_merge(merged_branch: str, *, apply: bool = False, tool: StackTool) -> StackPlan:
+    return stack.after_merge(merged_branch, apply=apply, tool=tool)
+
+
+def stack_link(branch: str, parent: str, *, tool: StackTool) -> StackPlan:
+    return stack.link(branch, parent, tool=tool)
+
+
+def stack_merge_point(*, tool: StackTool) -> int | None:
+    return stack.merge_point(tool=tool)
+
+
+def stack_onto(target_base: str, *, branch: str | None = None, apply: bool = False, tool: StackTool) -> StackPlan:
+    return stack.onto(target_base, branch=branch, apply=apply, tool=tool)
+
+
+def stack_status(*, tool: StackTool) -> StackStatus:
+    return stack.status(tool=tool)
+
+
+def stack_submit(spec: NewPR, *, branch: str | None = None, allow_parallel_reason: str | None = None, tool: StackTool) -> int:
+    return stack.submit(spec, branch=branch, allow_parallel_reason=allow_parallel_reason, tool=tool)
 
 
 def usage_project(as_of: datetime) -> tuple[Projection, ...]:

@@ -20,6 +20,7 @@ from tau.domain.pr_gate import (
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
+from tau.domain.stack import check_single_stack
 
 FAILED = 1
 """`pr sync` could not decide a layer: git or GitHub failed. Nothing about that layer is known."""
@@ -213,13 +214,20 @@ def create(
     spec: NewPR,
     *,
     cap: int = DEFAULT_WIP_CAP,
+    allow_parallel_reason: str | None = None,
     pulls: Pulls | None = None,
     creator: PRCreator | None = None,
 ) -> int:
-    """Open a PR through tau unless units waiting on human review are at or above `cap`."""
-    status = wip_status((pulls or SubprocessGh()).open_prs(), cap=cap)
+    """Open a PR through tau unless WIP-capped or blocked by the single-stack guard (#654)."""
+    open_prs = (pulls or SubprocessGh()).open_prs()
+    status = wip_status(open_prs, cap=cap)
     if status.capped:
         raise WipCapError(status.message("opening a PR"))
+    check_single_stack(
+        open_prs,
+        target_base=spec.base,
+        allow_parallel_reason=allow_parallel_reason,
+    )
     gate_c = evaluate_gate_c(spec.body)
     if gate_c.warning is not None:
         print(f"WARNING: {gate_c.warning}", file=sys.stderr)

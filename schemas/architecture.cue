@@ -128,6 +128,7 @@ architecture: #Architecture & {
 			drivers: fs: {uses: ["process"]}
 			default: *"fs" | _
 		}
+		stack: {drivers: gh_stack: {uses: ["process"]}, default: *"gh_stack" | _}
 	}
 
 	programs: {

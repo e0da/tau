@@ -332,6 +332,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `host` | — | `hosts` |
 | `deck` | — | `decks` |
 | `outcome` | `classify` | `outcomes` |
+| `stack` | — | `stacks` |
 
 ## Verbs
 
@@ -387,6 +388,11 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `calibrate` | Registered | Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples. |
 | `drift` | Registered | Evaluate agreement and abstention drift between two model runs over shared artifacts. |
 | `explain` | Registered | Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling. |
+| `onto` | Registered | Plan or rebase a stack branch onto a new target base after checking preconditions. |
+| `after_merge` | Registered | Plan or run local-only retarget sync for upstack branches after a downstack PR merges. |
+| `merge_point` | Registered | Select the highest PR in a stack whose entire downstack is green, approved, and shippable. |
+| `link` | Registered | Register or display parent-child branch linkage within a stack. |
+| `submit` | Registered | Submit a stack branch as a PR through the single-stack guard. |
 
 ## Event words
 
@@ -441,7 +447,6 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | formula bundle | Metapackage |
 | private overlay | Overlay |
 | effective tau | tau + overlays |
-| tau stack | tau + overlays |
 | interchange IR | Schema |
 | workflow doc | Guide |
 | review receipt | Review |
@@ -459,7 +464,6 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\bconfig layers?\b` | config level |
 | `\bmax_layer_lines\b` | max_pr_lines |
 | `\b(bus\|member'?s?) mailbox(es)?\b` | address (a member's reserved topics) |
-| `\btau stacks?\b` | tau + overlays (stack is reserved for PR stacks) |
 | `\beffective tau\b` | tau + overlays (rejected alternative) |
 | `\b(stack\|downstack\|upstack) layers?\b` | branch |
 | `(?i)\bOneJev\b[^.\n]{0,40}\b(LLM\|chatbot)\b\|\b(LLM\|chatbot)\b[^.\n]{0,40}\bOneJev\b` | OneJev (a local System One classifier) |

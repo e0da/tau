@@ -51,6 +51,7 @@ from tau.adapters.peel_git.cli import CliGitPeel
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
+from tau.adapters.stack.gh_stack import GhStackTool
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
 from tau.app.lane import (
@@ -396,6 +397,11 @@ def default_deck_path() -> Path:
     """Resolve default deck.jsonl path from TAU_DECK_FILE config or cwd."""
     configured = str(config.get("deck.file")).strip()
     return Path(configured) if configured else Path("deck.jsonl")
+
+
+def stack() -> GhStackTool:
+    """Wire the `gh` + `git` stack tool adapter."""
+    return GhStackTool(process())
 
 
 def exec_tau_git(subcommand: str, argv: list[str]) -> int:

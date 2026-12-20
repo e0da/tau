@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import pytest
+
+from tau.app import pr as pr_app
+from tau.app import stack as stack_app
+from tau.contracts.pr import NewPR, PRRef, PullRequest
+from tau.contracts.stack import SingleStackViolation, StackBranch
+from tau.testing.conformance.stack import check_stack_conformance
+from tau.testing.fakes.stack import FakeStackTool
+
+
+class _FakePulls:
+    def __init__(self, prs: list[PRRef]) -> None:
+        self._prs = prs
+
+    def open_prs(self) -> list[PRRef]:
+        return list(self._prs)
+
+    def view_pr(self, pr_number: int) -> PullRequest:
+        _ = pr_number
+        return PullRequest()
+
+
+class _FakeCreator:
+    def __init__(self) -> None:
+        self.created: list[dict[str, object]] = []
+
+    def create_pr(self, *, title: str, body: str = "", base: str = "", draft: bool = False) -> int:
+        self.created.append({"title": title, "body": body, "base": base, "draft": draft})
+        return 0
+
+
+def test_fake_stack_tool_conformance() -> None:
+    check_stack_conformance(FakeStackTool)
+
+
+def test_stack_status_and_merge_point() -> None:
+    tool = FakeStackTool(
+        branches=(
+            StackBranch(name="feat/a", base="main", pr_number=1, ci_green=True, approved=True),
+            StackBranch(name="feat/b", base="feat/a", pr_number=2, ci_green=True, approved=True),
+        ),
+        prs=(
+            PRRef(number=1, base="main", head="feat/a"),
+            PRRef(number=2, base="feat/a", head="feat/b"),
+        ),
+    )
+    st = stack_app.status(tool=tool)
+    assert st.active_top == "feat/b"
+    assert st.merge_point == 2
+    assert stack_app.merge_point(tool=tool) == 2
+
+
+def test_stack_onto_and_after_merge_and_link() -> None:
+    tool = FakeStackTool(
+        current="feat/b",
+        branches=(
+            StackBranch(name="feat/a", base="main", pr_number=1),
+            StackBranch(name="feat/b", base="feat/a", pr_number=2),
+        ),
+        remote_heads={"feat/b": "sha1"},
+        last_pushed_heads={"feat/b": "sha1"},
+    )
+    plan = stack_app.onto("feat/a", apply=True, tool=tool)
+    assert plan.push is False
+    assert tool.rebased == [("feat/b", "feat/a")]
+
+    sync_plan = stack_app.after_merge("feat/a", apply=True, tool=tool)
+    assert sync_plan.push is False
+    assert tool.synced_local == [("feat/a", ("feat/b",))]
+
+    link_plan = stack_app.link("feat/c", "feat/b", tool=tool)
+    assert link_plan.push is False
+    assert tool.linked == [("feat/c", "feat/b")]
+
+
+def test_stack_submit_enforces_single_stack_guard() -> None:
+    tool = FakeStackTool(
+        current="feat/parallel",
+        prs=(PRRef(number=10, base="main", head="feat/a"),),
+    )
+    with pytest.raises(SingleStackViolation) as exc_info:
+        stack_app.submit(NewPR(title="Parallel PR", base="main"), tool=tool)
+    assert exc_info.value.active_top == "feat/a"
+    assert tool.submitted == []
+
+    rc = stack_app.submit(
+        NewPR(title="Stacked PR", base="feat/a"),
+        tool=tool,
+    )
+    assert rc == 0
+    assert len(tool.submitted) == 1
+
+    rc_exempt = stack_app.submit(
+        NewPR(title="Urgent Hotfix", base="main"),
+        allow_parallel_reason="emergency production fix",
+        tool=tool,
+    )
+    assert rc_exempt == 0
+    assert len(tool.submitted) == 2
+
+
+def test_pr_create_enforces_single_stack_guard() -> None:
+    pulls = _FakePulls([PRRef(number=10, base="main", head="feat/a")])
+    creator = _FakeCreator()
+
+    with pytest.raises(SingleStackViolation) as exc_info:
+        pr_app.create(
+            NewPR(title="Parallel PR", base="main"),
+            pulls=pulls,
+            creator=creator,
+        )
+    assert exc_info.value.active_top == "feat/a"
+    assert creator.created == []
+
+    # Succeeds when stacked onto open branch
+    assert (
+        pr_app.create(
+            NewPR(title="Stacked PR", base="feat/a"),
+            pulls=pulls,
+            creator=creator,
+        )
+        == 0
+    )
+    assert len(creator.created) == 1
+
+    # Succeeds when given explicit allow_parallel_reason
+    assert (
+        pr_app.create(
+            NewPR(title="Hotfix PR", base="main"),
+            allow_parallel_reason="urgent hotfix",
+            pulls=pulls,
+            creator=creator,
+        )
+        == 0
+    )
+    assert len(creator.created) == 2

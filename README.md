@@ -78,6 +78,7 @@ mise run docs:generate
 | `tau release` | Plan SemVer releases and changelog rollups |
 | `tau repo` | Operate on this repository |
 | `tau spine` | Model-to-ship spine substance checks (#584) |
+| `tau stack` | Stacked PR operations and single-stack guard |
 | `tau usage` | Read and project local plan utilization |
 <!-- END GENERATED: cli-commands -->
 

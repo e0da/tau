@@ -4,14 +4,14 @@
 
 ## Summary
 
-- **Total models:** 24
+- **Total models:** 25
 - **Verified:** 11
-- **Simulated:** 2
+- **Simulated:** 3
 - **Prose-only:** 11
-- **Total invariants:** 92
+- **Total invariants:** 97
 - **Total parity bindings:** 6
-- **Failure-mode containment proofs:** 6
-- **Bound implementation files:** 23
+- **Failure-mode containment proofs:** 10
+- **Bound implementation files:** 24
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 22 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -41,6 +41,7 @@
 | `0019` | GitHub Rework Outcome Harvesting | `verified` | `schemas/classification_telemetry.cue` | `py/tau/domain/classification_telemetry.py` | 0 | `Outcome`, `outcome`, `pr`, `Review` | `forge`, `classification_telemetry` | 7 | 1 | [doc](../docs/models/0019-rework-outcome-harvesting.md) · [qnt](rework_outcome_harvesting/rework_outcome_harvesting.qnt) |
 | `0020` | PR Provenance and Durable Snapshot Retention | `simulated` | — | — | 0 | `pr`, `Review` | `forge` | 5 | 0 | [doc](../docs/models/0020-pr-provenance.md) · [qnt](pr_provenance/pr_provenance.qnt) |
 | `0021` | Capability Lifecycle and Fault Containment | `simulated` | — | — | 0 | `bus`, `overlay`, `pr`, `release`, `review`, `session`, `subscription` | `bus`, `forge`, `git` | 5 | 0 | [doc](../docs/models/0021-capability-lifecycle.md) · [qnt](capability_lifecycle/capability_lifecycle.qnt) |
+| `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/label_catalog.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal_telemetry.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
 
@@ -54,3 +55,7 @@
 | `0021` | `review_rejection` | PR rejected at review or changes requested | `inv_invoke_only_pinned_not_revoked` | `closed_unmerged` terminal + rework loop gating `released` | `step_defect_review_rejection` / `step_mitigated_review_rejection` / `inv_progress_review_rejection` |
 | `0021` | `overlay_pin_lag` | New capability released while overlay still on older pin | `inv_invoke_only_pinned_not_revoked` | Overlay pin check before invocation | `step_defect_overlay_pin_lag` / `step_mitigated_overlay_pin_lag` / `inv_progress_overlay_pin_lag` |
 | `0021` | `revert_after_release` | Released capability reverted | `inv_invoke_only_pinned_not_revoked` | `revoked` transition + subscriber notice + invoke exclusion | `step_defect_revert_after_release` / `step_mitigated_revert_after_release` / `inv_progress_revert_after_release` |
+| `0022` | `parallel_main_pr` | Opening a second base=main PR without an exemption | `inv_single_active_stack` | Single-stack guard requiring stacking onto active top or explicit exemption | `step_defect_parallel_main_pr` / `step_mitigated_parallel_main_pr` / `inv_progress_parallel_main_pr` |
+| `0022` | `builder_direct_push` | Builder pushes directly to a shared stack branch | `inv_only_integrator_pushes_shared` | Builder-local commits only; single integrator owns shared pushes | `step_defect_builder_direct_push` / `step_mitigated_builder_direct_push` / `inv_progress_builder_direct_push` |
+| `0022` | `premature_push_after_merge` | Force-pushing upstack branch after downstack merge | `inv_no_push_after_downstack_merge` | Local-only sync after GitHub retargets upstack PR | `step_defect_premature_push_after_merge` / `step_mitigated_premature_push_after_merge` / `inv_progress_premature_push_after_merge` |
+| `0022` | `stale_merge_point` | Selecting an upstack PR across an unapproved middle PR | `inv_merge_point_sound` | Full-downstack shippability check for merge-point selection | `step_defect_stale_merge_point` / `step_mitigated_stale_merge_point` / `inv_progress_stale_merge_point` |
