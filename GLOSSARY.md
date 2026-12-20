@@ -204,6 +204,16 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Git hook** | A gate run by git through lefthook (`pre-commit`, `commit-msg`, `pre-push`). Each command runs through `tau repo git-hook run`. Never a harness hook. |
 | **Review** | A GitHub pull request review: an author, a `commit_id` and a review verdict. GitHub keeps the record; tau keeps no copy. |
 | **Review verdict** | A review's outcome, one of GitHub's review states: `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`. GitHub's field name, `state`, stays inside the forge adapter (C9). |
+| **ITF** | Informal Trace Format: JSON trace interchange format emitted by Quint (`--out-itf`) and Apalache encoding state-machine executions (`#meta`, `vars`, `states`) for deterministic replay against implementations. |
+| **ITF replay driver** | Executable test registered in `schemas/models.cue` `itf_drivers` that runs a Quint model to produce live ITF traces and replays every step against the pure-domain implementation to verify conformance. |
+| **Quint** | Executable specification language with Rust and TypeScript simulators plus Apalache symbolic backend used to model state machines, test invariants, and emit ITF traces. |
+| **Apalache** | SMT-backed bounded symbolic model checker for TLA+ and Quint specifications; only Apalache-checked models earn `verified` status, whereas `quint run` random simulation is `simulated`. |
+| **Seeded defect** | Deliberately broken model action in `*_defects.qnt` paired with one or more invariants to prove each invariant is non-vacuous and catches that failure mode. |
+| **Progress witness** | Negated-goal invariant in a Quint model whose violation proves a guarded or mitigated system still reaches useful completed states rather than satisfying safety by deadlocking. |
+| **Fault-containment proof** | Three-part Quint verification proving an anticipated fault breaks an invariant unguarded, the same fault with a routing guard preserves the invariant, and a progress witness remains reachable. |
+| **Compute modality** | Execution mechanism assigned to a step or port (`#ComputeModality`: `deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck. |
+| **Capability request** | Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`. |
+| **Overlay pin** | Exact lockfile commit of the repository beneath an overlay in the overlay chain (optionally named by a release tag), governing which capabilities and CI workflows that overlay has adopted. |
 | **Approval** | A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`. |
 | **Change kind** | Gerrit's classification of how a commit differs from a reviewed one: `NO_CHANGE`, `NO_CODE_CHANGE`, `TRIVIAL_REBASE` or `REWORK`. On a stacked pull request, tau's gate tells `REWORK` from the rest by comparing `git patch-id --verbatim`. |
 | **Nit** | A non-blocking review finding, filed as a `nit` issue. A review ranks each finding Blocker or Nit. |
@@ -249,6 +259,19 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Decision edge** | A directed transition out of a decision node, chosen by answer and confidence, leading to another decision node, a terminal decision, or human review (distinct from a terminal `route`). |
 | **Decision leaf** | An atomic node in a decision graph (a System One question, deterministic check, heuristic, or human reviewer) returning a 3-valued verdict (`pass`, `fail`, or `abstain`) with `#598`-grounded confidence/probability metadata and evidence (distinct from a ladder `rung` and terminal `route`). |
 | **Decision combinator** | A pure composition operator (`all`, `any`, `k-of-n`, `sequence`, `branch`, `map`, `fallback`) combining 3-valued verdicts from decision leaves or subgraphs under Strong Kleene (`K_3`) and selective-functor laws (distinct from a ladder `rung` and terminal `route`). |
+| **Truth label** | Outcome-grounded defect signal from production bugs, reverts, fix PRs, miss issues, review defects found, or human UAT (`#TruthLabelKind`) used to evaluate assurance gates; distinct from advisory diagnostic labels. |
+| **Diagnostic label** | Diagnostic outcome or agreement signal (`#DiagnosticLabelKind`: `agreement_l3_l4`, `review_clean`, `randomized_audit`) tracked for monitoring; cannot satisfy `enforcing` graduation or substitute for FNR truth labels (distinct from `evidence_producers` such as CI checks or classifiers). |
+| **Assurance control loop** | TEP-12 advisory-first verification loop combining `schemas/assurance.cue`, mandatory cheap baselines, PR-cluster bootstrap evaluation, and explicit graduation gates. |
+
+## UI and design system
+
+| Term | Meaning |
+| :--- | :--- |
+| **Design token** | Semantic UI visual value — color, spacing, radius, or typography — defined in `schemas/design_tokens.cue` and compiled deterministically into `tokens.css`. |
+| **Layout primitive** | Closed structural composition component — `stack`, `cluster`, `sidebar`, `split`, `grid`, `panel`, or `inset` — declared in `schemas/design_tokens.cue` and enforced for bounded nesting depth. |
+| **OOUX** | Object-Oriented UX: modeling shared domain objects, attributes, relations, and affordances in `schemas/ui.cue` before building views. |
+| **UI concept** | Independent reusable behavioral unit, following Daniel Jackson's Concept Design, bound in `schemas/ui.cue` to a formal model in `schemas/models.cue`. |
+| **Design gap** | Sanctioned gap record (planned `design-gap` issue kind under #638) filed when the closed UI boundary lacks a needed affordance or primitive, instead of bypassing policy with raw styles. |
 
 ## Resources
 
@@ -387,6 +410,8 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | KV | key-value |
 | PR | pull request |
 | URL | Uniform Resource Locator |
+| ITF | Informal Trace Format |
+| OOUX | Object-Oriented UX |
 
 ## Retired words
 

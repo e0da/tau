@@ -176,6 +176,7 @@ vocabulary: #Vocabulary & {
 		"Repository and delivery": {}
 		"Process, modeling and verification": {}
 		"Classification and telemetry": {}
+		"UI and design system": {}
 	}
 	terms: {
 		"Layer": {
@@ -925,6 +926,114 @@ vocabulary: #Vocabulary & {
 			head:  "domain"
 			group: "Classification and telemetry"
 		}
+		"Truth label": {
+			definition: "Outcome-grounded defect signal from production bugs, reverts, fix PRs, miss issues, review defects found, or human UAT (`#TruthLabelKind`) used to evaluate assurance gates; distinct from advisory diagnostic labels."
+			source: ["e0da/tau#633", "schemas/assurance.cue"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Diagnostic label": {
+			definition: "Diagnostic outcome or agreement signal (`#DiagnosticLabelKind`: `agreement_l3_l4`, `review_clean`, `randomized_audit`) tracked for monitoring; cannot satisfy `enforcing` graduation or substitute for FNR truth labels (distinct from `evidence_producers` such as CI checks or classifiers)."
+			source: ["e0da/tau#633", "schemas/assurance.cue"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"Assurance control loop": {
+			definition: "TEP-12 advisory-first verification loop combining `schemas/assurance.cue`, mandatory cheap baselines, PR-cluster bootstrap evaluation, and explicit graduation gates."
+			source: ["e0da/tau#633", "schemas/assurance.cue"]
+			head:  "domain"
+			group: "Classification and telemetry"
+		}
+		"ITF": {
+			definition: "Informal Trace Format: JSON trace interchange format emitted by Quint (`--out-itf`) and Apalache encoding state-machine executions (`#meta`, `vars`, `states`) for deterministic replay against implementations."
+			source: ["Informal Trace Format (Quint/Apalache)", "e0da/tau#622"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"ITF replay driver": {
+			definition: "Executable test registered in `schemas/models.cue` `itf_drivers` that runs a Quint model to produce live ITF traces and replays every step against the pure-domain implementation to verify conformance."
+			source: ["e0da/tau#622", "schemas/models.cue"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Quint": {
+			definition: "Executable specification language with Rust and TypeScript simulators plus Apalache symbolic backend used to model state machines, test invariants, and emit ITF traces."
+			source: ["Informal Systems Quint", "e0da/tau#617"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Apalache": {
+			definition: "SMT-backed bounded symbolic model checker for TLA+ and Quint specifications; only Apalache-checked models earn `verified` status, whereas `quint run` random simulation is `simulated`."
+			source: ["Apalache Model Checker", "e0da/tau#545", "schemas/models.cue", "e0da/tau#617"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Seeded defect": {
+			definition: "Deliberately broken model action in `*_defects.qnt` paired with one or more invariants to prove each invariant is non-vacuous and catches that failure mode."
+			source: ["schemas/models.cue", "e0da/tau#617"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Progress witness": {
+			definition: "Negated-goal invariant in a Quint model whose violation proves a guarded or mitigated system still reaches useful completed states rather than satisfying safety by deadlocking."
+			source: ["schemas/models.cue", "e0da/tau#645"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Fault-containment proof": {
+			definition: "Three-part Quint verification proving an anticipated fault breaks an invariant unguarded, the same fault with a routing guard preserves the invariant, and a progress witness remains reachable."
+			source: ["schemas/models.cue"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Compute modality": {
+			definition: "Execution mechanism assigned to a step or port (`#ComputeModality`: `deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck."
+			source: ["schemas/architecture.cue", "e0da/tau#637"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Capability request": {
+			definition: "Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`."
+			source: ["docs/models/0021-capability-lifecycle.md", "e0da/tau#645"]
+			head:  "domain"
+			group: "Process, modeling and verification"
+		}
+		"Overlay pin": {
+			definition: "Exact lockfile commit of the repository beneath an overlay in the overlay chain (optionally named by a release tag), governing which capabilities and CI workflows that overlay has adopted."
+			source: ["tep-0", "tep-2"]
+			head:  "pin"
+			group: "Process, modeling and verification"
+		}
+		"Design token": {
+			definition: "Semantic UI visual value — color, spacing, radius, or typography — defined in `schemas/design_tokens.cue` and compiled deterministically into `tokens.css`."
+			source: ["schemas/design_tokens.cue", "e0da/tau#638"]
+			head:  "domain"
+			group: "UI and design system"
+		}
+		"Layout primitive": {
+			definition: "Closed structural composition component — `stack`, `cluster`, `sidebar`, `split`, `grid`, `panel`, or `inset` — declared in `schemas/design_tokens.cue` and enforced for bounded nesting depth."
+			source: ["schemas/design_tokens.cue", "e0da/tau#638"]
+			head:  "domain"
+			group: "UI and design system"
+		}
+		"OOUX": {
+			definition: "Object-Oriented UX: modeling shared domain objects, attributes, relations, and affordances in `schemas/ui.cue` before building views."
+			source: ["Sophia Prater, OOUX", "schemas/ui.cue", "e0da/tau#638"]
+			head:  "domain"
+			group: "UI and design system"
+		}
+		"UI concept": {
+			definition: "Independent reusable behavioral unit, following Daniel Jackson's Concept Design, bound in `schemas/ui.cue` to a formal model in `schemas/models.cue`."
+			source: ["Daniel Jackson, The Essence of Software (2021)", "schemas/ui.cue", "e0da/tau#638"]
+			head:  "domain"
+			group: "UI and design system"
+		}
+		"Design gap": {
+			definition: "Sanctioned gap record (planned `design-gap` issue kind under #638) filed when the closed UI boundary lacks a needed affordance or primitive, instead of bypassing policy with raw styles."
+			source: ["e0da/tau#638"]
+			head:  "domain"
+			group: "UI and design system"
+		}
 		"Approval": {
 			definition: "A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`."
 			source: ["tep-3"]
@@ -1197,6 +1306,8 @@ vocabulary: #Vocabulary & {
 		KV: expands: "key-value"
 		PR: expands: "pull request"
 		URL: expands: "Uniform Resource Locator"
+		ITF: expands: "Informal Trace Format"
+		OOUX: expands: "Object-Oriented UX"
 	}
 	id_prefixes: {
 		member: names: "member"
