@@ -27,6 +27,7 @@ from tau.domain.bookkeeping import (
 )
 from tau.domain.coverage import changed_lines, coverage_on_changed
 from tau.domain.mutation import (
+    Mutant,
     MutationReport,
     Survivor,
     changed_domain_modules,
@@ -72,18 +73,18 @@ def _select_tests(tests_dir: Path, stem: str) -> tuple[list[str], list[str]]:
     return sorted(str(p) for p in tests_dir.glob("test_domain*.py")), []
 
 
+_PYTEST_ERROR_CODES = frozenset({3, 4})
 _PYTEST_NO_TESTS = 5
 
 
-def _pytest_kills(process: Process, python: str, tests: list[str], cwd: Path) -> bool:
-    argv = [
+def _pytest_argv(python: str, tests: list[str]) -> list[str]:
+    return [
         python,
         "-B",
         "-m",
         "pytest",
         "-x",
         "-q",
-        "--no-cov",
         "-p",
         "no:cov",
         "-p",
@@ -92,7 +93,14 @@ def _pytest_kills(process: Process, python: str, tests: list[str], cwd: Path) ->
         "addopts=",
         *tests,
     ]
-    return process.run(argv, cwd=cwd).status not in (0, _PYTEST_NO_TESTS)
+
+
+def _pytest_kills(process: Process, python: str, tests: list[str], cwd: Path) -> bool:
+    result = process.run(_pytest_argv(python, tests), cwd=cwd)
+    if result.status in _PYTEST_ERROR_CODES:
+        stderr = result.stderr.decode(errors="replace").strip()
+        raise RuntimeError(f"pytest failed with exit code {result.status}: {stderr}")
+    return result.status not in (0, _PYTEST_NO_TESTS)
 
 
 def _eval_mutant(
@@ -113,16 +121,16 @@ def _eval_mutant(
 
 def _run_module_mutants(
     src_path: Path,
-    lines: frozenset[int] | None,
+    mutants: tuple[Mutant, ...],
     *,
     sandboxes: list[Path],
     tests_dir: Path,
     process: Process,
     python: str,
 ) -> tuple[int, int, list[Survivor]]:
-    mod_name = f"tau.domain.{src_path.stem}"
+    if not mutants:
+        return 0, 0, []
     original = src_path.read_text()
-    mutants = find_mutants(original, mod_name, lines=lines)
     primary, secondary = _select_tests(tests_dir, src_path.stem)
     if not primary and not secondary:
         return 0, len(mutants), [Survivor(m.module, m.line, m.description) for m in mutants]
@@ -179,15 +187,27 @@ def run(
     mod_paths = changed_domain_modules(changed)
     if not mod_paths:
         return MutationReport((), 0, 0, ())
-    tests_dir = (root / "py" / "tests").resolve()
+    plan: list[tuple[Path, str, tuple[Mutant, ...]]] = []
+    for rel in mod_paths:
+        src_path = root / rel
+        if not src_path.is_file():
+            continue
+        mod_name = f"tau.domain.{src_path.stem}"
+        mutants = find_mutants(src_path.read_text(), mod_name, lines=changed.get(rel))
+        plan.append((src_path, mod_name, mutants))
+    modules = [mod_name for _, mod_name, _ in plan]
     worker_count = max(1, workers if workers is not None else multiprocessing.cpu_count())
-    modules: list[str] = []
+    max_mutants = max((len(mutants) for _, _, mutants in plan), default=0)
+    sandbox_count = min(worker_count, max_mutants)
+    if sandbox_count == 0:
+        return MutationReport(tuple(modules), 0, 0, ())
+    tests_dir = (root / "py" / "tests").resolve()
     survivors: list[Survivor] = []
     killed = total = 0
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str).resolve()
         sandboxes: list[Path] = []
-        for idx in range(worker_count):
+        for idx in range(sandbox_count):
             sb = tmp / f"w{idx}"
             shutil.copytree(
                 root / "py" / "tau",
@@ -195,14 +215,10 @@ def run(
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
             )
             sandboxes.append(sb)
-        for rel in mod_paths:
-            src_path = root / rel
-            if not src_path.is_file():
-                continue
-            modules.append(f"tau.domain.{src_path.stem}")
+        for src_path, _, mutants in plan:
             mod_killed, mod_total, mod_surv = _run_module_mutants(
                 src_path,
-                changed.get(rel),
+                mutants,
                 sandboxes=sandboxes,
                 tests_dir=tests_dir,
                 process=process,

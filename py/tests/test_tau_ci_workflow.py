@@ -41,8 +41,8 @@ def test_reusable_ci_caches_quint_with_same_pinned_cache_sha() -> None:
         if re.search(r"uses:\s*actions/cache@[0-9a-f]{40}", b)
         and re.search(r"path:\s*~/.quint\b", b)
     ]
-    assert len(quint_blocks) == 1
-    assert "hashFiles('mise.toml')" in quint_blocks[0]
+    assert len(quint_blocks) == 2
+    assert all("hashFiles('mise.toml')" in b for b in quint_blocks)
 
 
 def test_reusable_ci_passes_github_token_to_ci_run_step() -> None:
