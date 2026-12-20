@@ -15,8 +15,10 @@ _META_REGISTRY_SCHEMAS = frozenset(
     {
         "schemas/architecture.cue",
         "schemas/assurance.cue",
+        "schemas/design_tokens.cue",
         "schemas/doc-frontmatter.cue",
         "schemas/models.cue",
+        "schemas/ui.cue",
         "schemas/vocabulary.cue",
     }
 )
