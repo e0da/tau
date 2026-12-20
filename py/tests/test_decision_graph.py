@@ -32,13 +32,17 @@ from tau.domain.decision_graph import (
     eval_k_of_n,
     eval_map,
     eval_sequence,
+    evaluate_asymmetric_deferral,
+    evaluate_confirm_before_escalate,
     evaluate_dag_traced,
     evaluate_leaf,
     evaluate_pr_ready,
     evaluate_pr_ready_traced,
     evaluate_pr_risk_map,
+    evaluate_pr_topk_aggregator,
     evaluate_risk_decomposition,
     evaluate_risk_decomposition_traced,
+    evaluate_router_specialist,
     evaluate_triage_branch,
     exact_mcnemar_pvalue,
     paired_bootstrap_calibration_ci,
@@ -694,3 +698,165 @@ def test_risk_decomposition_k_of_n_modes() -> None:
     assert t3.children[0].kind == "k_of_n"
     assert evaluate_risk_decomposition(**kwargs, k=2).risk_label == "high"
     assert evaluate_risk_decomposition(**kwargs, k=3).risk_label == "low"
+
+
+def test_asymmetric_deferral_thresholds_and_escalation() -> None:
+    calls = 0
+
+    def _next_tier(verdict: Verdict) -> object:
+        def _fn() -> TraceNode:
+            nonlocal calls
+            calls += 1
+            return TraceNode(node_id="next_tier", kind="system_one", verdict=verdict)
+
+        return _fn
+
+    low = evaluate_asymmetric_deferral(0.15, 0.20, 0.80, _next_tier(FAIL), FAIL)  # type: ignore[arg-type]
+    assert low.verdict == PASS
+    assert low.short_circuited is True
+    assert calls == 0
+
+    high = evaluate_asymmetric_deferral(0.85, 0.20, 0.80, _next_tier(PASS), PASS)  # type: ignore[arg-type]
+    assert high.verdict == FAIL
+    assert high.short_circuited is True
+    assert calls == 0
+
+    mid_resolved = evaluate_asymmetric_deferral(0.20, 0.20, 0.80, _next_tier(PASS), FAIL)  # type: ignore[arg-type]
+    assert mid_resolved.verdict == PASS
+    assert calls == 1
+    assert "resolved_by=next_tier" in mid_resolved.reason
+
+    mid_escalated = evaluate_asymmetric_deferral(0.80, 0.20, 0.80, _next_tier(ABSTAIN), FAIL)  # type: ignore[arg-type]
+    assert mid_escalated.verdict == FAIL
+    assert calls == 2
+    assert "resolved_by=human_review" in mid_escalated.reason
+
+    with pytest.raises(ValueError, match="tau_low <= tau_high"):
+        evaluate_asymmetric_deferral(0.5, 0.8, 0.2, lambda: PASS, PASS)
+    with pytest.raises(ValueError, match="must be in"):
+        evaluate_asymmetric_deferral(0.5, -0.1, 0.8, lambda: PASS, PASS)
+    with pytest.raises(ValueError, match="must be in"):
+        evaluate_asymmetric_deferral(0.5, 0.2, 1.1, lambda: PASS, PASS)
+    with pytest.raises(ValueError, match="human_verdict"):
+        evaluate_asymmetric_deferral(0.5, 0.2, 0.8, lambda: PASS, ABSTAIN)
+
+
+def test_router_specialist_validation_and_union_fallback() -> None:
+    calls: list[str] = []
+
+    def _spec(name: str, verdict: Verdict) -> object:
+        def _fn() -> TraceNode:
+            calls.append(name)
+            return TraceNode(node_id=name, kind="system_one", verdict=verdict)
+
+        return _fn
+
+    subgraphs = {
+        "auth": _spec("auth", FAIL),
+        "docs": _spec("docs", PASS),
+    }
+
+    routed = evaluate_router_specialist(
+        router_fn=lambda: (PASS, ("docs",)),
+        specialist_subgraphs=subgraphs,  # type: ignore[arg-type]
+        union_fallback_fn=lambda: TraceNode(node_id="union", kind="any", verdict=FAIL),
+    )
+    assert routed.verdict == PASS
+    assert calls == ["docs"]
+    assert "resolved_by=specialists(docs)" in routed.reason
+
+    union_calls = 0
+
+    def _union() -> TraceNode:
+        nonlocal union_calls
+        union_calls += 1
+        return TraceNode(node_id="union", kind="any", verdict=FAIL)
+
+    abstained = evaluate_router_specialist(
+        router_fn=lambda: (ABSTAIN, ()),
+        specialist_subgraphs=subgraphs,  # type: ignore[arg-type]
+        union_fallback_fn=_union,
+    )
+    assert abstained.verdict == FAIL
+    assert union_calls == 1
+    assert "resolved_by=union_fallback" in abstained.reason
+
+    with pytest.raises(ValueError, match="not in specialist_subgraphs"):
+        evaluate_router_specialist(
+            router_fn=lambda: (PASS, ("unknown_specialist",)),
+            specialist_subgraphs=subgraphs,  # type: ignore[arg-type]
+            union_fallback_fn=_union,
+        )
+
+
+def test_confirm_before_escalate_skips_clear_and_escalates_abstain() -> None:
+    verifier_calls: list[str] = []
+
+    def _verifier(leaf_id: str) -> Verdict:
+        verifier_calls.append(leaf_id)
+        if leaf_id == "auth":
+            return FAIL
+        if leaf_id == "migration":
+            return ABSTAIN
+        return PASS
+
+    trace = evaluate_confirm_before_escalate(
+        cheap_leaves=[
+            ("docs", PASS),
+            ("tests", PASS),
+            ("auth", FAIL),
+            ("migration", ABSTAIN),
+        ],
+        verifier_fn=_verifier,
+        human_verdict=PASS,
+    )
+    assert verifier_calls == ["auth", "migration"]
+    assert trace.verdict == FAIL
+
+    # Verifier ABSTAIN must escalate to human_verdict, never silently clear.
+    abstain_calls: list[str] = []
+    escalated_fail = evaluate_confirm_before_escalate(
+        cheap_leaves=[("docs", PASS), ("api", ABSTAIN)],
+        verifier_fn=lambda lid: (abstain_calls.append(lid), ABSTAIN)[1],
+        human_verdict=FAIL,
+    )
+    assert abstain_calls == ["api"]
+    assert escalated_fail.verdict == FAIL
+
+    with pytest.raises(ValueError, match="human_verdict"):
+        evaluate_confirm_before_escalate([("a", PASS)], lambda _: PASS, ABSTAIN)
+
+
+def test_pr_topk_aggregator_preserves_fail_and_escalates_overflow() -> None:
+    # Confirmed FAIL within budget_k is never dropped, even with overflow.
+    with_fail = evaluate_pr_topk_aggregator(
+        file_verdicts=[("a.py", PASS), ("b.py", FAIL), ("c.py", PASS)],
+        budget_k=2,
+        human_verdict=PASS,
+    )
+    assert with_fail.verdict == FAIL
+    assert "resolved_by=topk_files" in with_fail.reason
+
+    # Uninspected overflow above budget_k escalates explicitly rather than silently passing.
+    overflow_escalated = evaluate_pr_topk_aggregator(
+        file_verdicts=[("a.py", PASS), ("b.py", PASS), ("c.py", PASS)],
+        budget_k=2,
+        human_verdict=FAIL,
+    )
+    assert overflow_escalated.verdict == FAIL
+    assert "resolved_by=human_review" in overflow_escalated.reason
+    assert "overflow=1" in overflow_escalated.reason
+
+    # Within budget_k and all PASS -> PASS without human review.
+    clean = evaluate_pr_topk_aggregator(
+        file_verdicts=[("a.py", PASS), ("b.py", PASS)],
+        budget_k=2,
+        human_verdict=FAIL,
+    )
+    assert clean.verdict == PASS
+    assert "resolved_by=topk_files" in clean.reason
+
+    with pytest.raises(ValueError, match="budget_k must be >= 0"):
+        evaluate_pr_topk_aggregator([("a.py", PASS)], -1, PASS)
+    with pytest.raises(ValueError, match="human_verdict"):
+        evaluate_pr_topk_aggregator([("a.py", PASS)], 1, ABSTAIN)
