@@ -52,10 +52,21 @@ def render_tokens_css(tokens: Mapping[str, Any]) -> str:
         cat_css = _css_name(category)
         for key in sorted(group):
             value = group[key]
+            if not isinstance(value, str):
+                raise ValueError(f"Expected string for semantic token {category}.{key!r}")
             lines.append(f"  --{cat_css}-{_css_name(key)}: {value};")
     lines.append("}")
     lines.append("")
     return "\n".join(lines)
+
+
+def _resolve_output_path(path: Path) -> Path:
+    if path.is_absolute() or path.exists():
+        return path
+    repo_candidate = _REPO_ROOT / path
+    if repo_candidate.exists() or repo_candidate.parent.exists():
+        return repo_candidate
+    return path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,22 +81,31 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Fail if --output is missing or out of sync with schemas/design_tokens.cue",
     )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        type=Path,
+        default=None,
+        help="Optional positional target CSS path (alternative to --output)",
+    )
     args = parser.parse_args(argv)
+    raw_output = args.output or args.target
+    output = _resolve_output_path(raw_output) if raw_output is not None else None
 
     rendered = render_tokens_css(load_design_tokens())
 
     if args.check:
-        if args.output is None:
-            print("--check requires --output <path>", file=sys.stderr)
+        if output is None:
+            print("--check requires --output <path> or positional <path>", file=sys.stderr)
             return 2
-        if not args.output.is_file() or args.output.read_text(encoding="utf-8") != rendered:
-            print(f"{args.output} is out of date with schemas/design_tokens.cue.", file=sys.stderr)
+        if not output.is_file() or output.read_text(encoding="utf-8") != rendered:
+            print(f"{output} is out of date with schemas/design_tokens.cue.", file=sys.stderr)
             return 1
         return 0
 
-    if args.output is not None:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(rendered, encoding="utf-8")
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(rendered, encoding="utf-8")
     else:
         sys.stdout.write(rendered)
     return 0

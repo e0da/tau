@@ -1,12 +1,19 @@
 defmodule Tau.Entrypoints.DashboardWeb.Layouts do
   @moduledoc """
-  Root HTML layout for the Tau Live Dashboard (#543).
-  Embeds crisp, self-contained CSS and connects Phoenix LiveView over WebSocket.
+  Root HTML layout for the Tau Live Dashboard (#543, #638).
+  Embeds generated `tokens.css` (from `schemas/design_tokens.cue`) plus
+  token-only semantic component CSS and connects Phoenix LiveView over WebSocket.
   """
 
   use Phoenix.Component
 
+  @tokens_css_path Path.expand("../../../../priv/static/tokens.css", __DIR__)
+  @external_resource @tokens_css_path
+  @tokens_css File.read!(@tokens_css_path)
+
   def root(assigns) do
+    assigns = assign(assigns, :tokens_css, @tokens_css)
+
     ~H"""
     <!DOCTYPE html>
     <html lang="en">
@@ -16,274 +23,300 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
         <meta name="csrf-token" content={Plug.CSRFProtection.get_csrf_token()} />
         <title>Tau Live Dashboard — Attention Deck</title>
         <style>
-          :root {
-            --bg: #f8fafc;
-            --surface: #ffffff;
-            --surface-muted: #f1f5f9;
-            --border: #e2e8f0;
-            --text: #0f172a;
-            --text-muted: #475569;
-            --accent: #2563eb;
-            --accent-hover: #1d4ed8;
-            --success: #15803d;
-            --success-bg: #dcfce7;
-            --warn: #b45309;
-            --warn-bg: #fef3c7;
-            --danger: #b91c1c;
-            --danger-bg: #fee2e2;
-            --radius: 10px;
-          }
+          {Phoenix.HTML.raw(@tokens_css)}
           * { box-sizing: border-box; }
           body {
             margin: 0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            line-height: 1.5;
+            font: var(--type-body);
+            background: var(--surface-canvas);
+            color: var(--ink-primary);
           }
-          main {
-            max-width: 1040px;
+
+          /* Layout Primitives */
+          .tau-frame {
+            max-width: 65rem;
             margin: 0 auto;
-            padding: 20px 24px 40px;
             display: flex;
             flex-direction: column;
-            gap: 18px;
+            gap: var(--space-default);
           }
-          .budget-banner {
+          .tau-frame--none { padding: 0; }
+          .tau-frame--tight { padding: var(--space-tight); }
+          .tau-frame--default { padding: var(--space-default); }
+          .tau-frame--page { padding: var(--space-page-gutter); }
+
+          .tau-stack { display: flex; flex-direction: column; }
+          .tau-stack--inline { gap: var(--space-inline); }
+          .tau-stack--tight { gap: var(--space-tight); }
+          .tau-stack--default { gap: var(--space-default); }
+          .tau-stack--loose { gap: var(--space-loose); }
+          .tau-stack--section { gap: var(--space-section); }
+          .tau-align--stretch { align-items: stretch; }
+          .tau-align--start { align-items: flex-start; }
+          .tau-align--center { align-items: center; }
+          .tau-align--end { align-items: flex-end; }
+
+          .tau-cluster { display: flex; flex-wrap: wrap; }
+          .tau-cluster--inline { gap: var(--space-inline); }
+          .tau-cluster--tight { gap: var(--space-tight); }
+          .tau-cluster--default { gap: var(--space-default); }
+          .tau-cluster--loose { gap: var(--space-loose); }
+          .tau-justify--start { justify-content: flex-start; }
+          .tau-justify--between { justify-content: space-between; }
+          .tau-justify--end { justify-content: flex-end; }
+
+          .tau-split { display: grid; }
+          .tau-split--tight { gap: var(--space-tight); }
+          .tau-split--default { gap: var(--space-default); }
+          .tau-split--loose { gap: var(--space-loose); }
+          .tau-split--auto { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+          .tau-split--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .tau-split--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+          .tau-surface--canvas { background: var(--surface-canvas); }
+          .tau-surface--panel { background: var(--surface-panel); }
+          .tau-surface--elevated { background: var(--surface-elevated); }
+          .tau-surface--inset { background: var(--surface-inset); }
+          .tau-pad--none { padding: 0; }
+          .tau-pad--tight { padding: var(--space-tight); }
+          .tau-pad--default { padding: var(--space-default); }
+          .tau-pad--card_pad { padding: var(--space-card-pad); }
+          .tau-pad--loose { padding: var(--space-loose); }
+          .tau-radius--sm { border-radius: var(--radius-sm); }
+          .tau-radius--md { border-radius: var(--radius-md); }
+          .tau-radius--lg { border-radius: var(--radius-lg); }
+          .tau-border--none { border: none; }
+          .tau-border--subtle { border: 1px solid var(--border-subtle); }
+          .tau-border--default { border: 1px solid var(--border-default); }
+          .tau-border--strong { border: 1px solid var(--border-strong); }
+
+          /* Semantic Components */
+          .tau-banner {
             display: flex;
             flex-wrap: wrap;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            background: #0f172a;
-            color: #f8fafc;
-            padding: 14px 20px;
-            border-radius: var(--radius);
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+            gap: var(--space-default);
+            padding: var(--space-card-pad) var(--space-loose);
+            border-radius: var(--radius-md);
+            background: var(--ink-primary);
+            color: var(--ink-inverse);
           }
-          .budget-title {
-            font-weight: 700;
-            font-size: 1.05rem;
-            letter-spacing: -0.01em;
-          }
-          .budget-pills {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
-          }
-          .pill {
+          .tau-banner__title { font: var(--type-heading); }
+
+          .tau-pill, .tau-badge {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            padding: 4px 10px;
-            border-radius: 999px;
-            font-size: 0.85rem;
-            font-weight: 600;
-            background: rgba(255, 255, 255, 0.14);
-            color: #f8fafc;
+            gap: var(--space-inline);
+            padding: var(--space-inline) var(--space-tight);
+            border-radius: var(--radius-lg);
+            font: var(--type-label);
           }
-          .pill-accent { background: var(--accent); color: #fff; }
-          .pill-light {
-            background: var(--surface-muted);
-            color: var(--text);
-            border: 1px solid var(--border);
+          .tau-tone--neutral {
+            background: var(--surface-panel);
+            color: var(--ink-primary);
+            border: 1px solid var(--border-subtle);
           }
-          .pill-reason {
-            background: #eff6ff;
-            color: #1e40af;
-            border: 1px solid #bfdbfe;
+          .tau-tone--info {
+            background: var(--surface-panel);
+            color: var(--status-info);
+            border: 1px solid var(--status-info);
           }
-          .deck-section {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 18px 20px;
-            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+          .tau-tone--accent {
+            background: var(--status-info);
+            color: var(--ink-inverse);
+            border: 1px solid var(--status-info);
           }
-          .deck-toolbar {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 14px;
-            padding-bottom: 12px;
-            border-bottom: 1px solid var(--border);
+          .tau-tone--success {
+            background: var(--status-pass);
+            color: var(--ink-inverse);
+            border: 1px solid var(--status-pass);
           }
-          .status-line {
-            font-weight: 600;
-            font-size: 0.95rem;
-            color: var(--text-muted);
+          .tau-tone--warn {
+            background: var(--surface-panel);
+            color: var(--status-abstain);
+            border: 1px solid var(--status-abstain);
           }
-          .toolbar-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
+          .tau-tone--danger {
+            background: var(--surface-panel);
+            color: var(--status-fail);
+            border: 1px solid var(--status-fail);
           }
-          button {
-            font: inherit;
-            font-size: 0.875rem;
-            font-weight: 600;
-            padding: 7px 14px;
-            border-radius: 7px;
-            border: 1px solid var(--border);
-            background: var(--surface);
-            color: var(--text);
-            cursor: pointer;
-            transition: background 0.12s ease, border-color 0.12s ease;
+
+          .tau-section {
+            background: var(--surface-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: var(--space-card-pad);
           }
-          button:hover { background: var(--surface-muted); border-color: #cbd5e1; }
-          button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-          button.btn-primary {
-            background: var(--accent);
-            border-color: var(--accent);
-            color: #ffffff;
-          }
-          button.btn-primary:hover { background: var(--accent-hover); }
-          button.btn-success {
-            background: var(--success);
-            border-color: var(--success);
-            color: #ffffff;
-          }
-          button.btn-success:hover { background: #166534; }
-          button.btn-warn {
-            background: var(--warn-bg);
-            border-color: #fcd34d;
-            color: var(--warn);
-          }
-          .focus-card {
-            background: #f8fafc;
-            border: 2px solid var(--accent);
-            border-radius: var(--radius);
-            padding: 18px 20px;
-            margin-bottom: 16px;
-          }
-          .focus-card h2 {
-            margin: 0 0 8px;
-            font-size: 1.2rem;
-            line-height: 1.35;
-          }
-          .card-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            align-items: center;
-            margin: 0 0 14px;
-            font-size: 0.88rem;
-            color: var(--text-muted);
-          }
-          .card-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
-          }
-          .expanded-panel {
-            margin-top: 14px;
-            padding: 12px 14px;
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            font-size: 0.88rem;
-            display: grid;
-            gap: 6px;
-          }
-          .expanded-panel code {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.82rem;
-            background: var(--surface-muted);
-            padding: 2px 6px;
-            border-radius: 4px;
-          }
-          .queue-list {
-            list-style: none;
-            padding: 0;
-            margin: 0;
-            display: grid;
-            gap: 6px;
-          }
-          .queue-list li {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 8px 12px;
-            background: var(--surface-muted);
-            border-radius: 6px;
-            font-size: 0.9rem;
-          }
-          .queue-list li.is-top {
-            border-left: 4px solid var(--accent);
-            font-weight: 600;
-            background: #eff6ff;
-          }
-          .validation-box {
-            background: var(--danger-bg);
-            border: 1px solid #fca5a5;
-            color: var(--danger);
-            border-radius: var(--radius);
-            padding: 14px 18px;
-          }
-          .validation-box h3 { margin: 0 0 8px; font-size: 1rem; }
-          .validation-box ul { margin: 0; padding-left: 20px; }
-          .validation-box li { margin-bottom: 4px; font-size: 0.9rem; }
-          .ledger-section {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 16px 20px;
-          }
-          .ledger-section h3, .summary-section h3 {
-            margin: 0 0 10px;
-            font-size: 0.95rem;
+          .tau-section__title {
+            margin: 0 0 var(--space-tight);
+            font: var(--type-label);
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            color: var(--text-muted);
+            color: var(--ink-muted);
           }
-          .ledger-list {
+
+          .tau-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--space-default);
+            margin-bottom: var(--space-default);
+            padding-bottom: var(--space-tight);
+            border-bottom: 1px solid var(--border-subtle);
+          }
+          .tau-status-line {
+            font: var(--type-label);
+            color: var(--ink-secondary);
+          }
+          .tau-action-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-tight);
+            align-items: center;
+          }
+
+          .tau-btn {
+            font: var(--type-label);
+            padding: var(--space-tight) var(--space-default);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-default);
+            background: var(--surface-elevated);
+            color: var(--ink-primary);
+            cursor: pointer;
+          }
+          .tau-btn:focus-visible {
+            outline: 2px solid var(--status-info);
+            outline-offset: 2px;
+          }
+          .tau-btn.tau-tone--accent {
+            background: var(--status-info);
+            border-color: var(--status-info);
+            color: var(--ink-inverse);
+          }
+          .tau-btn.tau-tone--success {
+            background: var(--status-pass);
+            border-color: var(--status-pass);
+            color: var(--ink-inverse);
+          }
+          .tau-btn.tau-tone--warn {
+            background: var(--surface-panel);
+            border-color: var(--status-abstain);
+            color: var(--ink-primary);
+          }
+          .tau-btn.tau-tone--danger {
+            background: var(--status-fail);
+            border-color: var(--status-fail);
+            color: var(--ink-inverse);
+          }
+
+          .tau-card {
+            background: var(--surface-canvas);
+            border: 2px solid var(--border-default);
+            border-radius: var(--radius-md);
+            padding: var(--space-card-pad);
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-tight);
+          }
+          .tau-card.tau-tone--accent { border-color: var(--status-info); }
+          .tau-card__title { margin: 0; font: var(--type-heading); }
+          .tau-card__meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-tight);
+            align-items: center;
+            margin: 0;
+          }
+          .tau-card__details {
+            padding: var(--space-tight) var(--space-default);
+            background: var(--surface-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-sm);
+            display: grid;
+            gap: var(--space-inline);
+          }
+
+          .tau-kv-row { font: var(--type-body); }
+          .tau-kv-row__mono {
+            font: var(--type-mono);
+            background: var(--surface-panel);
+            padding: 0 var(--space-inline);
+            border-radius: var(--radius-sm);
+          }
+
+          .tau-alert {
+            border-radius: var(--radius-md);
+            padding: var(--space-card-pad);
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-tight);
+          }
+          .tau-alert__header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: var(--space-tight);
+          }
+          .tau-alert__title { margin: 0; font: var(--type-heading); }
+
+          .tau-list {
             list-style: none;
             padding: 0;
             margin: 0;
             display: flex;
             flex-direction: column;
-            gap: 6px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.8rem;
+            gap: var(--space-inline);
           }
-          .ledger-list li {
-            padding: 7px 10px;
-            background: #0f172a;
-            color: #e2e8f0;
-            border-radius: 6px;
+          .tau-list--mono { font: var(--type-mono); }
+          .tau-list__item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: var(--space-tight) var(--space-default);
+            background: var(--surface-panel);
+            border-radius: var(--radius-sm);
+          }
+          .tau-list__item--accent {
+            border-left: 4px solid var(--status-info);
+            font-weight: 600;
+          }
+          .tau-list__item--success {
+            border-left: 4px solid var(--status-pass);
+            background: var(--surface-inset);
+          }
+          .tau-list__item--mono {
+            background: var(--ink-primary);
+            color: var(--ink-inverse);
             overflow-x: auto;
             white-space: nowrap;
           }
-          .ledger-list li.is-answered {
-            background: #052e16;
-            color: #bbf7d0;
-            border-left: 4px solid #22c55e;
-          }
-          .summary-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 14px;
-          }
-          .summary-card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: var(--radius);
-            padding: 14px 16px;
-          }
-          table {
+
+          .tau-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 0.85rem;
+            font: var(--type-body);
           }
-          td {
-            padding: 6px 4px;
-            border-top: 1px solid var(--border);
+          .tau-table td {
+            padding: var(--space-inline) var(--space-tight);
+            border-top: 1px solid var(--border-subtle);
           }
-          tr:first-child td { border-top: none; }
+          .tau-table tr:first-child td { border-top: none; }
+
+          .tau-empty {
+            color: var(--ink-muted);
+            font: var(--type-body);
+            padding: var(--space-default);
+          }
+
+          /* Page Patterns */
+          .tau-pattern {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-default);
+          }
         </style>
         <script src="/assets/phoenix.min.js"></script>
         <script src="/assets/phoenix_live_view.min.js"></script>

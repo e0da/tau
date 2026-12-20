@@ -91,6 +91,17 @@ def test_render_tokens_css_rejects_non_mapping_group() -> None:
         render_tokens_css({"semantic": {"space": "not-a-mapping"}})
 
 
+def test_render_tokens_css_rejects_non_string_leaf_value() -> None:
+    with pytest.raises(ValueError, match=r"Expected string for semantic token space\.'inline'"):
+        render_tokens_css({"semantic": {"space": {"inline": 42}}})
+
+
+def test_generated_tokens_css_in_sync_with_schema() -> None:
+    tokens_css = REPO_ROOT / "ex" / "priv" / "static" / "tokens.css"
+    assert tokens_css.is_file(), f"Missing generated tokens CSS at {tokens_css}"
+    assert design_tokens_main(["--check", str(tokens_css)]) == 0
+
+
 def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
     ui = _export_cue("ui")
     assert set(ui["apps"]) == {"pr_provenance", "assurance_telemetry", "deck_triage"}
@@ -139,7 +150,7 @@ def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
                 affordances: []
             }
             """,
-            "slot_bindings.heading",
+            ("missing required field", "heading", "summary"),
         ),
         (
             "invalid_relation_target",
@@ -188,6 +199,23 @@ def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
             "bad_view.route",
         ),
         (
+            "sibling_route_prefix_collision",
+            """
+            bad_view: #View & {
+                app: "deck_triage"
+                route: "/deckard"
+                layout_pattern: "triage_queue"
+                object: "DeckCard"
+                slot_bindings: {
+                    heading: "prompt"
+                    priority: "priority"
+                }
+                affordances: []
+            }
+            """,
+            "bad_view.route",
+        ),
+        (
             "nonexistent_concept_action",
             """
             bad_affordance: #Affordance & {
@@ -220,15 +248,17 @@ def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
                 }
             }
             """,
-            "max_nesting_depth",
+            ("max_nesting_depth", "<=4"),
         ),
     ],
 )
 def test_cue_vet_rejects_invalid_ui_and_token_entries(
-    tmp_path: Path, case_id: str, snippet: str, expected_error: str
+    tmp_path: Path, case_id: str, snippet: str, expected_error: str | tuple[str, ...]
 ) -> None:
     result = _vet_candidate(tmp_path, snippet)
     assert result.returncode != 0, f"cue vet unexpectedly accepted invalid case {case_id!r}"
-    assert expected_error in result.stderr, (
-        f"Expected {expected_error!r} in stderr for {case_id!r}, got:\n{result.stderr}"
-    )
+    expected_substrings = (expected_error,) if isinstance(expected_error, str) else expected_error
+    for substring in expected_substrings:
+        assert substring in result.stderr, (
+            f"Expected {substring!r} in stderr for {case_id!r}, got:\n{result.stderr}"
+        )
