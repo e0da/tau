@@ -153,11 +153,17 @@ defmodule Tau.Adapters.Journal.Postgres do
   end
 
   defp build_query_sql(filters) do
+    since_seq =
+      case Map.get(filters, :since_seq) do
+        n when is_integer(n) and n >= 0 -> n
+        _ -> nil
+      end
+
     {clauses, params} =
       {[], []}
       |> maybe_add_filter(Map.get(filters, :kind), fn idx -> "kind = $#{idx}" end)
       |> maybe_add_filter(Map.get(filters, :subject_id), fn idx -> "external_id = $#{idx}" end)
-      |> maybe_add_filter(Map.get(filters, :since_seq), fn idx -> "journal_seq > $#{idx}" end)
+      |> maybe_add_filter(since_seq, fn idx -> "journal_seq > $#{idx}" end)
 
     where_sql =
       case clauses do

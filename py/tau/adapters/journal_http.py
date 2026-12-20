@@ -8,7 +8,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, cast
 
-from tau.adapters import env as env_adapter
+from tau.adapters import config as config_adapter
 from tau.contracts.journal import CaptureResult, JournalError
 
 
@@ -43,10 +43,10 @@ class HttpJournalClient:
 
     @classmethod
     def from_env(cls, *, timeout: float = 10.0) -> HttpJournalClient | None:
-        url = (env_adapter.get_env("TAU_JOURNAL_URL") or "").strip()
+        url = config_adapter.journal_url()
         if not url:
             return None
-        token = (env_adapter.get_env("TAU_JOURNAL_TOKEN") or "").strip() or None
+        token = config_adapter.journal_token()
         return cls(url, token, timeout=timeout)
 
     def health(self) -> bool:

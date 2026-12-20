@@ -225,6 +225,11 @@ def codex_home() -> Path:
     return Path(configured).expanduser() if configured else Path.home() / ".codex"
 
 
+def journal_url() -> str | None:
+    """Return the base URL for the durable journal from `TAU_JOURNAL_URL`."""
+    return (get_env("TAU_JOURNAL_URL") or "").strip() or None
+
+
 def journal_token() -> str | None:
     """Return the bearer token for the durable journal from `TAU_JOURNAL_TOKEN`."""
-    return get_env("TAU_JOURNAL_TOKEN") or None
+    return (get_env("TAU_JOURNAL_TOKEN") or "").strip() or None

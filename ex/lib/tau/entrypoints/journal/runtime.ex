@@ -101,8 +101,14 @@ defmodule Tau.Entrypoints.Journal.Runtime do
           )
         end
 
+        dashboard_config_path =
+          non_empty_or(
+            Map.get(env, "TAU_DASHBOARD_CONFIG_PATH"),
+            @default_dashboard_config_path
+          )
+
         dashboard_children =
-          if dashboard_enabled?(Map.get(env, "TAU_DASHBOARD_ENABLED")) do
+          if dashboard_enabled?(Map.get(env, "TAU_DASHBOARD_ENABLED"), dashboard_config_path) do
             [
               {Tau.Composition.Dashboard,
                name: Tau.Composition.Dashboard,
@@ -111,11 +117,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
                    Map.get(env, "TAU_DASHBOARD_LEDGER_PATH"),
                    @default_dashboard_ledger_path
                  ),
-               config_path:
-                 non_empty_or(
-                   Map.get(env, "TAU_DASHBOARD_CONFIG_PATH"),
-                   @default_dashboard_config_path
-                 ),
+               config_path: dashboard_config_path,
                pubsub: Tau.PubSub}
             ]
           else
@@ -157,15 +159,30 @@ defmodule Tau.Entrypoints.Journal.Runtime do
 
   defp parse_positive_int(nil, default), do: default
   defp parse_positive_int("", default), do: default
-  defp parse_positive_int(raw, _default), do: String.to_integer(raw)
+
+  defp parse_positive_int(raw, default) when is_binary(raw) do
+    case Integer.parse(String.trim(raw)) do
+      {n, ""} when n > 0 -> n
+      _ -> default
+    end
+  end
+
+  defp parse_positive_int(_, default), do: default
 
   defp non_empty_or(nil, default), do: default
   defp non_empty_or("", default), do: default
   defp non_empty_or(val, _default), do: val
 
-  defp dashboard_enabled?(nil), do: true
-  defp dashboard_enabled?(""), do: true
-  defp dashboard_enabled?(raw), do: String.downcase(String.trim(raw)) not in ["0", "false", "no"]
+  defp dashboard_enabled?(nil, config_path), do: dashboard_config_available?(config_path)
+  defp dashboard_enabled?("", config_path), do: dashboard_config_available?(config_path)
+
+  defp dashboard_enabled?(raw, _config_path) when is_binary(raw) do
+    String.downcase(String.trim(raw)) in ["1", "true", "yes"]
+  end
+
+  defp dashboard_config_available?(config_path) do
+    File.exists?(config_path) and System.find_executable("cue") != nil
+  end
 
   defp parse_userinfo(nil), do: {"postgres", nil}
 

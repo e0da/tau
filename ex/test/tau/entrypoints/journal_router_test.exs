@@ -238,5 +238,19 @@ defmodule Tau.Entrypoints.JournalRouterTest do
 
     assert request(:get, "/v1/journal/records?limit=0", nil, "public-token", opts).status == 400
     assert request(:get, "/v1/journal/records?limit=abc", nil, "public-token", opts).status == 400
+
+    # Structured (list/map) query params and BIGINT overflow -> 400
+    for bad_query <- [
+          "since_seq[]=1",
+          "limit[a]=1",
+          "kind[]=issue",
+          "subject_id[a]=1",
+          "since_seq=99999999999999999999",
+          "limit=99999999999999999999"
+        ] do
+      res = request(:get, "/v1/journal/records?#{bad_query}", nil, "public-token", opts)
+      assert res.status == 400
+      assert JSON.decode!(res.resp_body) == %{"error" => "invalid_query_params"}
+    end
   end
 end

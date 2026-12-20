@@ -70,6 +70,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "PORT" => "4090",
         "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:ops",
         "JOURNAL_OUTBOX_SWEEP_MS" => "2500",
+        "TAU_DASHBOARD_ENABLED" => "true",
         "TAU_DASHBOARD_LEDGER_PATH" => "/tmp/test_ledger.jsonl",
         "TAU_DASHBOARD_CONFIG_PATH" => "config/dashboard/default.cue"
       })
@@ -116,6 +117,64 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
     assert length(disabled_children) == 4
     refute Enum.any?(disabled_children, &match?({Tau.Composition.Dashboard, _}, &1))
+
+    missing_cfg_children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+        "JOURNAL_BEARER_TOKEN" => "secret",
+        "TAU_DASHBOARD_CONFIG_PATH" => "/nonexistent/path/dashboard.cue"
+      })
+
+    assert length(missing_cfg_children) == 4
+    refute Enum.any?(missing_cfg_children, &match?({Tau.Composition.Dashboard, _}, &1))
+
+    for bad_sweep <- ["0", "-5", "abc", "10ms"] do
+      c =
+        Runtime.children_from_env(%{
+          "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+          "JOURNAL_BEARER_TOKEN" => "secret",
+          "JOURNAL_OUTBOX_SWEEP_MS" => bad_sweep,
+          "TAU_DASHBOARD_ENABLED" => "false"
+        })
+
+      {Tau.Adapters.Journal.OutboxRelay, opts} = Enum.at(c, 2)
+      assert opts[:sweep_interval_ms] == 5_000
+    end
+  end
+
+  test "Phoenix.PubSub and OutboxRelay child specs boot cleanly under a supervisor", %{
+    cluster: cluster
+  } do
+    url = "postgres://postgres@/postgres?host=#{URI.encode_www_form(cluster.socket_dir)}"
+    assert :ok = Release.migrate!(%{"DATABASE_URL" => url})
+
+    children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => url,
+        "JOURNAL_BEARER_TOKEN" => "secret",
+        "TAU_DASHBOARD_ENABLED" => "false"
+      })
+
+    # Boot PubSub and OutboxRelay with unique test names and live Postgres connection
+    {Phoenix.PubSub, _} = Enum.at(children, 1)
+    {Tau.Adapters.Journal.OutboxRelay, relay_opts} = Enum.at(children, 2)
+
+    test_pubsub = :"tau_runtime_test_pubsub_#{System.unique_integer([:positive])}"
+    test_relay = :"tau_runtime_test_relay_#{System.unique_integer([:positive])}"
+
+    {:ok, sup} =
+      Supervisor.start_link(
+        [
+          {Phoenix.PubSub, name: test_pubsub},
+          {Tau.Adapters.Journal.OutboxRelay,
+           Keyword.merge(relay_opts, name: test_relay, conn: cluster.conn)}
+        ],
+        strategy: :one_for_one
+      )
+
+    assert Process.alive?(sup)
+    assert is_pid(Process.whereis(test_relay))
+    Supervisor.stop(sup)
   end
 
   setup_all do

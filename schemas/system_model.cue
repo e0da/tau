@@ -332,7 +332,7 @@ system_model: #SystemModel & {
 			observed_evidence:  "simulated"
 			conformance_bridge: "ex/test/tau/contracts/journal_conformance_test.exs"
 			assumptions:        ["assumption.postgres_rls_enforced"]
-			open_defeaters:     ["Tau.Adapters.Journal.OutboxRelay is not yet supervised in Tau.Entrypoints.Application.start"]
+			open_defeaters:     []
 		}
 		"claim.rls_tenant_isolation": {
 			goal:               "Visibility-scoped journal queries never leak records outside caller-allowed visibilities."
