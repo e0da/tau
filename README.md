@@ -1,14 +1,16 @@
 # tau
 
-`tau` is a polyglot monorepo and CLI for running coding agents and verifying their work before it reaches a human reviewer.
+`tau` is a public polyglot personal monorepo and **control plane** where repo-owned guidance, executable checks, formal models, and shared services travel cleanly across computers and agent harnesses.
 
-## How it works
+## Why `tau` Exists
 
-- **Formal models before implementation:** Non-trivial changes start with a [Quint](docs/models/) / Apalache model (with seeded defects showing each invariant catches a broken rule), followed by a BDD spec and red-green tests ([Model-to-Ship](docs/guides/model-to-ship.md)).
-- **Local classification and decision graphs:** `tau` runs hardware-accelerated local System One classifiers that answer single calibrated questions, composes their verdicts through a 3-valued (`pass | fail | abstain`) decision-graph algebra ([Decision Graph Model](docs/models/0016-decision-graph.md)), and logs scope-isolated telemetry against harvested GitHub PR outcomes ([TEP-1](docs/teps/1-assurance-by-composition.md)).
-- **Checked architecture and docs:** Hexagonal module boundaries, canonical vocabulary ([GLOSSARY.md](GLOSSARY.md)), and governed docs are validated in CI against CUE schemas and burn-down baselines ([TEP-4](docs/teps/4-architecture.md), [TEP-7](docs/teps/7-burn-downs-and-verification-structure.md), [TEP-10](docs/teps/10-grammar.md)).
-- **Overlays (`tau` + overlays):** Other repositories can extend `tau` through CUE unification and progressive disclosure, inheriting its tooling while adding their own config and rules. `tau` never names any overlay ([TEP-0](docs/teps/0-tau-and-overlays.md), [TEP-2](docs/teps/2-overlays.md)).
-- **Multi-machine agent workflow:** Agents work in isolated git worktrees ([Worktrees](docs/guides/worktrees.md)), peel small stacked PRs from spike trunks ([Stacks](docs/guides/stacks.md)), coordinate over NATS JetStream and file-backed mailboxes ([TEP-346](docs/teps/346-agent-lanes.md), [TEP-9](docs/teps/9-event-router.md)), and go through an independent two-axis review ([PR Review](docs/guides/pr-review.md)) before a PR is marked ready.
+When coding agents can produce diffs faster than humans can read them, the real bottlenecks are **attention, understanding, and trust** — not typing speed. `tau` treats the repository itself as an executable control plane so that:
+
+- **Tools-as-environment beat prose reminders:** Repo invariants, hexagonal module boundaries, canonical vocabulary ([GLOSSARY.md](GLOSSARY.md)), and governed docs are enforced by CUE schemas, import-fencing linters, and burn-down baselines ([TEP-4](docs/teps/4-architecture.md), [TEP-7](docs/teps/7-burn-downs-and-verification-structure.md), [TEP-10](docs/teps/10-grammar.md)) rather than hoping an agent remembers a markdown rule.
+- **Model-first and fault-containment proofs:** Non-trivial changes start with a [Quint](docs/models/) / Apalache model (with seeded defects and progress witnesses proving invariants catch real failure modes without deadlocking), followed by a BDD spec and red-green tests ([Model-to-Ship](docs/guides/model-to-ship.md)).
+- **Decentered multi-modality compute:** Each step runs on the right compute modality — deterministic checks, formal verifiers, hardware-accelerated local System One classifiers ([OneJev](GLOSSARY.md)) composed through a 3-valued (`pass | fail | abstain`) decision-graph algebra ([Decision Graph Model](docs/models/0016-decision-graph.md)), classical software, and LLM agents — instead of brute-forcing everything with an LLM ([TEP-1](docs/teps/1-assurance-by-composition.md)).
+- **Maintainable human governance:** Agents work in isolated git worktrees ([Worktrees](docs/guides/worktrees.md)), peel small stacked PRs from holistic target designs ([Stacks](docs/guides/stacks.md)), coordinate over NATS JetStream and file-backed mailboxes ([TEP-346](docs/teps/346-agent-lanes.md), [TEP-9](docs/teps/9-event-router.md)), and pass independent two-axis review ([PR Review](docs/guides/pr-review.md)) so the maintainer decides architecture and trade-offs on derived evidence rather than raw diffs.
+- **Overlays via one-way unification (`tau` + overlays):** Other repositories extend `tau` through CUE unification and progressive disclosure, inheriting its control plane, CI, and tooling while adding their own config and rules. `tau` never names any overlay ([TEP-0](docs/teps/0-tau-and-overlays.md), [TEP-2](docs/teps/2-overlays.md)).
 
 ## How a Change Ships
 

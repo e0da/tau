@@ -25,6 +25,7 @@ package schemas
 }
 
 _vocab_names: {
+	for _, t in vocabulary.terms {(t.pref_label): true}
 	for k, _ in vocabulary.terms {(k): true}
 	for k, _ in vocabulary.resources {(k): true}
 	for k, _ in vocabulary.events {(k): true}

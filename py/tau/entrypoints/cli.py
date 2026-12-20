@@ -287,6 +287,15 @@ def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     glossary_parser = docs_sub.add_parser("glossary", help="GLOSSARY.md, from the registry")
     glossary_sub = glossary_parser.add_subparsers(dest="glossary_action", required=True)
     glossary_sub.add_parser("render", help="Render GLOSSARY.md from schemas/vocabulary.cue")
+    glossary_plan = glossary_sub.add_parser(
+        "plan", help="Derive a deterministic LSC rename manifest between two SKOS vocabularies"
+    )
+    glossary_plan.add_argument(
+        "--from", dest="from_path", required=True, help="Old vocabulary JSON or CUE file"
+    )
+    glossary_plan.add_argument(
+        "--to", dest="to_path", required=True, help="New vocabulary JSON or CUE file"
+    )
     migration_parser = docs_sub.add_parser(
         "migration", help="Migrate prose docs to GitHub issues (two-pass, idempotent)"
     )
@@ -538,8 +547,12 @@ def _cmd_docs_render(root: Path) -> int:
     return 0
 
 
-def _cmd_docs_governed(action: str, root: Path) -> int:
+def _cmd_docs_governed(action: str, root: Path, args: argparse.Namespace) -> int:
     if action == "glossary":
+        if args.glossary_action == "plan":
+            manifest = actions.docs_glossary_plan(Path(args.from_path), Path(args.to_path))
+            print(json.dumps(manifest.to_dict(), indent=2, sort_keys=True))
+            return 0
         print(f"wrote {actions.docs_glossary_render(root).relative_to(root)}")
         return 0
     result = (
@@ -572,7 +585,7 @@ def _cmd_docs(args: argparse.Namespace) -> int:
         return _cmd_docs_no_prose(root)
     if action == "render":
         return _cmd_docs_render(root)
-    return _cmd_docs_governed(action, root)
+    return _cmd_docs_governed(action, root, args)
 
 
 def _cmd_release(root: Path, args: argparse.Namespace) -> int:

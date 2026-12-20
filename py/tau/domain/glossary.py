@@ -40,8 +40,14 @@ class Entry:
     name: str
     definition: str
     source: tuple[str, ...]
-    replaces: tuple[str, ...] = ()
+    hidden_labels: tuple[str, ...] = ()
     never: tuple[Forbidden, ...] = ()
+    concept_id: str = ""
+    alt_labels: tuple[str, ...] = ()
+    history_note: tuple[str, ...] = ()
+    exact_match: tuple[str, ...] = ()
+    close_match: tuple[str, ...] = ()
+    bounded_context: str = "control_plane"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,13 +68,13 @@ class Glossary:
 
 
 def forbidden(glossary: Glossary) -> tuple[Forbidden, ...]:
-    """Each retired word: a `replaces` word (use the term that replaced it) or a `never` pattern."""
+    """Each retired word: a `hidden_labels` entry or a `never` regex pattern."""
     entries = (*glossary.primitives, *(term for group in glossary.groups for term in group.terms))
     return tuple(
         rule
         for entry in entries
         for rule in (
-            *(Forbidden(rf"\b{re.escape(word)}\b", entry.name) for word in entry.replaces),
+            *(Forbidden(rf"\b{re.escape(word)}\b", entry.name) for word in entry.hidden_labels),
             *entry.never,
         )
     )
@@ -154,7 +160,7 @@ def render_glossary(glossary: Glossary) -> str:
         None,
         _table(("Initialism", "Expands to"), [(i, x) for i, x in glossary.initialisms]),
     )
-    retired = [(w, e.name) for e in entries for w in e.replaces]
+    retired = [(w, e.name) for e in entries for w in e.hidden_labels]
     retired += [(_code(f.pattern), f.use) for e in entries for f in e.never]
     lines += _section("Retired words", RETIRED_INTRO, _table(("Word or pattern", "Use"), retired))
     return "\n".join(lines).rstrip("\n") + "\n"

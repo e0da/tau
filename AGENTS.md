@@ -83,6 +83,6 @@ Scope verification to the task: run fast local/affected checks while iterating, 
 
 ## Engineering Principles
 
-- Cite which principles shaped non-trivial decisions (*Laziness Protocol*, *Foundational Thinking*, *Subtract Before You Add*, *Prove It Works*, *Test Behavior Not Implementation*).
+- Cite which principles shaped non-trivial decisions (*Holistic Target Design, Small Stacked Diffs*, *Never Not Building the Machine*, *Decentered Multi-Modality Compute*, *Maintainable Human Governance*, *Nothing Is Sacred*, *Foundational Thinking*, *Subtract Before You Add*, *Prove It Works*, *Test Behavior Not Implementation*).
 - Prefer external evidence (running a fast test or tool) over prolonged speculation.
 - Every bug or agent miss becomes a durable gate (type/schema → lint/boundary → test → doc rule) via corrective action.

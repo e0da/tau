@@ -160,6 +160,7 @@ from tau.domain.mutation import MutationReport
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
 from tau.domain.spine_gate import StageSubstanceResult
+from tau.domain.vocabulary import RenameManifest
 from typing import Any
 
 
@@ -373,6 +374,10 @@ def docs_render(root: Path, *, cli_commands: Sequence[tuple[str, str]]) -> DocsR
 
 def docs_glossary_check(root: Path) -> tuple[str, ...]:
     return docs_glossary.check(root)
+
+
+def docs_glossary_plan(from_path: Path, to_path: Path) -> RenameManifest:
+    return docs_glossary.plan(from_path, to_path)
 
 
 def docs_glossary_render(root: Path) -> Path:

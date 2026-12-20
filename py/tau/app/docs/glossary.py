@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from tau.adapters.docs_fs import tracked_texts
-from tau.adapters.vocabulary import load_glossary
+from tau.adapters.vocabulary import load_glossary, load_vocabulary_json
 from tau.domain.glossary import forbidden, lint, render_glossary
+from tau.domain.vocabulary import RenameManifest, derive_rename_manifest
 
 LISTS_RETIRED_WORDS = frozenset(
     {"schemas/vocabulary.cue", "GLOSSARY.md", "docs/teps/3-vocabulary.md"}
@@ -38,3 +39,8 @@ def render(root: Path) -> Path:
     path = root / "GLOSSARY.md"
     path.write_text(render_glossary(load_glossary(_registry(root))), encoding="utf-8")
     return path
+
+
+def plan(from_path: Path, to_path: Path) -> RenameManifest:
+    """Derive a deterministic LSC rename manifest between two SKOS vocabulary registries."""
+    return derive_rename_manifest(load_vocabulary_json(from_path), load_vocabulary_json(to_path))

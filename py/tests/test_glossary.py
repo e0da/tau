@@ -30,7 +30,7 @@ SMALL = Glossary(
                     "Package kind",
                     "A package's shape.",
                     (),
-                    replaces=("blueprint",),
+                    hidden_labels=("blueprint",),
                     never=(Forbidden(r"\b(shape|form) tiers?\b", "package kind"),),
                 ),
             ),
@@ -149,7 +149,7 @@ def _a_retired_word() -> tuple[str, str]:
         (term.name, word)
         for group in glossary.groups
         for term in group.terms
-        for word in term.replaces
+        for word in term.hidden_labels
     )
 
 
