@@ -268,4 +268,76 @@ defmodule Tau.Entrypoints.DashboardWeb.UI.Components do
     </li>
     """
   end
+
+  attr(:active, :string, default: "dashboard", values: ~w(dashboard journal model))
+  attr(:aria_label, :string, default: "Primary Navigation")
+
+  def nav_bar(assigns) do
+    ~H"""
+    <nav class="tau-nav" aria-label={@aria_label}>
+      <a
+        href="/"
+        class={if @active == "dashboard", do: "tau-nav__link tau-nav__link--active", else: "tau-nav__link"}
+        aria-current={if @active == "dashboard", do: "page", else: nil}
+      >
+        Attention Deck
+      </a>
+      <a
+        href="/journal"
+        class={if @active == "journal", do: "tau-nav__link tau-nav__link--active", else: "tau-nav__link"}
+        aria-current={if @active == "journal", do: "page", else: nil}
+      >
+        Durable Journal
+      </a>
+      <a
+        href="/model"
+        class={if @active == "model", do: "tau-nav__link tau-nav__link--active", else: "tau-nav__link"}
+        aria-current={if @active == "model", do: "page", else: nil}
+      >
+        Model Room
+      </a>
+    </nav>
+    """
+  end
+
+  attr(:id, :string, required: true)
+  attr(:phx_change, :string, default: nil)
+  attr(:phx_submit, :string, default: nil)
+  attr(:aria_label, :string, default: nil)
+  slot(:inner_block, required: true)
+
+  def filter_form(assigns) do
+    ~H"""
+    <form
+      id={@id}
+      class="tau-filter-form"
+      phx-change={@phx_change}
+      phx-submit={@phx_submit}
+      aria-label={@aria_label}
+    >
+      {render_slot(@inner_block)}
+    </form>
+    """
+  end
+
+  attr(:name, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:value, :string, default: "")
+  attr(:placeholder, :string, default: nil)
+  attr(:type, :string, default: "text", values: ~w(text number search))
+
+  def text_input(assigns) do
+    ~H"""
+    <label class="tau-field">
+      <span class="tau-field__label">{@label}</span>
+      <input
+        type={@type}
+        name={@name}
+        value={@value}
+        placeholder={@placeholder}
+        class="tau-field__input"
+      />
+    </label>
+    """
+  end
 end

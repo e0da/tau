@@ -14,6 +14,8 @@ defmodule Tau.Entrypoints do
       DashboardWeb.Router,
       DashboardWeb.Layouts,
       DashboardWeb.DashboardLive,
+      DashboardWeb.JournalLive,
+      DashboardWeb.ModelRoomLive,
       DashboardWeb.ApiController,
       DashboardWeb.UI.Primitives,
       DashboardWeb.UI.Components,

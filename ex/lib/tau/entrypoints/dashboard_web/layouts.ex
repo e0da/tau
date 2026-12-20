@@ -21,7 +21,7 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="csrf-token" content={Plug.CSRFProtection.get_csrf_token()} />
-        <title>Tau Live Dashboard — Attention Deck</title>
+        <title>{assigns[:page_title] || "Tau Live Dashboard"}</title>
         <style>
           {Phoenix.HTML.raw(@tokens_css)}
           * { box-sizing: border-box; }
@@ -354,6 +354,52 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             color: var(--ink-muted);
             font: var(--type-body);
             padding: var(--space-default);
+          }
+
+          /* Navigation & Filter Form */
+          .tau-nav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-tight);
+            align-items: center;
+          }
+          .tau-nav__link {
+            font: var(--type-label);
+            padding: var(--space-inline) var(--space-default);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-subtle);
+            background: var(--surface-elevated);
+            color: var(--ink-primary);
+            text-decoration: none;
+          }
+          .tau-nav__link--active {
+            background: var(--status-info);
+            border-color: var(--status-info);
+            color: var(--ink-inverse);
+          }
+
+          .tau-filter-form {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-tight);
+            align-items: flex-end;
+          }
+          .tau-field {
+            display: flex;
+            flex-direction: column;
+            gap: var(--space-inline);
+          }
+          .tau-field__label {
+            font: var(--type-label);
+            color: var(--ink-secondary);
+          }
+          .tau-field__input {
+            font: var(--type-body);
+            padding: var(--space-inline) var(--space-tight);
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--border-default);
+            background: var(--surface-canvas);
+            color: var(--ink-primary);
           }
 
           /* Page Patterns */
