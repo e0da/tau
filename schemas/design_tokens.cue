@@ -1,8 +1,10 @@
 package schemas
 
-// Policy-enforced 3-tier design token registry (Part of #638).
-// Components may only reference `semantic` tokens; `_primitives` is hidden
-// from CUE export so raw palette and scale values never leak into UI code.
+// Policy-enforced design token registry (Part of #638).
+// Peel 1 models `_primitives` -> `semantic` + `layout_primitives`; the component
+// tier is deferred to Peel 2. Components may only reference `semantic` tokens;
+// `_primitives` is hidden from CUE export so raw palette and scale values never
+// leak into UI code.
 
 #OklchColor: =~"^oklch\\(.+\\)$"
 #CssLength:  =~"^(0|[0-9]+(\\.[0-9]+)?(rem|px|em))$"
@@ -28,6 +30,7 @@ package schemas
 			"12": #CssLength
 		}
 		neutral: {
+			"0":   #OklchColor
 			"50":  #OklchColor
 			"100": #OklchColor
 			"200": #OklchColor
@@ -132,6 +135,7 @@ design_tokens: #DesignTokens & {
 			"12": "3rem"
 		}
 		neutral: {
+			"0":   "oklch(1 0 0)"
 			"50":  "oklch(0.985 0.002 247)"
 			"100": "oklch(0.965 0.004 247)"
 			"200": "oklch(0.915 0.006 247)"
@@ -178,7 +182,7 @@ design_tokens: #DesignTokens & {
 		surface: {
 			canvas:   _primitives.neutral["50"]
 			panel:    _primitives.neutral["100"]
-			elevated: "oklch(1 0 0)"
+			elevated: _primitives.neutral["0"]
 			inset:    _primitives.neutral["200"]
 		}
 		ink: {

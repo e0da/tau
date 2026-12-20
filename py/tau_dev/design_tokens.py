@@ -47,7 +47,7 @@ def render_tokens_css(tokens: Mapping[str, Any]) -> str:
     for category in sorted(semantic):
         group_raw = semantic[category]
         if not isinstance(group_raw, Mapping):
-            continue
+            raise ValueError(f"Expected mapping for semantic token group {category!r}")
         group = cast(Mapping[str, object], group_raw)
         cat_css = _css_name(category)
         for key in sorted(group):

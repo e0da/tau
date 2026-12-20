@@ -40,7 +40,7 @@ def _vet_candidate(tmp_path: Path, cue_snippet: str) -> subprocess.CompletedProc
         )
     ]
     return subprocess.run(
-        ["cue", "vet", *schema_files, str(candidate)],
+        ["cue", "vet", "-c", *schema_files, str(candidate)],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -86,6 +86,11 @@ def test_design_tokens_export_hides_primitives_and_renders_css(tmp_path: Path) -
     assert design_tokens_main(["--check", "--output", str(out_css)]) == 1
 
 
+def test_render_tokens_css_rejects_non_mapping_group() -> None:
+    with pytest.raises(ValueError, match="Expected mapping for semantic token group 'space'"):
+        render_tokens_css({"semantic": {"space": "not-a-mapping"}})
+
+
 def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
     ui = _export_cue("ui")
     assert set(ui["apps"]) == {"pr_provenance", "assurance_telemetry", "deck_triage"}
@@ -103,59 +108,127 @@ def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
 
 
 @pytest.mark.parametrize(
-    ("case_id", "snippet"),
+    ("case_id", "snippet", "expected_error"),
     [
         (
             "nonexistent_object_attribute",
             """
-            _bad_view: #View & {
+            bad_view: #View & {
                 app: "pr_provenance"
                 route: "/pr-provenance/bad"
                 layout_pattern: "index_detail"
                 object: "PullRequest"
                 slot_bindings: {
                     heading: "does_not_exist_on_pull_request"
+                    summary: "merge_state"
                 }
                 affordances: []
             }
             """,
+            "slot_bindings.heading",
+        ),
+        (
+            "missing_required_slot",
+            """
+            bad_view: #View & {
+                app: "pr_provenance"
+                route: "/pr-provenance/missing-slot"
+                layout_pattern: "index_detail"
+                object: "PullRequest"
+                slot_bindings: {}
+                affordances: []
+            }
+            """,
+            "slot_bindings.heading",
+        ),
+        (
+            "invalid_relation_target",
+            """
+            bad_object: #UiObject & {
+                description: "Object with broken relation"
+                attributes: {id: "string"}
+                relations: {broken: "NonExistentObject"}
+            }
+            """,
+            "relations.broken",
+        ),
+        (
+            "unknown_slot_key",
+            """
+            bad_view: #View & {
+                app: "pr_provenance"
+                route: "/pr-provenance/unknown-slot"
+                layout_pattern: "index_detail"
+                object: "PullRequest"
+                slot_bindings: {
+                    heading: "title"
+                    summary: "merge_state"
+                    nonexistent_slot: "branch"
+                }
+                affordances: []
+            }
+            """,
+            "nonexistent_slot",
+        ),
+        (
+            "invalid_route_prefix",
+            """
+            bad_view: #View & {
+                app: "pr_provenance"
+                route: "/wrong-prefix/view"
+                layout_pattern: "index_detail"
+                object: "PullRequest"
+                slot_bindings: {
+                    heading: "title"
+                    summary: "merge_state"
+                }
+                affordances: []
+            }
+            """,
+            "bad_view.route",
         ),
         (
             "nonexistent_concept_action",
             """
-            _bad_affordance: #Affordance & {
+            bad_affordance: #Affordance & {
                 label: "Broken Action"
                 concept: "deck_dispatch"
                 action: "not_a_real_action"
             }
             """,
+            "bad_affordance.action",
         ),
         (
             "unregistered_model_id",
             """
-            _bad_concept: #Concept & {
+            bad_concept: #Concept & {
                 purpose: "Test invalid model binding"
                 state: ["x"]
                 actions: {do_thing: "Do a thing"}
                 model_id: "9999-unregistered"
             }
             """,
+            "bad_concept.model_id",
         ),
         (
             "max_nesting_depth_exceeds_policy",
             """
-            _bad_tokens: #DesignTokens & {
+            bad_tokens: #DesignTokens & {
                 layout_primitives: {
                     allowed: ["stack"]
                     max_nesting_depth: 5
                 }
             }
             """,
+            "max_nesting_depth",
         ),
     ],
 )
 def test_cue_vet_rejects_invalid_ui_and_token_entries(
-    tmp_path: Path, case_id: str, snippet: str
+    tmp_path: Path, case_id: str, snippet: str, expected_error: str
 ) -> None:
     result = _vet_candidate(tmp_path, snippet)
     assert result.returncode != 0, f"cue vet unexpectedly accepted invalid case {case_id!r}"
+    assert expected_error in result.stderr, (
+        f"Expected {expected_error!r} in stderr for {case_id!r}, got:\n{result.stderr}"
+    )

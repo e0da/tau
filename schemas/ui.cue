@@ -1,5 +1,7 @@
 package schemas
 
+import "strings"
+
 // Conceptual OOUX + Daniel Jackson Concept UI affordance model (Part of #638).
 // Unification cross-checks guarantee that:
 //   - every object relation targets a registered OOUX object
@@ -25,7 +27,8 @@ package schemas
 
 #LayoutSlot: {
 	required: bool
-	accepts:  [...(string & !="")]
+	// Type-compatibility enforcement against attribute types is deferred to Peel 2.
+	accepts: [...(string & !="")]
 }
 
 #LayoutPattern: {
@@ -47,7 +50,7 @@ package schemas
 
 #View: {
 	app:            or([for a, _ in ui.apps {a}])
-	route:          =~"^/"
+	route:          =~"^/" & strings.HasPrefix(ui.apps[app].base_route)
 	layout_pattern: or([for k, _ in ui.layout_patterns {k}])
 	object:         or([for o, _ in ui.objects {o}])
 
@@ -59,6 +62,9 @@ package schemas
 
 	slot_bindings: {
 		[string]: _valid_bindings
+		for slot_name, slot in ui.layout_patterns[layout_pattern].slots if slot.required {
+			(slot_name): _valid_bindings
+		}
 	}
 	for slot_name, _ in slot_bindings {
 		_check_slot: {
