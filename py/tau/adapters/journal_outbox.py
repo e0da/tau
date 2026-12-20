@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from tau.adapters.journal_http import HttpJournalClient
 from tau.contracts.journal import CaptureResult, JournalClient, JournalError, OutboxFlushResult
+from tau.domain.journal import record_dedupe_key, record_subject
 
 _HTTP_CLIENT_ERROR_MIN = 400
 _HTTP_SERVER_ERROR_MIN = 500
@@ -57,6 +58,8 @@ class OutboxJournalClient:
     ) -> None:
         self._client = client
         self._outbox_path = outbox_path or default_outbox_path()
+        self._seen_keys_cache: set[tuple[str, str, str, str, str] | str] | None = None
+        self._seen_stat_sig: tuple[tuple[int, int] | None, tuple[int, int] | None] | None = None
 
     @property
     def outbox_path(self) -> Path:
@@ -94,14 +97,41 @@ class OutboxJournalClient:
             return self._queue_local(record)
 
     def _queue_local(self, record: dict[str, Any]) -> CaptureResult:
-        idem = record.get("idempotency_key")
+        dedupe_key = record_dedupe_key(record)
         with self._locked():
-            if isinstance(idem, str) and idem:
-                existing = self._read_all_valid_locked()
-                if any(item.get("idempotency_key") == idem for item in existing):
+            if dedupe_key is not None:
+                seen = self._get_seen_keys_locked()
+                if dedupe_key in seen:
                     return CaptureResult(status="duplicate", journal_seq=None)
             self._append_outbox_locked(record)
+            if dedupe_key is not None and self._seen_keys_cache is not None:
+                self._seen_keys_cache.add(dedupe_key)
+                self._seen_stat_sig = self._current_stat_sig()
         return CaptureResult(status="queued", journal_seq=None)
+
+    def _current_stat_sig(
+        self,
+    ) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
+        def _stat(path: Path) -> tuple[int, int] | None:
+            if not path.is_file():
+                return None
+            st = path.stat()
+            return (st.st_mtime_ns, st.st_size)
+
+        return (_stat(self._inflight_path), _stat(self._outbox_path))
+
+    def _get_seen_keys_locked(self) -> set[tuple[str, str, str, str, str] | str]:
+        sig = self._current_stat_sig()
+        if self._seen_keys_cache is not None and self._seen_stat_sig == sig:
+            return self._seen_keys_cache
+        keys: set[tuple[str, str, str, str, str] | str] = set()
+        for item in self._read_all_valid_locked():
+            key = record_dedupe_key(item)
+            if key is not None:
+                keys.add(key)
+        self._seen_keys_cache = keys
+        self._seen_stat_sig = sig
+        return keys
 
     def query(
         self,
@@ -110,24 +140,34 @@ class OutboxJournalClient:
         subject_id: str | None = None,
         since_seq: int | None = None,
         limit: int | None = None,
+        visibility: str | None = None,
     ) -> tuple[dict[str, Any], ...]:
         if self._client is None:
             return self._query_outbox(
-                kind=kind, subject_id=subject_id, since_seq=since_seq, limit=limit
-            )
-        try:
-            return self._client.query(
                 kind=kind,
                 subject_id=subject_id,
                 since_seq=since_seq,
                 limit=limit,
+                visibility=visibility,
             )
-        except JournalError as err:
-            if err.code != "connection_error":
-                raise
-            return self._query_outbox(
-                kind=kind, subject_id=subject_id, since_seq=since_seq, limit=limit
-            )
+        remote = self._client.query(
+            kind=kind,
+            subject_id=subject_id,
+            since_seq=since_seq,
+            limit=limit,
+        )
+        if visibility is not None:
+            remote = tuple(r for r in remote if _record_matches_visibility(r, visibility))
+        local = self._query_outbox(
+            kind=kind,
+            subject_id=subject_id,
+            since_seq=None,
+            limit=None,
+            visibility=visibility,
+        )
+        if not local:
+            return remote
+        return _merge_remote_and_local(remote, local, limit=limit)
 
     def checkpoint(self, visibility: str) -> int:
         if self._client is None:
@@ -226,25 +266,27 @@ class OutboxJournalClient:
         subject_id: str | None = None,
         since_seq: int | None = None,
         limit: int | None = None,
+        visibility: str | None = None,
     ) -> tuple[dict[str, Any], ...]:
         with self._locked():
             queued = self._read_all_valid_locked()
         results: list[dict[str, Any]] = []
         for idx, record in enumerate(queued, start=1):
-            seq = record.get("journal_seq")
-            effective_seq = seq if isinstance(seq, int) and not isinstance(seq, bool) else idx
-            if kind is not None and kind != "" and record.get("kind") != kind:
+            subject = record_subject(record)
+            rec_kind = subject.get("kind") if subject is not None else record.get("kind")
+            rec_ext_id = (
+                subject.get("external_id") if subject is not None else record.get("subject_id")
+            )
+            if kind and rec_kind != kind:
                 continue
-            if (
-                subject_id is not None
-                and subject_id != ""
-                and record.get("subject_id") != subject_id
-            ):
+            if subject_id and rec_ext_id != subject_id:
                 continue
-            if since_seq is not None and effective_seq <= since_seq:
+            if visibility is not None and not _record_matches_visibility(record, visibility):
+                continue
+            if since_seq is not None and idx <= since_seq:
                 continue
             item = dict(record)
-            item.setdefault("journal_seq", effective_seq)
+            item["journal_seq"] = idx
             results.append(item)
         if limit is not None and limit >= 0:
             results = results[:limit]
@@ -339,3 +381,30 @@ class OutboxJournalClient:
             if tmp_path is not None:
                 tmp_path.unlink(missing_ok=True)
             raise
+
+
+def _record_matches_visibility(record: dict[str, Any], visibility: str) -> bool:
+    subject = record_subject(record)
+    if subject is not None:
+        return subject.get("visibility") == visibility
+    return record.get("visibility") == visibility
+
+
+def _merge_remote_and_local(
+    remote: tuple[dict[str, Any], ...],
+    local: tuple[dict[str, Any], ...],
+    *,
+    limit: int | None,
+) -> tuple[dict[str, Any], ...]:
+    seen: set[tuple[str, str, str, str, str] | str] = set()
+    merged: list[dict[str, Any]] = []
+    for rec in (*remote, *local):
+        key = record_dedupe_key(rec)
+        if key is not None and key in seen:
+            continue
+        if key is not None:
+            seen.add(key)
+        merged.append(rec)
+    if limit is not None and limit >= 0:
+        merged = merged[:limit]
+    return tuple(merged)

@@ -51,6 +51,12 @@ def _rule(name: str = "r1", *, blocking: bool = True) -> GateRuleSpec:
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
+
+
 def test_ladder_run_status_and_cache_hit(tmp_path: Path) -> None:
     cache = FsContentHashCache(tmp_path / "cache")
     status_file = tmp_path / "ladder-status.json"

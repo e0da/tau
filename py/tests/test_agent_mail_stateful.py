@@ -8,6 +8,7 @@ import re
 import tempfile
 from pathlib import Path
 
+import pytest
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
@@ -23,17 +24,23 @@ class AgentMail(RuleBasedStateMachine):
     def __init__(self) -> None:
         super().__init__()
         self.root = Path(tempfile.mkdtemp()) / "mail"
+        self._mp = pytest.MonkeyPatch()
+        self._mp.setenv("HOME", str(self.root))
+        self._mp.delenv("TAU_JOURNAL_URL", raising=False)
         self.busy = True
         self.sent: list[str] = []
         self.seen: list[str] = []
         self.idle_with_unread = False
 
+    def teardown(self) -> None:
+        self._mp.undo()
+
     def _hook(self, event: str, *, continuing: bool = False) -> dict[str, object]:
         raw = json.dumps({"hook_event_name": event, "stop_hook_active": continuing})
         return json.loads(mail_hook.run("claude", "claude", raw, root=self.root))
 
-    def _unread(self) -> list[Path]:
-        return list((self.root / "to-claude").glob("*.md"))
+    def _unread(self) -> tuple[str, ...]:
+        return JournalMailbox(self.root).unread("claude")
 
     def _record(self, text: object) -> None:
         self.seen.extend(re.findall(r"\[agent mail (\S+) from ", str(text)))

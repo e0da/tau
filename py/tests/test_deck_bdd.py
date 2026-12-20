@@ -32,7 +32,9 @@ class DeckCtx:
 
 
 @pytest.fixture
-def ctx(tmp_path: Path) -> DeckCtx:
+def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> DeckCtx:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
     return DeckCtx(
         work_dir=tmp_path,
         deck_path=tmp_path / "deck.jsonl",

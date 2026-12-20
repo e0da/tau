@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
+from uuid import uuid4
 
 from tau.adapters.journal_outbox import default_journal_client
 from tau.contracts.classification import (
@@ -30,6 +31,7 @@ from tau.contracts.classification_telemetry import (
 )
 from tau.contracts.journal import JournalClient
 from tau.domain.classification import hash_text, make_cache_key
+from tau.domain.journal import DEFAULT_REPO, build_journal_record, query_all
 from tau.domain.ladder import (
     PUBLIC_SCOPE,
     evaluate_classifier_rung,
@@ -76,23 +78,25 @@ GATE_LADDER_KIND = "gate_ladder"
 
 
 def _save_report(
-    path: Path,
     report: LadderReport,
     *,
+    repo: str = DEFAULT_REPO,
     journal_client: JournalClient | None = None,
 ) -> None:
-    client = (
-        journal_client if journal_client is not None else default_journal_client(outbox_path=path)
-    )
-    recorded_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    client = journal_client if journal_client is not None else default_journal_client()
+    recorded_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    payload = asdict(report)
+    payload["recorded_at"] = recorded_at
+    payload["run_nonce"] = uuid4().hex[:12]
     client.capture(
-        {
-            "kind": GATE_LADDER_KIND,
-            "subject_id": report.head_sha,
-            "idempotency_key": f"ladder:{report.head_sha}:{recorded_at}",
-            "visibility": "public",
-            "payload": asdict(report),
-        }
+        build_journal_record(
+            kind=GATE_LADDER_KIND,
+            repo=repo,
+            external_id=f"{repo}:{report.head_sha}",
+            observed_at=recorded_at,
+            source_updated_at=recorded_at,
+            payload=payload,
+        )
     )
 
 
@@ -278,7 +282,7 @@ def _run_classifier_rungs(  # noqa: PLR0913
     return [resolved[idx] for idx in range(len(rules))]
 
 
-def run(
+def run(  # noqa: PLR0913
     head_sha: str,
     diff_text: str,
     *,
@@ -286,6 +290,8 @@ def run(
     classifier: ClassifierPort | None = None,
     cache: ContentHashCachePort | None = None,
     telemetry: ClassificationTelemetryPort | None = None,
+    journal_client: JournalClient | None = None,
+    repo: str = DEFAULT_REPO,
 ) -> LadderReport:
     """Execute deterministic rungs first, then calibration-gated classifier rungs."""
     cfg = config if config is not None else LadderRunConfig()
@@ -305,18 +311,20 @@ def run(
             )
         )
     report = summarize_ladder(head_sha, tuple(rung_results), cache_scope=cfg.cache_scope)
-    if cfg.status_path is not None:
-        _save_report(cfg.status_path, report)
+    if cfg.status_path is not None or journal_client is not None:
+        _save_report(report, repo=repo, journal_client=journal_client)
     return report
 
 
-def batch(
+def batch(  # noqa: PLR0913
     items: Sequence[tuple[str, str]],
     *,
     config: LadderRunConfig | None = None,
     classifier: ClassifierPort | None = None,
     cache: ContentHashCachePort | None = None,
     max_concurrency: int | None = None,
+    journal_client: JournalClient | None = None,
+    repo: str = DEFAULT_REPO,
 ) -> tuple[LadderReport, ...]:
     """Run the ladder over multiple (head_sha, diff_text) items with bounded concurrency."""
     cfg = config if config is not None else LadderRunConfig()
@@ -328,7 +336,15 @@ def batch(
 
     def _run_one(item: tuple[str, str]) -> LadderReport:
         head_sha, diff_text = item
-        return run(head_sha, diff_text, config=cfg, classifier=classifier, cache=cache)
+        return run(
+            head_sha,
+            diff_text,
+            config=cfg,
+            classifier=classifier,
+            cache=cache,
+            journal_client=journal_client,
+            repo=repo,
+        )
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = [pool.submit(_run_one, item) for item in items]
@@ -336,20 +352,28 @@ def batch(
 
 
 def status(
-    status_path: Path,
+    status_path: Path | None = None,
     *,
+    repo: str = DEFAULT_REPO,
+    head_sha: str | None = None,
     journal_client: JournalClient | None = None,
 ) -> LadderReport | None:
     """Read the latest persisted LadderReport from the durable journal, or None if absent."""
-    client = (
-        journal_client
-        if journal_client is not None
-        else default_journal_client(outbox_path=status_path)
-    )
-    records = client.query(kind=GATE_LADDER_KIND)
+    del status_path
+    client = journal_client if journal_client is not None else default_journal_client()
+    subject_id = f"{repo}:{head_sha}" if head_sha is not None else None
+    records = query_all(client, kind=GATE_LADDER_KIND, subject_id=subject_id)
     if not records:
         return None
-    payload = records[-1].get("payload")
+    scoped = [
+        rec
+        for rec in records
+        if not isinstance(rec.get("subject"), dict)
+        or cast(dict[str, Any], rec["subject"]).get("repo") == repo
+    ]
+    if not scoped:
+        return None
+    payload = scoped[-1].get("payload")
     if not isinstance(payload, dict):
         return None
     raw = cast(dict[str, Any], payload)

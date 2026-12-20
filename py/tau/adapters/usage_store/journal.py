@@ -8,8 +8,9 @@ from typing import Any, cast
 from tau.adapters.journal_outbox import default_journal_client
 from tau.contracts.journal import JournalClient
 from tau.contracts.usage import Harness, Reading
+from tau.domain.journal import build_journal_record, query_all
 
-USAGE_KIND = "usage_metrics"
+USAGE_KIND = "usage_metric"
 
 
 class JournalUsageStore:
@@ -25,23 +26,23 @@ class JournalUsageStore:
             observed = reading.observed_at.isoformat()
             resets = reading.resets_at.isoformat()
             self._client.capture(
-                {
-                    "kind": USAGE_KIND,
-                    "subject_id": f"{reading.harness}:{reading.window}",
-                    "idempotency_key": f"usage:{reading.harness}:{reading.window}:{observed}",
-                    "visibility": "public",
-                    "payload": {
+                build_journal_record(
+                    kind=USAGE_KIND,
+                    external_id=f"{reading.harness}:{reading.window}",
+                    observed_at=observed,
+                    source_updated_at=observed,
+                    payload={
                         "harness": str(reading.harness),
                         "window": reading.window,
                         "observed_at": observed,
                         "resets_at": resets,
                         "used_percent": reading.used_percent,
                     },
-                }
+                )
             )
 
     def read(self) -> tuple[Reading, ...]:
-        records = self._client.query(kind=USAGE_KIND)
+        records = query_all(self._client, kind=USAGE_KIND)
         readings: list[Reading] = []
         for entry in records:
             payload = entry.get("payload")

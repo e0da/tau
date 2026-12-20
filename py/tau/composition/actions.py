@@ -158,6 +158,7 @@ from tau.domain.decision_graph import PrFileChange
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
 from tau.domain.hook import HookResult
+from tau.domain.journal import DEFAULT_REPO
 from tau.domain.maturity import ComponentMaturity
 from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
@@ -406,16 +407,16 @@ def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePla
     return gate.plan(changed_files, tier=tier)
 
 
-def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, max_concurrency: int | None = None) -> tuple[LadderReport, ...]:
-    return gate_ladder.batch(items, config=config, classifier=classifier, cache=cache, max_concurrency=max_concurrency)
+def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, max_concurrency: int | None = None, journal_client: JournalClient | None = None, repo: str = DEFAULT_REPO) -> tuple[LadderReport, ...]:
+    return gate_ladder.batch(items, config=config, classifier=classifier, cache=cache, max_concurrency=max_concurrency, journal_client=journal_client, repo=repo)
 
 
-def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, telemetry: ClassificationTelemetryPort | None = None) -> LadderReport:
-    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache, telemetry=telemetry)
+def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, telemetry: ClassificationTelemetryPort | None = None, journal_client: JournalClient | None = None, repo: str = DEFAULT_REPO) -> LadderReport:
+    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache, telemetry=telemetry, journal_client=journal_client, repo=repo)
 
 
-def gate_ladder_status(status_path: Path, *, journal_client: JournalClient | None = None) -> LadderReport | None:
-    return gate_ladder.status(status_path, journal_client=journal_client)
+def gate_ladder_status(status_path: Path | None = None, *, repo: str = DEFAULT_REPO, head_sha: str | None = None, journal_client: JournalClient | None = None) -> LadderReport | None:
+    return gate_ladder.status(status_path, repo=repo, head_sha=head_sha, journal_client=journal_client)
 
 
 def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None) -> PeelFixResult:

@@ -9,7 +9,7 @@ import time
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tau.adapters.config import config, subprocess_env
 from tau.domain.ci_stats import CITelemetryEvent
@@ -72,7 +72,7 @@ def _artifact_events(url: str) -> list[CITelemetryEvent]:
         lines = [
             line
             for name in zf.namelist()
-            if Path(name).suffix.lstrip(".") == "jsonl"
+            if name.endswith(".jsonl")
             for line in zf.read(name).decode("utf-8").splitlines()
             if line.strip()
         ]
@@ -80,12 +80,14 @@ def _artifact_events(url: str) -> list[CITelemetryEvent]:
 
 
 def _event(d: dict[str, object]) -> CITelemetryEvent:
+    raw = d.get("payload")
+    row = cast(dict[str, object], raw) if isinstance(raw, dict) else d
     return CITelemetryEvent(
-        run_id=str(d["run_id"]),
-        workflow=str(d["workflow"]),
-        job=str(d["job"]),
-        tier=str(d["tier"]),
-        outcome=str(d["outcome"]),
-        duration_ms=int(str(d["duration_ms"])),
-        timestamp=str(d["timestamp"]),
+        run_id=str(row["run_id"]),
+        workflow=str(row["workflow"]),
+        job=str(row["job"]),
+        tier=str(row["tier"]),
+        outcome=str(row["outcome"]),
+        duration_ms=int(str(row["duration_ms"])),
+        timestamp=str(row["timestamp"]),
     )

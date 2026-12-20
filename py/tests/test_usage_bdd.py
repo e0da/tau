@@ -30,6 +30,7 @@ class Scenario:
 def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Scenario]:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
     with config.scope({"paths": {"data_dir": tmp_path / "data"}}):
         yield Scenario(tmp_path, datetime.now(UTC) - timedelta(minutes=1))
 

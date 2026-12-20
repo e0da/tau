@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from tau.adapters.journal_outbox import default_journal_client
 from tau.contracts.journal import CaptureResult, JournalClient
+from tau.domain.journal import query_all
 from tau.domain.pr_provenance import (
     PR_PROVENANCE_KIND,
     FlowReport,
@@ -31,7 +32,7 @@ def list(
 ) -> tuple[PRProvenanceRecord, ...]:
     """Query PR provenance records from the durable journal."""
     client = journal_client if journal_client is not None else default_journal_client()
-    raw = client.query(kind=PR_PROVENANCE_KIND)
+    raw = query_all(client, kind=PR_PROVENANCE_KIND)
     return journal_records_to_pr_provenance(raw, repo=repo)
 
 
