@@ -44,6 +44,7 @@ def test_rework_outcome_harvesting_model_invariants_hold() -> None:
         ("step_defect_premature_clean_negative", "inv_right_censoring"),
         ("step_defect_acausal_timestamp", "inv_causal_time_order"),
         ("step_defect_negative_overrides_positive", "inv_precedence_deterministic"),
+        ("step_defect_blames_cochanged_test", "inv_no_cochanged_test_blame"),
     ],
 )
 def test_rework_outcome_harvesting_seeded_defects_violate(step_action: str, invariant: str) -> None:

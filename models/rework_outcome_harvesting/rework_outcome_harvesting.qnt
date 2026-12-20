@@ -19,6 +19,10 @@
 //      strictly dominates any clean low negative and the highest-confidence
 //      provenance tier (linked_miss_issue > post_review_blocker_fix >
 //      post_merge_fix_or_revert > clean_matured) wins deterministically.
+//   6. Co-changed test exclusion (inv_no_cochanged_test_blame):
+//      When a fix:/revert PR touches at least one non-test (production) file
+//      alongside test files, co-changed test files are NEVER blamed as
+//      post_merge_fix_or_revert (test-only fix PRs still blame their test files).
 
 module rework_outcome_harvesting {
   // -------------------------------------------------------------------------
@@ -50,7 +54,9 @@ module rework_outcome_harvesting {
 
   // Bounded domain sets for model checking
   pure val SHAS: Set[str] = Set("sha_rev", "sha_fix", "sha_merge")
-  pure val PATHS: Set[str] = Set("py/tau/a.py", "py/tau/b.py")
+  pure val PROD_PATHS: Set[str] = Set("py/tau/a.py", "py/tau/b.py")
+  pure val TEST_PATHS: Set[str] = Set("py/tests/test_a.py")
+  pure val PATHS: Set[str] = PROD_PATHS.union(TEST_PATHS)
   pure val PROVENANCE_TIERS: Set[str] = Set(
     LINKED_MISS_ISSUE,
     POST_REVIEW_BLOCKER_FIX,
@@ -68,6 +74,8 @@ module rework_outcome_harvesting {
     event_ts: int,
     now_ts: int,
     churn_kind: str,       // SUBSTANTIVE | COSMETIC | NOT_APPLICABLE
+    is_test_file: bool,    // true when target_path is a test file
+    pr_has_prod_file: bool,// true when the fix PR also touched at least one non-test file
     provenance: str,       // PROVENANCE_TIERS | NONE_PROVENANCE
     label: str,            // HIGH | LOW | OMITTED
     emitted: bool,
@@ -84,6 +92,9 @@ module rework_outcome_harvesting {
   // -------------------------------------------------------------------------
   // Pure Domain Helpers
   // -------------------------------------------------------------------------
+
+  pure def is_test_file(path: str): bool =
+    TEST_PATHS.contains(path)
 
   pure def tier_rank(prov: str): int =
     if (prov == LINKED_MISS_ISSUE) 4
@@ -142,6 +153,8 @@ module rework_outcome_harvesting {
       event_ts: event_ts,
       now_ts: event_ts,
       churn_kind: SUBSTANTIVE,
+      is_test_file: is_test_file(path),
+      pr_has_prod_file: not(is_test_file(path)),
       provenance: if (valid) POST_REVIEW_BLOCKER_FIX else NONE_PROVENANCE,
       label: if (valid) HIGH else OMITTED,
       emitted: valid,
@@ -154,13 +167,19 @@ module rework_outcome_harvesting {
 
   // Action 2: Harvest a post-merge follow-up PR (RA-SZZ substantive vs cosmetic).
   // Cosmetic/lint/formatting/docs-only follow-ups are excluded (never HIGH).
+  // Co-changed test files in a mixed prod+test fix PR are excluded (never blamed);
+  // test-only fix PRs still blame their test files.
   // Follow-up timestamp must be strictly after merge_ts.
   action harvest_post_merge_followup = {
     nondet path = oneOf(PATHS)
     nondet churn = oneOf(Set(SUBSTANTIVE, COSMETIC))
     nondet merge_ts = oneOf(Set(5, 10, 15))
     nondet followup_ts = oneOf(Set(5, 10, 15, 20, 25))
-    val valid = churn == SUBSTANTIVE and followup_ts > merge_ts
+    nondet pr_has_prod = oneOf(Set(true, false))
+    val test_file = is_test_file(path)
+    val effective_pr_has_prod = if (not(test_file)) true else pr_has_prod
+    val cochanged_test = test_file and effective_pr_has_prod
+    val valid = churn == SUBSTANTIVE and followup_ts > merge_ts and not(cochanged_test)
     val rec: OutcomeRecord = {
       target_sha: "sha_merge",
       target_path: path,
@@ -171,6 +190,8 @@ module rework_outcome_harvesting {
       event_ts: followup_ts,
       now_ts: followup_ts,
       churn_kind: churn,
+      is_test_file: test_file,
+      pr_has_prod_file: effective_pr_has_prod,
       provenance: if (valid) POST_MERGE_FIX_OR_REVERT else NONE_PROVENANCE,
       label: if (valid) HIGH else OMITTED,
       emitted: valid,
@@ -183,12 +204,17 @@ module rework_outcome_harvesting {
 
   // Action 3: Harvest a revert or linked miss-labelled issue.
   // Causal time ordering: event_ts must be strictly greater than merge_ts.
+  // For post_merge_fix_or_revert, co-changed test files in mixed prod+test PRs are excluded.
   action harvest_revert_or_miss_issue = {
     nondet path = oneOf(PATHS)
     nondet prov = oneOf(Set(LINKED_MISS_ISSUE, POST_MERGE_FIX_OR_REVERT))
     nondet merge_ts = oneOf(Set(5, 10, 15))
     nondet event_ts = oneOf(Set(5, 10, 15, 20, 30))
-    val valid = event_ts > merge_ts
+    nondet pr_has_prod = oneOf(Set(true, false))
+    val test_file = is_test_file(path)
+    val effective_pr_has_prod = if (not(test_file)) true else pr_has_prod
+    val cochanged_test = prov == POST_MERGE_FIX_OR_REVERT and test_file and effective_pr_has_prod
+    val valid = event_ts > merge_ts and not(cochanged_test)
     val rec: OutcomeRecord = {
       target_sha: "sha_merge",
       target_path: path,
@@ -199,6 +225,8 @@ module rework_outcome_harvesting {
       event_ts: event_ts,
       now_ts: event_ts,
       churn_kind: NOT_APPLICABLE,
+      is_test_file: test_file,
+      pr_has_prod_file: effective_pr_has_prod,
       provenance: if (valid) prov else NONE_PROVENANCE,
       label: if (valid) HIGH else OMITTED,
       emitted: valid,
@@ -226,6 +254,8 @@ module rework_outcome_harvesting {
       event_ts: now_ts,
       now_ts: now_ts,
       churn_kind: NOT_APPLICABLE,
+      is_test_file: is_test_file(path),
+      pr_has_prod_file: not(is_test_file(path)),
       provenance: if (matured) CLEAN_MATURED else NONE_PROVENANCE,
       label: if (matured) LOW else OMITTED,
       emitted: matured,
@@ -333,11 +363,23 @@ module rework_outcome_harvesting {
       }
     })
 
+  // 6. Co-changed test exclusion: when a post_merge_fix_or_revert PR touches
+  //    at least one non-test (production) file alongside test files, co-changed
+  //    test files are NEVER blamed as defective (test-only fix PRs still blame
+  //    their test files).
+  val inv_no_cochanged_test_blame: bool =
+    outcomes.forall(o =>
+      (o.emitted and o.provenance == POST_MERGE_FIX_OR_REVERT and o.is_test_file) implies (
+        not(o.pr_has_prod_file)
+      )
+    )
+
   val inv_all: bool = and {
     inv_prefix_sha_binding,
     inv_cosmetic_churn_excluded,
     inv_right_censoring,
     inv_causal_time_order,
     inv_precedence_deterministic,
+    inv_no_cochanged_test_blame,
   }
 }

@@ -638,6 +638,22 @@ def _is_cosmetic_diff_hunk(diff_hunk: str) -> bool:
     return bool(non_empty) and all(_is_comment_line(line) for line in non_empty)
 
 
+def is_test_file_path(path: str) -> bool:
+    """Return True when path is a test file (used to avoid blaming co-changed tests)."""
+    norm = path.strip().replace("\\", "/").lstrip("./").lower()
+    if not norm:
+        return False
+    if norm.startswith("tests/") or "/tests/" in norm:
+        return True
+    name = norm.rsplit("/", 1)[-1]
+    return (
+        (name.startswith("test_") and name.endswith(".py"))
+        or name.endswith(("_test.py", "_test.exs"))
+        or ".spec." in name
+        or ".test." in name
+    )
+
+
 def is_cosmetic_churn(path: str, diff_hunk: str, commit_message: str) -> bool:
     """RA-SZZ cosmetic-churn filter (Herbold et al. / Xia et al.).
 
@@ -829,9 +845,18 @@ def _collect_post_merge_fix_outcomes(
         if not _FIX_OR_REVERT_TITLE_RE.search(later_title):
             continue
         later_num = int(later_pr.get("number", 0))
-        for path, patch in _extract_file_entries(later_pr.get("files")):
-            if is_cosmetic_churn(path, patch, later_title):
-                continue
+        substantive_paths = [
+            path
+            for path, patch in _extract_file_entries(later_pr.get("files"))
+            if not is_cosmetic_churn(path, patch, later_title)
+        ]
+        has_prod_file = any(not is_test_file_path(p) for p in substantive_paths)
+        blamed_paths = (
+            [p for p in substantive_paths if not is_test_file_path(p)]
+            if has_prod_file
+            else substantive_paths
+        )
+        for path in blamed_paths:
             for earlier_num, earlier_sha in _earlier_prs_touching_path(
                 merged_prs,
                 later_dt=later_dt,

@@ -404,6 +404,7 @@ models: #ModelsRegistry & {
 			"inv_right_censoring",
 			"inv_causal_time_order",
 			"inv_precedence_deterministic",
+			"inv_no_cochanged_test_blame",
 			"inv_all",
 		]
 		parity: [

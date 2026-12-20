@@ -1,7 +1,7 @@
 // Seeded-defect companion for rework_outcome_harvesting.qnt (e0da/tau#601).
 //
 // Each `step_defect_*` action introduces one intentional violation of an
-// invariant (1-to-1 with the 5 invariants) so Apalache / Quint proves every
+// invariant (1-to-1 with the 6 invariants) so Apalache / Quint proves every
 // invariant is load-bearing.
 
 module rework_outcome_harvesting_defects {
@@ -20,6 +20,8 @@ module rework_outcome_harvesting_defects {
       event_ts: 10,
       now_ts: 10,
       churn_kind: SUBSTANTIVE,
+      is_test_file: false,
+      pr_has_prod_file: true,
       provenance: POST_REVIEW_BLOCKER_FIX,
       label: HIGH,
       emitted: true,
@@ -43,6 +45,8 @@ module rework_outcome_harvesting_defects {
       event_ts: 12,
       now_ts: 12,
       churn_kind: COSMETIC,
+      is_test_file: false,
+      pr_has_prod_file: true,
       provenance: POST_MERGE_FIX_OR_REVERT,
       label: HIGH,
       emitted: true,
@@ -66,6 +70,8 @@ module rework_outcome_harvesting_defects {
       event_ts: 17,
       now_ts: 17,
       churn_kind: NOT_APPLICABLE,
+      is_test_file: false,
+      pr_has_prod_file: true,
       provenance: CLEAN_MATURED,
       label: LOW,
       emitted: true,
@@ -89,6 +95,8 @@ module rework_outcome_harvesting_defects {
       event_ts: 10,
       now_ts: 10,
       churn_kind: SUBSTANTIVE,
+      is_test_file: false,
+      pr_has_prod_file: true,
       provenance: POST_MERGE_FIX_OR_REVERT,
       label: HIGH,
       emitted: true,
@@ -112,6 +120,31 @@ module rework_outcome_harvesting_defects {
     all {
       outcomes' = outcomes,
       resolutions' = resolutions.union(Set(rec)),
+    }
+  }
+
+  // Defect 6: Co-changed test file in a prod+test fix PR is blamed as post_merge_fix_or_revert
+  // -> violates inv_no_cochanged_test_blame
+  action step_defect_blames_cochanged_test = {
+    val rec: OutcomeRecord = {
+      target_sha: "sha_merge",
+      target_path: "py/tests/test_a.py",
+      reviewed_sha: "sha_rev",
+      fix_sha: "sha_fix",
+      merge_sha: "sha_merge",
+      target_ts: 5,
+      event_ts: 12,
+      now_ts: 12,
+      churn_kind: SUBSTANTIVE,
+      is_test_file: true,
+      pr_has_prod_file: true,
+      provenance: POST_MERGE_FIX_OR_REVERT,
+      label: HIGH,
+      emitted: true,
+    }
+    all {
+      outcomes' = outcomes.union(Set(rec)),
+      resolutions' = resolutions,
     }
   }
 }
