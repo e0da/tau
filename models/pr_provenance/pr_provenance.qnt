@@ -212,6 +212,8 @@ module pr_provenance {
   action merge_pr = all {
     not(merged),
     has_approve_on_head(head_id),
+    all_rc_heads.forall(rc_h => head_id > rc_h),
+    checks.get(head_id).passed,
     snapshot_up_to_date,
     all_reviewed_heads.subseteq(retained_heads),
     merged' = true,

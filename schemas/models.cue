@@ -419,7 +419,7 @@ models: #ModelsRegistry & {
 	"0020": {
 		title:       "PR Provenance and Durable Snapshot Retention"
 		doc:         "docs/models/0020-pr-provenance.md"
-		status:      "verified"
+		status:      "simulated"
 		qnt:         "models/pr_provenance/pr_provenance.qnt"
 		defects_qnt: "models/pr_provenance/pr_provenance_defects.qnt"
 		terms:       ["pr", "Review"]
