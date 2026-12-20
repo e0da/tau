@@ -11,6 +11,8 @@ Implements the formal model in models/decision_graph/algebra.qnt:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import random
 from collections.abc import Callable, Mapping, Sequence
@@ -2004,4 +2006,305 @@ def leave_one_group_out_calibration(
         tn=tn,
         costs=costs,
         target_base_rate=target_base_rate,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PrFileChange:
+    """Single file diff-stat entry for L0 assurance baselines."""
+
+    path: str
+    additions: int
+    deletions: int
+
+    def __post_init__(self) -> None:
+        if not self.path.strip():
+            raise ValueError("path must be non-empty")
+        if self.additions < 0 or self.deletions < 0:
+            raise ValueError(
+                f"additions and deletions must be >= 0, got ({self.additions}, {self.deletions})"
+            )
+
+
+def baseline_lines_changed_score(files: Sequence[PrFileChange], scale: int = 200) -> float:
+    """Mandatory lines-changed baseline (Zeng et al., ISSTA 2021)."""
+    if scale <= 0:
+        raise ValueError(f"scale must be > 0, got {scale}")
+    total_lines = sum(f.additions + f.deletions for f in files)
+    return min(1.0, total_lines / scale)
+
+
+def _is_test_path(path: str) -> bool:
+    normalized = path.lstrip("/")
+    name = normalized.rsplit("/", 1)[-1]
+    return (
+        normalized.startswith("tests/")
+        or "/tests/" in normalized
+        or name.startswith("test_")
+        or name.endswith(("_test.py", ".feature"))
+    )
+
+
+def _is_doc_or_fixture_path(path: str) -> bool:
+    normalized = path.lstrip("/")
+    is_reject_fixture = (
+        normalized.startswith("schemas/conformance/")
+        and "/reject/" in normalized
+        and normalized.endswith(".json")
+    )
+    return normalized.endswith(".md") or normalized.startswith("docs/") or is_reject_fixture
+
+
+def _is_high_risk_path(path: str) -> bool:
+    if _is_doc_or_fixture_path(path) or _is_test_path(path):
+        return False
+    normalized = path.lstrip("/")
+    return (
+        normalized.startswith(("schemas/", ".github/workflows/"))
+        or normalized.startswith("domain/")
+        or "/domain/" in normalized
+    )
+
+
+def baseline_path_rule_verdict(files: Sequence[PrFileChange]) -> tuple[Verdict, str]:
+    """Deterministic L0 path-rule baseline returning (verdict, deciding_rule)."""
+    has_test = any(_is_test_path(f.path) for f in files)
+    has_high_risk = any(_is_high_risk_path(f.path) for f in files)
+    if has_high_risk and not has_test:
+        return (FAIL, "high_risk_path_without_sibling_test")
+    if all(_is_doc_or_fixture_path(f.path) or _is_test_path(f.path) for f in files):
+        return (PASS, "docs_fixtures_or_tests_only")
+    return (ABSTAIN, "unclassified_code_change")
+
+
+def pre_registration_hash(config: Mapping[str, object]) -> str:
+    """Canonical deterministic SHA-256 hex digest of sorted JSON config."""
+    canonical = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class PrEvalObservation:
+    """Single PR-level evaluation observation for assurance measurement."""
+
+    pr_id: str
+    predicted_verdict: Verdict
+    actual_defect: bool
+    label_source: str
+
+    def __post_init__(self) -> None:
+        if not self.pr_id.strip():
+            raise ValueError("pr_id must be non-empty")
+        if self.predicted_verdict not in VERDICTS:
+            raise ValueError(f"Invalid predicted_verdict: {self.predicted_verdict!r}")
+        if not self.label_source.strip():
+            raise ValueError("label_source must be non-empty")
+
+
+@dataclass(frozen=True, slots=True)
+class AssuranceCostWeights:
+    """Asymmetric cost weights for TEP-12 v0 expected-cost evaluation."""
+
+    c_fn: float = 10.0
+    c_fp: float = 1.0
+    c_s2: float = 2.0
+    c_human: float = 5.0
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("c_fn", self.c_fn),
+            ("c_fp", self.c_fp),
+            ("c_s2", self.c_s2),
+            ("c_human", self.c_human),
+        ):
+            if not math.isfinite(value) or value < 0.0:
+                raise ValueError(f"{name} must be finite and >= 0, got {value}")
+
+
+def _observation_cost(obs: PrEvalObservation, costs: AssuranceCostWeights) -> float:
+    if obs.predicted_verdict == PASS:
+        return costs.c_fn if obs.actual_defect else 0.0
+    if obs.predicted_verdict == FAIL:
+        return 0.0 if obs.actual_defect else costs.c_fp
+    return costs.c_s2 + costs.c_human
+
+
+def _mean_observation_cost(
+    observations: Sequence[PrEvalObservation],
+    costs: AssuranceCostWeights,
+) -> float:
+    return sum(_observation_cost(obs, costs) for obs in observations) / len(observations)
+
+
+def pr_cluster_bootstrap_cost(
+    observations: Sequence[PrEvalObservation],
+    *,
+    costs: AssuranceCostWeights = AssuranceCostWeights(),
+    n_resamples: int = 500,
+    seed: int = 42,
+) -> tuple[float, float, float]:
+    """Deterministic seeded PR-cluster bootstrap returning (mean_cost, ci_low_95, ci_high_95)."""
+    if not observations:
+        raise ValueError("observations must be non-empty")
+    if n_resamples < 1:
+        raise ValueError(f"n_resamples must be >= 1, got {n_resamples}")
+
+    by_pr: dict[str, list[float]] = {}
+    for obs in observations:
+        by_pr.setdefault(obs.pr_id, []).append(_observation_cost(obs, costs))
+    clusters = [(sum(vals), len(vals)) for _, vals in sorted(by_pr.items())]
+
+    mean_cost = sum(total for total, _ in clusters) / len(observations)
+    rng = random.Random(seed)  # noqa: S311
+    n_clusters = len(clusters)
+    resample_means: list[float] = []
+    for _ in range(n_resamples):
+        total_cost = 0.0
+        total_count = 0
+        for _ in range(n_clusters):
+            c_cost, c_count = clusters[rng.randrange(n_clusters)]
+            total_cost += c_cost
+            total_count += c_count
+        resample_means.append(total_cost / total_count)
+    resample_means.sort()
+    return (
+        mean_cost,
+        _percentile(resample_means, 0.025),
+        _percentile(resample_means, 0.975),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class GraduationResult:
+    """Outcome of the TEP-12 v0 graduation gate against mandatory baselines."""
+
+    graduated: bool
+    reasons: tuple[str, ...]
+    n_pos_prs: int
+    candidate_cost: float
+    lines_cost: float
+    path_cost: float
+    escalation_rate: float
+
+
+def evaluate_graduation_gate(
+    candidate: Sequence[PrEvalObservation],
+    lines_baseline: Sequence[PrEvalObservation],
+    path_baseline: Sequence[PrEvalObservation],
+    *,
+    costs: AssuranceCostWeights = AssuranceCostWeights(),
+    n_min_prs: int = 25,
+    max_human_queue_rate: float = 0.20,
+) -> GraduationResult:
+    """Evaluate graduation criteria: power, human-queue cap, and beating both baselines."""
+    if not candidate or not lines_baseline or not path_baseline:
+        raise ValueError("candidate, lines_baseline, and path_baseline must be non-empty")
+    if n_min_prs < 1:
+        raise ValueError(f"n_min_prs must be >= 1, got {n_min_prs}")
+    _validate_unit_interval("max_human_queue_rate", max_human_queue_rate)
+
+    n_pos_prs = len({obs.pr_id for obs in candidate if obs.actual_defect})
+    escalation_rate = sum(1 for obs in candidate if obs.predicted_verdict == ABSTAIN) / len(
+        candidate
+    )
+    candidate_cost = _mean_observation_cost(candidate, costs)
+    lines_cost = _mean_observation_cost(lines_baseline, costs)
+    path_cost = _mean_observation_cost(path_baseline, costs)
+
+    reasons: list[str] = []
+    if n_pos_prs < n_min_prs:
+        reasons.append(f"n_pos_prs ({n_pos_prs}) < n_min_prs ({n_min_prs})")
+    if escalation_rate > max_human_queue_rate:
+        reasons.append(
+            f"escalation_rate ({escalation_rate:.3f}) > "
+            f"max_human_queue_rate ({max_human_queue_rate:.3f})"
+        )
+    if candidate_cost >= lines_cost:
+        reasons.append(f"candidate_cost ({candidate_cost:.3f}) >= lines_cost ({lines_cost:.3f})")
+    if candidate_cost >= path_cost:
+        reasons.append(f"candidate_cost ({candidate_cost:.3f}) >= path_cost ({path_cost:.3f})")
+
+    return GraduationResult(
+        graduated=not reasons,
+        reasons=tuple(reasons),
+        n_pos_prs=n_pos_prs,
+        candidate_cost=candidate_cost,
+        lines_cost=lines_cost,
+        path_cost=path_cost,
+        escalation_rate=escalation_rate,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AssuranceExplanation:
+    """Explainable K_3 verdict tree + deterministic audit roll for a PR."""
+
+    pr_id: str
+    verdict: Verdict
+    deciding_leaf: str
+    lines_changed_score: float
+    path_rule_verdict: Verdict
+    path_rule_reason: str
+    audit_selected: bool
+    audit_propensity: float
+    mode: str
+    config_hash: str
+    review_brief: str
+
+
+def explain_pr_assurance(
+    pr_id: str,
+    files: Sequence[PrFileChange],
+    *,
+    config_hash: str,
+    audit_pass_rate: float = 0.10,
+    mode: str = "advisory",
+) -> AssuranceExplanation:
+    """Compute explainable K_3 verdict and deterministic SHA-256 audit roll for a PR."""
+    if not pr_id.strip():
+        raise ValueError("pr_id must be non-empty")
+    if not config_hash.strip():
+        raise ValueError("config_hash must be non-empty")
+    _validate_unit_interval("audit_pass_rate", audit_pass_rate)
+    if mode not in ("advisory", "enforcing"):
+        raise ValueError(f"mode must be 'advisory' or 'enforcing', got {mode!r}")
+
+    lines_score = baseline_lines_changed_score(files)
+    path_verdict, path_reason = baseline_path_rule_verdict(files)
+
+    digest = hashlib.sha256(f"{pr_id}:{config_hash}".encode()).digest()
+    roll = int.from_bytes(digest[:8], "big") / (1 << 64)
+    audit_selected = path_verdict == PASS and roll < audit_pass_rate
+    audit_propensity = audit_pass_rate if path_verdict == PASS else 0.0
+
+    if path_verdict == FAIL:
+        verdict: Verdict = FAIL
+        deciding_leaf = f"path_rule:{path_reason}"
+    elif path_verdict == PASS:
+        if audit_selected:
+            verdict = ABSTAIN
+            deciding_leaf = "audit_roll:pass_sampled"
+        else:
+            verdict = PASS
+            deciding_leaf = f"path_rule:{path_reason}"
+    else:
+        verdict = ABSTAIN
+        deciding_leaf = f"path_rule:{path_reason}"
+
+    review_brief = (
+        f"PR {pr_id} [{mode}]: verdict={verdict} via {deciding_leaf} "
+        f"(lines_score={lines_score:.2f}, files={len(files)}, audit_selected={audit_selected})."
+    )
+    return AssuranceExplanation(
+        pr_id=pr_id,
+        verdict=verdict,
+        deciding_leaf=deciding_leaf,
+        lines_changed_score=lines_score,
+        path_rule_verdict=path_verdict,
+        path_rule_reason=path_reason,
+        audit_selected=audit_selected,
+        audit_propensity=audit_propensity,
+        mode=mode,
+        config_hash=config_hash,
+        review_brief=review_brief,
     )

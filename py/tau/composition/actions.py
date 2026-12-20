@@ -7,6 +7,7 @@ import asyncio
 
 import sys
 import tau.app.architecture as architecture
+import tau.app.assurance as assurance
 import tau.app.bus.inbox as bus_inbox
 import tau.app.bus.member as bus_member
 import tau.app.bus.message as bus_message
@@ -143,6 +144,8 @@ from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
+from tau.domain.decision_graph import AssuranceExplanation
+from tau.domain.decision_graph import PrFileChange
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
 from tau.domain.hook import HookResult
@@ -157,6 +160,10 @@ from typing import Any
 
 def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | None = None) -> Check | None:
     return architecture.check(root, package, base=base, source_tree=composition.source_tree(), import_graph=composition.import_graph(), process=composition.process())
+
+
+def assurance_explain(pr_id: str, files: Sequence[PrFileChange], *, config_hash: str | None = None, audit_pass_rate: float = 0.1, mode: str = 'advisory') -> AssuranceExplanation:
+    return assurance.explain(pr_id, files, config_hash=config_hash, audit_pass_rate=audit_pass_rate, mode=mode)
 
 
 def bus_inbox_drain(member: str, *, wait_s: float = 0.5, on_messages: Callable[[tuple[Envelope, ...]], None] | None = None) -> tuple[Envelope, ...]:
