@@ -6,6 +6,14 @@ package schemas
 
 #ModelStatus: "prose-only" | "simulated" | "verified"
 
+#ParityBinding: {
+	schema:     string & !=""
+	cue_def:    string & !=""
+	qnt_file:   string & !=""
+	qnt_symbol: string & !=""
+	case_map?: {[string]: string}
+}
+
 _vocab_names: {
 	for k, _ in vocabulary.terms {(k): true}
 	for k, _ in vocabulary.resources {(k): true}
@@ -24,6 +32,7 @@ _vocab_names: {
 	terms: [...or([for k, _ in _vocab_names {k}])]
 	ports: [...or([for p, _ in architecture.ports {p}])]
 	invariants: [...(string & !="")]
+	parity?: [...#ParityBinding]
 
 	if status == "prose-only" {
 		invariants: []
@@ -159,6 +168,14 @@ models: #ModelsRegistry & {
 			"inv_gate_d_outbound_deny_filter",
 			"inv_all",
 		]
+		parity: [
+			{
+				schema:     "schemas/maturity.cue"
+				cue_def:    "#MaturityLevel"
+				qnt_file:   "models/maturity_spine_gate/maturity_spine_gate.qnt"
+				qnt_symbol: "LEVELS"
+			},
+		]
 	}
 	"0012": {
 		title:       "Hosts as Desired State (TEP-8)"
@@ -238,6 +255,14 @@ models: #ModelsRegistry & {
 			"inv_outcome_join_and_promotion",
 			"inv_all",
 		]
+		parity: [
+			{
+				schema:     "schemas/classification.cue"
+				cue_def:    "#QuestionKind"
+				qnt_file:   "models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt"
+				qnt_symbol: "PRIMITIVES"
+			},
+		]
 	}
 	"0016": {
 		title:       "Decision Graph Composition Algebra"
@@ -263,6 +288,14 @@ models: #ModelsRegistry & {
 			"inv_worked_examples",
 			"inv_all",
 		]
+		parity: [
+			{
+				schema:     "schemas/decision_graph.cue"
+				cue_def:    "#Verdict"
+				qnt_file:   "models/decision_graph/types.qnt"
+				qnt_symbol: "VERDICTS"
+			},
+		]
 	}
 	"0017": {
 		title:       "Decision Graph Execution Semantics"
@@ -283,6 +316,14 @@ models: #ModelsRegistry & {
 			"inv_shadow_isolated",
 			"inv_all",
 		]
+		parity: [
+			{
+				schema:     "schemas/decision_graph.cue"
+				cue_def:    "#Verdict"
+				qnt_file:   "models/decision_graph/types.qnt"
+				qnt_symbol: "VERDICTS"
+			},
+		]
 	}
 	"0018": {
 		title:       "Advanced Decision Graph Topologies"
@@ -301,6 +342,14 @@ models: #ModelsRegistry & {
 			"inv_pr_topk_aggregator_safe",
 			"inv_all",
 		]
+		parity: [
+			{
+				schema:     "schemas/decision_graph.cue"
+				cue_def:    "#Verdict"
+				qnt_file:   "models/decision_graph/types.qnt"
+				qnt_symbol: "VERDICTS"
+			},
+		]
 	}
 	"0019": {
 		title:       "GitHub Rework Outcome Harvesting"
@@ -318,6 +367,14 @@ models: #ModelsRegistry & {
 			"inv_causal_time_order",
 			"inv_precedence_deterministic",
 			"inv_all",
+		]
+		parity: [
+			{
+				schema:     "schemas/classification_telemetry.cue"
+				cue_def:    "#ReworkProvenanceTier"
+				qnt_file:   "models/rework_outcome_harvesting/rework_outcome_harvesting.qnt"
+				qnt_symbol: "PROVENANCE_TIERS"
+			},
 		]
 	}
 	"issue-labels": {
