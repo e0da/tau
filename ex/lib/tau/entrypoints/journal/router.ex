@@ -10,6 +10,7 @@ defmodule Tau.Entrypoints.Journal.Router do
   use Plug.Router
 
   alias Tau.Composition.Journal
+  alias Tau.Domain.PrincipalAuthority
 
   plug(:match)
   plug(:dispatch)
@@ -18,15 +19,24 @@ defmodule Tau.Entrypoints.Journal.Router do
   def init(opts) do
     %{
       conn: Keyword.fetch!(opts, :conn),
-      auth_fn: Keyword.fetch!(opts, :auth_fn)
+      auth_fn: Keyword.fetch!(opts, :auth_fn),
+      broker_fn: Keyword.get(opts, :broker_fn),
+      authority_policy: Keyword.get(opts, :authority_policy)
     }
   end
 
   @impl Plug
-  def call(conn, %{conn: db, auth_fn: auth_fn}) do
+  def call(conn, %{
+        conn: db,
+        auth_fn: auth_fn,
+        broker_fn: broker_fn,
+        authority_policy: authority_policy
+      }) do
     conn
     |> Plug.Conn.put_private(:tau_db, db)
     |> Plug.Conn.put_private(:tau_auth_fn, auth_fn)
+    |> Plug.Conn.put_private(:tau_broker_fn, broker_fn)
+    |> Plug.Conn.put_private(:tau_authority_policy, authority_policy)
     |> super([])
   end
 
@@ -70,6 +80,96 @@ defmodule Tau.Entrypoints.Journal.Router do
 
       :unauthorized ->
         send_json(conn, 401, %{"error" => "unauthorized"})
+    end
+  end
+
+  post "/v1/broker/git-credential" do
+    with {:ok, allowed} <- authenticate(conn),
+         {:ok, body, conn} <- read_json_body(conn),
+         {:ok, principal, repo} <- parse_git_credential_request(body),
+         {:ok, policy} <- fetch_authority_policy(conn),
+         :ok <-
+           PrincipalAuthority.authorize_write(policy, %{
+             principal: principal,
+             repo: repo,
+             capability: :push_branch
+           }),
+         {:ok, minted} <- invoke_broker(conn, principal, repo) do
+      audit_visibility = List.first(allowed) || "public"
+
+      record_broker_audit(
+        conn.private.tau_db,
+        audit_visibility,
+        principal,
+        repo,
+        minted.expires_at
+      )
+
+      send_json(conn, 200, %{
+        "username" => "x-access-token",
+        "password" => minted.token,
+        "expires_at" => minted.expires_at
+      })
+    else
+      :unauthorized ->
+        send_json(conn, 401, %{"error" => "unauthorized"})
+
+      :too_large ->
+        send_json(conn, 413, %{"error" => "payload_too_large"})
+
+      :bad_json ->
+        send_json(conn, 400, %{"error" => "invalid_json"})
+
+      {:error, :invalid_request} ->
+        send_json(conn, 422, %{"error" => "invalid_request"})
+
+      {:error, :broker_unconfigured} ->
+        send_json(conn, 503, %{"error" => "broker_unconfigured"})
+
+      {:error, {:broker_failed, _}} ->
+        send_json(conn, 503, %{"error" => "broker_unavailable"})
+
+      {:error, reason} ->
+        send_json(conn, 403, %{"error" => Atom.to_string(reason)})
+    end
+  end
+
+  post "/v1/broker/auto-merge/check" do
+    with {:ok, _allowed} <- authenticate(conn),
+         {:ok, body, conn} <- read_json_body(conn),
+         {:ok, req} <- parse_auto_merge_check_request(body),
+         {:ok, policy} <- fetch_authority_policy(conn),
+         :ok <-
+           PrincipalAuthority.authorize_write(policy, %{
+             principal: req.principal,
+             repo: req.repo,
+             capability: :arm_auto_merge
+           }),
+         :ok <-
+           PrincipalAuthority.check_auto_merge_pointer(%{
+             base_ref: req.base_ref,
+             armed_prs: req.armed_prs,
+             pr_number: req.pr_number
+           }) do
+      send_json(conn, 200, %{"allowed" => true})
+    else
+      :unauthorized ->
+        send_json(conn, 401, %{"error" => "unauthorized"})
+
+      :too_large ->
+        send_json(conn, 413, %{"error" => "payload_too_large"})
+
+      :bad_json ->
+        send_json(conn, 400, %{"error" => "invalid_json"})
+
+      {:error, :invalid_request} ->
+        send_json(conn, 422, %{"error" => "invalid_request"})
+
+      {:error, :broker_unconfigured} ->
+        send_json(conn, 503, %{"error" => "broker_unconfigured"})
+
+      {:error, reason} ->
+        send_json(conn, 403, %{"allowed" => false, "error" => Atom.to_string(reason)})
     end
   end
 
@@ -180,5 +280,101 @@ defmodule Tau.Entrypoints.Journal.Router do
     conn
     |> Plug.Conn.put_resp_content_type("application/json")
     |> Plug.Conn.send_resp(status, JSON.encode!(payload))
+  end
+
+  defp parse_git_credential_request(%{"repo" => repo, "principal" => principal})
+       when is_binary(repo) and repo != "" and is_binary(principal) and principal != "" do
+    {:ok, principal, repo}
+  end
+
+  defp parse_git_credential_request(_), do: {:error, :invalid_request}
+
+  defp parse_auto_merge_check_request(%{
+         "repo" => repo,
+         "principal" => principal,
+         "base_ref" => base_ref,
+         "armed_prs" => armed_prs,
+         "pr_number" => pr_number
+       }) do
+    valid_strings? = Enum.all?([repo, principal, base_ref], &(is_binary(&1) and &1 != ""))
+    valid_pr? = is_integer(pr_number) and pr_number > 0
+    valid_armed? = is_list(armed_prs) and Enum.all?(armed_prs, &(is_integer(&1) and &1 > 0))
+
+    if valid_strings? and valid_pr? and valid_armed? do
+      {:ok,
+       %{
+         repo: repo,
+         principal: principal,
+         base_ref: base_ref,
+         armed_prs: armed_prs,
+         pr_number: pr_number
+       }}
+    else
+      {:error, :invalid_request}
+    end
+  end
+
+  defp parse_auto_merge_check_request(_), do: {:error, :invalid_request}
+
+  defp fetch_authority_policy(conn) do
+    case conn.private.tau_authority_policy do
+      policy when is_map(policy) -> {:ok, policy}
+      _ -> {:error, :broker_unconfigured}
+    end
+  end
+
+  defp invoke_broker(conn, principal, repo) do
+    case conn.private.tau_broker_fn do
+      fun when is_function(fun, 2) ->
+        case fun.(principal, repo) do
+          {:ok, %{token: token, expires_at: expires_at}}
+          when is_binary(token) and token != "" and is_binary(expires_at) ->
+            {:ok, %{token: token, expires_at: expires_at}}
+
+          {:error, reason} ->
+            {:error, {:broker_failed, reason}}
+
+          _ ->
+            {:error, {:broker_failed, :invalid_response}}
+        end
+
+      _ ->
+        {:error, :broker_unconfigured}
+    end
+  end
+
+  defp record_broker_audit(db, visibility, principal, repo, expires_at) do
+    now_iso = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+    audit_id = "broker_cred_" <> Integer.to_string(System.unique_integer([:positive, :monotonic]))
+
+    payload = %{
+      "event" => "broker.git_credential.minted",
+      "principal" => principal,
+      "repo" => repo,
+      "capability" => "push_branch",
+      "expires_at" => expires_at
+    }
+
+    content_hash = :crypto.hash(:sha256, JSON.encode!(payload)) |> Base.encode16(case: :lower)
+
+    record = %{
+      "schema_version" => "1.0.0",
+      "journal_seq" => 1,
+      "record_id" => audit_id,
+      "subject" => %{
+        "visibility" => visibility,
+        "repo" => repo,
+        "kind" => "verdict",
+        "external_id" => audit_id
+      },
+      "content_hash" => content_hash,
+      "source_updated_at" => now_iso,
+      "observed_at" => now_iso,
+      "delivery_id" => audit_id,
+      "payload" => payload
+    }
+
+    _ = Journal.capture(db, record)
+    :ok
   end
 end

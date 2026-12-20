@@ -581,6 +581,58 @@ models: #ModelsRegistry & {
 			},
 		]
 	}
+	"0023": {
+		title:       "Three-Principal GitHub Authority & Auto-Merge Pointer"
+		doc:         "docs/models/0023-principal-authority.md"
+		status:      "simulated"
+		qnt:         "models/principal_authority/principal_authority.qnt"
+		defects_qnt: "models/principal_authority/principal_authority_defects.qnt"
+		schemas:     ["schemas/system_model.cue"]
+		implementations: [
+			"ex/lib/tau/domain/principal_authority.ex",
+			"py/tau/domain/git_credential.py",
+		]
+		itf_drivers: []
+		terms:       ["Trust boundary", "Principal", "Capability", "Auto-merge pointer"]
+		ports:       []
+		invariants: [
+			"inv_human_sovereignty",
+			"inv_auto_merge_pointer_base_only",
+			"inv_no_premature_stack_merge",
+			"inv_trust_boundary_isolation",
+			"inv_separation_of_duties",
+			"inv_all",
+		]
+		failure_modes: [
+			{
+				id:               "review_bot_approves"
+				fault:            "Reviewer bot posts APPROVED review satisfying human approval slot"
+				defect_action:    "step_defect_review_bot_approves"
+				broken_invariant: "inv_human_sovereignty"
+				routing_guard:    "Reviewer bot restricted to post_review_check; merge requires human_approved"
+				mitigated_action: "step_mitigated_review_bot_approves"
+				progress_witness: "inv_progress_human_sovereignty"
+			},
+			{
+				id:               "arm_auto_merge_non_main"
+				fault:            "Arming auto-merge on a stacked PR whose base != main"
+				defect_action:    "step_defect_arm_auto_merge_non_main"
+				broken_invariant: "inv_auto_merge_pointer_base_only"
+				routing_guard:    "Auto-merge pointer guard requires base == main and at most one armed PR per repo"
+				mitigated_action: "step_mitigated_arm_auto_merge_non_main"
+				progress_witness: "inv_progress_auto_merge_pointer"
+			},
+			{
+				id:               "cross_boundary_review"
+				fault:            "Foreign principal in boundary_b posts a review on repo_a (boundary_a)"
+				defect_action:    "step_defect_cross_boundary_review"
+				broken_invariant: "inv_trust_boundary_isolation"
+				routing_guard:    "Principal authority check requires principal_boundary(actor) == repo_boundary(repo)"
+				mitigated_action: "step_mitigated_cross_boundary_review"
+				progress_witness: "inv_progress_trust_boundary_isolation"
+			},
+		]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

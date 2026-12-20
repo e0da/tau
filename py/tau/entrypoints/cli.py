@@ -1176,6 +1176,17 @@ def _add_git_parser(git_parser: argparse.ArgumentParser) -> None:
     peel_status.add_argument("--base", default=None, help="Base branch (default: repo default)")
     peel_status.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
 
+    cred_parser = git_sub.add_parser("credential", help="Control-plane Git credential helper")
+    cred_sub = cred_parser.add_subparsers(dest="credential_action", required=True)
+    cred_get = cred_sub.add_parser("get", help="Request a short-lived GitHub installation token")
+    cred_get.add_argument(
+        "--principal",
+        default="principal.integrator_app",
+        help="Principal ID requesting push_branch authority",
+    )
+    cred_sub.add_parser("store", help="No-op (broker tokens are ephemeral)")
+    cred_sub.add_parser("erase", help="No-op (broker tokens are ephemeral)")
+
 
 def _render_peel_status(status: PeelStatus, *, as_json: bool) -> None:
     if as_json:
@@ -1223,14 +1234,34 @@ def _run_git_peel(args: argparse.Namespace) -> None:
     _render_peel_status(status, as_json=bool(args.as_json))
 
 
+def _run_git_credential(args: argparse.Namespace) -> None:
+    if args.credential_action == "store":
+        actions.git_credential_store()
+        return
+    if args.credential_action == "erase":
+        actions.git_credential_erase()
+        return
+    from tau.composition import credential_broker
+
+    out = actions.git_credential_get(
+        sys.stdin.read(),
+        broker=credential_broker(),
+        principal=str(args.principal),
+    )
+    sys.stdout.write(out)
+
+
 def _cmd_git(args: argparse.Namespace) -> int:
     try:
+        if args.git_resource == "credential":
+            _run_git_credential(args)
+            return 0
         _run_git_peel(args)
         return 0
-    except InvalidPeelInputError as exc:
+    except (InvalidPeelInputError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    except PeelError as exc:
+    except (PeelError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

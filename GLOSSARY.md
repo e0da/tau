@@ -52,7 +52,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Architecture registry** | `schemas/architecture.cue`: the layers and who may import whom, the ports and their drivers, the libraries each driver owns, and the programs. import-linter, CUE and the architecture tests all read it. |
 | **Owned library** | A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import. |
 | **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
-| **Trust boundary** | Edge where untrusted input enters a system (CLI args, harness hook payloads, HTTP/socket payloads, external APIs, config files, env vars) and is parsed once into strict domain types. |
+| **Trust boundary** | A credential, write-authority, harness-policy, and RLS tenant isolation boundary — and the edge where untrusted input enters a system and is parsed once into strict domain types. Distinct from `Ring` (overlay inheritance tier); zero cross-boundary GitHub writes are permitted, including code reviews. |
 | **Scope** | Cascading ambient state (env, config, channel and flags, telemetry, IO sinks) that a call subtree inherits and can override through `scope(...)`. |
 
 ## API model
@@ -94,6 +94,9 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Control socket** | Default local Unix-domain-socket adapter implementing a `service` control plane, exposing the same action names as the CLI. |
 | **Backing service** | External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`. |
 | **Telemetry** | Structured operational and CI signals: OpenTelemetry (OTel) traces/metrics and JSONL event logs. |
+| **Fulfillment strategy** | An ordered mechanism (`api`, `scripted_browser`, `agent_browser`, `human_escalation`) fulfilling an intent, distinct from `driver` (hexagonal code adapter). |
+| **Browser seat** | A managed, mutually-exclusive browser session/profile resource, distinct from a `Metapackage` seat. |
+| **Event feed** | An external wake or reconciliation trigger feeding the control-plane event loop. |
 
 ## Bus participants
 
@@ -184,7 +187,10 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Metapackage** | A Homebrew formula that installs a curated set of artifacts for a seat or role. |
 | **Overlay** | A repo layered on tau that extends it only through tau's extension points and consumes tag-pinned tau without duplicating its guidance or config. |
-| **tau + overlays** | tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use  to name a single repository without overlay resolution. |
+| **tau + overlays** | tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `repo` to name a single repository without overlay resolution. |
+| **Principal** | An authenticated actor (human sovereign, integrator app, reviewer app, or release app) holding explicit scoped capabilities inside a trust boundary, distinct from `identity`. |
+| **Capability** | A Miller OCAP authority grant binding a principal to specific permitted actions on a target resource. |
+| **Auto-merge pointer** | The unique open PR in a repo stack whose `base == main` and that may have GitHub `auto-merge` armed. |
 | **Schema** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and exported deterministically to JSON Schema 2020-12 for cross-runtime validation and code generation. |
 | **Provenance / Attestation** | Cryptographic binding (`git tag -s`, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact. |
 | **Deprecation** | Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero. |
@@ -221,7 +227,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Progress witness** | Negated-goal invariant in a Quint model whose violation proves a guarded or mitigated system still reaches useful completed states rather than satisfying safety by deadlocking. |
 | **Fault-containment proof** | Three-part Quint verification proving an anticipated fault breaks an invariant unguarded, the same fault with a routing guard preserves the invariant, and a progress witness remains reachable. |
 | **Compute modality** | Execution mechanism assigned to a step or port (`#ComputeModality`: `deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck. |
-| **Capability request** | Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`. |
+| **Capability request** | Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`. Distinct from an OCAP `Capability` grant. |
 | **Overlay pin** | Exact lockfile commit of the repository beneath an overlay in the overlay chain (optionally named by a release tag), governing which capabilities and CI workflows that overlay has adopted. |
 | **Approval** | A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`. |
 | **Change kind** | Gerrit's classification of how a commit differs from a reviewed one: `NO_CHANGE`, `NO_CODE_CHANGE`, `TRIVIAL_REBASE` or `REWORK`. On a stacked pull request, tau's gate tells `REWORK` from the rest by comparing `git patch-id --verbatim`. |
@@ -318,6 +324,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `repo` | — | `repos` |
 | `git` | — | `gits` |
 | `peel` | `git` | `peels` |
+| `credential` | `git` | `credentials` |
 | `git_hook` | `repo` | `git_hooks` |
 | `issue_label` | `repo` | `issue_labels` |
 | `journal` | — | `journals` |
@@ -405,6 +412,8 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `merge_point` | Registered | Select the highest PR in a stack whose entire downstack is green, approved, and shippable. |
 | `link` | Registered | Register or display parent-child branch linkage within a stack. |
 | `submit` | Registered | Submit a stack branch as a PR through the single-stack guard. |
+| `store` | Registered | Git credential helper store hook (no-op for ephemeral broker tokens). |
+| `erase` | Registered | Git credential helper erase hook (no-op for ephemeral broker tokens). |
 
 ## Event words
 
