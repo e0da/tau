@@ -74,7 +74,6 @@
 | `tep-1` | `tep` | `draft` | [Assurance by Composition](teps/1-assurance-by-composition.md) | `tep-11`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `guide-model-to-ship` |
 | `tep-10` | `tep` | `draft` | [The Grammar](teps/10-grammar.md) | `tep-11`, `tep-2`, `tep-3`, `tep-4` |
 | `tep-11` | `tep` | `draft` | [The TEP Process](teps/11-tep-process.md) | `adr-0000`, `standard-formats` |
-| `tep-12` | `tep` | `draft` | [Assurance Control Loop](teps/12-assurance-control-loop.md) | `tep-1`, `tep-2`, `tep-3`, `tep-11` |
 | `tep-2` | `tep` | `draft` | [Overlays](teps/2-overlays.md) | `tep-11`, `adr-0001`, `standard-api-and-entrypoints`, `guide-releases-and-deprecation` |
 | `tep-3` | `tep` | `accepted` | [Vocabulary](teps/3-vocabulary.md) | `tep-11`, `tep-1`, `tep-2`, `standard-api-and-entrypoints` |
 | `tep-346` | `tep` | `accepted` | [Agent Lanes and Their Lifecycle](teps/346-agent-lanes.md) | `tep-11`, `tep-2`, `tep-3`, `tep-4`, `tep-10` |

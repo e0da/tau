@@ -830,7 +830,7 @@ vocabulary: #Vocabulary & {
 		}
 		"OneJev": {
 			definition: "Local single-pass calibrated System One classifier invoked via `qev`."
-			source: ["OmniJev/OneJev", "tep-12"]
+			source: ["OmniJev/OneJev", "e0da/tau#633"]
 			head:  "domain"
 			group: "Classification and telemetry"
 			never: [{pattern: "(?i)\\bOneJev\\b[^.\\n]{0,40}\\b(LLM|chatbot)\\b|\\b(LLM|chatbot)\\b[^.\\n]{0,40}\\bOneJev\\b", use: "OneJev (a local System One classifier)"}]

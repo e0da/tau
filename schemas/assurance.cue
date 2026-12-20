@@ -1,6 +1,6 @@
 package schemas
 
-// Assurance Control Loop policy schema (TEP-12).
+// Assurance Control Loop policy schema (e0da/tau#633).
 // Overlays unify with this single-file contract to configure domain leaves,
 // evidence producers, typed label sources, maturity windows, and cost weights.
 

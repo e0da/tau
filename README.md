@@ -116,7 +116,6 @@ mise run docs:generate
 - [Reactive Event Router and Job Runners](docs/teps/9-event-router.md) (`tep-9`)
 - [The Grammar](docs/teps/10-grammar.md) (`tep-10`)
 - [The TEP Process](docs/teps/11-tep-process.md) (`tep-11`)
-- [Assurance Control Loop](docs/teps/12-assurance-control-loop.md) (`tep-12`)
 - [Agent Lanes and Their Lifecycle](docs/teps/346-agent-lanes.md) (`tep-346`)
 <!-- END GENERATED: docs-links -->
 
