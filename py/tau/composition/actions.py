@@ -145,6 +145,7 @@ from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.decision_graph import AssuranceExplanation
+from tau.domain.decision_graph import DEFAULT_N_MIN_POSITIVE_PRS
 from tau.domain.decision_graph import PrFileChange
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
@@ -162,8 +163,8 @@ def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | Non
     return architecture.check(root, package, base=base, source_tree=composition.source_tree(), import_graph=composition.import_graph(), process=composition.process())
 
 
-def assurance_explain(pr_id: str, files: Sequence[PrFileChange], *, config_hash: str | None = None, audit_pass_rate: float = 0.1, mode: str = 'advisory') -> AssuranceExplanation:
-    return assurance.explain(pr_id, files, config_hash=config_hash, audit_pass_rate=audit_pass_rate, mode=mode)
+def assurance_explain(pr_id: str, files: Sequence[PrFileChange] = (), *, base: str | None = None, head: str = 'HEAD', cwd: Path | None = None, config_hash: str | None = None, audit_pass_rate: float = 0.1, mode: str = 'advisory', n_min_positive_prs: int = DEFAULT_N_MIN_POSITIVE_PRS) -> AssuranceExplanation:
+    return assurance.explain(pr_id, files, base=base, head=head, cwd=cwd, config_hash=config_hash, audit_pass_rate=audit_pass_rate, mode=mode, n_min_positive_prs=n_min_positive_prs, process=composition.process())
 
 
 def bus_inbox_drain(member: str, *, wait_s: float = 0.5, on_messages: Callable[[tuple[Envelope, ...]], None] | None = None) -> tuple[Envelope, ...]:

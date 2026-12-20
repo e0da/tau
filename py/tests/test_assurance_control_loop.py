@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
+from pathlib import Path
 from typing import cast
 
 import pytest
@@ -20,6 +22,7 @@ from tau.domain.decision_graph import (
     baseline_path_rule_verdict,
     evaluate_graduation_gate,
     explain_pr_assurance,
+    parse_git_numstat,
     pr_cluster_bootstrap_cost,
     pre_registration_hash,
 )
@@ -193,6 +196,12 @@ def test_evaluate_graduation_gate() -> None:
     with pytest.raises(ValueError, match="n_min_prs must be >= 1"):
         evaluate_graduation_gate(candidate, lines_base, path_base, n_min_prs=0)
 
+    # n_min_positive_prs alias overrides n_min_prs
+    small_pass = _make_obs(9, 30, pos_verdict=FAIL, neg_verdict=PASS)
+    res_alias = evaluate_graduation_gate(small_pass, lines_base, path_base, n_min_positive_prs=9)
+    assert res_alias.graduated is True
+    assert res_alias.n_pos_prs == 9
+
 
 def test_explain_pr_assurance_and_audit_roll() -> None:
     cfg_hash = pre_registration_hash({"v": 0})
@@ -247,6 +256,40 @@ def test_explain_pr_assurance_and_audit_roll() -> None:
         explain_pr_assurance("pr#1", docs_files, config_hash="")
     with pytest.raises(ValueError, match="mode must be"):
         explain_pr_assurance("pr#1", docs_files, config_hash=cfg_hash, mode="shadow")
+    with pytest.raises(ValueError, match="n_min_positive_prs must be >= 9"):
+        explain_pr_assurance("pr#1", docs_files, config_hash=cfg_hash, n_min_positive_prs=8)
+
+    # n_min_positive_prs default (25) and lowered (9) visibility in review_brief
+    assert exp_pass.n_min_positive_prs == 25
+    assert "n_min_positive_prs=25 [default: 25]" in exp_pass.review_brief
+    exp_low = explain_pr_assurance(
+        "e0da/tau#103", docs_files, config_hash=cfg_hash, audit_pass_rate=0.0, n_min_positive_prs=9
+    )
+    assert exp_low.n_min_positive_prs == 9
+    assert "n_min_positive_prs=9 [default: 25]" in exp_low.review_brief
+
+
+def test_parse_git_numstat() -> None:
+    raw = (
+        "\n"
+        "10\t2\tpy/tau/app/a.py\n"
+        "-\t-\tassets/logo.png\n"
+        "   \n"
+        "4\t1\tdocs/my guide.md\n"
+        "3\t3\told.py => new.py\n"
+        "1\t0\tpy/tau/{a.py => b.py}\n"
+    )
+    parsed = parse_git_numstat(raw)
+    assert parsed == (
+        PrFileChange("py/tau/app/a.py", 10, 2),
+        PrFileChange("assets/logo.png", 0, 0),
+        PrFileChange("docs/my guide.md", 4, 1),
+        PrFileChange("old.py => new.py", 3, 3),
+        PrFileChange("py/tau/{a.py => b.py}", 1, 0),
+    )
+    assert parse_git_numstat("") == ()
+    with pytest.raises(ValueError, match="Malformed git numstat line"):
+        parse_git_numstat("not-a-numstat-line\n")
 
 
 def test_cli_assurance_explain_smoke(capsys: pytest.CaptureFixture[str]) -> None:
@@ -284,9 +327,111 @@ def test_cli_assurance_explain_smoke(capsys: pytest.CaptureFixture[str]) -> None
             ]
         )
     assert exc_fail.value.code == 1
-    assert "verdict=fail" in capsys.readouterr().out
+    out_fail = capsys.readouterr().out
+    assert "verdict=fail" in out_fail
+    assert "n_min_positive_prs: 25 (default: 25)" in out_fail
 
     # Malformed --file returns exit code 2
     with pytest.raises(SystemExit) as exc_bad:
         cli_main(["assurance", "explain", "--pr", "e0da/tau#632", "--file", "badspec"])
     assert exc_bad.value.code == 2
+
+    # Missing both --file and --base returns exit code 2
+    with pytest.raises(SystemExit) as exc_missing:
+        cli_main(["assurance", "explain", "--pr", "e0da/tau#633"])
+    assert exc_missing.value.code == 2
+
+
+def test_cli_assurance_explain_live_git_diff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    for var in (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_PREFIX",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    def _git(*args: str) -> None:
+        subprocess.run(
+            ["git", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    _git("init")
+    _git("config", "user.email", "test@example.com")
+    _git("config", "user.name", "Test User")
+
+    docs_file = tmp_path / "docs" / "note.md"
+    docs_file.parent.mkdir(parents=True)
+    docs_file.write_text("initial\n", encoding="utf-8")
+    _git("add", "docs/note.md")
+    _git("commit", "-m", "init")
+
+    domain_file = tmp_path / "py" / "tau" / "domain" / "feature.py"
+    domain_file.parent.mkdir(parents=True)
+    domain_file.write_text("x = 1\ny = 2\n", encoding="utf-8")
+    _git("add", "py/tau/domain/feature.py")
+    _git("commit", "-m", "add domain file")
+
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as exc:
+        cli_main(
+            [
+                "assurance",
+                "explain",
+                "--pr",
+                "e0da/tau#634",
+                "--base",
+                "HEAD~1",
+                "--head",
+                "HEAD",
+                "--n-min-positive-prs",
+                "9",
+            ]
+        )
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert "verdict=fail" in out
+    assert "n_min_positive_prs: 9 (default: 25)" in out
+
+    with pytest.raises(SystemExit) as exc_json:
+        cli_main(
+            [
+                "assurance",
+                "explain",
+                "--pr",
+                "e0da/tau#634",
+                "--base",
+                "HEAD~1",
+                "--n-min-positive-prs",
+                "9",
+                "--json",
+            ]
+        )
+    assert exc_json.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["verdict"] == "fail"
+    assert payload["n_min_positive_prs"] == 9
+
+    with pytest.raises(SystemExit) as exc_bad_ref:
+        cli_main(
+            [
+                "assurance",
+                "explain",
+                "--pr",
+                "e0da/tau#635",
+                "--base",
+                "nonexistent-ref",
+            ]
+        )
+    assert exc_bad_ref.value.code == 2

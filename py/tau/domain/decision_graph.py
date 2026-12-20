@@ -2026,6 +2026,29 @@ class PrFileChange:
             )
 
 
+_NUMSTAT_FIELD_COUNT: int = 3
+
+
+def parse_git_numstat(numstat_text: str) -> tuple[PrFileChange, ...]:
+    """Parse ``git diff --numstat`` output into ``PrFileChange`` entries.
+
+    Handles binary ``-`` entries as ``0`` additions/deletions, ignores blank lines,
+    and preserves spaces and rename expressions in paths.
+    """
+    changes: list[PrFileChange] = []
+    for line in numstat_text.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("\t", 2)
+        if len(parts) != _NUMSTAT_FIELD_COUNT:
+            raise ValueError(f"Malformed git numstat line: {line!r}")
+        raw_add, raw_del, path = parts
+        additions = 0 if raw_add == "-" else int(raw_add)
+        deletions = 0 if raw_del == "-" else int(raw_del)
+        changes.append(PrFileChange(path=path, additions=additions, deletions=deletions))
+    return tuple(changes)
+
+
 def baseline_lines_changed_score(files: Sequence[PrFileChange], scale: int = 200) -> float:
     """Mandatory lines-changed baseline (Zeng et al., ISSTA 2021)."""
     if scale <= 0:
@@ -2187,20 +2210,26 @@ class GraduationResult:
     escalation_rate: float
 
 
-def evaluate_graduation_gate(
+DEFAULT_N_MIN_POSITIVE_PRS: int = 25
+MIN_N_MIN_POSITIVE_PRS: int = 9
+
+
+def evaluate_graduation_gate(  # noqa: PLR0913
     candidate: Sequence[PrEvalObservation],
     lines_baseline: Sequence[PrEvalObservation],
     path_baseline: Sequence[PrEvalObservation],
     *,
     costs: AssuranceCostWeights = AssuranceCostWeights(),
-    n_min_prs: int = 25,
+    n_min_prs: int = DEFAULT_N_MIN_POSITIVE_PRS,
+    n_min_positive_prs: int | None = None,
     max_human_queue_rate: float = 0.20,
 ) -> GraduationResult:
     """Evaluate graduation criteria: power, human-queue cap, and beating both baselines."""
     if not candidate or not lines_baseline or not path_baseline:
         raise ValueError("candidate, lines_baseline, and path_baseline must be non-empty")
-    if n_min_prs < 1:
-        raise ValueError(f"n_min_prs must be >= 1, got {n_min_prs}")
+    effective_n_min = n_min_prs if n_min_positive_prs is None else n_min_positive_prs
+    if effective_n_min < 1:
+        raise ValueError(f"n_min_prs must be >= 1, got {effective_n_min}")
     _validate_unit_interval("max_human_queue_rate", max_human_queue_rate)
 
     n_pos_prs = len({obs.pr_id for obs in candidate if obs.actual_defect})
@@ -2212,8 +2241,8 @@ def evaluate_graduation_gate(
     path_cost = _mean_observation_cost(path_baseline, costs)
 
     reasons: list[str] = []
-    if n_pos_prs < n_min_prs:
-        reasons.append(f"n_pos_prs ({n_pos_prs}) < n_min_prs ({n_min_prs})")
+    if n_pos_prs < effective_n_min:
+        reasons.append(f"n_pos_prs ({n_pos_prs}) < n_min_prs ({effective_n_min})")
     if escalation_rate > max_human_queue_rate:
         reasons.append(
             f"escalation_rate ({escalation_rate:.3f}) > "
@@ -2250,6 +2279,7 @@ class AssuranceExplanation:
     mode: str
     config_hash: str
     review_brief: str
+    n_min_positive_prs: int = DEFAULT_N_MIN_POSITIVE_PRS
 
 
 def explain_pr_assurance(
@@ -2259,6 +2289,7 @@ def explain_pr_assurance(
     config_hash: str,
     audit_pass_rate: float = 0.10,
     mode: str = "advisory",
+    n_min_positive_prs: int = DEFAULT_N_MIN_POSITIVE_PRS,
 ) -> AssuranceExplanation:
     """Compute explainable K_3 verdict and deterministic SHA-256 audit roll for a PR."""
     if not pr_id.strip():
@@ -2268,6 +2299,10 @@ def explain_pr_assurance(
     _validate_unit_interval("audit_pass_rate", audit_pass_rate)
     if mode not in ("advisory", "enforcing"):
         raise ValueError(f"mode must be 'advisory' or 'enforcing', got {mode!r}")
+    if n_min_positive_prs < MIN_N_MIN_POSITIVE_PRS:
+        raise ValueError(
+            f"n_min_positive_prs must be >= {MIN_N_MIN_POSITIVE_PRS}, got {n_min_positive_prs}"
+        )
 
     lines_score = baseline_lines_changed_score(files)
     path_verdict, path_reason = baseline_path_rule_verdict(files)
@@ -2293,7 +2328,8 @@ def explain_pr_assurance(
 
     review_brief = (
         f"PR {pr_id} [{mode}]: verdict={verdict} via {deciding_leaf} "
-        f"(lines_score={lines_score:.2f}, files={len(files)}, audit_selected={audit_selected})."
+        f"(lines_score={lines_score:.2f}, files={len(files)}, audit_selected={audit_selected}, "
+        f"n_min_positive_prs={n_min_positive_prs} [default: {DEFAULT_N_MIN_POSITIVE_PRS}])."
     )
     return AssuranceExplanation(
         pr_id=pr_id,
@@ -2307,4 +2343,5 @@ def explain_pr_assurance(
         mode=mode,
         config_hash=config_hash,
         review_brief=review_brief,
+        n_min_positive_prs=n_min_positive_prs,
     )
