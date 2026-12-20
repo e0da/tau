@@ -416,6 +416,22 @@ models: #ModelsRegistry & {
 			},
 		]
 	}
+	"0020": {
+		title:       "PR Provenance and Durable Snapshot Retention"
+		doc:         "docs/models/0020-pr-provenance.md"
+		status:      "verified"
+		qnt:         "models/pr_provenance/pr_provenance.qnt"
+		defects_qnt: "models/pr_provenance/pr_provenance_defects.qnt"
+		terms:       ["pr", "Review"]
+		ports:       ["forge"]
+		invariants: [
+			"inv_snapshot_complete_at_merge",
+			"inv_approve_after_request_changes",
+			"inv_fix_claim_cites_later_head",
+			"inv_reviewed_heads_retained",
+			"inv_all",
+		]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

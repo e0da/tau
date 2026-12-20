@@ -4,11 +4,11 @@
 
 ## Summary
 
-- **Total models:** 22
-- **Verified:** 11
+- **Total models:** 23
+- **Verified:** 12
 - **Simulated:** 0
 - **Prose-only:** 11
-- **Total invariants:** 82
+- **Total invariants:** 87
 - **Total parity bindings:** 6
 - **Bound implementation files:** 23
 - **Registered ITF drivers:** 4
@@ -38,5 +38,6 @@
 | `0017` | Decision Graph Execution Semantics | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/decision_graph.py`, `py/tau/domain/decision_graph_sim.py` | 0 | `Decision graph`, `Trace`, `Abstain` | — | 7 | 1 | [doc](../docs/models/0017-decision-graph-execution.md) · [qnt](decision_graph/execution.qnt) |
 | `0018` | Advanced Decision Graph Topologies | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/decision_graph_topologies_sim.py` | 0 | `Decision graph`, `Decision combinator`, `Review` | — | 5 | 1 | [doc](../docs/models/0018-decision-graph-topologies.md) · [qnt](decision_graph/topologies.qnt) |
 | `0019` | GitHub Rework Outcome Harvesting | `verified` | `schemas/classification_telemetry.cue` | `py/tau/domain/classification_telemetry.py` | 0 | `Outcome`, `outcome`, `pr`, `Review` | `forge`, `classification_telemetry` | 7 | 1 | [doc](../docs/models/0019-rework-outcome-harvesting.md) · [qnt](rework_outcome_harvesting/rework_outcome_harvesting.qnt) |
+| `0020` | PR Provenance and Durable Snapshot Retention | `verified` | — | — | 0 | `pr`, `Review` | `forge` | 5 | 0 | [doc](../docs/models/0020-pr-provenance.md) · [qnt](pr_provenance/pr_provenance.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/label_catalog.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal_telemetry.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
