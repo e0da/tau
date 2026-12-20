@@ -16,6 +16,10 @@ from tau.domain.pr_provenance import (
 
 def report(snapshots_dir: Path) -> FlowReport:
     """Load saved PR snapshot JSON files from a directory and compute flow metrics."""
+    if not snapshots_dir.exists() or not snapshots_dir.is_dir():
+        raise FileNotFoundError(
+            f"Snapshots directory does not exist or is not a directory: {snapshots_dir}"
+        )
     snapshots: list[PrSnapshot] = []
     for path in sorted(snapshots_dir.glob("*.json")):
         raw = cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))

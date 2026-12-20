@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,7 +18,7 @@ from tau.domain.pr_provenance import (
     build_pr_snapshot,
     validate_provenance_invariants,
 )
-from tau.testing.itf_replay import run_quint_itf
+from tau.testing.itf_replay import ItfTrace, load_itf_trace, run_quint_itf
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MODEL_QNT = REPO_ROOT / "models" / "pr_provenance" / "pr_provenance.qnt"
@@ -93,28 +94,119 @@ def _replay_state(state: dict[str, Any]) -> None:
     assert snapshot.merged is merged
 
 
-@pytest.mark.parametrize("seed", [1, 7, 42, 99, 2026])
-def test_pr_provenance_itf_replay_conforms_to_model_0020(seed: int) -> None:
-    trace = run_quint_itf(
-        MODEL_QNT,
-        max_samples=5,
-        max_steps=20,
-        seed=seed,
+def _run_witness_trace(tmp_path: Path, invariant: str, *, seed: int = 42) -> ItfTrace:
+    out_itf = tmp_path / "witness.itf.json"
+    result = subprocess.run(
+        [
+            "quint",
+            "run",
+            "--backend=rust",
+            f"--invariant={invariant}",
+            "--max-samples=200",
+            "--max-steps=30",
+            f"--seed={seed}",
+            f"--out-itf={out_itf}",
+            str(MODEL_QNT),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    assert len(trace.states) >= 2
-    for state in trace.states:
-        _replay_state(state)
+    assert result.returncode == 1 and out_itf.is_file(), (
+        f"Expected witness violation for {invariant!r}, got exit={result.returncode}:\n"
+        f"{result.stdout}\n{result.stderr}"
+    )
+    return load_itf_trace(out_itf)
 
 
-def test_pr_provenance_itf_replay_rejects_tampered_state() -> None:
+def test_pr_provenance_itf_replay_conforms_to_model_0020(tmp_path: Path) -> None:
+    saw_reviews = False
+    saw_fix_claims = False
+    saw_snapshot_taken = False
+    saw_merged = False
+
+    traces = [
+        run_quint_itf(
+            MODEL_QNT,
+            max_samples=20,
+            max_steps=30,
+            seed=seed,
+        )
+        for seed in (1, 7, 42, 99, 2026)
+    ]
+    traces.append(_run_witness_trace(tmp_path, "not(merged)", seed=42))
+
+    for trace in traces:
+        assert len(trace.states) >= 2
+        for state in trace.states:
+            _replay_state(state)
+            if state["reviews"]:
+                saw_reviews = True
+            if state["fix_claims"]:
+                saw_fix_claims = True
+            if state["snapshot_taken"]:
+                saw_snapshot_taken = True
+            if state["merged"]:
+                saw_merged = True
+
+    assert saw_reviews, "Quint ITF traces never exercised reviews"
+    assert saw_fix_claims, "Quint ITF traces never exercised fix_claims"
+    assert saw_snapshot_taken, "Quint ITF traces never exercised snapshot_taken"
+    assert saw_merged, "Quint ITF traces never exercised merged state"
+
+
+def _base_valid_state() -> dict[str, Any]:
     trace = run_quint_itf(MODEL_QNT, max_samples=1, max_steps=10, seed=42)
-    tampered = copy.deepcopy(trace.states[-1])
+    return copy.deepcopy(trace.states[0])
+
+
+def test_itf_replay_rejects_inv_snapshot_complete_at_merge() -> None:
+    tampered = _base_valid_state()
+    tampered["head_id"] = 1
+    tampered["reviews"] = [{"head_id": 1, "kind": "APPROVE", "seq": 1}]
+    tampered["retained_heads"] = [1]
     tampered["merged"] = True
     tampered["snapshot_taken"] = False
     tampered["snapshot_heads"] = []
     tampered["snapshot_failed_checks"] = []
-    tampered["reviews"] = [{"head_id": 1, "kind": "REQUEST_CHANGES", "seq": 1}]
-    tampered["retained_heads"] = []
 
-    with pytest.raises(PrProvenanceError):
+    with pytest.raises(PrProvenanceError, match="inv_snapshot_complete_at_merge"):
+        _replay_state(tampered)
+
+
+def test_itf_replay_rejects_inv_approve_after_request_changes() -> None:
+    tampered = _base_valid_state()
+    tampered["head_id"] = 2
+    tampered["reviews"] = [
+        {"head_id": 1, "kind": "REQUEST_CHANGES", "seq": 1},
+        {"head_id": 1, "kind": "APPROVE", "seq": 2},
+    ]
+    tampered["retained_heads"] = [1, 2]
+    tampered["merged"] = False
+
+    with pytest.raises(PrProvenanceError, match="inv_approve_after_request_changes"):
+        _replay_state(tampered)
+
+
+def test_itf_replay_rejects_inv_fix_claim_cites_later_head() -> None:
+    tampered = _base_valid_state()
+    tampered["head_id"] = 2
+    tampered["fix_claims"] = [{"target_head": 2, "claim_head": 1}]
+    tampered["merged"] = False
+
+    with pytest.raises(PrProvenanceError, match="inv_fix_claim_cites_later_head"):
+        _replay_state(tampered)
+
+
+def test_itf_replay_rejects_inv_reviewed_heads_retained() -> None:
+    tampered = _base_valid_state()
+    tampered["head_id"] = 1
+    tampered["reviews"] = [{"head_id": 1, "kind": "APPROVE", "seq": 1}]
+    tampered["retained_heads"] = []
+    tampered["merged"] = True
+    tampered["snapshot_taken"] = True
+    tampered["snapshot_heads"] = [1]
+    tampered["snapshot_failed_checks"] = []
+
+    with pytest.raises(PrProvenanceError, match="inv_reviewed_heads_retained"):
         _replay_state(tampered)

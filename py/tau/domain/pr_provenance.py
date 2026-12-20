@@ -4,11 +4,24 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from statistics import median
 from typing import Any, Literal
 
 ReviewKind = Literal["REQUEST_CHANGES", "APPROVE", "COMMENTED"]
+VALID_REVIEW_KINDS: frozenset[str] = frozenset({"REQUEST_CHANGES", "APPROVE", "COMMENTED"})
+
+COMPUTE_MODALITIES: frozenset[str] = frozenset(
+    {
+        "deterministic",
+        "formal",
+        "stochastic",
+        "perceptual_s1",
+        "generative_s2",
+        "specialized_api",
+        "human",
+    }
+)
 
 FLOW_STAGE_NAMES: tuple[str, ...] = (
     "open -> first_green",
@@ -189,6 +202,31 @@ class FlowReport:
     rework_rate: float
 
 
+def validate_modality_shift(
+    kind: str,
+    failed_modality: str | None,
+    target_modality: str | None,
+) -> tuple[str, str] | None:
+    """Validate optional modality-shift flags for `miss` issues against `#ComputeModality`."""
+    if failed_modality is None and target_modality is None:
+        return None
+    if kind != "miss":
+        raise ValueError(
+            "Modality shift flags (--failed-modality, --target-modality) "
+            f"are only valid for --kind miss, got --kind {kind!r}."
+        )
+    if failed_modality is None or target_modality is None:
+        raise ValueError("Both --failed-modality and --target-modality must be provided together.")
+    for label, value in (
+        ("--failed-modality", failed_modality),
+        ("--target-modality", target_modality),
+    ):
+        if value not in COMPUTE_MODALITIES:
+            allowed = ", ".join(sorted(COMPUTE_MODALITIES))
+            raise ValueError(f"Invalid {label} {value!r}; expected one of: {allowed}.")
+    return (failed_modality, target_modality)
+
+
 def _index_heads(heads: Sequence[str]) -> dict[str, int]:
     if not heads:
         raise PrProvenanceError("PR snapshot requires at least one head")
@@ -200,15 +238,31 @@ def _index_heads(heads: Sequence[str]) -> dict[str, int]:
     return head_order
 
 
+def _validate_review_entry(
+    review: PrReviewRecord,
+    head_order: Mapping[str, int],
+    seen_seqs: set[int],
+) -> None:
+    if review.kind not in VALID_REVIEW_KINDS:
+        raise PrProvenanceError(
+            f"Invalid review kind {review.kind!r}; expected one of {sorted(VALID_REVIEW_KINDS)}"
+        )
+    if review.seq <= 0:
+        raise PrProvenanceError(f"Review seq must be > 0, got {review.seq}")
+    if review.seq in seen_seqs:
+        raise PrProvenanceError(f"Duplicate review seq={review.seq}")
+    seen_seqs.add(review.seq)
+    if review.head not in head_order:
+        raise PrProvenanceError(f"Review seq={review.seq} references unknown head {review.head!r}")
+
+
 def _validate_reviews(
     head_order: Mapping[str, int],
     reviews: Sequence[PrReviewRecord],
 ) -> None:
+    seen_seqs: set[int] = set()
     for review in reviews:
-        if review.head not in head_order:
-            raise PrProvenanceError(
-                f"Review seq={review.seq} references unknown head {review.head!r}"
-            )
+        _validate_review_entry(review, head_order, seen_seqs)
 
     approves = [r for r in reviews if r.kind == "APPROVE"]
     request_changes = [r for r in reviews if r.kind == "REQUEST_CHANGES"]
@@ -394,6 +448,92 @@ def build_pr_snapshot(  # noqa: PLR0913, PLR0917
     )
 
 
+def _collect_data_gaps(snapshot: PrSnapshot) -> list[str]:
+    gaps: list[str] = []
+    if not snapshot.captured_at:
+        gaps.append("Missing snapshot `captured_at` timestamp.")
+    if snapshot.opened_at is None:
+        gaps.append("Missing PR `opened_at` timestamp.")
+    if snapshot.merged and snapshot.merged_at is None:
+        gaps.append("Merged PR is missing `merged_at` timestamp.")
+    if not snapshot.checks:
+        gaps.append("No CI check runs recorded.")
+    elif any(c.completed_at is None for c in snapshot.checks):
+        gaps.append("One or more check runs are missing `completed_at` timestamps.")
+    if snapshot.reviews and any(r.submitted_at is None for r in snapshot.reviews):
+        gaps.append("One or more reviews are missing `submitted_at` timestamps.")
+    unretained = sorted(snapshot.reviewed_heads - snapshot.retained_heads)
+    if unretained:
+        gaps.append(
+            f"Unretained reviewed heads at GC risk: {', '.join(f'`{h}`' for h in unretained)}."
+        )
+    return gaps
+
+
+def _render_per_head_checks(snapshot: PrSnapshot) -> list[str]:
+    if not snapshot.checks:
+        return []
+    lines = ["", "### Per-Head Checks", ""]
+    checks_by_head: dict[str, list[PrCheckRun]] = {}
+    for check in snapshot.checks:
+        checks_by_head.setdefault(check.head, []).append(check)
+    for head in snapshot.heads:
+        head_checks = checks_by_head.get(head, [])
+        if not head_checks:
+            lines.append(f"- `{head}`: none")
+            continue
+        parts = [f"{c.name} ({'passed' if c.passed else 'failed'})" for c in head_checks]
+        lines.append(f"- `{head}`: {', '.join(parts)}")
+    return lines
+
+
+def _format_review_line(review: PrReviewRecord, *, tip_head: str, last_rc_seq: int) -> str:
+    author_part = f" ({review.author})" if review.author else ""
+    is_stale = review.head != tip_head or (
+        review.kind != "REQUEST_CHANGES" and review.seq < last_rc_seq
+    )
+    stale_tag = " [stale/superseded]" if is_stale else ""
+    return f"  - `#{review.seq}` **{review.kind}** on `{review.head}`{author_part}{stale_tag}"
+
+
+def _render_review_rounds(snapshot: PrSnapshot) -> list[str]:
+    sorted_reviews = sorted(snapshot.reviews, key=lambda r: r.seq)
+    if not sorted_reviews:
+        return []
+    tip_head = snapshot.heads[-1]
+    rc_seqs = [r.seq for r in sorted_reviews if r.kind == "REQUEST_CHANGES"]
+    last_rc_seq = max(rc_seqs) if rc_seqs else 0
+    reviews_by_head: dict[str, list[PrReviewRecord]] = {}
+    for review in sorted_reviews:
+        reviews_by_head.setdefault(review.head, []).append(review)
+    claims_by_target: dict[str, list[PrFixClaim]] = {}
+    for claim in snapshot.fix_claims:
+        claims_by_target.setdefault(claim.target_head, []).append(claim)
+
+    lines = ["", "### Review Rounds", ""]
+    for idx, head in enumerate(snapshot.heads, start=1):
+        head_reviews = reviews_by_head.get(head, [])
+        head_claims = claims_by_target.get(head, [])
+        if not head_reviews and not head_claims:
+            continue
+        lines.append(f"- **Round {idx} (`{head}`):**")
+        lines.extend(
+            _format_review_line(r, tip_head=tip_head, last_rc_seq=last_rc_seq) for r in head_reviews
+        )
+        lines.extend(
+            f"  - Fix claim: `{c.claim_head}` addresses `{c.target_head}`" for c in head_claims
+        )
+
+    tip_verdicts = [
+        r for r in reviews_by_head.get(tip_head, []) if r.kind in ("APPROVE", "REQUEST_CHANGES")
+    ]
+    if not tip_verdicts:
+        lines.append(
+            f"- **Unreviewed latest head:** `{tip_head}` has no APPROVE or REQUEST_CHANGES review."
+        )
+    return lines
+
+
 def render_pr_history_markdown(snapshot: PrSnapshot) -> str:
     """Render a concise, human-readable Markdown provenance summary for a PR snapshot."""
     status = "merged" if snapshot.merged else "open"
@@ -405,23 +545,23 @@ def render_pr_history_markdown(snapshot: PrSnapshot) -> str:
         f"## PR Provenance: {snapshot.repo}#{snapshot.pr_number}",
         "",
         f"- **Status:** {status}",
-        f"- **Captured at:** {snapshot.captured_at}",
+        f"- **Captured at:** {snapshot.captured_at or 'none'}",
         f"- **Heads ({len(snapshot.heads)}):** {', '.join(snapshot.heads)}",
         f"- **Reviewed heads:** {reviewed_text}",
         f"- **Retained heads:** {retained_text}",
         f"- **Failed checks observed:** {failed_text}",
     ]
-
-    if snapshot.reviews:
-        lines.extend(["", "### Reviews", ""])
-        for review in sorted(snapshot.reviews, key=lambda r: r.seq):
-            author_part = f" ({review.author})" if review.author else ""
-            lines.append(f"- `#{review.seq}` **{review.kind}** on `{review.head}`{author_part}")
+    lines.extend(_render_per_head_checks(snapshot))
+    lines.extend(_render_review_rounds(snapshot))
 
     if snapshot.fix_claims:
         lines.extend(["", "### Fix Claims", ""])
         for claim in snapshot.fix_claims:
             lines.append(f"- `{claim.claim_head}` addresses `{claim.target_head}`")
+
+    gaps = _collect_data_gaps(snapshot)
+    lines.extend(["", "### Data Gaps / Retention Warnings", ""])
+    lines.extend([f"- {gap}" for gap in gaps] if gaps else ["- None detected."])
 
     return "\n".join(lines) + "\n"
 
@@ -429,7 +569,24 @@ def render_pr_history_markdown(snapshot: PrSnapshot) -> str:
 def _parse_iso(ts: str | None) -> datetime | None:
     if not ts:
         return None
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _latest_checks_by_name(head_checks: Sequence[PrCheckRun]) -> dict[str, PrCheckRun]:
+    latest: dict[str, PrCheckRun] = {}
+    for check in head_checks:
+        prev = latest.get(check.name)
+        if prev is None:
+            latest[check.name] = check
+            continue
+        prev_ts = _parse_iso(prev.completed_at)
+        curr_ts = _parse_iso(check.completed_at)
+        if prev_ts is None or curr_ts is None or curr_ts >= prev_ts:
+            latest[check.name] = check
+    return latest
 
 
 def _first_green_at(snapshot: PrSnapshot) -> datetime | None:
@@ -439,11 +596,14 @@ def _first_green_at(snapshot: PrSnapshot) -> datetime | None:
 
     for head in snapshot.heads:
         head_checks = checks_by_head.get(head, [])
-        if not head_checks or not all(c.passed for c in head_checks):
+        if not head_checks:
             continue
-        parsed = [t for c in head_checks if (t := _parse_iso(c.completed_at)) is not None]
-        if parsed:
-            return max(parsed)
+        latest_by_name = _latest_checks_by_name(head_checks)
+        if not all(c.passed for c in latest_by_name.values()):
+            continue
+        parsed = [_parse_iso(c.completed_at) for c in latest_by_name.values()]
+        if all(t is not None for t in parsed):
+            return max(t for t in parsed if t is not None)
     return None
 
 
@@ -461,25 +621,26 @@ def compute_flow_report(snapshots: Sequence[PrSnapshot]) -> FlowReport:
     prs_with_rework = 0
 
     for snap in snapshots:
-        rc_count = sum(1 for r in snap.reviews if r.kind == "REQUEST_CHANGES")
+        sorted_reviews = sorted(snap.reviews, key=lambda rec: rec.seq)
+        rc_seqs = [r.seq for r in sorted_reviews if r.kind == "REQUEST_CHANGES"]
+        rc_count = len(rc_seqs)
         total_rework_rounds += rc_count
         if rc_count > 0:
             prs_with_rework += 1
 
         opened = _parse_iso(snap.opened_at)
         first_green = _first_green_at(snap)
-        review_times = [
-            t
-            for r in sorted(snap.reviews, key=lambda rec: rec.seq)
-            if (t := _parse_iso(r.submitted_at)) is not None
-        ]
+        review_times = [t for r in sorted_reviews if (t := _parse_iso(r.submitted_at)) is not None]
         first_review = review_times[0] if review_times else None
+        last_rc_seq = max(rc_seqs) if rc_seqs else 0
         approval_times = [
             t
-            for r in sorted(snap.reviews, key=lambda rec: rec.seq)
-            if r.kind == "APPROVE" and (t := _parse_iso(r.submitted_at)) is not None
+            for r in sorted_reviews
+            if r.kind == "APPROVE"
+            and r.seq > last_rc_seq
+            and (t := _parse_iso(r.submitted_at)) is not None
         ]
-        approval = approval_times[0] if approval_times else None
+        approval = approval_times[-1] if approval_times else None
         merged = _parse_iso(snap.merged_at)
 
         pairs = (

@@ -4,6 +4,7 @@ import sys
 
 from tau.contracts.forge import Forge, IssueLabelError, IssueSnapshot
 from tau.domain.issue import ISSUE_KINDS
+from tau.domain.pr_provenance import validate_modality_shift
 from tau.domain.spine_gate import evaluate_gate_c
 
 
@@ -27,8 +28,10 @@ def create(
             f"The label catalog for {repository} lacks {kind!r}; reconcile the catalog first."
         )
     if modality_shift is not None:
-        failed_modality, target_modality = modality_shift
-        body = f"{body.rstrip()}\n\nModality shift: {failed_modality} -> {target_modality}\n"
+        validated = validate_modality_shift(kind, modality_shift[0], modality_shift[1])
+        if validated is not None:
+            failed_modality, target_modality = validated
+            body = f"{body.rstrip()}\n\nModality shift: {failed_modality} -> {target_modality}\n"
     gate_c = evaluate_gate_c(body)
     if gate_c.warning is not None:
         print(f"WARNING: {gate_c.warning}", file=sys.stderr)

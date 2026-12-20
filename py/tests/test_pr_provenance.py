@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tau.domain.pr_provenance import (
+    COMPUTE_MODALITIES,
     PrCheckRun,
     PrFixClaim,
     PrProvenanceError,
@@ -87,10 +88,16 @@ def test_build_pr_snapshot_roundtrip_and_markdown() -> None:
     md = render_pr_history_markdown(snap)
     assert "## PR Provenance: e0da/tau#637" in md
     assert "**Status:** merged" in md
-    assert "### Reviews" in md
+    assert "### Per-Head Checks" in md
+    assert "`sha1`: lint (failed)" in md
+    assert "`sha2`: lint (passed)" in md
+    assert "### Review Rounds" in md
+    assert "[stale/superseded]" in md
     assert "### Fix Claims" in md
     assert "REQUEST_CHANGES" in md
     assert "`sha2` addresses `sha1`" in md
+    assert "### Data Gaps / Retention Warnings" in md
+    assert "- None detected." in md
 
 
 def test_render_pr_history_markdown_minimal_open_pr() -> None:
@@ -109,8 +116,29 @@ def test_render_pr_history_markdown_minimal_open_pr() -> None:
     assert "**Status:** open" in md
     assert "**Reviewed heads:** none" in md
     assert "**Failed checks observed:** none" in md
-    assert "### Reviews" not in md
+    assert "### Review Rounds" not in md
     assert "### Fix Claims" not in md
+    assert "### Data Gaps / Retention Warnings" in md
+    assert "No CI check runs recorded." in md
+
+
+def test_render_pr_history_markdown_unreviewed_tip_and_gc_risk() -> None:
+    snap = build_pr_snapshot(
+        repo="e0da/tau",
+        pr_number=11,
+        heads=("sha1", "sha2"),
+        checks=(PrCheckRun(head="sha1", name="lint", passed=True),),
+        reviews=(PrReviewRecord(head="sha1", kind="REQUEST_CHANGES", seq=1, author="alice"),),
+        fix_claims=(),
+        retained_heads=("sha2",),
+        merged=False,
+        captured_at="2026-12-20T00:00:00Z",
+    )
+    md = render_pr_history_markdown(snap)
+    assert "**Unreviewed latest head:** `sha2`" in md
+    assert "Unretained reviewed heads at GC risk: `sha1`." in md
+    assert "missing `completed_at` timestamps" in md
+    assert "missing `submitted_at` timestamps" in md
 
 
 def test_invariant_validations_reject_violations() -> None:
@@ -238,6 +266,48 @@ def test_invariant_validations_reject_violations() -> None:
             captured_at="2026-12-20T00:00:00Z",
         )
 
+    with pytest.raises(PrProvenanceError, match="Invalid review kind"):
+        build_pr_snapshot(
+            repo="e0da/tau",
+            pr_number=1,
+            heads=("sha1",),
+            checks=(),
+            reviews=(PrReviewRecord(head="sha1", kind="LGTM", seq=1),),  # type: ignore[arg-type]
+            fix_claims=(),
+            retained_heads=("sha1",),
+            merged=False,
+            captured_at="2026-12-20T00:00:00Z",
+        )
+
+    with pytest.raises(PrProvenanceError, match="Review seq must be > 0"):
+        build_pr_snapshot(
+            repo="e0da/tau",
+            pr_number=1,
+            heads=("sha1",),
+            checks=(),
+            reviews=(PrReviewRecord(head="sha1", kind="APPROVE", seq=0),),
+            fix_claims=(),
+            retained_heads=("sha1",),
+            merged=False,
+            captured_at="2026-12-20T00:00:00Z",
+        )
+
+    with pytest.raises(PrProvenanceError, match="Duplicate review seq=1"):
+        build_pr_snapshot(
+            repo="e0da/tau",
+            pr_number=1,
+            heads=("sha1",),
+            checks=(),
+            reviews=(
+                PrReviewRecord(head="sha1", kind="COMMENTED", seq=1),
+                PrReviewRecord(head="sha1", kind="APPROVE", seq=1),
+            ),
+            fix_claims=(),
+            retained_heads=("sha1",),
+            merged=False,
+            captured_at="2026-12-20T00:00:00Z",
+        )
+
     with pytest.raises(PrProvenanceError, match="inv_snapshot_complete_at_merge"):
         validate_provenance_invariants(
             heads=("sha1",),
@@ -360,3 +430,322 @@ def test_issue_create_appends_modality_shift() -> None:
         modality_shift=("human", "deterministic"),
     )
     assert "Modality shift: human -> deterministic" in captured["body"]
+
+
+def test_compute_flow_report_rework_after_initial_approval_and_mixed_tz() -> None:
+    # APPROVE -> REQUEST_CHANGES -> APPROVE -> merge with mixed naive/aware ISO strings
+    snap = build_pr_snapshot(
+        repo="e0da/tau",
+        pr_number=700,
+        heads=("sha1", "sha2", "sha3"),
+        checks=(
+            # Retried check on sha1: failed then passed -> sha1 counts as green at 00:15
+            PrCheckRun(head="sha1", name="lint", passed=False, completed_at="2026-12-20T00:05:00"),
+            PrCheckRun(head="sha1", name="lint", passed=True, completed_at="2026-12-20T00:15:00Z"),
+        ),
+        reviews=(
+            PrReviewRecord(head="sha1", kind="APPROVE", seq=1, submitted_at="2026-12-20T00:20:00"),
+            PrReviewRecord(
+                head="sha2", kind="REQUEST_CHANGES", seq=2, submitted_at="2026-12-20T00:30:00Z"
+            ),
+            PrReviewRecord(head="sha3", kind="APPROVE", seq=3, submitted_at="2026-12-20T02:20:00Z"),
+        ),
+        fix_claims=(),
+        retained_heads=("sha1", "sha2", "sha3"),
+        merged=True,
+        captured_at="2026-12-20T02:25:00Z",
+        opened_at="2026-12-20T00:00:00",
+        merged_at="2026-12-20T02:30:00Z",
+    )
+    report = compute_flow_report([snap])
+    by_stage = {s.stage: s for s in report.stages}
+    # open(00:00) -> first_green(00:15) = 900s
+    assert by_stage["open -> first_green"].median_seconds == 900.0
+    # first_review(00:20) -> final approval(02:20) = 7200s
+    assert by_stage["first_review -> approval"].median_seconds == 7200.0
+    # final approval(02:20) -> merge(02:30) = 600s
+    assert by_stage["approval -> merge"].median_seconds == 600.0
+    assert report.bottleneck_stage == "first_review -> approval"
+
+
+def test_first_green_at_requires_timestamps_on_all_passing_checks() -> None:
+    snap = build_pr_snapshot(
+        repo="e0da/tau",
+        pr_number=701,
+        heads=("sha1",),
+        checks=(
+            PrCheckRun(head="sha1", name="lint", passed=True, completed_at="2026-12-20T00:05:00Z"),
+            PrCheckRun(head="sha1", name="test", passed=True, completed_at=None),
+        ),
+        reviews=(),
+        fix_claims=(),
+        retained_heads=(),
+        merged=False,
+        captured_at="2026-12-20T00:10:00Z",
+        opened_at="2026-12-20T00:00:00Z",
+    )
+    report = compute_flow_report([snap])
+    by_stage = {s.stage: s for s in report.stages}
+    assert by_stage["open -> first_green"].sample_count == 0
+
+
+def test_compute_modalities_cue_parity() -> None:
+    import re
+    import subprocess
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        ["cue", "def", "./schemas", "-e", "#ComputeModality"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    cue_modalities = frozenset(re.findall(r'"([^"]+)"', result.stdout))
+    assert cue_modalities == COMPUTE_MODALITIES
+
+
+def test_cli_pr_provenance_guards_and_immutability(
+    tmp_path: pytest.TempPathFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    from pathlib import Path
+
+    from tau.entrypoints.cli import main
+
+    base = Path(str(tmp_path))
+    snap = _sample_snapshot()
+    raw_in = base / "input.json"
+    raw_in.write_text(json.dumps(snap.to_dict()), encoding="utf-8")
+    out_file = base / "snaps" / "pr637.json"
+
+    # Missing --from-snapshot fails loudly
+    with pytest.raises(SystemExit) as exc:
+        main(["pr", "history", "e0da/tau", "637"])
+    assert exc.value.code == 1
+    assert "ERROR:" in capsys.readouterr().err
+
+    # Missing --from-json fails loudly
+    with pytest.raises(SystemExit) as exc:
+        main(["pr", "snapshot", "e0da/tau", "637", "--out", str(out_file)])
+    assert exc.value.code == 1
+    assert "ERROR:" in capsys.readouterr().err
+
+    # Mismatched repo or pr_number fails loudly
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "other/repo",
+                "637",
+                "--from-json",
+                str(raw_in),
+                "--out",
+                str(out_file),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "does not match" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "999",
+                "--from-json",
+                str(raw_in),
+                "--out",
+                str(out_file),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "does not match" in capsys.readouterr().err
+
+    # First write succeeds; identical second write is idempotent
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "637",
+                "--from-json",
+                str(raw_in),
+                "--out",
+                str(out_file),
+            ]
+        )
+    assert exc.value.code == 0
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "637",
+                "--from-json",
+                str(raw_in),
+                "--out",
+                str(out_file),
+            ]
+        )
+    assert exc.value.code == 0
+    capsys.readouterr()
+
+    # Overwriting with different content is refused
+    modified = snap.to_dict()
+    modified["captured_at"] = "2026-12-20T09:99:99Z"
+    raw_in2 = base / "input2.json"
+    raw_in2.write_text(json.dumps(modified), encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "pr",
+                "snapshot",
+                "e0da/tau",
+                "637",
+                "--from-json",
+                str(raw_in2),
+                "--out",
+                str(out_file),
+            ]
+        )
+    assert exc.value.code == 1
+    assert "Immutable snapshot already exists" in capsys.readouterr().err
+
+    # Missing --snapshots-dir fails loudly
+    with pytest.raises(SystemExit) as exc:
+        main(["flow", "report", "--snapshots-dir", str(base / "does-not-exist")])
+    assert exc.value.code == 1
+    assert "ERROR:" in capsys.readouterr().err
+
+
+def test_cli_issue_create_modality_validation(
+    tmp_path: pytest.TempPathFactory,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+
+    from tau.composition import actions
+    from tau.contracts.forge import IssueSnapshot
+    from tau.entrypoints.cli import main
+
+    body_file = Path(str(tmp_path)) / "body.md"
+    body_file.write_text(
+        "As a **maintainer**, I can **track misses**, so that **regressions stop**.\n",
+        encoding="utf-8",
+    )
+
+    called: dict[str, object] = {}
+
+    def _fake_issue_create(
+        repository: str,
+        kind: str,
+        title: str,
+        body: str,
+        *,
+        modality_shift: tuple[str, str] | None = None,
+    ) -> IssueSnapshot:
+        called["modality_shift"] = modality_shift
+        return IssueSnapshot(
+            number=42,
+            url="https://github.com/e0da/tau/issues/42",
+            labels=(kind,),
+            body=body,
+        )
+
+    monkeypatch.setattr(actions, "issue_create", _fake_issue_create)
+
+    # Valid miss with both modalities
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "issue",
+                "create",
+                "e0da/tau",
+                "--kind",
+                "miss",
+                "--title",
+                "Valid miss",
+                "--body-file",
+                str(body_file),
+                "--failed-modality",
+                "human",
+                "--target-modality",
+                "deterministic",
+            ]
+        )
+    assert exc.value.code == 0
+    assert called["modality_shift"] == ("human", "deterministic")
+    capsys.readouterr()
+
+    # Partial flag rejected
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "issue",
+                "create",
+                "e0da/tau",
+                "--kind",
+                "miss",
+                "--title",
+                "Partial",
+                "--body-file",
+                str(body_file),
+                "--failed-modality",
+                "human",
+            ]
+        )
+    assert exc.value.code == 1
+    assert "must be provided together" in capsys.readouterr().err
+
+    # Invalid modality rejected
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "issue",
+                "create",
+                "e0da/tau",
+                "--kind",
+                "miss",
+                "--title",
+                "Invalid",
+                "--body-file",
+                str(body_file),
+                "--failed-modality",
+                "magic",
+                "--target-modality",
+                "deterministic",
+            ]
+        )
+    assert exc.value.code == 1
+    assert "Invalid --failed-modality" in capsys.readouterr().err
+
+    # Non-miss kind rejected
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "issue",
+                "create",
+                "e0da/tau",
+                "--kind",
+                "bug",
+                "--title",
+                "Wrong kind",
+                "--body-file",
+                str(body_file),
+                "--failed-modality",
+                "human",
+                "--target-modality",
+                "deterministic",
+            ]
+        )
+    assert exc.value.code == 1
+    assert "only valid for --kind miss" in capsys.readouterr().err

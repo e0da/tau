@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from tau.adapters.gh_pr import SubprocessGh
@@ -18,7 +19,11 @@ from tau.domain.pr_gate import (
     merge_state_error,
     pr_body_errors,
 )
-from tau.domain.pr_provenance import PrSnapshot
+from tau.domain.pr_provenance import (
+    PrProvenanceError,
+    PrSnapshot,
+    render_pr_history_markdown,
+)
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
 
@@ -258,31 +263,21 @@ def history(
     from_snapshot: Path | None = None,
 ) -> str:
     """Render a PR provenance timeline summary as Markdown."""
-    from datetime import UTC, datetime
-
-    from tau.domain.pr_provenance import (
-        PrSnapshot,
-        build_pr_snapshot,
-        render_pr_history_markdown,
-    )
-
-    if from_snapshot is not None:
-        raw = json.loads(from_snapshot.read_text(encoding="utf-8"))
-        snap = PrSnapshot.from_dict(raw)
-        return render_pr_history_markdown(snap)
-    if not repo or pr_number is None:
-        raise ValueError("Provide either --from-snapshot <path> or <repo> <pr_number>.")
-    snap = build_pr_snapshot(
-        repo=repo,
-        pr_number=pr_number,
-        heads=("HEAD",),
-        checks=(),
-        reviews=(),
-        fix_claims=(),
-        retained_heads=(),
-        merged=False,
-        captured_at=datetime.now(UTC).isoformat(),
-    )
+    if from_snapshot is None:
+        raise PrProvenanceError(
+            "Live forge provenance fetch is not yet wired; "
+            "pass --from-snapshot <path> to render a saved provenance snapshot."
+        )
+    raw = json.loads(from_snapshot.read_text(encoding="utf-8"))
+    snap = PrSnapshot.from_dict(raw)
+    if repo is not None and snap.repo != repo:
+        raise PrProvenanceError(
+            f"Snapshot repo {snap.repo!r} does not match requested repo {repo!r}."
+        )
+    if pr_number is not None and snap.pr_number != pr_number:
+        raise PrProvenanceError(
+            f"Snapshot pr_number {snap.pr_number!r} does not match requested PR #{pr_number}."
+        )
     return render_pr_history_markdown(snap)
 
 
@@ -295,30 +290,35 @@ def snapshot(
     captured_at: str | None = None,
 ) -> PrSnapshot:
     """Freeze a validated PR provenance snapshot JSON record to disk."""
-    from datetime import UTC, datetime
-
-    from tau.domain.pr_provenance import PrSnapshot, build_pr_snapshot
-
-    ts = captured_at or datetime.now(UTC).isoformat()
-    if from_json is not None:
-        raw = json.loads(from_json.read_text(encoding="utf-8"))
-        raw.setdefault("repo", repo)
-        raw.setdefault("pr_number", pr_number)
-        if captured_at is not None or not raw.get("captured_at"):
-            raw["captured_at"] = ts
-        snap = PrSnapshot.from_dict(raw)
-    else:
-        snap = build_pr_snapshot(
-            repo=repo,
-            pr_number=pr_number,
-            heads=("HEAD",),
-            checks=(),
-            reviews=(),
-            fix_claims=(),
-            retained_heads=(),
-            merged=False,
-            captured_at=ts,
+    if from_json is None:
+        raise PrProvenanceError(
+            "Live forge provenance capture is not yet wired; "
+            "pass --from-json <path> to freeze a provenance snapshot."
+        )
+    raw = json.loads(from_json.read_text(encoding="utf-8"))
+    if "repo" in raw and str(raw["repo"]) != repo:
+        raise PrProvenanceError(
+            f"Snapshot JSON repo {raw['repo']!r} does not match CLI argument {repo!r}."
+        )
+    if "pr_number" in raw and int(raw["pr_number"]) != pr_number:
+        raise PrProvenanceError(
+            f"Snapshot JSON pr_number {raw['pr_number']!r} "
+            f"does not match CLI argument {pr_number!r}."
+        )
+    raw.setdefault("repo", repo)
+    raw.setdefault("pr_number", pr_number)
+    if captured_at is not None or not raw.get("captured_at"):
+        raw["captured_at"] = captured_at or datetime.now(UTC).isoformat()
+    snap = PrSnapshot.from_dict(raw)
+    serialized = json.dumps(snap.to_dict(), indent=2) + "\n"
+    if out.exists():
+        existing = out.read_text(encoding="utf-8")
+        if existing == serialized:
+            return snap
+        raise PrProvenanceError(
+            f"Immutable snapshot already exists at {out} with different content; "
+            "refusing to overwrite."
         )
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(snap.to_dict(), indent=2) + "\n", encoding="utf-8")
+    out.write_text(serialized, encoding="utf-8")
     return snap

@@ -39,6 +39,7 @@ from tau.domain.decision_graph import PrFileChange
 from tau.domain.deck import card_to_dict, render_table
 from tau.domain.host import exit_code_for_outcome
 from tau.domain.maturity import render_report_json, render_report_table
+from tau.domain.pr_provenance import PrProvenanceError, validate_modality_shift
 
 
 def _add_usage_parser(usage_parser: argparse.ArgumentParser) -> None:
@@ -720,12 +721,10 @@ def _cmd_bus(args: argparse.Namespace) -> int:
 
 
 def _cmd_issue(args: argparse.Namespace) -> int:
-    modality_shift = (
-        (str(args.failed_modality), str(args.target_modality))
-        if args.failed_modality and args.target_modality
-        else None
-    )
     try:
+        modality_shift = validate_modality_shift(
+            args.kind, args.failed_modality, args.target_modality
+        )
         result = actions.issue_create(
             args.repository,
             args.kind,
@@ -733,7 +732,7 @@ def _cmd_issue(args: argparse.Namespace) -> int:
             issue_body(args.body_file),
             modality_shift=modality_shift,
         )
-    except IssueLabelError as err:
+    except (IssueLabelError, ValueError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
     print(result.url)
@@ -742,7 +741,11 @@ def _cmd_issue(args: argparse.Namespace) -> int:
 
 def _cmd_flow(args: argparse.Namespace) -> int:
     if args.flow_action == "report":
-        print(actions.flow_render(args.snapshots_dir), end="")
+        try:
+            print(actions.flow_render(args.snapshots_dir), end="")
+        except (PrProvenanceError, ValueError, OSError, json.JSONDecodeError) as err:
+            print(f"ERROR: {err}", file=sys.stderr)
+            return 1
         return 0
     return 2
 
@@ -2143,25 +2146,33 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
 
 
 def _cmd_pr_history(args: argparse.Namespace) -> int:
-    print(
-        actions.pr_history(
-            args.repo,
-            args.pr_number,
-            from_snapshot=args.from_snapshot,
-        ),
-        end="",
-    )
+    try:
+        print(
+            actions.pr_history(
+                args.repo,
+                args.pr_number,
+                from_snapshot=args.from_snapshot,
+            ),
+            end="",
+        )
+    except (PrProvenanceError, ValueError, OSError, json.JSONDecodeError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
     return 0
 
 
 def _cmd_pr_snapshot(args: argparse.Namespace) -> int:
-    actions.pr_snapshot(
-        args.repo,
-        int(args.pr_number),
-        out=args.out,
-        from_json=args.from_json,
-        captured_at=args.captured_at,
-    )
+    try:
+        actions.pr_snapshot(
+            args.repo,
+            int(args.pr_number),
+            out=args.out,
+            from_json=args.from_json,
+            captured_at=args.captured_at,
+        )
+    except (PrProvenanceError, ValueError, OSError, json.JSONDecodeError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
     print(args.out)
     return 0
 
