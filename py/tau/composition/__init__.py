@@ -14,10 +14,12 @@ from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
 from tau.adapters.classification_telemetry.fs import (
     DEFAULT_TELEMETRY_CONFIG,
-    FsClassificationTelemetryStore,
 )
 from tau.adapters.classification_telemetry.fs import (
     load_telemetry_config as _load_telemetry_config,
+)
+from tau.adapters.classification_telemetry.journal import (
+    JournalClassificationTelemetry,
 )
 from tau.adapters.classifier.cue_loader import (
     CueValidationError as CueValidationError,
@@ -36,7 +38,7 @@ from tau.adapters.classifier.cue_loader import (
 )
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
-from tau.adapters.deck_fs import FsDeckStore
+from tau.adapters.deck_journal import JournalDeckStore
 from tau.adapters.gh_app import app_token
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.gh_pr_review import GhPrReviews
@@ -54,7 +56,7 @@ from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.stack.gh_stack import GhStackTool
 from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
-from tau.adapters.usage_store.jsonl import JsonlUsageStore
+from tau.adapters.usage_store.journal import JournalUsageStore
 from tau.app.lane import (
     ControlRequest,
     LifecycleReport,
@@ -198,7 +200,7 @@ def quota_source() -> QuotaSource:
 
 
 def usage_store() -> UsageStore:
-    return JsonlUsageStore(config.get("paths.data_dir") / "usage/samples.jsonl")
+    return JournalUsageStore()
 
 
 def _lane_context(
@@ -348,7 +350,7 @@ def host_driver() -> HostDriver:
 
 def deck_store() -> DeckStore:
     """Wire the filesystem decision deck store."""
-    return FsDeckStore()
+    return JournalDeckStore()
 
 
 def classifier(
@@ -392,7 +394,7 @@ def load_telemetry_config(
 
 def telemetry(state_dir: Path | None = None) -> ClassificationTelemetryPort:
     """Wire the cache_scope-isolated append-only JSONL classification telemetry store."""
-    return FsClassificationTelemetryStore(state_dir=state_dir)
+    return JournalClassificationTelemetry(state_dir=state_dir)
 
 
 def default_deck_path() -> Path:

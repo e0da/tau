@@ -44,6 +44,7 @@ import tau.app.overlay as overlay
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
 import tau.app.pr.context as pr_context
+import tau.app.pr.provenance as pr_provenance
 import tau.app.pr.review as pr_review
 import tau.app.pr.wip as pr_wip
 import tau.app.release as release
@@ -157,9 +158,12 @@ from tau.domain.decision_graph import PrFileChange
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
 from tau.domain.hook import HookResult
+from tau.domain.journal import DEFAULT_REPO
 from tau.domain.maturity import ComponentMaturity
 from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
+from tau.domain.pr_provenance import FlowReport
+from tau.domain.pr_provenance import PRProvenanceRecord
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
 from tau.domain.spine_gate import StageSubstanceResult
@@ -303,7 +307,7 @@ def ci_check_run_create(*, repo: str, sha: str, name: str, conclusion: str, summ
     return ci_check_run.create(repo=repo, sha=sha, name=name, conclusion=conclusion, summary_file=summary_file, ports=ports)
 
 
-def ci_telemetry_create(root: Path, *, start_ms: int, output: str = '.tau-cache/ci-telemetry.jsonl', journal_client: JournalClient | None = None, journal_url: str | None = None, visibility: str | None = None) -> Path:
+def ci_telemetry_create(root: Path, *, start_ms: int, output: str | None = None, journal_client: JournalClient | None = None, journal_url: str | None = None, visibility: str | None = None) -> Path:
     return ci_telemetry.create(root, start_ms=start_ms, output=output, journal_client=journal_client, journal_url=journal_url, visibility=visibility)
 
 
@@ -403,16 +407,16 @@ def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePla
     return gate.plan(changed_files, tier=tier)
 
 
-def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, max_concurrency: int | None = None) -> tuple[LadderReport, ...]:
-    return gate_ladder.batch(items, config=config, classifier=classifier, cache=cache, max_concurrency=max_concurrency)
+def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, max_concurrency: int | None = None, journal_client: JournalClient | None = None, repo: str = DEFAULT_REPO) -> tuple[LadderReport, ...]:
+    return gate_ladder.batch(items, config=config, classifier=classifier, cache=cache, max_concurrency=max_concurrency, journal_client=journal_client, repo=repo)
 
 
-def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, telemetry: ClassificationTelemetryPort | None = None) -> LadderReport:
-    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache, telemetry=telemetry)
+def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, telemetry: ClassificationTelemetryPort | None = None, journal_client: JournalClient | None = None, repo: str = DEFAULT_REPO) -> LadderReport:
+    return gate_ladder.run(head_sha, diff_text, config=config, classifier=classifier, cache=cache, telemetry=telemetry, journal_client=journal_client, repo=repo)
 
 
-def gate_ladder_status(status_path: Path) -> LadderReport | None:
-    return gate_ladder.status(status_path)
+def gate_ladder_status(status_path: Path | None = None, *, repo: str = DEFAULT_REPO, head_sha: str | None = None, journal_client: JournalClient | None = None) -> LadderReport | None:
+    return gate_ladder.status(status_path, repo=repo, head_sha=head_sha, journal_client=journal_client)
 
 
 def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None) -> PeelFixResult:
@@ -585,6 +589,18 @@ def pr_context_get(repo: str, pr_number: int, *, review_context: ReviewContext) 
 
 def pr_context_render(payload: dict[str, object], checks: Sequence[PRCheck] | None = None) -> str:
     return pr_context.render(payload, checks)
+
+
+def pr_provenance_create(record: PRProvenanceRecord, *, journal_client: JournalClient | None = None) -> CaptureResult:
+    return pr_provenance.create(record, journal_client=journal_client)
+
+
+def pr_provenance_list(*, repo: str | None = None, journal_client: JournalClient | None = None) -> tuple[PRProvenanceRecord, ...]:
+    return pr_provenance.list(repo=repo, journal_client=journal_client)
+
+
+def pr_provenance_report(*, repo: str, journal_client: JournalClient | None = None) -> FlowReport:
+    return pr_provenance.report(repo=repo, journal_client=journal_client)
 
 
 def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', ports: ReviewPorts) -> int:

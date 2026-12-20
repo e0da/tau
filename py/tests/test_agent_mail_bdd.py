@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters.mail_fs import FsMailbox
+from tau.adapters.journal_outbox import default_outbox_path
+from tau.adapters.mail_journal import JournalMailbox
 from tau.app import mail
 from tau.app.mail import hook as mail_hook
 from tau.contracts.mail import WatchResult
@@ -29,7 +30,9 @@ class Ctx:
 
 
 @pytest.fixture
-def ctx(tmp_path: Path) -> Ctx:
+def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Ctx:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
     return Ctx(tmp_path / "mail")
 
 
@@ -40,9 +43,7 @@ def _empty(ctx: Ctx) -> None:
 
 @given(parsers.parse("{agent}'s heartbeat is an hour old"))
 def _old_heartbeat(ctx: Ctx, agent: str) -> None:
-    beat = ctx.root / "heartbeat" / agent
-    beat.parent.mkdir(parents=True, exist_ok=True)
-    beat.write_text((datetime.now(tz=UTC) - timedelta(hours=1)).isoformat(), encoding="utf-8")
+    JournalMailbox(ctx.root).beat(agent, datetime.now(tz=UTC) - timedelta(hours=1))
 
 
 @when(parsers.parse('{sender} sends "{body}" to {recipient}'))
@@ -57,9 +58,11 @@ def _drain(ctx: Ctx, agent: str) -> None:
 
 @when(parsers.parse("a message to {agent} is still being written"))
 def _partial(ctx: Ctx, agent: str) -> None:
-    inbox = ctx.root / f"to-{agent}"
-    inbox.mkdir(parents=True)
-    (inbox / ".20261208T000000Z-claude.md.tmp").write_text("half", encoding="utf-8")
+    del ctx, agent
+    outbox = default_outbox_path()
+    outbox.parent.mkdir(parents=True, exist_ok=True)
+    with outbox.open("a", encoding="utf-8") as fh:
+        fh.write('{"schema_version":"1.0.0","partial\n')
 
 
 @when(parsers.parse("{agent} watches its inbox with a {seconds:d} second timeout"))
@@ -94,7 +97,7 @@ def _timed_out(ctx: Ctx) -> None:
 
 @then(parsers.parse("{agent}'s heartbeat is recorded"))
 def _heartbeat(ctx: Ctx, agent: str) -> None:
-    beat = datetime.fromisoformat((ctx.root / "heartbeat" / agent).read_text(encoding="utf-8"))
+    beat = JournalMailbox(ctx.root).heartbeats()[agent]
     assert datetime.now(tz=UTC) - beat < timedelta(minutes=1)
 
 
@@ -105,14 +108,16 @@ def _alarm(ctx: Ctx, agent: str) -> None:
 
 @given(parsers.parse("{agent}'s heartbeat is still being written"))
 def _partial_heartbeat(ctx: Ctx, agent: str) -> None:
-    beats = ctx.root / "heartbeat"
-    beats.mkdir(parents=True)
-    (beats / f".{agent}.tmp").write_text("2026-12", encoding="utf-8")
+    del ctx, agent
+    outbox = default_outbox_path()
+    outbox.parent.mkdir(parents=True, exist_ok=True)
+    with outbox.open("a", encoding="utf-8") as fh:
+        fh.write('{"schema_version":"1.0.0","payload":{"event_type":"heartbeat","at":"2026-12\n')
 
 
 @when(parsers.parse("another reader takes {agent}'s mail first"))
 def _race(ctx: Ctx, agent: str) -> None:
-    box = FsMailbox(ctx.root)
+    box = JournalMailbox(ctx.root)
     (name,) = box.unread(agent)
     assert box.take(agent, name) == "only once"
     assert box.take(agent, name) is None

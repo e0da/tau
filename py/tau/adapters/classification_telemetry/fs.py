@@ -220,6 +220,12 @@ class FsClassificationTelemetry:
 
 FsClassificationTelemetryStore = FsClassificationTelemetry
 
+validate_scope = _validate_scope
+serialize_classification = _serialize_classification
+deserialize_classification = _deserialize_classification
+serialize_outcome = _serialize_outcome
+deserialize_outcome = _deserialize_outcome
+
 
 class CueValidationError(ValueError):
     """Raised when telemetry CUE export or schema validation fails."""

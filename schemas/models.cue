@@ -608,7 +608,9 @@ models: #ModelsRegistry & {
 		schemas:     ["schemas/journal.cue"]
 		implementations: [
 			"ex/lib/tau/domain/journal.ex",
+			"py/tau/domain/journal.py",
 			"py/tau/domain/journal_telemetry.py",
+			"py/tau/domain/pr_provenance.py",
 		]
 		itf_drivers: [
 			"ex/test/tau/contracts/journal_conformance_test.exs",

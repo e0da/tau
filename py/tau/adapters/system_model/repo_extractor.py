@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -19,9 +20,7 @@ from tau.contracts.system_model import (
     SystemModel,
 )
 
-_LOCAL_STORE_WRITE_RE = re.compile(
-    r"""(?:\.jsonl|\.json|write_text\(|write_bytes\(|open\([^)]*["'][wa]|replace\()"""
-)
+_WRITE_MODE_CHARS = frozenset({"w", "a", "x", "+"})
 _EX_DEFMODULE_RE = re.compile(r"^\s*defmodule\s+([A-Z][A-Za-z0-9_.]+)\s+do", re.MULTILINE)
 _EX_OTP_USE_RE = re.compile(r"^\s*use\s+(GenServer|Supervisor|DynamicSupervisor)\b", re.MULTILINE)
 _EX_SUPERVISED_CHILD_RE = re.compile(
@@ -137,6 +136,60 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
     )
 
 
+def _open_mode_is_write(call: ast.Call, *, mode_arg_index: int) -> bool:
+    mode_node: ast.expr | None = None
+    if len(call.args) > mode_arg_index:
+        mode_node = call.args[mode_arg_index]
+    else:
+        for kw in call.keywords:
+            if kw.arg == "mode":
+                mode_node = kw.value
+                break
+    return (
+        isinstance(mode_node, ast.Constant)
+        and isinstance(mode_node.value, str)
+        and any(ch in _WRITE_MODE_CHARS for ch in mode_node.value)
+    )
+
+
+def _attr_write_detail(func: ast.Attribute, node: ast.Call) -> str | None:
+    attr = func.attr
+    detail: str | None = None
+    if attr in {"write_text", "write_bytes"}:
+        detail = f"{attr}("
+    elif attr == "open" and _open_mode_is_write(node, mode_arg_index=0):
+        detail = "Path.open(write)"
+    elif attr == "replace":
+        if len(node.args) == 1 and not node.keywords:
+            detail = "Path.replace("
+        elif isinstance(func.value, ast.Name) and func.value.id == "os":
+            detail = "os.replace("
+    return detail
+
+
+def _call_write_detail(node: ast.Call) -> str | None:
+    func = node.func
+    if isinstance(func, ast.Name) and func.id == "open":
+        return "open(..., write)" if _open_mode_is_write(node, mode_arg_index=1) else None
+    if isinstance(func, ast.Attribute):
+        return _attr_write_detail(func, node)
+    return None
+
+
+def _find_local_store_write(source: str) -> str | None:
+    """AST-based detector for real local-disk file writes."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            detail = _call_write_detail(node)
+            if detail is not None:
+                return detail
+    return None
+
+
 def _extract_local_store_writes(model: SystemModel, root: Path) -> list[ExtractedFact]:
     facts: list[ExtractedFact] = []
     for store_id in sorted(model.stores):
@@ -148,14 +201,14 @@ def _extract_local_store_writes(model: SystemModel, root: Path) -> list[Extracte
             if not full.is_file():
                 continue
             text = full.read_text(encoding="utf-8")
-            match = _LOCAL_STORE_WRITE_RE.search(text)
-            if match:
+            detail = _find_local_store_write(text)
+            if detail is not None:
                 facts.append(
                     ExtractedFact(
                         kind="local_store_write",
                         subject_id=store_id,
                         source_path=rel_path,
-                        detail=match.group(0),
+                        detail=detail,
                     )
                 )
     return facts

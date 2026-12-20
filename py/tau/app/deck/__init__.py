@@ -73,7 +73,7 @@ def answer(
     }
     if note is not None:
         event["note"] = note
-    # Ledger-first durability: if ledger append fails, deck.jsonl MUST NOT be updated.
+    # Ledger-first durability: if ledger append fails, deck snapshot MUST NOT be updated.
     store.append_ledger(ledger_path, event)
     store.write_lines_atomic(deck_path, tuple(serialize_card(c) for c in updated_cards))
     return AnswerOutcome(card=answered, ledger_event=event)

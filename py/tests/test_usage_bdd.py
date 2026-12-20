@@ -11,6 +11,7 @@ import pytest
 from pytest_bdd import given, scenarios, then, when
 
 from tau.adapters.config import config
+from tau.adapters.usage_store.journal import JournalUsageStore
 from tau.entrypoints.cli import main
 
 scenarios(str(Path(__file__).resolve().parents[2] / "docs/specs/usage.feature"))
@@ -29,6 +30,7 @@ class Scenario:
 def ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Scenario]:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
     with config.scope({"paths": {"data_dir": tmp_path / "data"}}):
         yield Scenario(tmp_path, datetime.now(UTC) - timedelta(minutes=1))
 
@@ -133,9 +135,9 @@ def _project(capsys: pytest.CaptureFixture[str]) -> None:
 
 @then("the original observations are still in the history")
 def _history(ctx: Scenario) -> None:
-    lines = (ctx.home / "data/usage/samples.jsonl").read_text(encoding="utf-8").splitlines()
-    rows = [cast(dict[str, object], json.loads(line)) for line in lines]
-    assert [row["used_percent"] for row in rows] == [50] * 4 + [70] * 4
+    del ctx
+    readings = JournalUsageStore().read()
+    assert [r.used_percent for r in readings] == [50] * 4 + [70] * 4
 
 
 @given("Claude has a usable quota cache and the other harnesses have no usable data")

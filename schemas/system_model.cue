@@ -194,7 +194,7 @@ system_model: #SystemModel & {
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
 			owner_process: "process.tau_server"
-			bound_to:      ["py/tau/adapters/gh_pr.py", "py/tau/domain/pr.py"]
+			bound_to:      ["py/tau/adapters/gh_pr.py", "py/tau/domain/pr.py", "py/tau/domain/pr_provenance.py", "py/tau/app/pr/provenance.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.deck_state": {
@@ -202,7 +202,7 @@ system_model: #SystemModel & {
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
 			owner_process: "process.tau_server"
-			bound_to:      ["py/tau/adapters/deck_fs.py", "py/tau/app/deck/__init__.py"]
+			bound_to:      ["py/tau/adapters/deck_journal.py", "py/tau/app/deck/__init__.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.classification_telemetry": {
@@ -210,7 +210,7 @@ system_model: #SystemModel & {
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
 			owner_process: "process.tau_server"
-			bound_to:      ["py/tau/adapters/classification_telemetry/fs.py"]
+			bound_to:      ["py/tau/adapters/classification_telemetry/journal.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.gate_ladder": {
@@ -226,7 +226,7 @@ system_model: #SystemModel & {
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
 			owner_process: "process.tau_server"
-			bound_to:      ["py/tau/adapters/usage_store/jsonl.py"]
+			bound_to:      ["py/tau/adapters/usage_store/journal.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.ci_telemetry": {
@@ -242,7 +242,7 @@ system_model: #SystemModel & {
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
 			owner_process: "process.tau_server"
-			bound_to:      ["py/tau/adapters/mail_fs.py"]
+			bound_to:      ["py/tau/adapters/mail_journal.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.local_outbox": {
@@ -361,7 +361,7 @@ system_model: #SystemModel & {
 			observed_evidence:  "types"
 			conformance_bridge: "py/tests/test_system_model_extractor.py"
 			assumptions:        ["assumption.cue_single_source_of_truth"]
-			open_defeaters:     ["Local JSON/JSONL adapters remain active for fleet stores until Thrust 4 burn-down"]
+			open_defeaters:     []
 		}
 		"claim.single_active_stack": {
 			goal:               "At most one active PR stack targets trunk at a time unless an explicit exemption is recorded."

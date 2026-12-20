@@ -310,14 +310,9 @@ def test_ci_telemetry_create_requires_explicit_visibility_and_supports_private(
 ) -> None:
     client = _MemoryJournalClient()
 
-    def _fake_emit(root: Path, start_ms: int, output: Path) -> Path:
+    def _fake_emit(root: Path, start_ms: int) -> dict[str, Any]:
         del root, start_ms
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(
-            json.dumps(_sample_event(repo="example/private-repo", run_id="88", job="ci")) + "\n",
-            encoding="utf-8",
-        )
-        return output
+        return _sample_event(repo="example/private-repo", run_id="88", job="ci")
 
     monkeypatch.setattr(ci_telemetry, "emit_telemetry_event", _fake_emit)
 
