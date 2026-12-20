@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = REPO_ROOT / "models" / "capability_lifecycle"
 MODEL_FILE = MODEL_DIR / "capability_lifecycle.qnt"
 DEFECTS_FILE = MODEL_DIR / "capability_lifecycle_defects.qnt"
+QUINT_WARMUP_SPECS = (MODEL_FILE, DEFECTS_FILE)
 
 
 def _load_failure_modes() -> tuple[tuple[str, str, str, str, str], ...]:
