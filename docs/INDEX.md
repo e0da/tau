@@ -40,6 +40,7 @@
 | `model-0018-decision-graph-topologies` | `model` | `active` | [Formal Model of Advanced Decision Graph Topologies](models/0018-decision-graph-topologies.md) | `guide-model-to-ship`, `model-0016-decision-graph`, `model-0017-decision-graph-execution` |
 | `model-0019-rework-outcome-harvesting` | `model` | `active` | [Formal Model of GitHub Rework Outcome Harvesting](models/0019-rework-outcome-harvesting.md) | `guide-model-to-ship`, `model-0014-classifier-ladder` |
 | `model-0020-pr-provenance` | `model` | `active` | [Formal Model of PR Provenance and Durable Snapshot Retention](models/0020-pr-provenance.md) | `guide-model-to-ship`, `model-0019-rework-outcome-harvesting` |
+| `model-0021-capability-lifecycle` | `model` | `active` | [Formal Model of Capability Lifecycle and Fault Containment](models/0021-capability-lifecycle.md) | `guide-model-to-ship` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |

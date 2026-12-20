@@ -14,6 +14,16 @@ package schemas
 	case_map?:  {[string]: string & !=""}
 }
 
+#FailureMode: {
+	id:               string & !=""
+	fault:            string & !=""
+	defect_action:    string & !=""
+	broken_invariant: string & !=""
+	routing_guard:    string & !=""
+	mitigated_action: string & !=""
+	progress_witness: string & !=""
+}
+
 _vocab_names: {
 	for k, _ in vocabulary.terms {(k): true}
 	for k, _ in vocabulary.resources {(k): true}
@@ -35,6 +45,7 @@ _vocab_names: {
 	ports:            [...or([for p, _ in architecture.ports {p}])]
 	invariants:       [...(string & !="")]
 	parity?:          [...#ParityBinding]
+	failure_modes?:   [...#FailureMode]
 
 	if status == "prose-only" {
 		invariants: []
@@ -44,6 +55,11 @@ _vocab_names: {
 	}
 	if status == "verified" {
 		invariants: [string & !="", ...(string & !="")]
+	}
+	if failure_modes != _|_ {
+		if len(failure_modes) > 0 {
+			defects_qnt: string & !=""
+		}
 	}
 }
 
@@ -430,6 +446,79 @@ models: #ModelsRegistry & {
 			"inv_fix_claim_cites_later_head",
 			"inv_reviewed_heads_retained",
 			"inv_all",
+		]
+	}
+	"0021": {
+		title:       "Capability Lifecycle and Fault Containment"
+		doc:         "docs/models/0021-capability-lifecycle.md"
+		status:      "simulated"
+		qnt:         "models/capability_lifecycle/capability_lifecycle.qnt"
+		defects_qnt: "models/capability_lifecycle/capability_lifecycle_defects.qnt"
+		schemas:     []
+		terms:       ["bus", "overlay", "pr", "release", "review", "session", "subscription"]
+		ports:       ["bus", "forge", "git"]
+		invariants: [
+			"inv_no_build_without_triage",
+			"inv_single_claimant",
+			"inv_invoke_only_pinned_not_revoked",
+			"inv_notify_monotonic_and_honest",
+			"inv_all",
+		]
+		failure_modes: [
+			{
+				id:               "claimant_crash"
+				fault:            "Builder crashes holding claim"
+				defect_action:    "step_defect_claimant_crash"
+				broken_invariant: "inv_single_claimant"
+				routing_guard:    "Lease expiry + reclaim"
+				mitigated_action: "step_mitigated_claimant_crash"
+				progress_witness: "inv_progress_claimant_crash"
+			},
+			{
+				id:               "duplicate_requests"
+				fault:            "Two sessions submit overlapping requests"
+				defect_action:    "step_defect_duplicate_requests"
+				broken_invariant: "inv_notify_monotonic_and_honest"
+				routing_guard:    "Triage cluster dedup + subscriber transfer"
+				mitigated_action: "step_mitigated_duplicate_requests"
+				progress_witness: "inv_progress_duplicate_requests"
+			},
+			{
+				id:               "bus_loss_and_reorder"
+				fault:            "Bus drops or reorders milestone notifications"
+				defect_action:    "step_defect_bus_loss_and_reorder"
+				broken_invariant: "inv_notify_monotonic_and_honest"
+				routing_guard:    "Consumer monotonic high-water filter + canonical state query"
+				mitigated_action: "step_mitigated_bus_loss_and_reorder"
+				progress_witness: "inv_progress_bus_loss_and_reorder"
+			},
+			{
+				id:               "review_rejection"
+				fault:            "PR rejected at review or changes requested"
+				defect_action:    "step_defect_review_rejection"
+				broken_invariant: "inv_invoke_only_pinned_not_revoked"
+				routing_guard:    "closed_unmerged terminal + rework loop gating released"
+				mitigated_action: "step_mitigated_review_rejection"
+				progress_witness: "inv_progress_review_rejection"
+			},
+			{
+				id:               "overlay_pin_lag"
+				fault:            "New capability released while overlay still on older pin"
+				defect_action:    "step_defect_overlay_pin_lag"
+				broken_invariant: "inv_invoke_only_pinned_not_revoked"
+				routing_guard:    "Overlay pin check before invocation"
+				mitigated_action: "step_mitigated_overlay_pin_lag"
+				progress_witness: "inv_progress_overlay_pin_lag"
+			},
+			{
+				id:               "revert_after_release"
+				fault:            "Released capability reverted"
+				defect_action:    "step_defect_revert_after_release"
+				broken_invariant: "inv_invoke_only_pinned_not_revoked"
+				routing_guard:    "revoked transition + subscriber notice + invoke exclusion"
+				mitigated_action: "step_mitigated_revert_after_release"
+				progress_witness: "inv_progress_revert_after_release"
+			},
 		]
 	}
 	"issue-labels": {

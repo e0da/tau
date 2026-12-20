@@ -134,6 +134,41 @@ def test_registered_models_artifacts_and_invariants_exist() -> None:
             )
 
 
+def test_registered_failure_modes_are_valid() -> None:
+    models = _export_models_registry()
+    for model_id, entry in models.items():
+        failure_modes = entry.get("failure_modes", [])
+        if not failure_modes:
+            continue
+
+        defects_rel = entry.get("defects_qnt")
+        assert defects_rel, f"{model_id}: failure_modes requires defects_qnt"
+        defects_path = REPO_ROOT / defects_rel
+        assert defects_path.is_file(), f"{model_id}: missing defects_qnt {defects_rel}"
+        defects_text = defects_path.read_text(encoding="utf-8")
+
+        invariants = set(entry["invariants"])
+        seen_ids: set[str] = set()
+        for fm in failure_modes:
+            fm_id = fm["id"]
+            assert fm_id not in seen_ids, f"{model_id}: duplicate failure_mode id {fm_id!r}"
+            seen_ids.add(fm_id)
+
+            broken_inv = fm["broken_invariant"]
+            assert broken_inv in invariants, (
+                f"{model_id}/{fm_id}: broken_invariant {broken_inv!r} not in model invariants"
+            )
+
+            for field in ("defect_action", "mitigated_action", "progress_witness"):
+                symbol = fm[field]
+                pattern = re.compile(
+                    rf"^\s*(?:pure\s+)?(?:val|def|action)\s+{re.escape(symbol)}\b", re.M
+                )
+                assert pattern.search(defects_text), (
+                    f"{model_id}/{fm_id}: {field} {symbol!r} not declared in {defects_rel}"
+                )
+
+
 def test_all_qnt_files_under_models_are_registered() -> None:
     models = _export_models_registry()
     registered_qnt: set[str] = set()
@@ -308,6 +343,33 @@ def test_prose_only_model_count_ratchet() -> None:
                 terms: []
                 ports: []
                 invariants: ["inv_should_not_exist"]
+            }
+            """,
+        ),
+        (
+            "failure_modes_without_defects_qnt",
+            """
+            bad_fm: #ModelEntry & {
+                id: "bad-fm"
+                title: "Bad Failure Mode"
+                doc: "docs/models/0011-maturity-and-spine-gate.md"
+                status: "simulated"
+                qnt: "models/maturity_spine_gate/maturity_spine_gate.qnt"
+                schemas: []
+                terms: []
+                ports: []
+                invariants: ["inv_all"]
+                failure_modes: [
+                    {
+                        id: "crash"
+                        fault: "worker crashes"
+                        defect_action: "step_defect_crash"
+                        broken_invariant: "inv_all"
+                        routing_guard: "lease expiry"
+                        mitigated_action: "step_mitigated_crash"
+                        progress_witness: "inv_progress_crash"
+                    },
+                ]
             }
             """,
         ),
