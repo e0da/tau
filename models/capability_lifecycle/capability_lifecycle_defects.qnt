@@ -26,6 +26,7 @@ module capability_lifecycle_defects {
     notify_regressed' = notify_regressed,
     bus_dropped_count' = bus_dropped_count,
     rework_count' = rework_count,
+    recovered_released_via_poll' = recovered_released_via_poll,
   }
 
   action step_defect_claimant_crash = any {
@@ -50,7 +51,7 @@ module capability_lifecycle_defects {
   action step_mitigated_claimant_crash = step
 
   val inv_progress_claimant_crash: bool =
-    not(crashed_builders.size() > 0 and CLUSTERS.exists(c => clusters.get(c).stage == "released"))
+    not(CLUSTERS.exists(c => clusters.get(c).expired_after_crash and clusters.get(c).stage == "released"))
 
   // --- 2. duplicate_requests ---
   // Unguarded: dedup marks request deduped without transferring subscribers to target cluster.
@@ -73,6 +74,7 @@ module capability_lifecycle_defects {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -118,6 +120,7 @@ module capability_lifecycle_defects {
       crashed_builders' = crashed_builders,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -131,10 +134,7 @@ module capability_lifecycle_defects {
   action step_mitigated_bus_loss_and_reorder = step
 
   val inv_progress_bus_loss_and_reorder: bool =
-    not(
-      bus_dropped_count > 0 and
-      SESSIONS.exists(s => CLUSTERS.exists(c => obs_rank.get(s).get(c) >= stage_rank("released")))
-    )
+    not(recovered_released_via_poll)
 
   // --- 4. review_rejection ---
   // Unguarded: invokes a capability that was rejected (closed_unmerged or changes_requested).
@@ -161,6 +161,7 @@ module capability_lifecycle_defects {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -174,7 +175,7 @@ module capability_lifecycle_defects {
   action step_mitigated_review_rejection = step
 
   val inv_progress_review_rejection: bool =
-    not(rework_count > 0 and CLUSTERS.exists(c => clusters.get(c).stage == "released"))
+    not(CLUSTERS.exists(c => clusters.get(c).had_changes_requested and clusters.get(c).stage == "released"))
 
   // --- 5. overlay_pin_lag ---
   // Unguarded: overlay invokes a released capability without checking overlay_pin[o].
@@ -202,6 +203,7 @@ module capability_lifecycle_defects {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -215,7 +217,13 @@ module capability_lifecycle_defects {
   action step_mitigated_overlay_pin_lag = step
 
   val inv_progress_overlay_pin_lag: bool =
-    not(invocations.exists(inv => inv.overlay == "overlay_a" and inv.version > 0))
+    not(
+      invocations.exists(inv =>
+        inv.overlay == "overlay_a" and
+        inv.version > 0 and
+        OVERLAYS.exists(other => other != inv.overlay and overlay_pin.get(other) < inv.version)
+      )
+    )
 
   // --- 6. revert_after_release ---
   // Unguarded: overlay invokes a capability after it has been revoked.
@@ -242,6 +250,7 @@ module capability_lifecycle_defects {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 

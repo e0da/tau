@@ -56,7 +56,9 @@ module capability_lifecycle {
     active_claimants: Set[str],
     lease_until: int,
     subscribers: Set[str],
-    release_version: int
+    release_version: int,
+    expired_after_crash: bool,
+    had_changes_requested: bool
   }
 
   type BusMsg = {
@@ -85,6 +87,7 @@ module capability_lifecycle {
   var notify_regressed: bool
   var bus_dropped_count: int
   var rework_count: int
+  var recovered_released_via_poll: bool
 
   pure val EMPTY_REQ: ReqState = {
     status: "unsubmitted",
@@ -99,7 +102,9 @@ module capability_lifecycle {
     active_claimants: Set(),
     lease_until: 0,
     subscribers: Set(),
-    release_version: 0
+    release_version: 0,
+    expired_after_crash: false,
+    had_changes_requested: false
   }
 
   action init = all {
@@ -115,6 +120,7 @@ module capability_lifecycle {
     notify_regressed' = false,
     bus_dropped_count' = 0,
     rework_count' = 0,
+    recovered_released_via_poll' = false,
   }
 
   action submit_request(r: str, s: str): bool = {
@@ -138,6 +144,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -161,6 +168,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -177,7 +185,9 @@ module capability_lifecycle {
         active_claimants: Set(),
         lease_until: 0,
         subscribers: req.subscribers,
-        release_version: 0
+        release_version: 0,
+        expired_after_crash: false,
+        had_changes_requested: false
       }),
       bus_queue' = bus_queue.union(Set({ cluster: c, rank: stage_rank("accepted"), stage: "accepted" })),
       now_tick' = now_tick,
@@ -189,6 +199,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -213,6 +224,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -240,6 +252,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -264,6 +277,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -281,6 +295,7 @@ module capability_lifecycle {
     notify_regressed' = notify_regressed,
     bus_dropped_count' = bus_dropped_count,
     rework_count' = rework_count,
+    recovered_released_via_poll' = recovered_released_via_poll,
   }
 
   action tick: bool = {
@@ -291,7 +306,14 @@ module capability_lifecycle {
       clusters' = CLUSTERS.mapBy(c => {
         val cl = clusters.get(c)
         if (cl.stage == "claimed" and next_t >= cl.lease_until) {
-          { ...cl, stage: "accepted", active_claimants: Set(), lease_until: 0 }
+          val crashed_claimant = cl.active_claimants.exists(b => crashed_builders.contains(b))
+          {
+            ...cl,
+            stage: "accepted",
+            active_claimants: Set(),
+            lease_until: 0,
+            expired_after_crash: cl.expired_after_crash or crashed_claimant
+          }
         } else {
           cl
         }
@@ -306,6 +328,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -332,6 +355,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -351,6 +375,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -370,6 +395,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -377,7 +403,7 @@ module capability_lifecycle {
     val cl = clusters.get(c)
     all {
       cl.stage == "ci_verified",
-      clusters' = clusters.set(c, { ...cl, stage: "changes_requested" }),
+      clusters' = clusters.set(c, { ...cl, stage: "changes_requested", had_changes_requested: true }),
       bus_queue' = bus_queue.union(Set({ cluster: c, rank: stage_rank("changes_requested"), stage: "changes_requested" })),
       rework_count' = rework_count + 1,
       now_tick' = now_tick,
@@ -389,6 +415,7 @@ module capability_lifecycle {
       crashed_builders' = crashed_builders,
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -408,6 +435,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -427,6 +455,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -446,6 +475,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -469,6 +499,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -488,6 +519,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -505,6 +537,7 @@ module capability_lifecycle {
     notify_regressed' = notify_regressed,
     bus_dropped_count' = bus_dropped_count,
     rework_count' = rework_count,
+    recovered_released_via_poll' = recovered_released_via_poll,
   }
 
   action invoke_capability(o: str, c: str): bool = {
@@ -532,6 +565,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -549,6 +583,7 @@ module capability_lifecycle {
     crashed_builders' = crashed_builders,
     notify_regressed' = notify_regressed,
     rework_count' = rework_count,
+    recovered_released_via_poll' = recovered_released_via_poll,
   }
 
   action bus_deliver(s: str, msg: BusMsg): bool = {
@@ -570,6 +605,7 @@ module capability_lifecycle {
       notify_regressed' = notify_regressed,
       bus_dropped_count' = bus_dropped_count,
       rework_count' = rework_count,
+      recovered_released_via_poll' = recovered_released_via_poll,
     }
   }
 
@@ -578,9 +614,14 @@ module capability_lifecycle {
     val cur = obs_rank.get(s).get(c)
     val canonical = stage_rank(cl.stage)
     val updated = if (canonical > cur) canonical else cur
+    val recovered_now =
+      canonical >= stage_rank("released") and
+      cur < stage_rank("released") and
+      not(bus_queue.contains({ cluster: c, rank: stage_rank("released"), stage: "released" }))
     all {
       cl.subscribers.contains(s),
       obs_rank' = obs_rank.set(s, obs_rank.get(s).set(c, updated)),
+      recovered_released_via_poll' = (recovered_released_via_poll or recovered_now),
       now_tick' = now_tick,
       next_version' = next_version,
       requests' = requests,

@@ -497,7 +497,7 @@ models: #ModelsRegistry & {
 				fault:            "PR rejected at review or changes requested"
 				defect_action:    "step_defect_review_rejection"
 				broken_invariant: "inv_invoke_only_pinned_not_revoked"
-				routing_guard:    "closed_unmerged terminal + rework loop gating released"
+				routing_guard:    "`closed_unmerged` terminal + rework loop gating `released`"
 				mitigated_action: "step_mitigated_review_rejection"
 				progress_witness: "inv_progress_review_rejection"
 			},
@@ -515,7 +515,7 @@ models: #ModelsRegistry & {
 				fault:            "Released capability reverted"
 				defect_action:    "step_defect_revert_after_release"
 				broken_invariant: "inv_invoke_only_pinned_not_revoked"
-				routing_guard:    "revoked transition + subscriber notice + invoke exclusion"
+				routing_guard:    "`revoked` transition + subscriber notice + invoke exclusion"
 				mitigated_action: "step_mitigated_revert_after_release"
 				progress_witness: "inv_progress_revert_after_release"
 			},

@@ -36,18 +36,18 @@ Executable Quint model of the end-to-end async capability lifecycle: low-frictio
 
 ## Simulation & 3-Part Fault-Containment Proofs
 
-Verified via `quint run --backend=rust` (status: `simulated`):
+Simulated via `quint run --backend=rust` (status: `simulated`):
 
 ```bash
 quint run --backend=rust --seed=0x21 --max-samples=2000 --max-steps=30 \
   --invariant=inv_all models/capability_lifecycle/capability_lifecycle.qnt
 ```
 
-Each of the 6 anticipated faults is proven across three executable checks in [test_capability_lifecycle_model.py](../../py/tests/test_capability_lifecycle_model.py):
+Each of the 6 anticipated faults is checked across three executable checks in [test_capability_lifecycle_model.py](../../py/tests/test_capability_lifecycle_model.py):
 
 1. **Unguarded fault breaks invariant:** `--step=<defect_action> --invariant=<broken_invariant>` reports `[violation]`.
 2. **Routing guard contains fault:** `--step=<mitigated_action> --invariant=<broken_invariant>` reports `[ok]`.
-3. **Anti-deadlock progress witness:** `--step=<mitigated_action> --invariant=<progress_witness>` reports `[violation]`, proving the guarded system still reaches useful completed progress rather than deadlocking.
+3. **Anti-deadlock progress witness:** `--step=<mitigated_action> --invariant=<progress_witness>` reports `[violation]`, demonstrating the guarded system still reaches useful completed progress rather than deadlocking.
 
 | Failure Mode | Fault | Broken Invariant | Routing Guard |
 | :--- | :--- | :--- | :--- |

@@ -159,14 +159,22 @@ def test_registered_failure_modes_are_valid() -> None:
                 f"{model_id}/{fm_id}: broken_invariant {broken_inv!r} not in model invariants"
             )
 
-            for field in ("defect_action", "mitigated_action", "progress_witness"):
+            for field in ("defect_action", "mitigated_action"):
                 symbol = fm[field]
-                pattern = re.compile(
-                    rf"^\s*(?:pure\s+)?(?:val|def|action)\s+{re.escape(symbol)}\b", re.M
-                )
+                pattern = re.compile(rf"^\s*action\s+{re.escape(symbol)}\b", re.M)
                 assert pattern.search(defects_text), (
-                    f"{model_id}/{fm_id}: {field} {symbol!r} not declared in {defects_rel}"
+                    f"{model_id}/{fm_id}: {field} {symbol!r} not declared as action "
+                    f"in {defects_rel}"
                 )
+
+            witness = fm["progress_witness"]
+            witness_pattern = re.compile(
+                rf"^\s*(?:pure\s+)?(?:val|def)\s+{re.escape(witness)}\b", re.M
+            )
+            assert witness_pattern.search(defects_text), (
+                f"{model_id}/{fm_id}: progress_witness {witness!r} not declared as val/def "
+                f"in {defects_rel}"
+            )
 
 
 def test_all_qnt_files_under_models_are_registered() -> None:
