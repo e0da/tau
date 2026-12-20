@@ -2236,6 +2236,16 @@ def _add_assurance_parser(parser: argparse.ArgumentParser) -> None:
         help="Changed file in 'path:additions:deletions' form (repeatable)",
     )
     explain.add_argument(
+        "--base",
+        default=None,
+        help="Git base ref for live 'git diff --numstat <base>..<head>'",
+    )
+    explain.add_argument(
+        "--head",
+        default="HEAD",
+        help="Git head ref when --base is provided (default: HEAD)",
+    )
+    explain.add_argument(
         "--config-hash",
         default=None,
         help="Pre-registered config SHA-256 hash (defaults to hash of current flags)",
@@ -2252,6 +2262,12 @@ def _add_assurance_parser(parser: argparse.ArgumentParser) -> None:
         default="advisory",
         help="Assurance operating mode (default: advisory)",
     )
+    explain.add_argument(
+        "--n-min-positive-prs",
+        type=int,
+        default=25,
+        help="Minimum positive PR floor for graduation (default: 25, min: 9)",
+    )
     explain.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
 
 
@@ -2262,9 +2278,12 @@ def _cmd_assurance(args: argparse.Namespace) -> int:
             result = actions.assurance_explain(
                 str(args.pr_id),
                 files,
+                base=args.base,
+                head=str(args.head),
                 config_hash=args.config_hash,
                 audit_pass_rate=float(args.audit_pass_rate),
                 mode=str(args.mode),
+                n_min_positive_prs=int(args.n_min_positive_prs),
             )
         except ValueError as err:
             print(f"error: {err}", file=sys.stderr)
@@ -2273,6 +2292,7 @@ def _cmd_assurance(args: argparse.Namespace) -> int:
             print(json.dumps(asdict(result), indent=2))
         else:
             print(result.review_brief)
+            print(f"n_min_positive_prs: {result.n_min_positive_prs} (default: 25)")
         return 1 if result.verdict == "fail" and result.mode == "enforcing" else 0
     return 2
 
