@@ -927,13 +927,13 @@ vocabulary: #Vocabulary & {
 			group: "Classification and telemetry"
 		}
 		"Truth label": {
-			definition: "Outcome-grounded defect signal from production bugs, reverts, fix PRs, or human UAT used to evaluate assurance gates; distinct from advisory diagnostic labels."
+			definition: "Outcome-grounded defect signal from production bugs, reverts, fix PRs, miss issues, review defects found, or human UAT (`#TruthLabelKind`) used to evaluate assurance gates; distinct from advisory diagnostic labels."
 			source: ["e0da/tau#633", "schemas/assurance.cue"]
 			head:  "domain"
 			group: "Classification and telemetry"
 		}
 		"Diagnostic label": {
-			definition: "Advisory heuristic or pre-merge signal such as a CI check, linter finding, or classifier score; never substituted for a truth label when calibrating thresholds."
+			definition: "Diagnostic outcome or agreement signal (`#DiagnosticLabelKind`: `agreement_l3_l4`, `review_clean`, `randomized_audit`) tracked for monitoring; cannot satisfy `enforcing` graduation or substitute for FNR truth labels (distinct from `evidence_producers` such as CI checks or classifiers)."
 			source: ["e0da/tau#633", "schemas/assurance.cue"]
 			head:  "domain"
 			group: "Classification and telemetry"
@@ -963,20 +963,20 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Apalache": {
-			definition: "SMT-backed symbolic model checker for TLA+ and Quint specifications; only Apalache-checked models earn `verified` status, whereas `quint run` random simulation is `simulated`."
-			source: ["Apalache Model Checker", "e0da/tau#597"]
+			definition: "SMT-backed bounded symbolic model checker for TLA+ and Quint specifications; only Apalache-checked models earn `verified` status, whereas `quint run` random simulation is `simulated`."
+			source: ["Apalache Model Checker", "e0da/tau#545", "schemas/models.cue", "e0da/tau#617"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Seeded defect": {
-			definition: "Deliberately broken model action in `*_defects.qnt` paired 1-to-1 with an invariant to prove the invariant is non-vacuous and catches that failure mode."
-			source: ["guide-model-to-ship", "e0da/tau#617"]
+			definition: "Deliberately broken model action in `*_defects.qnt` paired with one or more invariants to prove each invariant is non-vacuous and catches that failure mode."
+			source: ["schemas/models.cue", "e0da/tau#617"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Progress witness": {
 			definition: "Negated-goal invariant in a Quint model whose violation proves a guarded or mitigated system still reaches useful completed states rather than satisfying safety by deadlocking."
-			source: ["guide-model-to-ship"]
+			source: ["schemas/models.cue", "e0da/tau#645"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
@@ -987,19 +987,19 @@ vocabulary: #Vocabulary & {
 			group: "Process, modeling and verification"
 		}
 		"Compute modality": {
-			definition: "Execution mechanism assigned to a step or port in `schemas/architecture.cue` — symbolic/deterministic, System One classifier, stochastic simulation, LLM synthesis, or human judgment — tracked on `miss` issues when routing to the wrong modality creates a bottleneck."
+			definition: "Execution mechanism assigned to a step or port (`#ComputeModality`: `deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck."
 			source: ["schemas/architecture.cue", "e0da/tau#637"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Capability request": {
 			definition: "Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`."
-			source: ["tep-9"]
+			source: ["docs/models/0021-capability-lifecycle.md", "e0da/tau#645"]
 			head:  "domain"
 			group: "Process, modeling and verification"
 		}
 		"Overlay pin": {
-			definition: "Explicit `tau` commit or release version pinned by an overlay repository, governing which released `tau` capabilities and CI workflows that overlay has adopted."
+			definition: "Exact lockfile commit of the repository beneath an overlay in the overlay chain (optionally named by a release tag), governing which capabilities and CI workflows that overlay has adopted."
 			source: ["tep-0", "tep-2"]
 			head:  "pin"
 			group: "Process, modeling and verification"
@@ -1029,7 +1029,7 @@ vocabulary: #Vocabulary & {
 			group: "UI and design system"
 		}
 		"Design gap": {
-			definition: "Sanctioned `design-gap` GitHub issue filed when the closed UI boundary lacks a needed affordance or primitive, instead of bypassing policy with raw styles."
+			definition: "Sanctioned gap record (planned `design-gap` issue kind under #638) filed when the closed UI boundary lacks a needed affordance or primitive, instead of bypassing policy with raw styles."
 			source: ["e0da/tau#638"]
 			head:  "domain"
 			group: "UI and design system"
