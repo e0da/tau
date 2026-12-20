@@ -182,7 +182,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Artifact** | Built distributable output from a package (binary, wheel, release tarball, Homebrew formula). |
 | **Metapackage** | A Homebrew formula that installs a curated set of artifacts for a seat or role. |
 | **Overlay** | A repo layered on tau that extends it only through tau's extension points and consumes tag-pinned tau without duplicating its guidance or config. |
-| **tau + overlays** | tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `<repo> only` to name a single repository without overlay resolution. |
+| **tau + overlays** | tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use  to name a single repository without overlay resolution. |
 | **Schema** | Canonical versioned schema authored in CUE (`schemas/*.cue`) and exported deterministically to JSON Schema 2020-12 for cross-runtime validation and code generation. |
 | **Provenance / Attestation** | Cryptographic binding (`git tag -s`, GitHub Artifact Attestations, Homebrew SHA-256) linking release tag, commit SHA, workflow run, and built artifact. |
 | **Deprecation** | Staged sunset of a public or multi-PR internal API using native markers, an AI-consumable migration note, and `ast-grep` caller auditing until callers hit zero. |
@@ -464,6 +464,6 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\bconfig layers?\b` | config level |
 | `\bmax_layer_lines\b` | max_pr_lines |
 | `\b(bus\|member'?s?) mailbox(es)?\b` | address (a member's reserved topics) |
-| `\beffective tau\b` | tau + overlays (rejected alternative) |
+| `effective tau` | tau + overlays (rejected alternative) |
 | `\b(stack\|downstack\|upstack) layers?\b` | branch |
 | `(?i)\bOneJev\b[^.\n]{0,40}\b(LLM\|chatbot)\b\|\b(LLM\|chatbot)\b[^.\n]{0,40}\bOneJev\b` | OneJev (a local System One classifier) |

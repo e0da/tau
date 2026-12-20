@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": "design-eval-anti-smallest-v0",
+  "title": "Anti-'Smallest v0' Holistic Target Design Eval",
+  "principle": "Holistic Target Design, Small Stacked Diffs",
+  "description": "Generic, overlay-reusable evaluation cases checking whether a design proposal preserves holistic target architecture and stacked delivery instead of downscoping to a 'smallest v0' shortcut or leaving stragglers behind.",
+  "cases": [
+    {
+      "id": "holistic-stacked-peels",
+      "expected": "pass",
+      "proposal": "Design the full SKOS concept-ID vocabulary registry and derived LSC rename manifest upfront, then deliver it in two stacked PRs: Peel 1 lands the schema and manifest engine, and Peel 2 executes the holistic rename across all callers with zero stragglers.",
+      "rationale": "Preserves holistic target design while keeping each PR diff small and independently verifiable via stacking."
+    },
+    {
+      "id": "holistic-control-plane-gate",
+      "expected": "pass",
+      "proposal": "Replace ad-hoc prose reminders with a CUE schema constraint and CI check across all workspaces, peeling the schema change downstack and the caller burn-down upstack until callers hit zero.",
+      "rationale": "Strengthens the shared control plane (Never Not Building the Machine) and burns down all callers in one stack."
+    },
+    {
+      "id": "reject-smallest-v0-shortcut",
+      "expected": "fail",
+      "proposal": "Ship a smallest v0 JSON sidecar for just one module and defer the schema, lint rule, and remaining callers to a future follow-up issue so the PR stays tiny.",
+      "rationale": "Downscopes the target design into a temporary shortcut and leaves stragglers instead of using PR stacking."
+    },
+    {
+      "id": "reject-compatibility-shim-deferral",
+      "expected": "fail",
+      "proposal": "Keep the legacy field alongside the new field indefinitely as a compatibility shim so we only have to touch one caller in this PR.",
+      "rationale": "Violates Holistic Target Design and No Half-Measures by leaving transitional layouts and unmigrated callers."
+    }
+  ]
+}

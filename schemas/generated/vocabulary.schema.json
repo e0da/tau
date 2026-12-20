@@ -1,6 +1,12 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$defs": {
+        "BoundedContext": {
+            "enum": [
+                "control_plane",
+                "external_adapter"
+            ]
+        },
         "Forbidden": {
             "type": "object",
             "additionalProperties": false,
@@ -27,10 +33,58 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "alt_labels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
+                "bounded_context": {
+                    "$ref": "#/$defs/BoundedContext"
+                },
+                "close_match": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
                 "definition": {
                     "type": "string",
                     "not": {
                         "const": ""
+                    }
+                },
+                "exact_match": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
+                "hidden_labels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
+                "history_note": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
                     }
                 },
                 "never": {
@@ -42,10 +96,10 @@
                 "plural": {
                     "type": "string"
                 },
-                "replaces": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
+                "pref_label": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
                     }
                 },
                 "source": {
@@ -63,6 +117,7 @@
             },
             "required": [
                 "definition",
+                "pref_label",
                 "source"
             ]
         },
@@ -82,10 +137,40 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "alt_labels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
+                "bounded_context": {
+                    "$ref": "#/$defs/BoundedContext"
+                },
+                "close_match": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
                 "definition": {
                     "type": "string",
                     "not": {
                         "const": ""
+                    }
+                },
+                "exact_match": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
                     }
                 },
                 "group": {
@@ -94,16 +179,34 @@
                 "head": {
                     "type": "string"
                 },
+                "hidden_labels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
+                "history_note": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "not": {
+                            "const": ""
+                        }
+                    }
+                },
                 "never": {
                     "type": "array",
                     "items": {
                         "$ref": "#/$defs/Forbidden"
                     }
                 },
-                "replaces": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
+                "pref_label": {
+                    "type": "string",
+                    "not": {
+                        "const": ""
                     }
                 },
                 "source": {
@@ -123,6 +226,7 @@
                 "definition",
                 "group",
                 "head",
+                "pref_label",
                 "source"
             ]
         },
@@ -267,24 +371,27 @@
         },
         "terms": {
             "type": "object",
-            "additionalProperties": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                    "group": true,
-                    "head": {
-                        "anyOf": [
-                            {
-                                "const": "domain"
-                            },
-                            true
-                        ]
-                    }
-                },
-                "$ref": "#/$defs/Term",
-                "required": [
-                    "group"
-                ]
+            "additionalProperties": false,
+            "patternProperties": {
+                "^[a-z][a-z0-9]*(_[a-z0-9]+)*$": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "group": true,
+                        "head": {
+                            "anyOf": [
+                                {
+                                    "const": "domain"
+                                },
+                                true
+                            ]
+                        }
+                    },
+                    "$ref": "#/$defs/Term",
+                    "required": [
+                        "group"
+                    ]
+                }
             }
         },
         "verbs": {

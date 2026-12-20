@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from tau.domain.glossary import Entry, Forbidden, Glossary, Group
 from tau.domain.vocabulary import Resource, Vocabulary, vocabulary_from
@@ -17,9 +17,15 @@ class _Forbidden(TypedDict):
 
 
 class _Entry(TypedDict):
+    pref_label: str
     definition: str
     source: list[str]
-    replaces: NotRequired[list[str]]
+    alt_labels: NotRequired[list[str]]
+    hidden_labels: NotRequired[list[str]]
+    history_note: NotRequired[list[str]]
+    exact_match: NotRequired[list[str]]
+    close_match: NotRequired[list[str]]
+    bounded_context: NotRequired[str]
     never: NotRequired[list[_Forbidden]]
     group: NotRequired[str]
 
@@ -54,17 +60,29 @@ def _export(registry: Path) -> _Registry:
     return cast(_Registry, json.loads(exported))
 
 
+def load_vocabulary_json(path: Path) -> dict[str, Any]:
+    if path.suffix == ".cue":
+        return cast(dict[str, Any], _export(path))
+    return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+
+
 def load_vocabulary(registry: Path) -> Vocabulary:
     return vocabulary_from(cast(dict[str, dict[str, dict[str, str]]], _export(registry)))
 
 
-def _entry(name: str, raw: _Entry) -> Entry:
+def _entry(concept_id: str, raw: _Entry) -> Entry:
     return Entry(
-        name=name,
+        name=raw["pref_label"],
         definition=raw["definition"],
         source=tuple(raw["source"]),
-        replaces=tuple(raw.get("replaces", [])),
+        hidden_labels=tuple(raw.get("hidden_labels", [])),
         never=tuple(Forbidden(f["pattern"], f["use"]) for f in raw.get("never", [])),
+        concept_id=concept_id,
+        alt_labels=tuple(raw.get("alt_labels", [])),
+        history_note=tuple(raw.get("history_note", [])),
+        exact_match=tuple(raw.get("exact_match", [])),
+        close_match=tuple(raw.get("close_match", [])),
+        bounded_context=raw.get("bounded_context", "control_plane"),
     )
 
 

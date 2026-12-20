@@ -62,7 +62,10 @@ def test_no_never_pattern_forbids_a_registered_term_or_its_own_replacement() -> 
     vocabulary = json.loads(exported)
     entries = [*vocabulary["primitives"].values(), *vocabulary["terms"].values()]
     rules = [rule for entry in entries for rule in entry.get("never", [])]
-    allowed = [*vocabulary["terms"], *(rule["use"] for rule in rules)]
+    allowed = [
+        *(t["pref_label"] for t in vocabulary["terms"].values()),
+        *(rule["use"] for rule in rules),
+    ]
 
     hits = [
         (rule["pattern"], text)

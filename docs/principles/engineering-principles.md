@@ -17,7 +17,11 @@ Every non-trivial decision in `tau` cites which principles shaped it and what ch
 
 ## Design & Reduction (`pstack` + Deep Modules)
 
-- **Laziness Protocol:** Execute the smallest effective change that solves the problem completely. Avoid speculative abstractions.
+- **Holistic Target Design, Small Stacked Diffs:** Design for the best architecture, performance, and experience upfront and burn down all callers and stragglers to zero; keep individual PR diffs small and independently verifiable through PR stacking (never by downscoping the target design or shipping shortcuts).
+- **Never Not Building the Machine:** Every feature exercises and strengthens the shared control plane; prefer making failure modes impossible by externality (checks, types, schemas, models) over prose reminders.
+- **Decentered Multi-Modality Compute:** Route each step to the right compute modality (deterministic checks, formal verifiers, calibrated local System One classifiers such as OneJev, classical software, and generative agents) rather than brute-forcing everything with an LLM.
+- **Maintainable Human Governance:** Keep the maintainer deciding architecture, intent, and trade-offs on derived evidence rather than passively monitoring raw diffs.
+- **Nothing Is Sacred:** Early assumptions and names are hypotheses; evolve and rename holistically with zero stragglers.
 - **Foundational Thinking:** Settle core data shapes, schemas, and boundaries before writing logic.
 - **Deep Modules (Ousterhout / Pocock):** Hide substantial complexity behind narrow, clean public interfaces so readers and agents hold minimal working memory at each depth.
 - **Redesign from First Principles:** Integrate new requirements as if native from day one rather than bolting on compatibility patches.
@@ -42,4 +46,4 @@ Treat **reasoning effort**, **execution scope**, and **verification depth** as i
 - **Allocate effort at decision boundaries:** Spend high reasoning on architecture, modeling, conflicting requirements, and unexpected test failures; spend minimal effort on mechanical edits, prescribed tool calls, and formatting.
 - **Interaction over introspection:** If running a fast test or tool takes two seconds, run it for external evidence instead of speculating.
 - **State over history:** Carry established state (specs, ADRs, failing tests) between stages rather than noisy dead-end transcripts.
-- **Separate scope from reasoning:** Thinking deeply about a narrow bug never grants permission to widen scope.
+- **Separate diff size from design scope:** Keep each stacked PR small and reviewable without shrinking the holistic target architecture or leaving stragglers behind.
