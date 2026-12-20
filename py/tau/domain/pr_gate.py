@@ -16,7 +16,7 @@ REVIEW_APP = "e0da-review[bot]"
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
 _USER_STORY_RE = re.compile(
-    r"^As a \*\*(?P<role>[^*\n]+?)\*\*, I can \*\*(?P<capability>[^*\n]+?)\*\*, "
+    r"^As an? \*\*(?P<role>[^*\n]+?)\*\*, I can \*\*(?P<capability>[^*\n]+?)\*\*, "
     r"so that \*\*(?P<outcome>[^*\n]+?)\*\*\.$"
 )
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
@@ -89,8 +89,8 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
         for slot in (match.group("role"), match.group("capability"), match.group("outcome"))
     ):
         errors.append(
-            "PR body must open with 'As a **...**, I can **...**, so that **...**.' "
-            "(plain sentence-case boilerplate, bold slot contents, no ALL CAPS, no 'I want')."
+            "PR body must open with 'As a/an **...**, I can **...**, so that **...**.' "
+            "(plain sentence-case boilerplate, bold slot contents, no 'I want')."
         )
     sections = _parse_sections(lines)
     for section in REQUIRED_PR_SECTIONS:

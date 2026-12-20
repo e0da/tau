@@ -141,7 +141,7 @@ def _assert_ok(ctx: Ctx) -> None:
 
 @then("validation fails mentioning the user-story opener")
 def _assert_opener_error(ctx: Ctx) -> None:
-    assert any("As a **...**, I can **...**, so that **...**." in err for err in ctx.errors)
+    assert any("As a/an **...**, I can **...**, so that **...**." in err for err in ctx.errors)
 
 
 @then(parsers.parse('validation fails mentioning "{needle}"'))
@@ -163,12 +163,34 @@ _SLOT = st.text(
 ).filter(lambda s: bool(s.strip()) and s.strip() != "...")
 
 
-@hypothesis_given(role=_SLOT, capability=_SLOT, outcome=_SLOT)
+@hypothesis_given(article=st.sampled_from(("a", "an")), role=_SLOT, capability=_SLOT, outcome=_SLOT)
 def test_property_valid_bold_slot_openers_always_pass(
-    role: str, capability: str, outcome: str
+    article: str, role: str, capability: str, outcome: str
 ) -> None:
-    opener = f"As a **{role}**, I can **{capability}**, so that **{outcome}**."
+    opener = f"As {article} **{role}**, I can **{capability}**, so that **{outcome}**."
     assert pr_body_errors(_render_body(opener, REQUIRED_SECTIONS)) == []
+
+
+def test_as_an_and_technical_acronyms_in_bold_slots_pass() -> None:
+    openers = (
+        "As an **overlay maintainer**, I can **load the pinned CUE schema**, "
+        "so that **PRs stay in sync**.",
+        "As a **CI operator**, I can **inspect CUE, PR, CI, FN, and FP metrics**, "
+        "so that **API and ITF regressions are caught early**.",
+    )
+    for opener in openers:
+        assert pr_body_errors(_render_body(opener, REQUIRED_SECTIONS)) == []
+
+
+def test_non_user_story_openings_and_i_want_still_fail() -> None:
+    bad_openers = (
+        "## Summary",
+        "Fixes a bug in the PR body check.",
+        "As an **overlay maintainer**, I want **pinned CUE schemas**, "
+        "so that **PRs stay in sync**.",
+    )
+    for opener in bad_openers:
+        assert pr_body_errors(_render_body(opener, REQUIRED_SECTIONS))
 
 
 @hypothesis_given(role=_SLOT, capability=_SLOT, outcome=_SLOT)

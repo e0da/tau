@@ -6,6 +6,11 @@ Feature: PR Body Gate
     When I validate the PR body
     Then validation succeeds with no errors
 
+  Scenario: A PR body opening with "As an" and technical acronyms passes the gate
+    Given a PR body opening with "As an **overlay maintainer**, I can **load the pinned CUE schema**, so that **PRs stay in sync**." and all required sections
+    When I validate the PR body
+    Then validation succeeds with no errors
+
   Scenario: A PR body using "I want" instead of "I can" is rejected
     Given a PR body opening with "As a **maintainer**, I want **gates**, so that **PRs are complete**." and all required sections
     When I validate the PR body
