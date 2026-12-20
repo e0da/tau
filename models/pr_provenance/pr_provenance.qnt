@@ -5,6 +5,9 @@
 // immutable off-repo snapshots, and merge gating.
 
 module pr_provenance {
+  import basic_spells.* from "../spells/basic_spells"
+  import tau_primitives.* from "../spells/tau_primitives"
+
   pure val MAX_HEADS: int = 5
   pure val REQUEST_CHANGES: str = "REQUEST_CHANGES"
   pure val APPROVE: str = "APPROVE"
@@ -84,7 +87,7 @@ module pr_provenance {
       head_id < MAX_HEADS,
       head_id' = next_head,
       checks' = checks.put(next_head, {
-        passed: failed.size() == 0,
+        passed: setIsEmpty(failed),
         failed_names: failed,
       }),
       gc_risk_heads' = gc_risk_heads.union(unretained_older),
@@ -154,7 +157,7 @@ module pr_provenance {
     val eligible_targets = 1.to(head_id - 1).filter(h => head_needs_fix(h))
     all {
       not(merged),
-      eligible_targets.size() > 0,
+      setNonEmpty(eligible_targets),
       nondet target = eligible_targets.oneOf()
       all {
         fix_claims' = fix_claims.union(Set({
@@ -180,8 +183,8 @@ module pr_provenance {
     all_reviewed_heads.size() > 0,
     nondet h = all_reviewed_heads.oneOf()
     all {
-      retained_heads' = retained_heads.union(Set(h)),
-      gc_risk_heads' = gc_risk_heads.exclude(Set(h)),
+      retained_heads' = setAdd(retained_heads, h),
+      gc_risk_heads' = setRemove(gc_risk_heads, h),
       head_id' = head_id,
       checks' = checks,
       reviews' = reviews,
@@ -250,13 +253,13 @@ module pr_provenance {
   val inv_approve_after_request_changes: bool =
     reviews.filter(r => r.kind == APPROVE).forall(app =>
       reviews.filter(r => r.kind == REQUEST_CHANGES).forall(rc =>
-        (app.seq > rc.seq) implies (app.head_id > rc.head_id)
+        is_monotonic_advance(rc.seq, app.seq) implies is_monotonic_advance(rc.head_id, app.head_id)
       )
     )
 
   // Invariant 3: Every fixup claim cites a claim_head strictly later than its target_head.
   val inv_fix_claim_cites_later_head: bool =
-    fix_claims.forall(c => c.claim_head > c.target_head)
+    fix_claims.forall(c => is_monotonic_advance(c.target_head, c.claim_head))
 
   // Invariant 4: Every reviewed head is retained before merge so force-push GC cannot drop it.
   val inv_reviewed_heads_retained: bool =

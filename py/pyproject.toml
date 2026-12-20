@@ -36,6 +36,7 @@ only-include = ["tau", "tau_dev", "pyproject.toml", "uv.lock"]
 
 [tool.hatch.build.targets.sdist.force-include]
 "../schemas/assurance.cue" = "tau/_schemas/assurance.cue"
+"../models/spells" = "tau/_quint_spells"
 
 [tool.ruff]
 line-length = 100

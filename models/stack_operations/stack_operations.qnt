@@ -7,6 +7,9 @@
 // after a downstack PR merges into main.
 
 module stack_operations {
+  import basic_spells.* from "../spells/basic_spells"
+  import tau_primitives.* from "../spells/tau_primitives"
+
   pure val PRS: Set[str] = Set("p1", "p2", "p3")
   pure val ACTORS: Set[str] = Set("integrator", "builder_a", "builder_b")
   pure val INTEGRATOR: str = "integrator"
@@ -44,7 +47,12 @@ module stack_operations {
   }
 
   pure def pr_shippable(st: PRState): bool =
-    st.status == "open" and st.ci_green and st.approved and not(st.draft)
+    require(st.status == "open" and st.ci_green and st.approved and not(st.draft))
+
+  pure def shippable_verdict(st: PRState): Verdict3 =
+    if (st.status != "open") Abstain
+    else if (pr_shippable(st)) Pass
+    else Fail
 
   def chain_shippable(p: str): bool = {
     val st = prs.get(p)
@@ -106,18 +114,18 @@ module stack_operations {
         not(PRS.exists(q => prs.get(q).status == "open" and prs.get(q).base == base))
       ),
       not(creates_cycle(p, base)),
-      (base != "main" or exempt or open_unexempt_main_prs.size() == 0),
+      (base != "main" or exempt or setIsEmpty(open_unexempt_main_prs)),
       prs' = prs.set(p, {
         ...st,
         status: "open",
         base: base,
         parallel_exempt: (base == "main" and exempt)
       }),
-      pushes' = pushes.union(Set({
+      pushes' = setAdd(pushes, {
         actor: INTEGRATOR,
         pr: p,
         after_downstack_merge: false
-      })),
+      }),
       selected_merge_point' = selected_merge_point,
     }
   }

@@ -65,7 +65,7 @@ def test_journal_model_success_witness_is_reachable() -> None:
 )
 def test_journal_model_seeded_defects_fail(step_action: str, invariant: str) -> None:
     _assert_violation(
-        "--main=journal_seeded_defects",
+        "--main=journal_defects",
         f"--step={step_action}",
         f"--invariant={invariant}",
         str(_SEEDED_DEFECTS),

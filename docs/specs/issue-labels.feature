@@ -7,5 +7,5 @@ Feature: Provision GitHub issue label definitions
 
     Examples:
       | behavior                                      | model         | outcome              |
-      | Apply metadata changes and reach an empty plan | label_catalog | catalog_converges    |
-      | Refuse to apply a stale plan                  | label_catalog | stale_plan_refused   |
+      | Apply metadata changes and reach an empty plan | issue_labels  | catalog_converges    |
+      | Refuse to apply a stale plan                  | issue_labels  | stale_plan_refused   |
