@@ -36,6 +36,7 @@
 | `model-0014-classifier-ladder` | `model` | `active` | [Formal Model of Self-Review Classifier Ladder and Declarative Classifier](models/0014-classifier-ladder.md) | `guide-model-to-ship` |
 | `model-0015-multimodal-parallel-ladder` | `model` | `active` | [Formal Model of Multimodal Parallel Classifier Ladder and Stage-Substance Gate](models/0015-multimodal-parallel-ladder.md) | `guide-model-to-ship`, `model-0014-classifier-ladder` |
 | `model-0016-decision-graph` | `model` | `active` | [Formal Model of Decision Graph Composition Algebra](models/0016-decision-graph.md) | `guide-model-to-ship`, `model-0015-multimodal-parallel-ladder` |
+| `model-0017-decision-graph-execution` | `model` | `active` | [Formal Model of Decision Graph Execution Semantics](models/0017-decision-graph-execution.md) | `guide-model-to-ship`, `model-0016-decision-graph` |
 | `principle-engineering` | `principle` | `active` | [Engineering Principles and Risk-Proportionate Effort](principles/engineering-principles.md) | `adr-0001`, `adr-0003` |
 | `retro-0001-bootstrap` | `retro` | `active` | [Tau Monorepo Bootstrap Retrospective (Phases 0–7)](retros/0001-bootstrap-retro.md) | `adr-0001`, `adr-0002`, `adr-0003` |
 | `retro-0002-delivery-workflow-miss` | `retro` | `active` | [Delivery Workflow Miss Retrospective (Unbranched Edit on Main)](retros/0002-delivery-workflow-miss-retro.md) | `guide-model-to-ship`, `guide-git-and-github`, `guide-worktrees`, `guide-pr-review` |
