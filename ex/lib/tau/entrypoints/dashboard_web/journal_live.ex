@@ -15,6 +15,8 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
   alias Tau.Composition.Journal
 
   @outbox_topic "journal:outbox"
+  @max_bigint 9_223_372_036_854_775_807
+  @max_payload_bytes 8_192
 
   @impl true
   def mount(_params, session, socket) do
@@ -45,21 +47,23 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
     end
 
     filters = default_filters()
-    records = fetch_records(query_fn, allowed_visibilities, filters)
+    {records, query_error} = fetch_records(query_fn, allowed_visibilities, filters)
 
     {:ok,
      assign(socket,
+       page_title: "Tau Live Dashboard — Journal",
        query_fn: query_fn,
        allowed_visibilities: allowed_visibilities,
        filters: filters,
        records: records,
+       query_error: query_error,
        selected_record: List.first(records),
        last_outbox_seq: nil
      )}
   end
 
   @impl true
-  def handle_event("filter", params, socket) do
+  def handle_event("filter", params, socket) when is_map(params) do
     filters = %{
       kind: normalize_filter(Map.get(params, "kind")),
       subject_id: normalize_filter(Map.get(params, "subject_id")),
@@ -67,31 +71,41 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
       search: normalize_filter(Map.get(params, "search"))
     }
 
-    records = fetch_records(socket.assigns.query_fn, socket.assigns.allowed_visibilities, filters)
+    {records, query_error} =
+      fetch_records(socket.assigns.query_fn, socket.assigns.allowed_visibilities, filters)
 
     {:noreply,
      assign(socket,
        filters: filters,
        records: records,
+       query_error: query_error,
        selected_record: preserve_selection(socket.assigns.selected_record, records)
      )}
   end
 
   @impl true
+  def handle_event("filter", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_event("clear_filters", _params, socket) do
     filters = default_filters()
-    records = fetch_records(socket.assigns.query_fn, socket.assigns.allowed_visibilities, filters)
+
+    {records, query_error} =
+      fetch_records(socket.assigns.query_fn, socket.assigns.allowed_visibilities, filters)
 
     {:noreply,
      assign(socket,
        filters: filters,
        records: records,
+       query_error: query_error,
        selected_record: List.first(records)
      )}
   end
 
   @impl true
-  def handle_event("select_record", %{"id" => record_id}, socket) do
+  def handle_event("select_record", %{"id" => record_id}, socket) when is_binary(record_id) do
     selected =
       Enum.find(socket.assigns.records, fn rec ->
         to_string(record_field(rec, "record_id")) == record_id
@@ -101,8 +115,13 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
   end
 
   @impl true
+  def handle_event("select_record", _params, socket) do
+    {:noreply, socket}
+  end
+
+  @impl true
   def handle_info({:journal_outbox_published, seq}, socket) do
-    records =
+    {records, query_error} =
       fetch_records(
         socket.assigns.query_fn,
         socket.assigns.allowed_visibilities,
@@ -112,6 +131,7 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
     {:noreply,
      assign(socket,
        records: records,
+       query_error: query_error,
        selected_record: preserve_selection(socket.assigns.selected_record, records),
        last_outbox_seq: seq
      )}
@@ -176,6 +196,14 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
 
         <:timeline>
           <.section title={"Records (#{length(@records)})"} aria_label="Journal Records List">
+            <.alert
+              :if={@query_error}
+              title="Journal Query Error"
+              tone="warn"
+              aria_label="Journal Query Error"
+            >
+              <.empty_state message={@query_error} />
+            </.alert>
             <%= if @records == [] do %>
               <.empty_state message="No journal records match the current filters." />
             <% else %>
@@ -186,7 +214,7 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
                 >
                   <.cluster gap="tight" justify="between">
                     <.badge tone="info">#{record_field(rec, "journal_seq")}</.badge>
-                    <strong>{record_field(rec, "kind")}</strong>
+                    <strong>{record_kind(rec)}</strong>
                     <.pill>{subject_id(rec)}</.pill>
                     <.pill tone="neutral">{visibility(rec)}</.pill>
                   </.cluster>
@@ -207,14 +235,14 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
           <.section title="Record Detail" aria_label="Journal Record Detail">
             <%= if @selected_record do %>
               <.card
-                title={to_string(record_field(@selected_record, "kind"))}
+                title={record_kind(@selected_record)}
                 tone="info"
                 aria_label="Selected Journal Record"
               >
                 <:meta>
                   <.badge tone="accent">Seq #{record_field(@selected_record, "journal_seq")}</.badge>
                   <.pill>{visibility(@selected_record)}</.pill>
-                  <.pill>{record_field(@selected_record, "recorded_at") || "unknown"}</.pill>
+                  <.pill>{record_timestamp(@selected_record)}</.pill>
                 </:meta>
                 <:details>
                   <.stack gap="inline" aria_label="Journal Record Metadata">
@@ -246,9 +274,9 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
     %{kind: "", subject_id: "", since_seq: "", search: ""}
   end
 
-  defp normalize_filter(nil), do: ""
   defp normalize_filter(val) when is_binary(val), do: String.trim(val)
-  defp normalize_filter(val), do: val |> to_string() |> String.trim()
+  defp normalize_filter(val) when is_integer(val) or is_float(val), do: to_string(val)
+  defp normalize_filter(_), do: ""
 
   defp fetch_records(query_fn, allowed_visibilities, filters) do
     query_filters =
@@ -257,15 +285,39 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
       |> maybe_put(:subject_id, filters.subject_id)
       |> maybe_put_int(:since_seq, filters.since_seq)
 
-    allowed_visibilities
-    |> query_fn.(query_filters)
-    |> filter_by_search(filters.search)
+    case safe_query(query_fn, allowed_visibilities, query_filters) do
+      {:ok, records} ->
+        {filter_by_search(records, filters.search), nil}
+
+      {:error, reason} ->
+        {[], reason}
+    end
+  end
+
+  defp safe_query(query_fn, allowed_visibilities, query_filters) do
+    case query_fn.(allowed_visibilities, query_filters) do
+      records when is_list(records) -> {:ok, records}
+      {:ok, records} when is_list(records) -> {:ok, records}
+      {:error, reason} -> {:error, to_string(reason)}
+      _ -> {:error, "Journal query returned an unexpected result."}
+    end
+  rescue
+    e in [Postgrex.Error, DBConnection.ConnectionError, RuntimeError] ->
+      {:error, "Journal query unavailable: #{Exception.message(e)}"}
   end
 
   defp default_query(allowed_visibilities, filters) do
     case Process.whereis(Tau.Journal.Repo) do
-      nil -> []
-      _pid -> Journal.query(Tau.Journal.Repo, allowed_visibilities, filters)
+      nil ->
+        []
+
+      _pid ->
+        try do
+          Journal.query(Tau.Journal.Repo, allowed_visibilities, filters)
+        rescue
+          e in [Postgrex.Error, DBConnection.ConnectionError, RuntimeError] ->
+            {:error, "Journal database unavailable: #{Exception.message(e)}"}
+        end
     end
   end
 
@@ -280,7 +332,7 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
 
   defp maybe_put_int(map, key, raw) do
     case Integer.parse(raw) do
-      {n, ""} when n >= 0 -> Map.put(map, key, n)
+      {n, ""} when n >= 0 and n <= @max_bigint -> Map.put(map, key, n)
       _ -> map
     end
   end
@@ -294,7 +346,7 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
       haystack =
         [
           record_field(rec, "record_id"),
-          record_field(rec, "kind"),
+          record_kind(rec),
           subject_id(rec),
           format_payload(record_field(rec, "payload"))
         ]
@@ -324,23 +376,64 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
     Map.get(rec, key) || Map.get(rec, String.to_atom(key))
   end
 
-  defp subject_id(rec) do
+  defp record_field(_rec, _key), do: nil
+
+  defp subject_field(rec, key) do
     case record_field(rec, "subject") do
-      %{"id" => id} -> to_string(id)
-      %{id: id} -> to_string(id)
-      _ -> to_string(record_field(rec, "subject_id") || "unassigned")
+      subject when is_map(subject) -> record_field(subject, key)
+      _ -> nil
     end
+  end
+
+  defp record_kind(rec) do
+    to_string(subject_field(rec, "kind") || record_field(rec, "kind") || "unknown")
+  end
+
+  defp subject_id(rec) do
+    to_string(
+      subject_field(rec, "external_id") ||
+        subject_field(rec, "id") ||
+        record_field(rec, "subject_id") ||
+        "unassigned"
+    )
+  end
+
+  defp record_timestamp(rec) do
+    to_string(
+      record_field(rec, "observed_at") ||
+        record_field(rec, "source_updated_at") ||
+        record_field(rec, "recorded_at") ||
+        "unknown"
+    )
   end
 
   defp visibility(rec) do
-    case record_field(rec, "subject") do
-      %{"visibility" => vis} -> to_string(vis)
-      %{visibility: vis} -> to_string(vis)
-      _ -> to_string(record_field(rec, "visibility") || "public")
-    end
+    to_string(
+      subject_field(rec, "visibility") ||
+        record_field(rec, "visibility") ||
+        "public"
+    )
   end
 
   defp format_payload(nil), do: "{}"
-  defp format_payload(payload) when is_binary(payload), do: payload
-  defp format_payload(payload), do: Jason.encode!(payload)
+
+  defp format_payload(payload) when is_binary(payload) do
+    truncate_payload(payload)
+  end
+
+  defp format_payload(payload) do
+    encoded =
+      case Jason.encode(payload) do
+        {:ok, json} -> json
+        {:error, _reason} -> inspect(payload)
+      end
+
+    truncate_payload(encoded)
+  end
+
+  defp truncate_payload(str) when byte_size(str) > @max_payload_bytes do
+    binary_part(str, 0, @max_payload_bytes) <> "... (truncated)"
+  end
+
+  defp truncate_payload(str), do: str
 end

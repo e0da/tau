@@ -21,7 +21,7 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="csrf-token" content={Plug.CSRFProtection.get_csrf_token()} />
-        <title>Tau Live Dashboard — Attention Deck</title>
+        <title>{assigns[:page_title] || "Tau Live Dashboard"}</title>
         <style>
           {Phoenix.HTML.raw(@tokens_css)}
           * { box-sizing: border-box; }

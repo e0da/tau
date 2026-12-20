@@ -25,18 +25,29 @@ defmodule Tau.Entrypoints.DashboardWeb.ModelRoomLive do
         Application.get_env(:tau, :system_model_loader, &load_system_model/0)
       )
 
-    model = loader.()
+    {model, load_error} = normalize_loaded_model(loader.())
 
     {:ok,
      assign(socket,
+       page_title: "Tau Live Dashboard — Model Room",
        model: model,
+       model_unavailable: load_error != nil,
+       load_error: load_error,
        selected_id: nil
      )}
   end
 
   @impl true
-  def handle_event("select_node", %{"id" => spine_id}, socket) do
-    {:noreply, assign(socket, selected_id: spine_id)}
+  def handle_event("select_node", %{"id" => spine_id}, socket) when is_binary(spine_id) do
+    case find_entity(socket.assigns.model, spine_id) do
+      nil -> {:noreply, socket}
+      _entity -> {:noreply, assign(socket, selected_id: spine_id)}
+    end
+  end
+
+  @impl true
+  def handle_event("select_node", _params, socket) do
+    {:noreply, socket}
   end
 
   @impl true
@@ -118,159 +129,185 @@ defmodule Tau.Entrypoints.DashboardWeb.ModelRoomLive do
               </:actions>
             </.toolbar>
 
-            <%= if @selected_entity do %>
-              <.card
-                title={@selected_id}
-                tone="accent"
-                aria_label="Selected Spine Entity Detail"
+            <%= if @model_unavailable do %>
+              <.alert
+                title="System Model Unavailable"
+                tone="warn"
+                aria_label="System Model Unavailable"
               >
-                <:meta>
-                  <.badge tone="info">{@selected_entity.category}</.badge>
-                  <.badge :if={@selected_entity.data["role"]} tone="accent">
-                    role: {@selected_entity.data["role"]}
-                  </.badge>
-                  <.badge :if={@selected_entity.data["scope"]} tone="neutral">
-                    scope: {@selected_entity.data["scope"]}
-                  </.badge>
-                  <.badge :if={@selected_entity.data["status"]} tone="warn">
-                    status: {@selected_entity.data["status"]}
-                  </.badge>
-                </:meta>
-                <:details>
-                  <.stack gap="inline" aria_label="Entity Properties">
-                    <.kv_row
-                      :if={@selected_entity.data["workspace"]}
-                      label="Workspace"
-                      value={@selected_entity.data["workspace"]}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["kind"]}
-                      label="Kind"
-                      value={@selected_entity.data["kind"]}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["description"]}
-                      label="Description"
-                      value={@selected_entity.data["description"]}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["statement"]}
-                      label="Statement"
-                      value={@selected_entity.data["statement"]}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["goal"]}
-                      label="Goal"
-                      value={@selected_entity.data["goal"]}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["owner_process"]}
-                      label="Owner Process"
-                      value={@selected_entity.data["owner_process"]}
-                      mono={true}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["hosted_by"]}
-                      label="Hosted By"
-                      value={@selected_entity.data["hosted_by"]}
-                      mono={true}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["intent_owner"]}
-                      label="Intent Owner"
-                      value={@selected_entity.data["intent_owner"]}
-                    />
-                    <.kv_row
-                      :if={@selected_entity.data["owner"]}
-                      label="Owner"
-                      value={@selected_entity.data["owner"]}
-                    />
-                    <.kv_row
-                      :if={present_list?(@selected_entity.data["bound_to"])}
-                      label="Bound To"
-                      value={Enum.join(@selected_entity.data["bound_to"], ", ")}
-                      mono={true}
-                    />
-                    <.kv_row
-                      :if={present_list?(@selected_entity.data["supervised_children"])}
-                      label="Supervised Children"
-                      value={Enum.join(@selected_entity.data["supervised_children"], ", ")}
-                      mono={true}
-                    />
-                  </.stack>
-                </:details>
-              </.card>
+                <.empty_state message={@load_error || "System model snapshot is unavailable."} />
+              </.alert>
             <% else %>
-              <.split gap="default" columns="two" aria_label="System Spine Overview">
-                <.section title={"Processes (#{length(@processes)})"} aria_label="Processes Section">
-                  <.list_group>
-                    <.list_item :for={{id, proc} <- @processes}>
-                      <.button
-                        phx_click="select_node"
-                        phx_value_id={id}
-                        aria_label={"Zoom into #{id}"}
-                      >
-                        {id}
-                      </.button>
-                      <.badge tone="info">{proc["workspace"]} · {proc["kind"]}</.badge>
-                    </.list_item>
-                  </.list_group>
-                </.section>
-
-                <.section
-                  title={"Backing Services (#{length(@backing_services)})"}
-                  aria_label="Backing Services Section"
+              <%= if @selected_entity do %>
+                <.card
+                  title={@selected_id}
+                  tone="accent"
+                  aria_label="Selected Spine Entity Detail"
                 >
-                  <.list_group>
-                    <.list_item :for={{id, svc} <- @backing_services}>
-                      <.button
-                        phx_click="select_node"
-                        phx_value_id={id}
-                        aria_label={"Zoom into #{id}"}
-                      >
-                        {id}
-                      </.button>
-                      <.badge tone="neutral">{svc["kind"]}</.badge>
-                    </.list_item>
-                  </.list_group>
-                </.section>
+                  <:meta>
+                    <.badge tone="info">{@selected_entity.category}</.badge>
+                    <.badge :if={@selected_entity.data["role"]} tone="accent">
+                      role: {@selected_entity.data["role"]}
+                    </.badge>
+                    <.badge :if={@selected_entity.data["scope"]} tone="neutral">
+                      scope: {@selected_entity.data["scope"]}
+                    </.badge>
+                    <.badge :if={@selected_entity.data["status"]} tone="warn">
+                      status: {@selected_entity.data["status"]}
+                    </.badge>
+                  </:meta>
+                  <:details>
+                    <.stack gap="inline" aria_label="Entity Properties">
+                      <.kv_row
+                        :if={@selected_entity.data["workspace"]}
+                        label="Workspace"
+                        value={@selected_entity.data["workspace"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["kind"]}
+                        label="Kind"
+                        value={@selected_entity.data["kind"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["description"]}
+                        label="Description"
+                        value={@selected_entity.data["description"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["statement"]}
+                        label="Statement"
+                        value={@selected_entity.data["statement"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["goal"]}
+                        label="Goal"
+                        value={@selected_entity.data["goal"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["property_class"]}
+                        label="Property Class"
+                        value={@selected_entity.data["property_class"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["conformance_bridge"]}
+                        label="Conformance Bridge"
+                        value={@selected_entity.data["conformance_bridge"]}
+                        mono={true}
+                      />
+                      <.kv_row
+                        :if={present_list?(@selected_entity.data["open_defeaters"])}
+                        label="Open Defeaters"
+                        value={Enum.join(@selected_entity.data["open_defeaters"], "; ")}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["owner_process"]}
+                        label="Owner Process"
+                        value={@selected_entity.data["owner_process"]}
+                        mono={true}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["hosted_by"]}
+                        label="Hosted By"
+                        value={@selected_entity.data["hosted_by"]}
+                        mono={true}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["intent_owner"]}
+                        label="Intent Owner"
+                        value={@selected_entity.data["intent_owner"]}
+                      />
+                      <.kv_row
+                        :if={@selected_entity.data["owner"]}
+                        label="Owner"
+                        value={@selected_entity.data["owner"]}
+                      />
+                      <.kv_row
+                        :if={present_list?(@selected_entity.data["bound_to"])}
+                        label="Bound To"
+                        value={Enum.join(@selected_entity.data["bound_to"], ", ")}
+                        mono={true}
+                      />
+                      <.kv_row
+                        :if={present_list?(@selected_entity.data["supervised_children"])}
+                        label="Supervised Children"
+                        value={Enum.join(@selected_entity.data["supervised_children"], ", ")}
+                        mono={true}
+                      />
+                    </.stack>
+                  </:details>
+                </.card>
+              <% else %>
+                <.split gap="default" columns="two" aria_label="System Spine Overview">
+                  <.section title={"Processes (#{length(@processes)})"} aria_label="Processes Section">
+                    <.list_group>
+                      <.list_item :for={{id, proc} <- @processes}>
+                        <.button
+                          phx_click="select_node"
+                          phx_value_id={id}
+                          aria_label={"Zoom into #{id}"}
+                        >
+                          {id}
+                        </.button>
+                        <.badge tone="info">{proc["workspace"]} · {proc["kind"]}</.badge>
+                      </.list_item>
+                    </.list_group>
+                  </.section>
 
-                <.section title={"Stores (#{length(@stores)})"} aria_label="Stores Section">
-                  <.list_group>
-                    <.list_item :for={{id, store} <- @stores}>
-                      <.button
-                        phx_click="select_node"
-                        phx_value_id={id}
-                        aria_label={"Zoom into #{id}"}
-                      >
-                        {id}
-                      </.button>
-                      <.cluster gap="inline">
-                        <.badge tone={role_tone(store["role"])}>role: {store["role"]}</.badge>
-                        <.badge tone="neutral">scope: {store["scope"]}</.badge>
-                      </.cluster>
-                    </.list_item>
-                  </.list_group>
-                </.section>
+                  <.section
+                    title={"Backing Services (#{length(@backing_services)})"}
+                    aria_label="Backing Services Section"
+                  >
+                    <.list_group>
+                      <.list_item :for={{id, svc} <- @backing_services}>
+                        <.button
+                          phx_click="select_node"
+                          phx_value_id={id}
+                          aria_label={"Zoom into #{id}"}
+                        >
+                          {id}
+                        </.button>
+                        <.badge tone="neutral">{svc["kind"]}</.badge>
+                      </.list_item>
+                    </.list_group>
+                  </.section>
 
-                <.section
-                  title={"Control Surfaces (#{length(@surfaces)})"}
-                  aria_label="Control Surfaces Section"
-                >
-                  <.list_group>
-                    <.list_item :for={{id, surf} <- @surfaces}>
-                      <.button
-                        phx_click="select_node"
-                        phx_value_id={id}
-                        aria_label={"Zoom into #{id}"}
-                      >
-                        {id}
-                      </.button>
-                      <.badge tone="neutral">{surf["kind"]}</.badge>
-                    </.list_item>
-                  </.list_group>
-                </.section>
-              </.split>
+                  <.section title={"Stores (#{length(@stores)})"} aria_label="Stores Section">
+                    <.list_group>
+                      <.list_item :for={{id, store} <- @stores}>
+                        <.button
+                          phx_click="select_node"
+                          phx_value_id={id}
+                          aria_label={"Zoom into #{id}"}
+                        >
+                          {id}
+                        </.button>
+                        <.cluster gap="inline">
+                          <.badge tone={role_tone(store["role"])}>role: {store["role"]}</.badge>
+                          <.badge tone="neutral">scope: {store["scope"]}</.badge>
+                        </.cluster>
+                      </.list_item>
+                    </.list_group>
+                  </.section>
+
+                  <.section
+                    title={"Control Surfaces (#{length(@surfaces)})"}
+                    aria_label="Control Surfaces Section"
+                  >
+                    <.list_group>
+                      <.list_item :for={{id, surf} <- @surfaces}>
+                        <.button
+                          phx_click="select_node"
+                          phx_value_id={id}
+                          aria_label={"Zoom into #{id}"}
+                        >
+                          {id}
+                        </.button>
+                        <.badge tone="neutral">{surf["kind"]}</.badge>
+                      </.list_item>
+                    </.list_group>
+                  </.section>
+                </.split>
+              <% end %>
             <% end %>
           </.section>
         </:summary>
@@ -352,23 +389,89 @@ defmodule Tau.Entrypoints.DashboardWeb.ModelRoomLive do
     """
   end
 
+  defp normalize_loaded_model({:ok, model}) when is_map(model) and map_size(model) > 0 do
+    {model, nil}
+  end
+
+  defp normalize_loaded_model({:ok, _empty}) do
+    {%{}, "System model snapshot is empty."}
+  end
+
+  defp normalize_loaded_model({:error, reason}) do
+    {%{}, to_string(reason)}
+  end
+
+  defp normalize_loaded_model(model) when is_map(model) and map_size(model) > 0 do
+    {model, nil}
+  end
+
+  defp normalize_loaded_model(_other) do
+    {%{}, "System model snapshot is unavailable."}
+  end
+
   defp load_system_model do
-    case System.cmd("cue", ["export", "./schemas", "-e", "system_model", "--out", "json"],
-           cd: @repo_root,
-           stderr_to_stdout: true
-         ) do
-      {json, 0} -> Jason.decode!(json)
-      _ -> %{}
+    case System.get_env("TAU_SYSTEM_MODEL_JSON") do
+      path when is_binary(path) and path != "" ->
+        load_system_model_json_file(path)
+
+      _ ->
+        load_system_model_from_cue()
     end
   end
 
-  defp sorted_entries(model, section) do
-    model
-    |> Map.get(section, %{})
-    |> Enum.sort_by(fn {id, _} -> id end)
+  defp load_system_model_json_file(path) do
+    with {:ok, raw} <- File.read(path),
+         {:ok, decoded} when is_map(decoded) <- Jason.decode(raw) do
+      {:ok, decoded}
+    else
+      {:error, reason} -> {:error, "Failed to load TAU_SYSTEM_MODEL_JSON: #{inspect(reason)}"}
+      _ -> {:error, "TAU_SYSTEM_MODEL_JSON did not decode to a JSON object."}
+    end
   end
 
-  defp find_entity(model, spine_id) do
+  defp load_system_model_from_cue do
+    schemas_dir = Path.join(@repo_root, "schemas")
+
+    cond do
+      System.find_executable("cue") == nil ->
+        {:error, "System model export unavailable: `cue` executable not found."}
+
+      not File.dir?(schemas_dir) ->
+        {:error, "System model export unavailable: schemas directory not found."}
+
+      true ->
+        run_cue_export()
+    end
+  end
+
+  defp run_cue_export do
+    case System.cmd("cue", ["export", "./schemas", "-e", "system_model", "--out", "json"],
+           cd: @repo_root
+         ) do
+      {json, 0} ->
+        case Jason.decode(json) do
+          {:ok, decoded} when is_map(decoded) -> {:ok, decoded}
+          _ -> {:error, "System model export produced invalid JSON."}
+        end
+
+      {_output, status} ->
+        {:error, "System model export exited with status #{status}."}
+    end
+  rescue
+    e in ErlangError ->
+      {:error, "System model export failed: #{Exception.message(e)}"}
+  end
+
+  defp sorted_entries(model, section) when is_map(model) do
+    case Map.get(model, section) do
+      entries when is_map(entries) -> Enum.sort_by(entries, fn {id, _} -> id end)
+      _ -> []
+    end
+  end
+
+  defp sorted_entries(_model, _section), do: []
+
+  defp find_entity(model, spine_id) when is_map(model) and is_binary(spine_id) do
     sections = [
       {"processes", "process"},
       {"backing_services", "backing_service"},
@@ -379,12 +482,16 @@ defmodule Tau.Entrypoints.DashboardWeb.ModelRoomLive do
     ]
 
     Enum.find_value(sections, fn {key, category} ->
-      case get_in(model, [key, spine_id]) do
-        nil -> nil
-        data -> %{id: spine_id, category: category, data: data}
+      with section when is_map(section) <- Map.get(model, key),
+           data when is_map(data) <- Map.get(section, spine_id) do
+        %{id: spine_id, category: category, data: data}
+      else
+        _ -> nil
       end
     end)
   end
+
+  defp find_entity(_model, _spine_id), do: nil
 
   defp find_linked_claims(claims, spine_id) do
     Enum.filter(claims, fn {claim_id, claim} ->
