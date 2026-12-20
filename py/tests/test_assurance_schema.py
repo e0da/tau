@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
+
+from tau.contracts.assurance import assurance_schema_text
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ASSURANCE_SCHEMA = REPO_ROOT / "schemas" / "assurance.cue"
@@ -133,3 +136,26 @@ def test_no_new_files_under_docs_teps() -> None:
         f"{unexpected}. File new TEPs as canonical GitHub issues via "
         '`tau issue create e0da/tau --kind tep --title "..." --body-file <file>`.'
     )
+
+
+def test_assurance_schema_text_matches_repo_schema() -> None:
+    expected = ASSURANCE_SCHEMA.read_text(encoding="utf-8")
+    actual = assurance_schema_text()
+    assert actual
+    assert actual == expected
+
+
+def test_wheel_bundles_assurance_schema(tmp_path: Path) -> None:
+    subprocess.run(
+        ["uv", "build", "--wheel", "--out-dir", str(tmp_path)],
+        cwd=REPO_ROOT / "py",
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    wheels = list(tmp_path.glob("tau-*.whl"))
+    assert len(wheels) == 1
+    with zipfile.ZipFile(wheels[0]) as wheel:
+        assert "tau/_schemas/assurance.cue" in wheel.namelist()
+        bundled_bytes = wheel.read("tau/_schemas/assurance.cue")
+    assert bundled_bytes == ASSURANCE_SCHEMA.read_bytes()

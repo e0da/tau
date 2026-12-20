@@ -28,8 +28,14 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["tau", "tau_dev"]
 
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "tau_dev/hatch_build.py"
+
 [tool.hatch.build.targets.sdist]
 only-include = ["tau", "tau_dev", "pyproject.toml", "uv.lock"]
+
+[tool.hatch.build.targets.sdist.force-include]
+"../schemas/assurance.cue" = "tau/_schemas/assurance.cue"
 
 [tool.ruff]
 line-length = 100
