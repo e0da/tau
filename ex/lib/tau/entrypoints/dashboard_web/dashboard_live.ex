@@ -184,6 +184,7 @@ defmodule Tau.Entrypoints.DashboardWeb.DashboardLive do
 
     ~H"""
     <.inset phx_window_keydown="keydown" aria_label={@deck.view.title}>
+      <.nav_bar active="dashboard" />
       <.triage_queue>
         <:budget>
           <.banner title={@deck.view.title} aria_label="Attention Budget Banner">

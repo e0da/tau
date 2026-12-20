@@ -102,9 +102,15 @@ def test_generated_tokens_css_in_sync_with_schema() -> None:
     assert design_tokens_main(["--check", str(tokens_css)]) == 0
 
 
-def test_ui_model_exports_three_apps_routes_and_nav_tables() -> None:
+def test_ui_model_exports_apps_routes_and_nav_tables() -> None:
     ui = _export_cue("ui")
-    assert set(ui["apps"]) == {"pr_provenance", "assurance_telemetry", "deck_triage"}
+    assert set(ui["apps"]) == {
+        "pr_provenance",
+        "assurance_telemetry",
+        "deck_triage",
+        "journal",
+        "model_room",
+    }
     assert set(ui["layout_patterns"]) == {"index_detail", "timeline_inspector", "triage_queue"}
 
     routes = {view_id: view["route"] for view_id, view in ui["views"].items()}

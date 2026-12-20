@@ -104,6 +104,16 @@ ui: #UiModel & {
 			description: "Triage agent question cards, active lanes, and attention budgets."
 			base_route:  "/deck"
 		}
+		journal: {
+			title:       "Durable Journal"
+			description: "Browse, filter, and stream live durable journal records from the outbox."
+			base_route:  "/journal"
+		}
+		model_room: {
+			title:       "Model Room"
+			description: "Zoom across whole-system processes, backing services, stores, surfaces, assumptions, and GSN claims."
+			base_route:  "/model"
+		}
 	}
 
 	objects: {
@@ -264,6 +274,60 @@ ui: #UiModel & {
 				lanes: "AgentLane"
 			}
 		}
+
+		JournalRecord: {
+			description: "Immutable durable journal record streamed from the PostgreSQL outbox."
+			attributes: {
+				journal_seq: "integer"
+				record_id:   "string"
+				kind:        "string"
+				subject_id:  "string"
+				visibility:  "string"
+				recorded_at: "timestamp"
+			}
+			relations: {}
+		}
+
+		SpineEntity: {
+			description: "A process, backing service, store, or control surface in the whole-system model spine."
+			attributes: {
+				spine_id:      "string"
+				category:      "string"
+				role:          "string"
+				scope:         "string"
+				owner_process: "string"
+			}
+			relations: {
+				claims:      "AssuranceClaim"
+				assumptions: "SystemAssumption"
+			}
+		}
+		AssuranceClaim: {
+			description: "A GSN assurance claim linking required vs observed evidence and open defeaters."
+			attributes: {
+				claim_id:          "string"
+				goal:              "string"
+				property_class:    "string"
+				required_evidence: "string"
+				observed_evidence: "string"
+			}
+			relations: {
+				subject:     "SpineEntity"
+				assumptions: "SystemAssumption"
+			}
+		}
+		SystemAssumption: {
+			description: "An explicit architectural assumption monitored or verified across the system spine."
+			attributes: {
+				assumption_id: "string"
+				statement:     "string"
+				status:        "string"
+				owner:         "string"
+			}
+			relations: {
+				claims: "AssuranceClaim"
+			}
+		}
 	}
 
 	concepts: {
@@ -302,6 +366,23 @@ ui: #UiModel & {
 				fold_stack:  "Fold related cards from the same lane into a single stack."
 			}
 			model_id: "0013"
+		}
+		journal_browsing: {
+			purpose: "Filter, search, and live-stream durable journal records by kind, subject, and sequence."
+			state: ["records", "filters", "selected_record"]
+			actions: {
+				filter_records: "Filter journal records by kind, subject_id, since_seq, or search query."
+				clear_filters:  "Reset all active journal filters."
+				inspect_record: "Inspect full metadata and payload for a selected journal record."
+			}
+		}
+		model_room_zoom: {
+			purpose: "Navigate between whole-system overview and focused spine entity detail with linked claims."
+			state: ["zoom_level", "selected_spine_id", "category_filter"]
+			actions: {
+				zoom_overview: "Return to the whole-system overview of processes, services, stores, surfaces, assumptions, and claims."
+				select_entity: "Zoom into a specific spine ID to inspect bindings, owners, assumptions, and linked claims."
+			}
 		}
 	}
 
@@ -443,6 +524,59 @@ ui: #UiModel & {
 					label:   "Fold Stack"
 					concept: "deck_dispatch"
 					action:  "fold_stack"
+				},
+			]
+		}
+		journal_stream: {
+			app:            "journal"
+			route:          "/journal"
+			layout_pattern: "timeline_inspector"
+			object:         "JournalRecord"
+			slot_bindings: {
+				heading:  "kind"
+				status:   "visibility"
+				timeline: "recorded_at"
+				detail:   "subject_id"
+			}
+			affordances: [
+				{
+					label:   "Filter Records"
+					concept: "journal_browsing"
+					action:  "filter_records"
+				},
+				{
+					label:   "Clear Filters"
+					concept: "journal_browsing"
+					action:  "clear_filters"
+				},
+				{
+					label:   "Inspect Record"
+					concept: "journal_browsing"
+					action:  "inspect_record"
+				},
+			]
+		}
+		model_room: {
+			app:            "model_room"
+			route:          "/model"
+			layout_pattern: "index_detail"
+			object:         "SpineEntity"
+			slot_bindings: {
+				heading:  "spine_id"
+				summary:  "category"
+				metadata: "owner_process"
+				related:  "claims"
+			}
+			affordances: [
+				{
+					label:   "Zoom Overview"
+					concept: "model_room_zoom"
+					action:  "zoom_overview"
+				},
+				{
+					label:   "Select Spine Entity"
+					concept: "model_room_zoom"
+					action:  "select_entity"
 				},
 			]
 		}

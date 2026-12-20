@@ -23,6 +23,8 @@ defmodule Tau.Entrypoints.DashboardWeb.Router do
     pipe_through(:browser)
 
     live("/", DashboardLive, :index)
+    live("/journal", JournalLive, :index)
+    live("/model", ModelRoomLive, :index)
   end
 
   scope "/api", Tau.Entrypoints.DashboardWeb do
