@@ -1,0 +1,214 @@
+"""Repository extractor driver for the `system_model` port (#648, #649)."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, cast
+
+from tau.contracts.process import Process
+from tau.contracts.system_model import (
+    AssumptionSpec,
+    BackingServiceSpec,
+    ClaimSpec,
+    ExtractedFact,
+    ProcessSpec,
+    StoreSpec,
+    SurfaceSpec,
+    SystemModel,
+)
+
+_LOCAL_STORE_WRITE_RE = re.compile(
+    r"""(?:\.jsonl|\.json|write_text\(|write_bytes\(|open\([^)]*["'][wa]|replace\()"""
+)
+_EX_DEFMODULE_RE = re.compile(r"^\s*defmodule\s+([A-Z][A-Za-z0-9_.]+)\s+do", re.MULTILINE)
+_EX_OTP_USE_RE = re.compile(r"^\s*use\s+(GenServer|Supervisor|DynamicSupervisor)\b", re.MULTILINE)
+_EX_SUPERVISED_CHILD_RE = re.compile(
+    r"""(?:id:\s*|start:\s*\{|\{\s*)(Tau\.[A-Za-z0-9_.]+|Bandit)\b"""
+)
+
+
+def _find_repo_root(start: Path | None = None) -> Path:
+    cur = (start or Path.cwd()).resolve()
+    for candidate in (cur, *cur.parents):
+        if (candidate / "schemas" / "system_model.cue").is_file():
+            return candidate
+    return cur
+
+
+class RepoSystemModelExtractor:
+    """Loads `schemas/system_model.cue` via `cue export` and extracts static repo facts."""
+
+    def __init__(self, process: Process) -> None:
+        self._process = process
+
+    def load_model(self, repo_root: Path | None = None) -> SystemModel:
+        root = _find_repo_root(repo_root)
+        result = self._process.run(
+            ["cue", "export", "-e", "system_model", "./schemas"],
+            cwd=root,
+        ).checked()
+        raw = cast(dict[str, Any], json.loads(result.out))
+        return _parse_system_model(raw)
+
+    def extract_facts(
+        self,
+        model: SystemModel,
+        repo_root: Path | None = None,
+    ) -> tuple[ExtractedFact, ...]:
+        root = _find_repo_root(repo_root)
+        facts: list[ExtractedFact] = []
+        facts.extend(_extract_local_store_writes(model, root))
+        facts.extend(_extract_elixir_supervision_facts(root))
+        return tuple(facts)
+
+
+def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
+    processes = {
+        pid: ProcessSpec(
+            id=pid,
+            workspace=spec["workspace"],
+            kind=spec["kind"],
+            bound_to=tuple(spec.get("bound_to", ())),
+            supervised_children=tuple(spec.get("supervised_children", ())),
+        )
+        for pid, spec in raw.get("processes", {}).items()
+    }
+    backing_services = {
+        bid: BackingServiceSpec(
+            id=bid,
+            kind=spec["kind"],
+            description=spec["description"],
+        )
+        for bid, spec in raw.get("backing_services", {}).items()
+    }
+    stores = {
+        sid: StoreSpec(
+            id=sid,
+            role=spec["role"],
+            scope=spec["scope"],
+            hosted_by=spec["hosted_by"],
+            owner_process=spec["owner_process"],
+            bound_to=tuple(spec.get("bound_to", ())),
+            intent_owner=spec["intent_owner"],
+        )
+        for sid, spec in raw.get("stores", {}).items()
+    }
+    surfaces = {
+        sfid: SurfaceSpec(
+            id=sfid,
+            kind=spec["kind"],
+            bound_to=tuple(spec.get("bound_to", ())),
+        )
+        for sfid, spec in raw.get("surfaces", {}).items()
+    }
+    assumptions = {
+        aid: AssumptionSpec(
+            id=aid,
+            statement=spec["statement"],
+            status=spec["status"],
+            owner=spec["owner"],
+            monitored_by=spec.get("monitored_by"),
+        )
+        for aid, spec in raw.get("assumptions", {}).items()
+    }
+    claims = {
+        cid: ClaimSpec(
+            id=cid,
+            goal=spec["goal"],
+            property_class=spec["property_class"],
+            subjects=tuple(spec.get("subjects", ())),
+            required_evidence=spec["required_evidence"],
+            observed_evidence=spec["observed_evidence"],
+            conformance_bridge=spec["conformance_bridge"],
+            assumptions=tuple(spec.get("assumptions", ())),
+            open_defeaters=tuple(spec.get("open_defeaters", ())),
+        )
+        for cid, spec in raw.get("claims", {}).items()
+    }
+    return SystemModel(
+        processes=processes,
+        backing_services=backing_services,
+        stores=stores,
+        surfaces=surfaces,
+        assumptions=assumptions,
+        claims=claims,
+    )
+
+
+def _extract_local_store_writes(model: SystemModel, root: Path) -> list[ExtractedFact]:
+    facts: list[ExtractedFact] = []
+    for store_id in sorted(model.stores):
+        store = model.stores[store_id]
+        for rel_path in store.bound_to:
+            if not rel_path.startswith("py/tau/"):
+                continue
+            full = root / rel_path
+            if not full.is_file():
+                continue
+            text = full.read_text(encoding="utf-8")
+            match = _LOCAL_STORE_WRITE_RE.search(text)
+            if match:
+                facts.append(
+                    ExtractedFact(
+                        kind="local_store_write",
+                        subject_id=store_id,
+                        source_path=rel_path,
+                        detail=match.group(0),
+                    )
+                )
+    return facts
+
+
+def _extract_otp_modules(root: Path) -> list[ExtractedFact]:
+    ex_lib = root / "ex" / "lib" / "tau"
+    if not ex_lib.is_dir():
+        return []
+    facts: list[ExtractedFact] = []
+    for ex_file in sorted(ex_lib.rglob("*.ex")):
+        text = ex_file.read_text(encoding="utf-8")
+        if not _EX_OTP_USE_RE.search(text):
+            continue
+        mod_match = _EX_DEFMODULE_RE.search(text)
+        if mod_match:
+            facts.append(
+                ExtractedFact(
+                    kind="otp_module_defined",
+                    subject_id="process.tau_server",
+                    source_path=ex_file.relative_to(root).as_posix(),
+                    detail=mod_match.group(1),
+                )
+            )
+    return facts
+
+
+def _extract_supervised_children(root: Path) -> list[ExtractedFact]:
+    runtime_files = (
+        root / "ex" / "lib" / "tau" / "entrypoints" / "application.ex",
+        root / "ex" / "lib" / "tau" / "entrypoints" / "journal" / "runtime.ex",
+    )
+    facts: list[ExtractedFact] = []
+    seen_children: set[str] = set()
+    for rt_file in runtime_files:
+        if not rt_file.is_file():
+            continue
+        text = rt_file.read_text(encoding="utf-8")
+        rel = rt_file.relative_to(root).as_posix()
+        for match in _EX_SUPERVISED_CHILD_RE.finditer(text):
+            child = match.group(1)
+            if child not in seen_children:
+                seen_children.add(child)
+                facts.append(
+                    ExtractedFact(
+                        kind="otp_child_supervised",
+                        subject_id="process.tau_server",
+                        source_path=rel,
+                        detail=child,
+                    )
+                )
+    return facts
+
+
+def _extract_elixir_supervision_facts(root: Path) -> list[ExtractedFact]:
+    return [*_extract_otp_modules(root), *_extract_supervised_children(root)]

@@ -183,10 +183,11 @@ models: #ModelsRegistry & {
 		status:      "verified"
 		qnt:         "models/maturity_spine_gate/maturity_spine_gate.qnt"
 		defects_qnt: "models/maturity_spine_gate/maturity_spine_gate_defects.qnt"
-		schemas:     ["schemas/maturity.cue"]
+		schemas: ["schemas/maturity.cue", "schemas/system_model.cue"]
 		implementations: [
 			"py/tau/domain/maturity.py",
 			"py/tau/domain/spine_gate.py",
+			"py/tau/domain/system_model.py",
 		]
 		terms: ["maturity", "spine", "gate", "Gate run"]
 		ports: ["doc_store", "schema_engine"]

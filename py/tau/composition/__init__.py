@@ -52,6 +52,7 @@ from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
 from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.stack.gh_stack import GhStackTool
+from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
 from tau.adapters.terminal.rex import RexTerminal, RexTerminalHost
 from tau.adapters.usage_store.jsonl import JsonlUsageStore
 from tau.app.lane import (
@@ -88,6 +89,7 @@ from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
 from tau.contracts.source_tree import SourceTree
+from tau.contracts.system_model import SystemModelPort
 from tau.contracts.terminal import Terminal
 from tau.contracts.usage_store import UsageStore
 from tau.domain.bus import validate_retention
@@ -402,6 +404,11 @@ def default_deck_path() -> Path:
 def stack() -> GhStackTool:
     """Wire the `gh` + `git` stack tool adapter."""
     return GhStackTool(process())
+
+
+def system_model() -> SystemModelPort:
+    """Wire the repository extractor for the federated system model spine."""
+    return RepoSystemModelExtractor(process=process())
 
 
 def exec_tau_git(subcommand: str, argv: list[str]) -> int:

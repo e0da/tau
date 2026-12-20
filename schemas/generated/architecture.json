@@ -402,6 +402,19 @@
                 }
             },
             "default": "gh_stack"
+        },
+        "system_model": {
+            "ambient": false,
+            "drivers": {
+                "repo_extractor": {
+                    "owns": [],
+                    "data": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "repo_extractor"
         }
     },
     "programs": {
