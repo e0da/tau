@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
+from tau.adapters.journal_http import HttpJournalClient
 from tau.contracts.journal import CaptureResult, JournalClient, JournalError, OutboxFlushResult
 
 _HTTP_CLIENT_ERROR_MIN = 400
@@ -35,18 +36,25 @@ def _is_permanent_rejection(err: JournalError) -> bool:
     )
 
 
+def default_journal_client(*, outbox_path: Path | None = None) -> OutboxJournalClient:
+    """Build the default journal client: HTTP when TAU_JOURNAL_URL is set, else local outbox."""
+    return OutboxJournalClient(HttpJournalClient.from_env(), outbox_path=outbox_path)
+
+
 class OutboxJournalClient:
     """Wraps a `JournalClient` with a durable machine-local JSONL outbox (`store.local_outbox`).
 
     When the remote journal server is unreachable (`JournalError` with
-    `code == "connection_error"`), `capture()` durably appends the record to the local outbox
-    file and returns `CaptureResult(status="queued")`. Calling `flush()` drains queued records
-    idempotently once the server is reachable again, serializing concurrent flushers via an
-    independent flush lock and atomic inflight rotation so concurrent `capture()` appends are
-    never blocked or lost.
+    `code == "connection_error"`) or unconfigured (`client=None`), `capture()` durably appends
+    the record to the local outbox file and returns `CaptureResult(status="queued")`. Calling
+    `flush()` drains queued records idempotently once the server is reachable again, serializing
+    concurrent flushers via an independent flush lock and atomic inflight rotation so concurrent
+    `capture()` appends are never blocked or lost.
     """
 
-    def __init__(self, client: JournalClient, *, outbox_path: Path | None = None) -> None:
+    def __init__(
+        self, client: JournalClient | None = None, *, outbox_path: Path | None = None
+    ) -> None:
         self._client = client
         self._outbox_path = outbox_path or default_outbox_path()
 
@@ -71,17 +79,29 @@ class OutboxJournalClient:
         return self._outbox_path.with_suffix(self._outbox_path.suffix + ".flush.lock")
 
     def health(self) -> bool:
+        if self._client is None:
+            return False
         return self._client.health()
 
     def capture(self, record: dict[str, Any]) -> CaptureResult:
+        if self._client is None:
+            return self._queue_local(record)
         try:
             return self._client.capture(record)
         except JournalError as err:
             if err.code != "connection_error":
                 raise
-            with self._locked():
-                self._append_outbox_locked(record)
-            return CaptureResult(status="queued", journal_seq=None)
+            return self._queue_local(record)
+
+    def _queue_local(self, record: dict[str, Any]) -> CaptureResult:
+        idem = record.get("idempotency_key")
+        with self._locked():
+            if isinstance(idem, str) and idem:
+                existing = self._read_all_valid_locked()
+                if any(item.get("idempotency_key") == idem for item in existing):
+                    return CaptureResult(status="duplicate", journal_seq=None)
+            self._append_outbox_locked(record)
+        return CaptureResult(status="queued", journal_seq=None)
 
     def query(
         self,
@@ -91,27 +111,37 @@ class OutboxJournalClient:
         since_seq: int | None = None,
         limit: int | None = None,
     ) -> tuple[dict[str, Any], ...]:
-        return self._client.query(
-            kind=kind,
-            subject_id=subject_id,
-            since_seq=since_seq,
-            limit=limit,
-        )
+        if self._client is None:
+            return self._query_outbox(
+                kind=kind, subject_id=subject_id, since_seq=since_seq, limit=limit
+            )
+        try:
+            return self._client.query(
+                kind=kind,
+                subject_id=subject_id,
+                since_seq=since_seq,
+                limit=limit,
+            )
+        except JournalError as err:
+            if err.code != "connection_error":
+                raise
+            return self._query_outbox(
+                kind=kind, subject_id=subject_id, since_seq=since_seq, limit=limit
+            )
 
     def checkpoint(self, visibility: str) -> int:
+        if self._client is None:
+            return 0
         return self._client.checkpoint(visibility)
 
     def pending_count(self) -> int:
         """Read-only count of valid queued records across inflight and outbox files."""
         with self._locked():
-            count = 0
-            for path in (self._inflight_path, self._outbox_path):
-                if path.is_file():
-                    records, _ = self._parse_lines(path.read_text(encoding="utf-8").splitlines())
-                    count += len(records)
-            return count
+            return len(self._read_all_valid_locked())
 
     def flush(self) -> OutboxFlushResult:
+        if self._client is None:
+            return OutboxFlushResult(flushed=0, duplicate=0, remaining=self.pending_count())
         with self._flush_locked():
             with self._locked():
                 queued = self._claim_batch_locked()
@@ -144,6 +174,14 @@ class OutboxJournalClient:
         self._outbox_path.unlink(missing_ok=True)
         return combined
 
+    def _read_all_valid_locked(self) -> list[dict[str, Any]]:
+        records: list[dict[str, Any]] = []
+        for path in (self._inflight_path, self._outbox_path):
+            if path.is_file():
+                parsed, _ = self._parse_lines(path.read_text(encoding="utf-8").splitlines())
+                records.extend(parsed)
+        return records
+
     def _drain_file_locked(self, path: Path) -> list[dict[str, Any]]:
         if not path.is_file():
             return []
@@ -156,6 +194,8 @@ class OutboxJournalClient:
     def _send_batch(
         self, queued: list[dict[str, Any]]
     ) -> tuple[int, int, list[dict[str, Any]], list[tuple[dict[str, Any], JournalError]]]:
+        if self._client is None:
+            return 0, 0, list(queued), []
         flushed = 0
         duplicate = 0
         remaining_snapshot: list[dict[str, Any]] = []
@@ -178,6 +218,37 @@ class OutboxJournalClient:
                 remaining_snapshot.append(record)
 
         return flushed, duplicate, remaining_snapshot, poison_pills
+
+    def _query_outbox(
+        self,
+        *,
+        kind: str | None = None,
+        subject_id: str | None = None,
+        since_seq: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        with self._locked():
+            queued = self._read_all_valid_locked()
+        results: list[dict[str, Any]] = []
+        for idx, record in enumerate(queued, start=1):
+            seq = record.get("journal_seq")
+            effective_seq = seq if isinstance(seq, int) and not isinstance(seq, bool) else idx
+            if kind is not None and kind != "" and record.get("kind") != kind:
+                continue
+            if (
+                subject_id is not None
+                and subject_id != ""
+                and record.get("subject_id") != subject_id
+            ):
+                continue
+            if since_seq is not None and effective_seq <= since_seq:
+                continue
+            item = dict(record)
+            item.setdefault("journal_seq", effective_seq)
+            results.append(item)
+        if limit is not None and limit >= 0:
+            results = results[:limit]
+        return tuple(results)
 
     def _quarantine_poison_pills_locked(
         self, poison_pills: list[tuple[dict[str, Any], JournalError]]

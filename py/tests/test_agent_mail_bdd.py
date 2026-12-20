@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from tau.adapters.mail_fs import FsMailbox
+from tau.adapters.mail_journal import JournalMailbox
 from tau.app import mail
 from tau.app.mail import hook as mail_hook
 from tau.contracts.mail import WatchResult
@@ -94,7 +94,7 @@ def _timed_out(ctx: Ctx) -> None:
 
 @then(parsers.parse("{agent}'s heartbeat is recorded"))
 def _heartbeat(ctx: Ctx, agent: str) -> None:
-    beat = datetime.fromisoformat((ctx.root / "heartbeat" / agent).read_text(encoding="utf-8"))
+    beat = JournalMailbox(ctx.root).heartbeats()[agent]
     assert datetime.now(tz=UTC) - beat < timedelta(minutes=1)
 
 
@@ -112,7 +112,7 @@ def _partial_heartbeat(ctx: Ctx, agent: str) -> None:
 
 @when(parsers.parse("another reader takes {agent}'s mail first"))
 def _race(ctx: Ctx, agent: str) -> None:
-    box = FsMailbox(ctx.root)
+    box = JournalMailbox(ctx.root)
     (name,) = box.unread(agent)
     assert box.take(agent, name) == "only once"
     assert box.take(agent, name) is None

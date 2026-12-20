@@ -1,14 +1,13 @@
-"""`ci.telemetry`: the JSONL events each CI run emits."""
+"""`ci.telemetry`: durable journal events each CI run emits."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Any, cast
 
 from tau.adapters.config import journal_token
 from tau.adapters.gh_telemetry import emit_telemetry_event, fetch_recent_telemetry
 from tau.adapters.journal_http import HttpJournalClient
+from tau.adapters.journal_outbox import OutboxJournalClient, default_journal_client
 from tau.contracts.journal import JournalClient
 from tau.domain.ci_stats import JobSummary, summarize_events
 from tau.domain.journal_telemetry import (
@@ -25,7 +24,7 @@ def _resolve_journal_client(
     if journal_client is not None:
         return journal_client
     if journal_url:
-        return HttpJournalClient(journal_url, token=journal_token())
+        return OutboxJournalClient(HttpJournalClient(journal_url, token=journal_token()))
     return None
 
 
@@ -48,22 +47,24 @@ def create(
     root: Path,
     *,
     start_ms: int,
-    output: str = ".tau-cache/ci-telemetry.jsonl",
+    output: str | None = None,
     journal_client: JournalClient | None = None,
     journal_url: str | None = None,
     visibility: str | None = None,
 ) -> Path:
-    """Emit and validate a CI telemetry JSONL event, optionally capturing it to the journal."""
-    client = _resolve_journal_client(journal_client, journal_url)
-    if client is not None and not is_valid_visibility(visibility):
+    """Emit, validate, and capture a CI telemetry event to the durable journal."""
+    explicit_client = _resolve_journal_client(journal_client, journal_url)
+    if explicit_client is not None and not is_valid_visibility(visibility):
         raise ValueError(
             "Explicit visibility ('public' or 'private:<scope>') is required for journal capture"
         )
-    path = emit_telemetry_event(root, start_ms, root / output)
-    if client is not None and visibility is not None:
-        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        if lines:
-            event = cast(dict[str, Any], json.loads(lines[-1]))
-            record = telemetry_event_to_journal_record(event, visibility=visibility)
-            client.capture(record)
-    return path
+    client: JournalClient = (
+        explicit_client if explicit_client is not None else default_journal_client()
+    )
+    effective_visibility = (
+        visibility if (visibility is not None and is_valid_visibility(visibility)) else "public"
+    )
+    event = emit_telemetry_event(root, start_ms)
+    record = telemetry_event_to_journal_record(event, visibility=effective_visibility)
+    client.capture(record)
+    return root / output if output else root

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
+from tau.adapters.journal_outbox import default_journal_client
 from tau.contracts.classification import (
     CacheKey,
     CacheScope,
@@ -28,6 +28,7 @@ from tau.contracts.classification_telemetry import (
     ClassificationRecord,
     ClassificationTelemetryPort,
 )
+from tau.contracts.journal import JournalClient
 from tau.domain.classification import hash_text, make_cache_key
 from tau.domain.ladder import (
     PUBLIC_SCOPE,
@@ -71,9 +72,28 @@ def _run_deterministic_rungs(
     return results, False
 
 
-def _save_report(path: Path, report: LadderReport) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(report), indent=2, sort_keys=True), encoding="utf-8")
+GATE_LADDER_KIND = "gate_ladder"
+
+
+def _save_report(
+    path: Path,
+    report: LadderReport,
+    *,
+    journal_client: JournalClient | None = None,
+) -> None:
+    client = (
+        journal_client if journal_client is not None else default_journal_client(outbox_path=path)
+    )
+    recorded_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    client.capture(
+        {
+            "kind": GATE_LADDER_KIND,
+            "subject_id": report.head_sha,
+            "idempotency_key": f"ladder:{report.head_sha}:{recorded_at}",
+            "visibility": "public",
+            "payload": asdict(report),
+        }
+    )
 
 
 def _evaluate_and_cache(  # noqa: PLR0913
@@ -97,7 +117,7 @@ def _evaluate_and_cache(  # noqa: PLR0913
     if cache is not None:
         cache.put(key, evaluated)
     if telemetry is not None:
-        recorded_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        recorded_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         seed = f"{cfg.cache_scope.value}:{key.content_hash}:{prediction.task_name}:{recorded_at}"
         telemetry.append_classification(
             ClassificationRecord(
@@ -315,11 +335,24 @@ def batch(
         return tuple(future.result() for future in futures)
 
 
-def status(status_path: Path) -> LadderReport | None:
-    """Read the latest persisted LadderReport from status_path, or None if absent."""
-    if not status_path.is_file():
+def status(
+    status_path: Path,
+    *,
+    journal_client: JournalClient | None = None,
+) -> LadderReport | None:
+    """Read the latest persisted LadderReport from the durable journal, or None if absent."""
+    client = (
+        journal_client
+        if journal_client is not None
+        else default_journal_client(outbox_path=status_path)
+    )
+    records = client.query(kind=GATE_LADDER_KIND)
+    if not records:
         return None
-    raw = json.loads(status_path.read_text(encoding="utf-8"))
+    payload = records[-1].get("payload")
+    if not isinstance(payload, dict):
+        return None
+    raw = cast(dict[str, Any], payload)
     rungs = tuple(
         LadderRungResult(
             name=str(item["name"]),

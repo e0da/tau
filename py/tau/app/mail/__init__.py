@@ -9,7 +9,7 @@ from pathlib import Path
 from tau.adapters.config import config
 from tau.adapters.mail_antigravity import AntigravityCodec
 from tau.adapters.mail_claude import ClaudeCodec
-from tau.adapters.mail_fs import FsMailbox
+from tau.adapters.mail_journal import JournalMailbox
 from tau.contracts.mail import Harness, MailStore, Message, WatchResult
 from tau.contracts.pr import Pulls, WipCapError
 from tau.domain.mail import hook_decision as hook_decision
@@ -26,7 +26,7 @@ CODECS: dict[str, Harness] = {
 
 def get(root: Path | None = None) -> MailStore:
     """The mailbox: every agent's inbox, under `root` or tau's data directory."""
-    return FsMailbox(root if root is not None else config.get("paths.data_dir") / "mail")
+    return JournalMailbox(root if root is not None else config.get("paths.data_dir") / "mail")
 
 
 def send(

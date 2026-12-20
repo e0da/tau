@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from tau.adapters.deck_journal import JournalDeckStore
 from tau.entrypoints.cli import main
 
 scenarios(str(Path(__file__).resolve().parents[2] / "docs/specs/deck.feature"))
@@ -209,7 +210,7 @@ def then_json_ids(ctx: DeckCtx, ids_csv: str) -> None:
 def then_card_answered(ctx: DeckCtx, card_id: str, state: str, answer: str, note: str) -> None:
     cards = [
         json.loads(line)
-        for line in ctx.deck_path.read_text(encoding="utf-8").splitlines()
+        for line in JournalDeckStore().read_raw_lines(ctx.deck_path)
         if line.strip()
     ]
     match = next(c for c in cards if c["id"] == card_id)
@@ -223,7 +224,7 @@ def then_card_answered(ctx: DeckCtx, card_id: str, state: str, answer: str, note
 def then_card_state(ctx: DeckCtx, card_id: str, state: str) -> None:
     cards = [
         json.loads(line)
-        for line in ctx.deck_path.read_text(encoding="utf-8").splitlines()
+        for line in JournalDeckStore().read_raw_lines(ctx.deck_path)
         if line.strip()
     ]
     match = next(c for c in cards if c["id"] == card_id)
@@ -236,11 +237,7 @@ def then_card_state(ctx: DeckCtx, card_id: str, state: str) -> None:
     )
 )
 def then_ledger_answer(ctx: DeckCtx, event_type: str, card_id: str, answer: str) -> None:
-    events = [
-        json.loads(line)
-        for line in ctx.ledger_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    events = JournalDeckStore().read_ledger(ctx.ledger_path)
     assert any(
         e.get("type") == event_type and e.get("card_id") == card_id and e.get("answer") == answer
         for e in events
@@ -249,11 +246,7 @@ def then_ledger_answer(ctx: DeckCtx, event_type: str, card_id: str, answer: str)
 
 @then(parsers.parse('the ledger contains a "{event_type}" event for card "{card_id}"'))
 def then_ledger_event(ctx: DeckCtx, event_type: str, card_id: str) -> None:
-    events = [
-        json.loads(line)
-        for line in ctx.ledger_path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    events = JournalDeckStore().read_ledger(ctx.ledger_path)
     assert any(e.get("type") == event_type and e.get("card_id") == card_id for e in events)
 
 
@@ -278,9 +271,7 @@ def then_stderr_all_errors(ctx: DeckCtx) -> None:
 
 @then(parsers.parse("the deck has {count:d} cards"))
 def then_deck_count(ctx: DeckCtx, count: int) -> None:
-    lines = [
-        line for line in ctx.deck_path.read_text(encoding="utf-8").splitlines() if line.strip()
-    ]
+    lines = [line for line in JournalDeckStore().read_raw_lines(ctx.deck_path) if line.strip()]
     assert len(lines) == count
 
 
@@ -288,7 +279,7 @@ def then_deck_count(ctx: DeckCtx, count: int) -> None:
 def then_deck_one_card(ctx: DeckCtx, card_id: str) -> None:
     cards = [
         json.loads(line)
-        for line in ctx.deck_path.read_text(encoding="utf-8").splitlines()
+        for line in JournalDeckStore().read_raw_lines(ctx.deck_path)
         if line.strip()
     ]
     assert len(cards) == 1

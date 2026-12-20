@@ -12,6 +12,7 @@ from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule
 
+from tau.adapters.mail_journal import JournalMailbox
 from tau.app import mail
 from tau.app.mail import hook as mail_hook
 
@@ -74,8 +75,7 @@ class AgentMail(RuleBasedStateMachine):
     @invariant()
     def no_mail_is_filed_unseen(self) -> None:
         """Every message moved to read/ reached Claude's context: none dropped."""
-        read = self.root / "read"
-        filed = [p.name for p in read.glob("*.md")] if read.exists() else []
+        filed = list(JournalMailbox(self.root).taken("claude"))
         assert sorted(filed) == sorted(self.seen)
 
 

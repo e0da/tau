@@ -1565,6 +1565,7 @@ vocabulary: #Vocabulary & {
 		context:            {parent: "pr"}
 		wip:                {parent: "pr", plural: "wip"}
 		review:             {parent: "pr"}
+		provenance:         {parent: "pr", plural: "provenance"}
 		trace:              {}
 		architecture:       {}
 		gate:               {}
