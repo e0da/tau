@@ -30,19 +30,39 @@ def test_reusable_ci_invokes_tau_ci_run_and_both_plans_run_mise_check() -> None:
 
 def test_reusable_ci_caches_quint_with_same_pinned_cache_sha() -> None:
     blocks = _step_blocks()
-    cache_uses = re.findall(r"uses:\s*(actions/cache@\S+)", _WORKFLOW.read_text(encoding="utf-8"))
-    assert cache_uses
-    assert len(set(cache_uses)) == 1
-    assert re.fullmatch(r"actions/cache@[0-9a-f]{40}", cache_uses[0])
+    text = _WORKFLOW.read_text(encoding="utf-8")
+    cache_shas = re.findall(r"uses:\s*actions/cache(?:/(?:restore|save))?@(\S+)", text)
+    assert cache_shas
+    assert len(set(cache_shas)) == 1
+    assert re.fullmatch(r"[0-9a-f]{40}", cache_shas[0])
 
-    quint_blocks = [
+    restore_blocks = [
         b
         for b in blocks
-        if re.search(r"uses:\s*actions/cache@[0-9a-f]{40}", b)
+        if re.search(r"uses:\s*actions/cache/restore@[0-9a-f]{40}", b)
         and re.search(r"path:\s*~/.quint\b", b)
     ]
-    assert len(quint_blocks) == 2
-    assert all("hashFiles('mise.toml')" in b for b in quint_blocks)
+    assert len(restore_blocks) == 2
+    assert all("hashFiles('mise.toml')" in b for b in restore_blocks)
+
+    warm_blocks = [
+        b
+        for b in blocks
+        if b.startswith("Warm Quint Rust evaluator\n")
+        and "quint run --backend=rust" in b
+        and "steps.quint-cache.outputs.cache-hit != 'true'" in b
+    ]
+    assert len(warm_blocks) == 2
+
+    save_blocks = [
+        b
+        for b in blocks
+        if re.search(r"uses:\s*actions/cache/save@[0-9a-f]{40}", b)
+        and re.search(r"path:\s*~/.quint\b", b)
+        and "steps.quint-warm.outputs.warmed == 'true'" in b
+    ]
+    assert len(save_blocks) == 2
+    assert all("hashFiles('mise.toml')" in b for b in save_blocks)
 
 
 def test_reusable_ci_passes_github_token_to_ci_run_step() -> None:
