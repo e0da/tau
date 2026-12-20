@@ -373,6 +373,7 @@ def _sample_fallback_trial(rng: random.Random, *, cheapest_first: bool) -> tuple
         else [
             (COST_COLD_LLM_MS, _FALLBACK_LLM_ABSTAIN),
             (COST_ONEJEV_MS, _FALLBACK_ONEJEV_ABSTAIN),
+            (COST_DETERMINISTIC_MS, _FALLBACK_DET_ABSTAIN),
         ]
     )
     cost = 0.0

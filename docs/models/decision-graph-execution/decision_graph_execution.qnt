@@ -112,7 +112,7 @@ module decision_graph_execution {
   pure def eval_fallback_states(primary: str, secondary: str): List[str] =
     if (primary == ABSTAIN) [primary, secondary] else [primary, SKIPPED]
 
-  // 2-edge or 3-edge cycle detection on 4-node graph {0, 1, 2, 3}
+  // Cycle detection (1-, 2-, 3-, and 4-edge cycles) on 4-node graph {0, 1, 2, 3}
   pure def graph_has_cycle(edges: Set[(int, int)]): bool =
     val self_loop = edges.exists(e => e._1 == e._2)
     val two_cycle = edges.exists(e1 =>
@@ -125,7 +125,16 @@ module decision_graph_execution {
         )
       )
     )
-    self_loop or two_cycle or three_cycle
+    val four_cycle = edges.exists(e1 =>
+      edges.exists(e2 =>
+        edges.exists(e3 =>
+          edges.exists(e4 =>
+            e1._2 == e2._1 and e2._2 == e3._1 and e3._2 == e4._1 and e4._2 == e1._1
+          )
+        )
+      )
+    )
+    self_loop or two_cycle or three_cycle or four_cycle
 
   // -------------------------------------------------------------------------
   // State Variables
@@ -164,7 +173,8 @@ module decision_graph_execution {
       // Cyclic graphs (must be refused)
       Set((0, 0)),
       Set((0, 1), (1, 0)),
-      Set((0, 1), (1, 2), (2, 0))
+      Set((0, 1), (1, 2), (2, 0)),
+      Set((0, 1), (1, 2), (2, 3), (3, 0))
     ))
     val cyclic = graph_has_cycle(edges)
     val rec: DagCheck = {
@@ -374,8 +384,10 @@ module decision_graph_execution {
       l.node_states.foldl(true, (acc, s) => acc and s.in(TRACE_STATES)),
       l.kind == "sequence" implies (
         and {
+          l.node_states[0] == l.inputs[0],
           l.inputs[0] == FAIL implies (l.node_states[1] == SKIPPED and l.node_states[2] == SKIPPED),
-          (l.inputs[0] != FAIL and l.inputs[1] == FAIL) implies (l.node_states[2] == SKIPPED),
+          (l.inputs[0] != FAIL and l.inputs[1] == FAIL) implies (l.node_states[1] == l.inputs[1] and l.node_states[2] == SKIPPED),
+          (l.inputs[0] != FAIL and l.inputs[1] != FAIL) implies (l.node_states[1] == l.inputs[1] and l.node_states[2] == l.inputs[2]),
           l.result == eval_sequence_verdict(l.inputs[0], l.inputs[1], l.inputs[2]),
         }
       ),

@@ -17,6 +17,7 @@ from tau.domain.decision_graph import (
     FAIL,
     MAX_DEPTH,
     PASS,
+    DagNodeSpec,
     FileRiskLeaves,
     SequenceStep,
     TraceNode,
@@ -31,6 +32,7 @@ from tau.domain.decision_graph import (
     eval_k_of_n,
     eval_map,
     eval_sequence,
+    evaluate_dag_traced,
     evaluate_leaf,
     evaluate_pr_ready,
     evaluate_pr_ready_traced,
@@ -612,3 +614,83 @@ def test_trace_leaf_helper() -> None:
     assert node.confidence == 0.82
     assert node.max_prob == 0.91
     assert node.reason == "no test diff"
+
+
+def test_evaluate_dag_traced_refuses_cycles_including_4_cycle() -> None:
+    four_cycle = {
+        "n0": DagNodeSpec(node_id="n0", kind="all", children=("n1",)),
+        "n1": DagNodeSpec(node_id="n1", kind="all", children=("n2",)),
+        "n2": DagNodeSpec(node_id="n2", kind="all", children=("n3",)),
+        "n3": DagNodeSpec(node_id="n3", kind="all", children=("n0",)),
+    }
+    with pytest.raises(ValueError, match="Cycle detected"):
+        evaluate_dag_traced(four_cycle, root_id="n0")
+
+    self_loop = {"n0": DagNodeSpec(node_id="n0", kind="any", children=("n0",))}
+    with pytest.raises(ValueError, match="Cycle detected"):
+        evaluate_dag_traced(self_loop, root_id="n0")
+
+
+def test_evaluate_dag_traced_diamond_memoization_matches_tree() -> None:
+    for shared_v, a_v, b_v in itertools.product((PASS, FAIL, ABSTAIN), repeat=3):
+        calls = {"shared": 0}
+
+        def _eval_shared(v: Verdict = shared_v, counter: dict[str, int] = calls) -> Verdict:
+            counter["shared"] += 1
+            return v
+
+        nodes = {
+            "shared": DagNodeSpec(node_id="shared", kind="leaf", evaluator=_eval_shared),
+            "a": DagNodeSpec(node_id="a", kind="leaf", evaluator=lambda v=a_v: v),
+            "b": DagNodeSpec(node_id="b", kind="leaf", evaluator=lambda v=b_v: v),
+            "left": DagNodeSpec(node_id="left", kind="any", children=("shared", "a")),
+            "right": DagNodeSpec(node_id="right", kind="any", children=("shared", "b")),
+            "root": DagNodeSpec(node_id="root", kind="all", children=("left", "right")),
+        }
+        res = evaluate_dag_traced(nodes, root_id="root")
+        expected_tree = eval_all((eval_any((shared_v, a_v)), eval_any((shared_v, b_v))))
+        assert res.verdict == expected_tree
+        assert res.resolved_by == "graph"
+        assert res.budget_exhausted is False
+        assert calls["shared"] == 1
+        assert res.eval_counts["shared"] == 1
+
+
+def test_evaluate_dag_traced_budget_exhaustion_degrades_to_human() -> None:
+    nodes = {
+        "a": DagNodeSpec(node_id="a", kind="leaf", evaluator=lambda: PASS, cost=2),
+        "b": DagNodeSpec(node_id="b", kind="leaf", evaluator=lambda: PASS, cost=2),
+        "root": DagNodeSpec(node_id="root", kind="all", children=("a", "b"), cost=1),
+    }
+    pending = evaluate_dag_traced(nodes, root_id="root", max_steps=3)
+    assert pending.budget_exhausted is True
+    assert pending.resolved_by == "human"
+    assert pending.verdict == ABSTAIN
+    assert pending.steps_consumed <= 3
+
+    resolved = evaluate_dag_traced(nodes, root_id="root", max_steps=3, human_verdict=FAIL)
+    assert resolved.budget_exhausted is True
+    assert resolved.resolved_by == "human"
+    assert resolved.verdict == FAIL
+    assert resolved.steps_consumed <= 3
+
+
+def test_risk_decomposition_k_of_n_modes() -> None:
+    kwargs: dict[str, Verdict] = {
+        "touches_accounting": PASS,
+        "touches_auth": PASS,
+        "touches_data_migration": FAIL,
+        "touches_public_api": FAIL,
+        "missing_tests": FAIL,
+    }
+    d1, t1 = evaluate_risk_decomposition_traced(**kwargs, k=1)
+    d2, t2 = evaluate_risk_decomposition_traced(**kwargs, k=2)
+    d3, t3 = evaluate_risk_decomposition_traced(**kwargs, k=3)
+    assert d1.risk_label == "high"
+    assert t1.children[0].kind == "any"
+    assert d2.risk_label == "high"
+    assert t2.children[0].kind == "k_of_n"
+    assert d3.risk_label == "low"
+    assert t3.children[0].kind == "k_of_n"
+    assert evaluate_risk_decomposition(**kwargs, k=2).risk_label == "high"
+    assert evaluate_risk_decomposition(**kwargs, k=3).risk_label == "low"

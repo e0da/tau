@@ -1532,11 +1532,12 @@ def _render_telemetry_calibrate_or_drift(
     if args.as_json:
         print(json.dumps(asdict(report), indent=2, sort_keys=True))
     else:
+        warning_suffix = f" | WARNING: {report.power_warning}" if report.power_warning else ""
         print(
             f"task={report.task_name} shared={report.shared_count}/{report.min_samples} "
             f"agreement={report.agreement_rate:.3f} "
             f"abstention_delta={report.abstention_delta:+.3f} "
-            f"drifted={report.drifted} reasons={list(report.reasons)}"
+            f"drifted={report.drifted} reasons={list(report.reasons)}{warning_suffix}"
         )
 
 

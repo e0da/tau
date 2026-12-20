@@ -134,6 +134,8 @@ class DriftReport:
     ece_delta: float | None
     drifted: bool
     reasons: tuple[str, ...]
+    low_power: bool = False
+    power_warning: str | None = None
 
 
 class ClassificationTelemetry(Protocol):
