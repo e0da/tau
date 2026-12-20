@@ -17,6 +17,7 @@ from tau.domain.journal import record_dedupe_key, record_subject
 _HTTP_CLIENT_ERROR_MIN = 400
 _HTTP_SERVER_ERROR_MIN = 500
 _TRANSIENT_HTTP_STATUSES = frozenset({401, 408, 429})
+_LOCAL_SEQ_BASE = 1 << 60
 
 
 def default_outbox_path() -> Path:
@@ -59,7 +60,9 @@ class OutboxJournalClient:
         self._client = client
         self._outbox_path = outbox_path or default_outbox_path()
         self._seen_keys_cache: set[tuple[str, str, str, str, str] | str] | None = None
-        self._seen_stat_sig: tuple[tuple[int, int] | None, tuple[int, int] | None] | None = None
+        self._seen_stat_sig: (
+            tuple[tuple[int, int, int] | None, tuple[int, int, int] | None] | None
+        ) = None
 
     @property
     def outbox_path(self) -> Path:
@@ -111,12 +114,12 @@ class OutboxJournalClient:
 
     def _current_stat_sig(
         self,
-    ) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
-        def _stat(path: Path) -> tuple[int, int] | None:
+    ) -> tuple[tuple[int, int, int] | None, tuple[int, int, int] | None]:
+        def _stat(path: Path) -> tuple[int, int, int] | None:
             if not path.is_file():
                 return None
             st = path.stat()
-            return (st.st_mtime_ns, st.st_size)
+            return (st.st_ino, st.st_mtime_ns, st.st_size)
 
         return (_stat(self._inflight_path), _stat(self._outbox_path))
 
@@ -150,6 +153,34 @@ class OutboxJournalClient:
                 limit=limit,
                 visibility=visibility,
             )
+        if since_seq is not None and since_seq >= _LOCAL_SEQ_BASE:
+            return self._query_outbox(
+                kind=kind,
+                subject_id=subject_id,
+                since_seq=since_seq - _LOCAL_SEQ_BASE,
+                limit=limit,
+                visibility=visibility,
+                seq_base=_LOCAL_SEQ_BASE,
+            )
+        return self._query_remote_then_local(
+            kind=kind,
+            subject_id=subject_id,
+            since_seq=since_seq,
+            limit=limit,
+            visibility=visibility,
+        )
+
+    def _query_remote_then_local(
+        self,
+        *,
+        kind: str | None,
+        subject_id: str | None,
+        since_seq: int | None,
+        limit: int | None,
+        visibility: str | None,
+    ) -> tuple[dict[str, Any], ...]:
+        if self._client is None:
+            return ()
         remote = self._client.query(
             kind=kind,
             subject_id=subject_id,
@@ -158,16 +189,17 @@ class OutboxJournalClient:
         )
         if visibility is not None:
             remote = tuple(r for r in remote if _record_matches_visibility(r, visibility))
+        if limit is not None and len(remote) >= limit:
+            return remote[:limit]
         local = self._query_outbox(
             kind=kind,
             subject_id=subject_id,
             since_seq=None,
             limit=None,
             visibility=visibility,
+            seq_base=_LOCAL_SEQ_BASE,
         )
-        if not local:
-            return remote
-        return _merge_remote_and_local(remote, local, limit=limit)
+        return _merge_remote_and_local(remote, local, limit=limit) if local else remote
 
     def checkpoint(self, visibility: str) -> int:
         if self._client is None:
@@ -267,6 +299,7 @@ class OutboxJournalClient:
         since_seq: int | None = None,
         limit: int | None = None,
         visibility: str | None = None,
+        seq_base: int = 0,
     ) -> tuple[dict[str, Any], ...]:
         with self._locked():
             queued = self._read_all_valid_locked()
@@ -286,7 +319,7 @@ class OutboxJournalClient:
             if since_seq is not None and idx <= since_seq:
                 continue
             item = dict(record)
-            item["journal_seq"] = idx
+            item["journal_seq"] = seq_base + idx
             results.append(item)
         if limit is not None and limit >= 0:
             results = results[:limit]

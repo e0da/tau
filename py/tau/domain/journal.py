@@ -85,7 +85,10 @@ def build_journal_record(  # noqa: PLR0913
 
     resolved_observed = observed_at or utc_now_iso()
     resolved_source_updated = source_updated_at or resolved_observed
-    resolved_record_id = record_id or f"jrec_{kind}_{resolved_hash[:24]}"
+    subject_digest = hashlib.sha256(
+        f"{repo}\0{kind}\0{external_id}\0{resolved_hash}".encode()
+    ).hexdigest()[:24]
+    resolved_record_id = record_id or f"jrec_{kind}_{subject_digest}"
 
     record: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,

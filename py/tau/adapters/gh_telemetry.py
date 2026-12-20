@@ -76,7 +76,23 @@ def _artifact_events(url: str) -> list[CITelemetryEvent]:
             for line in zf.read(name).decode("utf-8").splitlines()
             if line.strip()
         ]
-    return [_event(json.loads(line)) for line in lines]
+    events: list[CITelemetryEvent] = []
+    for line in lines:
+        raw_obj: object = json.loads(line)
+        if not isinstance(raw_obj, dict):
+            continue
+        parsed = cast(dict[str, object], raw_obj)
+        subj_obj = parsed.get("subject")
+        if isinstance(subj_obj, dict):
+            subj = cast(dict[str, object], subj_obj)
+            if subj.get("kind") not in ("ci_job", "ci_telemetry"):
+                continue
+        raw_payload = parsed.get("payload")
+        row = cast(dict[str, object], raw_payload) if isinstance(raw_payload, dict) else parsed
+        if "run_id" not in row:
+            continue
+        events.append(_event(parsed))
+    return events
 
 
 def _event(d: dict[str, object]) -> CITelemetryEvent:

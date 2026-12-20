@@ -39,6 +39,7 @@ class _FilteredJournalHTTPServer:
     def __init__(self) -> None:
         self.records: list[dict[str, Any]] = []
         self._seen_keys: set[tuple[str, str, str, str, str] | str] = set()
+        self._seen_record_ids: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
         server_ref = self
 
@@ -91,15 +92,26 @@ class _FilteredJournalHTTPServer:
         if path != "/v1/journal/records":
             return 404, {"error": "not_found"}
         key = record_dedupe_key(body)
+        subj_raw: object = body.get("subject")
+        vis = (
+            str(cast(dict[str, Any], subj_raw).get("visibility", ""))
+            if isinstance(subj_raw, dict)
+            else ""
+        )
+        rec_id = str(body.get("record_id", ""))
         with self._lock:
             if key is not None and key in self._seen_keys:
                 return 200, {"status": "duplicate"}
+            if vis and rec_id and (vis, rec_id) in self._seen_record_ids:
+                return 409, {"error": "duplicate_record_id"}
             seq = len(self.records) + 1
             stored = dict(body)
             stored["journal_seq"] = seq
             self.records.append(stored)
             if key is not None:
                 self._seen_keys.add(key)
+            if vis and rec_id:
+                self._seen_record_ids.add((vis, rec_id))
         return 201, {"status": "captured", "journal_seq": seq}
 
     @property
@@ -335,5 +347,67 @@ def test_outbox_query_merges_local_and_propagates_remote_connection_error(tmp_pa
         broken = OutboxJournalClient(dead_http, outbox_path=outbox_path)
         with pytest.raises(JournalError):
             broken.query(kind="usage_metric")
+    finally:
+        server.close()
+
+
+def test_deck_multi_empty_and_revert_over_strict_http_journal(tmp_path: Path) -> None:
+    """Distinct empty decks do not 409 collide, and [A]->[A,B]->[A] revert persists."""
+    server = _FilteredJournalHTTPServer()
+    try:
+        http = HttpJournalClient(base_url=server.base_url, token=None)
+        outbox = OutboxJournalClient(http, outbox_path=tmp_path / "outbox.jsonl")
+        store = JournalDeckStore(journal_client=outbox)
+
+        deck_a = tmp_path / "deck_a.jsonl"
+        deck_b = tmp_path / "deck_b.jsonl"
+        store.write_lines_atomic(deck_a, ())
+        store.write_lines_atomic(deck_b, ())
+        assert store.read_raw_lines(deck_a) == ()
+        assert store.read_raw_lines(deck_b) == ()
+
+        store.write_lines_atomic(deck_a, ("A",))
+        store.write_lines_atomic(deck_a, ("A", "B"))
+        store.write_lines_atomic(deck_a, ("A",))
+        assert store.read_raw_lines(deck_a) == ("A",)
+    finally:
+        server.close()
+
+
+def test_query_all_mixed_remote_and_local_pagination_has_no_drops_or_dupes(
+    tmp_path: Path,
+) -> None:
+    """query_all(page_size=5) across 9 remote + 4 local records yields exact 13 unique rows."""
+    from tau.domain.journal import build_journal_record, query_all
+
+    server = _FilteredJournalHTTPServer()
+    try:
+        http = HttpJournalClient(base_url=server.base_url, token=None)
+        outbox_path = tmp_path / "outbox.jsonl"
+        for i in range(9):
+            http.capture(
+                build_journal_record(
+                    kind="ci_telemetry",
+                    external_id=f"remote-{i}",
+                    payload={"idx": i, "origin": "remote"},
+                )
+            )
+        offline_only = OutboxJournalClient(None, outbox_path=outbox_path)
+        for j in range(4):
+            offline_only.capture(
+                build_journal_record(
+                    kind="ci_telemetry",
+                    external_id=f"local-{j}",
+                    payload={"idx": j, "origin": "local"},
+                )
+            )
+
+        mixed = OutboxJournalClient(http, outbox_path=outbox_path)
+        rows = query_all(mixed, kind="ci_telemetry", page_size=5)
+        ext_ids = [str(r["subject"]["external_id"]) for r in rows]
+        assert len(rows) == 13
+        assert len(set(ext_ids)) == 13
+        assert ext_ids[:9] == [f"remote-{i}" for i in range(9)]
+        assert ext_ids[9:] == [f"local-{j}" for j in range(4)]
     finally:
         server.close()

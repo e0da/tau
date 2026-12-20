@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -10,7 +11,7 @@ from tau.adapters.deck_fs import load_policy
 from tau.adapters.journal_outbox import default_journal_client
 from tau.contracts.deck import DeckError, DeckPolicy
 from tau.contracts.journal import JournalClient, JournalError
-from tau.domain.journal import build_journal_record, query_all
+from tau.domain.journal import build_journal_record, query_all, utc_now_iso
 
 DECK_KIND = "deck_state"
 
@@ -62,7 +63,12 @@ class JournalDeckStore:
                 build_journal_record(
                     kind=DECK_KIND,
                     external_id=subject_id,
-                    payload={"event_type": "snapshot", "lines": list(lines)},
+                    payload={
+                        "event_type": "snapshot",
+                        "lines": list(lines),
+                        "recorded_at": utc_now_iso(),
+                        "nonce": uuid.uuid4().hex[:12],
+                    },
                 )
             )
         except JournalError as err:
