@@ -183,7 +183,7 @@ defmodule Tau.Entrypoints.DashboardWeb.DashboardLive do
       )
 
     ~H"""
-    <.frame phx_window_keydown="keydown" aria_label={@deck.view.title}>
+    <.inset phx_window_keydown="keydown" aria_label={@deck.view.title}>
       <.triage_queue>
         <:budget>
           <.banner title={@deck.view.title} aria_label="Attention Budget Banner">
@@ -335,18 +335,21 @@ defmodule Tau.Entrypoints.DashboardWeb.DashboardLive do
 
             <.section aria_label="Summary Tables">
               <.split gap="default" columns="auto">
-                <.section title={"PR Stacks (#{length(@pr_stacks)})"}>
+                <.section title={"PR Stacks (#{length(@pr_stacks)})"} aria_label="PR Stacks Section">
                   <.data_table rows={@pr_stacks} aria_label="PR Stacks">
                     <:col :let={c}>{c.title}</:col>
                   </.data_table>
                 </.section>
-                <.section title={"Reviews Owed (#{length(@reviews_owed)})"}>
+                <.section
+                  title={"Reviews Owed (#{length(@reviews_owed)})"}
+                  aria_label="Reviews Owed Section"
+                >
                   <.data_table rows={@reviews_owed} aria_label="Reviews Owed">
                     <:col :let={c}>{c.title}</:col>
                     <:col :let={c}>{c.review_type}</:col>
                   </.data_table>
                 </.section>
-                <.section title={"Open Bugs (#{length(@open_bugs)})"}>
+                <.section title={"Open Bugs (#{length(@open_bugs)})"} aria_label="Open Bugs Section">
                   <.data_table rows={@open_bugs} aria_label="Open Bugs">
                     <:col :let={c}>{c.title}</:col>
                   </.data_table>
@@ -356,7 +359,7 @@ defmodule Tau.Entrypoints.DashboardWeb.DashboardLive do
           </.stack>
         </:context>
       </.triage_queue>
-    </.frame>
+    </.inset>
     """
   end
 

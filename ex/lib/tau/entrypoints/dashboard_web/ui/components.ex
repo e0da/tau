@@ -47,7 +47,11 @@ defmodule Tau.Entrypoints.DashboardWeb.UI.Components do
 
   def section(assigns) do
     ~H"""
-    <section role={@role} aria-label={@aria_label} class={"tau-section tau-tone--#{@tone}"}>
+    <section
+      role={if @aria_label, do: @role, else: nil}
+      aria-label={@aria_label}
+      class={"tau-section tau-tone--#{@tone}"}
+    >
       <h3 :if={@title} class="tau-section__title">{@title}</h3>
       <div :if={@header != []}>{render_slot(@header)}</div>
       {render_slot(@inner_block)}
@@ -243,23 +247,18 @@ defmodule Tau.Entrypoints.DashboardWeb.UI.Components do
   slot(:inner_block, required: true)
 
   def list_item(assigns) do
-    item_class =
-      cond do
-        assigns.mono and assigns.tone == "success" ->
-          "tau-list__item tau-list__item--mono tau-list__item--success"
-
-        assigns.mono ->
-          "tau-list__item tau-list__item--mono"
-
-        assigns.tone == "accent" ->
-          "tau-list__item tau-list__item--accent"
-
-        assigns.tone == "success" ->
-          "tau-list__item tau-list__item--success"
-
-        true ->
-          "tau-list__item"
+    tone_class =
+      case assigns.tone do
+        "accent" -> "tau-list__item--accent"
+        "success" -> "tau-list__item--success"
+        "danger" -> "tau-list__item--danger"
+        _ -> nil
       end
+
+    item_class =
+      ["tau-list__item", if(assigns.mono, do: "tau-list__item--mono"), tone_class]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" ")
 
     assigns = assign(assigns, :item_class, item_class)
 

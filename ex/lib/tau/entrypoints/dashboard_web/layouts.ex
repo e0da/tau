@@ -33,17 +33,17 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
           }
 
           /* Layout Primitives */
-          .tau-frame {
+          .tau-inset {
             max-width: 65rem;
             margin: 0 auto;
             display: flex;
             flex-direction: column;
             gap: var(--space-default);
           }
-          .tau-frame--none { padding: 0; }
-          .tau-frame--tight { padding: var(--space-tight); }
-          .tau-frame--default { padding: var(--space-default); }
-          .tau-frame--page { padding: var(--space-page-gutter); }
+          .tau-inset--none { padding: 0; }
+          .tau-inset--tight { padding: var(--space-tight); }
+          .tau-inset--default { padding: var(--space-default); }
+          .tau-inset--page { padding: var(--space-page-gutter); }
 
           .tau-stack { display: flex; flex-direction: column; }
           .tau-stack--inline { gap: var(--space-inline); }
@@ -65,14 +65,22 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
           .tau-justify--between { justify-content: space-between; }
           .tau-justify--end { justify-content: flex-end; }
 
-          .tau-split { display: grid; }
-          .tau-split--tight { gap: var(--space-tight); }
-          .tau-split--default { gap: var(--space-default); }
-          .tau-split--loose { gap: var(--space-loose); }
-          .tau-split--auto { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
-          .tau-split--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-          .tau-split--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+          .tau-sidebar { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); }
+          .tau-sidebar--right { grid-template-columns: minmax(0, 1fr) minmax(14rem, 18rem); }
+          .tau-sidebar--right .tau-sidebar__aside { order: 2; }
+          .tau-sidebar--tight { gap: var(--space-tight); }
+          .tau-sidebar--default { gap: var(--space-default); }
+          .tau-sidebar--loose { gap: var(--space-loose); }
 
+          .tau-split, .tau-grid { display: grid; }
+          .tau-split--tight, .tau-grid--tight { gap: var(--space-tight); }
+          .tau-split--default, .tau-grid--default { gap: var(--space-default); }
+          .tau-split--loose, .tau-grid--loose { gap: var(--space-loose); }
+          .tau-split--auto, .tau-grid--auto { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+          .tau-split--two, .tau-grid--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .tau-split--three, .tau-grid--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+          .tau-panel { color: var(--ink-primary); }
           .tau-surface--canvas { background: var(--surface-canvas); }
           .tau-surface--panel { background: var(--surface-panel); }
           .tau-surface--elevated { background: var(--surface-elevated); }
@@ -102,6 +110,9 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             background: var(--ink-primary);
             color: var(--ink-inverse);
           }
+          .tau-banner.tau-tone--accent { background: var(--status-info); color: var(--ink-inverse); }
+          .tau-banner.tau-tone--success { background: var(--status-pass); color: var(--ink-inverse); }
+          .tau-banner.tau-tone--danger { background: var(--status-fail); color: var(--ink-inverse); }
           .tau-banner__title { font: var(--type-heading); }
 
           .tau-pill, .tau-badge {
@@ -112,32 +123,32 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             border-radius: var(--radius-lg);
             font: var(--type-label);
           }
-          .tau-tone--neutral {
+          .tau-pill.tau-tone--neutral, .tau-badge.tau-tone--neutral {
             background: var(--surface-panel);
             color: var(--ink-primary);
             border: 1px solid var(--border-subtle);
           }
-          .tau-tone--info {
+          .tau-pill.tau-tone--info, .tau-badge.tau-tone--info {
             background: var(--surface-panel);
             color: var(--status-info);
             border: 1px solid var(--status-info);
           }
-          .tau-tone--accent {
+          .tau-pill.tau-tone--accent, .tau-badge.tau-tone--accent {
             background: var(--status-info);
             color: var(--ink-inverse);
             border: 1px solid var(--status-info);
           }
-          .tau-tone--success {
+          .tau-pill.tau-tone--success, .tau-badge.tau-tone--success {
             background: var(--status-pass);
             color: var(--ink-inverse);
             border: 1px solid var(--status-pass);
           }
-          .tau-tone--warn {
+          .tau-pill.tau-tone--warn, .tau-badge.tau-tone--warn {
             background: var(--surface-panel);
             color: var(--status-abstain);
             border: 1px solid var(--status-abstain);
           }
-          .tau-tone--danger {
+          .tau-pill.tau-tone--danger, .tau-badge.tau-tone--danger {
             background: var(--surface-panel);
             color: var(--status-fail);
             border: 1px solid var(--status-fail);
@@ -145,10 +156,15 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
 
           .tau-section {
             background: var(--surface-elevated);
+            color: var(--ink-primary);
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-md);
             padding: var(--space-card-pad);
           }
+          .tau-section.tau-tone--info, .tau-section.tau-tone--accent { border-color: var(--status-info); }
+          .tau-section.tau-tone--success { border-color: var(--status-pass); }
+          .tau-section.tau-tone--warn { border-color: var(--status-abstain); }
+          .tau-section.tau-tone--danger { border-color: var(--status-fail); }
           .tau-section__title {
             margin: 0 0 var(--space-tight);
             font: var(--type-label);
@@ -214,6 +230,7 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
 
           .tau-card {
             background: var(--surface-canvas);
+            color: var(--ink-primary);
             border: 2px solid var(--border-default);
             border-radius: var(--radius-md);
             padding: var(--space-card-pad);
@@ -221,8 +238,11 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             flex-direction: column;
             gap: var(--space-tight);
           }
-          .tau-card.tau-tone--accent { border-color: var(--status-info); }
-          .tau-card__title { margin: 0; font: var(--type-heading); }
+          .tau-card.tau-tone--info, .tau-card.tau-tone--accent { border-color: var(--status-info); }
+          .tau-card.tau-tone--success { border-color: var(--status-pass); }
+          .tau-card.tau-tone--warn { border-color: var(--status-abstain); }
+          .tau-card.tau-tone--danger { border-color: var(--status-fail); }
+          .tau-card__title { margin: 0; font: var(--type-heading); color: var(--ink-primary); }
           .tau-card__meta {
             display: flex;
             flex-wrap: wrap;
@@ -233,13 +253,14 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
           .tau-card__details {
             padding: var(--space-tight) var(--space-default);
             background: var(--surface-elevated);
+            color: var(--ink-primary);
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-sm);
             display: grid;
             gap: var(--space-inline);
           }
 
-          .tau-kv-row { font: var(--type-body); }
+          .tau-kv-row { font: var(--type-body); color: var(--ink-primary); }
           .tau-kv-row__mono {
             font: var(--type-mono);
             background: var(--surface-panel);
@@ -253,6 +274,25 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             display: flex;
             flex-direction: column;
             gap: var(--space-tight);
+            background: var(--surface-panel);
+            color: var(--ink-primary);
+            border: 1px solid var(--border-default);
+          }
+          .tau-alert.tau-tone--info, .tau-alert.tau-tone--accent {
+            border-color: var(--status-info);
+            border-left: 4px solid var(--status-info);
+          }
+          .tau-alert.tau-tone--success {
+            border-color: var(--status-pass);
+            border-left: 4px solid var(--status-pass);
+          }
+          .tau-alert.tau-tone--warn {
+            border-color: var(--status-abstain);
+            border-left: 4px solid var(--status-abstain);
+          }
+          .tau-alert.tau-tone--danger {
+            border-color: var(--status-fail);
+            border-left: 4px solid var(--status-fail);
           }
           .tau-alert__header {
             display: flex;
@@ -260,7 +300,7 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             align-items: center;
             gap: var(--space-tight);
           }
-          .tau-alert__title { margin: 0; font: var(--type-heading); }
+          .tau-alert__title { margin: 0; font: var(--type-heading); color: var(--ink-primary); }
 
           .tau-list {
             list-style: none;
@@ -277,6 +317,7 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
             align-items: center;
             padding: var(--space-tight) var(--space-default);
             background: var(--surface-panel);
+            color: var(--ink-primary);
             border-radius: var(--radius-sm);
           }
           .tau-list__item--accent {
@@ -286,6 +327,10 @@ defmodule Tau.Entrypoints.DashboardWeb.Layouts do
           .tau-list__item--success {
             border-left: 4px solid var(--status-pass);
             background: var(--surface-inset);
+          }
+          .tau-list__item--danger {
+            border-left: 4px solid var(--status-fail);
+            color: var(--ink-primary);
           }
           .tau-list__item--mono {
             background: var(--ink-primary);
