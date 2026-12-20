@@ -722,23 +722,29 @@ def _make_rework_outcome(  # noqa: PLR0913
     )
 
 
-def _first_blocker_review(pr: Mapping[str, Any]) -> tuple[str, str] | None:
-    blocker_reviews: list[tuple[str, str]] = []
+_REWORK_SIGNAL_PRECEDENCE: dict[str, int] = {
+    "linked_miss_issue": 4,
+    "post_review_blocker_fix": 3,
+    "post_merge_fix_or_revert": 2,
+    "github_review": 1,
+}
+
+
+def _first_blocker_review(pr: Mapping[str, Any]) -> tuple[datetime, str] | None:
+    blocker_reviews: list[tuple[datetime, str]] = []
     for rev in _unwrap_nodes(pr.get("reviews")):
-        state = str(rev.get("state", "")).upper()
-        body = str(rev.get("body", "")).lower()
-        if state != "REQUEST_CHANGES" and "blocker" not in body:
+        if str(rev.get("state", "")).upper() != "REQUEST_CHANGES":
             continue
-        submitted = str(rev.get("submittedAt", "")).strip()
+        submitted_dt = _parse_iso_utc(str(rev.get("submittedAt", "")))
         commit_obj = rev.get("commit")
         reviewed_sha = (
             str(cast(dict[str, Any], commit_obj).get("oid", "")).strip()
             if isinstance(commit_obj, dict)
             else str(rev.get("commitOid", "")).strip()
         )
-        if submitted and reviewed_sha:
-            blocker_reviews.append((submitted, reviewed_sha))
-    return min(blocker_reviews, key=lambda item: item[0]) if blocker_reviews else None
+        if submitted_dt is not None and reviewed_sha:
+            blocker_reviews.append((submitted_dt, reviewed_sha))
+    return min(blocker_reviews, key=lambda item: (item[0], item[1])) if blocker_reviews else None
 
 
 def _collect_blocker_fix_outcomes(
@@ -752,12 +758,12 @@ def _collect_blocker_fix_outcomes(
     first_blocker = _first_blocker_review(pr)
     if first_blocker is None:
         return []
-    first_review_at, reviewed_sha = first_blocker
-    post_commits = [
-        c
-        for c in _extract_commits(pr.get("commits"))
-        if str(c.get("committedDate", "")).strip() > first_review_at
-    ]
+    first_review_dt, reviewed_sha = first_blocker
+    post_commits: list[dict[str, Any]] = []
+    for commit in _extract_commits(pr.get("commits")):
+        commit_dt = _parse_iso_utc(str(commit.get("committedDate", "")))
+        if commit_dt is not None and commit_dt > first_review_dt:
+            post_commits.append(commit)
     if not post_commits:
         return []
 
@@ -864,6 +870,28 @@ def _extract_linked_pr_numbers(issue: Mapping[str, Any]) -> set[int]:
     return linked
 
 
+def _causal_miss_issue_links(
+    miss_issues: Sequence[Mapping[str, Any]],
+    prs_by_num: Mapping[int, Mapping[str, Any]],
+) -> list[tuple[int, int, Mapping[str, Any]]]:
+    pairs: list[tuple[int, int, Mapping[str, Any]]] = []
+    for issue in miss_issues:
+        issue_dt = _parse_iso_utc(str(issue.get("createdAt") or issue.get("created_at") or ""))
+        if issue_dt is None:
+            continue
+        issue_num = int(issue.get("number", 0))
+        for pr_num in sorted(_extract_linked_pr_numbers(issue)):
+            linked_pr = prs_by_num.get(pr_num)
+            merged_dt = (
+                _parse_iso_utc(str(linked_pr.get("mergedAt", "")))
+                if linked_pr is not None
+                else None
+            )
+            if linked_pr is not None and merged_dt is not None and issue_dt > merged_dt:
+                pairs.append((issue_num, pr_num, linked_pr))
+    return pairs
+
+
 def _collect_miss_issue_outcomes(
     miss_issues: Sequence[Mapping[str, Any]],
     prs_by_num: Mapping[int, Mapping[str, Any]],
@@ -873,15 +901,8 @@ def _collect_miss_issue_outcomes(
     recorded_at: str,
     positive_keys: set[tuple[int, str]],
 ) -> list[OutcomeRecord]:
-    linked_pairs = [
-        (int(issue.get("number", 0)), pr_num)
-        for issue in miss_issues
-        for pr_num in sorted(_extract_linked_pr_numbers(issue))
-        if pr_num in prs_by_num
-    ]
     outcomes: list[OutcomeRecord] = []
-    for issue_num, pr_num in linked_pairs:
-        linked_pr = prs_by_num[pr_num]
+    for issue_num, pr_num, linked_pr in _causal_miss_issue_links(miss_issues, prs_by_num):
         sha = _pr_sha(linked_pr)
         for path, patch in _extract_file_entries(linked_pr.get("files")):
             if is_cosmetic_churn(path, patch, ""):
@@ -942,6 +963,10 @@ def _collect_matured_clean_outcomes(
     return outcomes
 
 
+def _rework_rank_key(rec: OutcomeRecord) -> tuple[int, str]:
+    return (-_REWORK_SIGNAL_PRECEDENCE.get(rec.source, 0), rec.outcome_id)
+
+
 def derive_rework_outcomes(
     prs: Sequence[Mapping[str, Any]],
     *,
@@ -954,11 +979,14 @@ def derive_rework_outcomes(
     """Derive RA-SZZ rework OutcomeRecords with pre-fix SHA binding and right-censoring."""
     scope = validate_cache_scope(cache_scope.value)
     positive_keys: set[tuple[int, str]] = set()
-    by_id: dict[str, OutcomeRecord] = {}
+    by_sha_path: dict[tuple[str, str], OutcomeRecord] = {}
 
     def _add(records: Sequence[OutcomeRecord]) -> None:
         for rec in records:
-            by_id.setdefault(rec.outcome_id, rec)
+            key = (rec.pr_head_sha or "", rec.file_path or "")
+            existing = by_sha_path.get(key)
+            if existing is None or _rework_rank_key(rec) < _rework_rank_key(existing):
+                by_sha_path[key] = rec
 
     prs_by_num: dict[int, Mapping[str, Any]] = {}
     merged_prs: list[tuple[datetime, Mapping[str, Any]]] = []
@@ -1011,4 +1039,4 @@ def derive_rework_outcomes(
             positive_keys=positive_keys,
         )
     )
-    return tuple(by_id.values())
+    return tuple(by_sha_path[k] for k in sorted(by_sha_path))

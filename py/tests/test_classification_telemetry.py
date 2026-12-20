@@ -755,7 +755,14 @@ def test_derive_rework_outcomes_prefix_sha_raszz_miss_and_right_censoring() -> N
             "commits": [],
         },
     ]
-    miss_issues = [{"number": 99, "title": "miss: router edge case", "body": "Regressed in #40"}]
+    miss_issues = [
+        {
+            "number": 99,
+            "title": "miss: router edge case",
+            "body": "Regressed in #40",
+            "createdAt": "2026-12-05T00:00:00Z",
+        }
+    ]
 
     outcomes = derive_rework_outcomes(
         prs,
@@ -871,7 +878,12 @@ def test_harvest_rework_batched_graphql_and_cue_vet(tmp_path: Path) -> None:
                 },
                 "issues": {
                     "nodes": [
-                        {"number": 200, "title": "miss: gamma", "body": "Caused by #104"},
+                        {
+                            "number": 200,
+                            "title": "miss: gamma",
+                            "body": "Caused by #104",
+                            "createdAt": "2026-12-03T00:00:00Z",
+                        },
                     ]
                 },
             }
@@ -900,6 +912,7 @@ def test_harvest_rework_batched_graphql_and_cue_vet(tmp_path: Path) -> None:
     )
     assert len(captured_cmds) == 1
     assert captured_cmds[0][:3] == ("gh", "api", "graphql")
+    assert any("createdAt" in arg for arg in captured_cmds[0])
     sources = {o.source for o in outcomes}
     assert {"post_review_blocker_fix", "post_merge_fix_or_revert", "linked_miss_issue"} <= sources
 
@@ -915,3 +928,256 @@ def test_harvest_rework_batched_graphql_and_cue_vet(tmp_path: Path) -> None:
             check=False,
         )
         assert vet.returncode == 0, vet.stderr
+
+
+def test_rework_outcomes_no_false_blocker_on_approved_or_commented() -> None:
+    prs: list[dict[str, Any]] = [
+        {
+            "number": 50,
+            "title": "feat: safe",
+            "state": "MERGED",
+            "headRefOid": "sha50",
+            "mergedAt": "2026-12-15T00:00:00Z",
+            "files": [{"path": "py/tau/domain/safe.py"}],
+            "reviews": [
+                {
+                    "state": "APPROVED",
+                    "body": "LGTM, no blockers found.",
+                    "submittedAt": "2026-12-14T10:00:00Z",
+                    "commit": {"oid": "pre50"},
+                },
+                {
+                    "state": "COMMENTED",
+                    "body": "Zero blockers, minor nit.",
+                    "submittedAt": "2026-12-14T11:00:00Z",
+                    "commit": {"oid": "pre50"},
+                },
+            ],
+            "commits": [
+                {
+                    "oid": "sha50",
+                    "committedDate": "2026-12-14T12:00:00Z",
+                    "message": "fix: nit",
+                }
+            ],
+        }
+    ]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    assert outcomes == ()
+
+
+def test_rework_outcomes_acausal_timestamps_and_timezone_offsets() -> None:
+    prs: list[dict[str, Any]] = [
+        {
+            "number": 60,
+            "title": "feat: tz-check",
+            "state": "MERGED",
+            "headRefOid": "sha60",
+            "mergedAt": "2026-12-15T00:00:00Z",
+            "files": [{"path": "py/tau/domain/tz.py"}],
+            "reviews": [
+                {
+                    "state": "REQUEST_CHANGES",
+                    "body": "Fix edge case",
+                    # 10:00 UTC
+                    "submittedAt": "2026-12-14T12:00:00+02:00",
+                    "commit": {"oid": "pre60"},
+                }
+            ],
+            "commits": [
+                {
+                    "oid": "sha60_before",
+                    # 09:30 UTC (strictly before review despite later wall-clock string if unparsed)
+                    "committedDate": "2026-12-14T09:30:00Z",
+                    "message": "fix: earlier",
+                },
+                {
+                    "oid": "sha60_equal",
+                    # 10:00 UTC (equal to review, not strictly after)
+                    "committedDate": "2026-12-14T10:00:00Z",
+                    "message": "fix: equal",
+                },
+            ],
+        }
+    ]
+    miss_issues: list[dict[str, Any]] = [
+        # Missing createdAt -> rejected
+        {"number": 601, "title": "miss: no date", "body": "See #60"},
+        # Unparseable createdAt -> rejected
+        {"number": 602, "title": "miss: bad date", "body": "See #60", "createdAt": "not-a-date"},
+        # 2026-12-14T23:30:00Z < 2026-12-15T00:00:00Z (despite +02:00 string sorting after!)
+        {
+            "number": 603,
+            "title": "miss: acausal tz",
+            "body": "See #60",
+            "createdAt": "2026-12-15T01:30:00+02:00",
+        },
+        # Equal to mergedAt -> rejected
+        {
+            "number": 604,
+            "title": "miss: equal",
+            "body": "See #60",
+            "createdAt": "2026-12-15T00:00:00Z",
+        },
+    ]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=miss_issues,
+        maturity_days=14,
+    )
+    assert outcomes == ()
+
+
+def test_rework_outcomes_exact_maturity_boundary() -> None:
+    prs: list[dict[str, Any]] = [
+        {
+            "number": 70,
+            "title": "feat: exact-14d",
+            "state": "MERGED",
+            "headRefOid": "sha70",
+            "mergedAt": "2026-12-05T00:00:00Z",
+            "files": [{"path": "py/tau/domain/exact.py"}],
+        },
+        {
+            "number": 71,
+            "title": "feat: 1s-shy",
+            "state": "MERGED",
+            "headRefOid": "sha71",
+            "mergedAt": "2026-12-05T00:00:01Z",
+            "files": [{"path": "py/tau/domain/shy.py"}],
+        },
+    ]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    assert len(outcomes) == 1
+    assert outcomes[0].file_path == "py/tau/domain/exact.py"
+    assert outcomes[0].observed_label == "low"
+    assert outcomes[0].source == "github_review"
+
+
+def test_rework_outcomes_precedence_deterministic_across_tiers() -> None:
+    # PR 80 triggers:
+    # - post_review_blocker_fix (tier 3) on sha80_shared
+    # - post_merge_fix_or_revert (tier 2) via PR 81 on sha80_shared
+    # - linked_miss_issue (tier 4) via issue 800 on sha80_shared
+    pr80: dict[str, Any] = {
+        "number": 80,
+        "title": "feat: multi-signal",
+        "state": "MERGED",
+        "headRefOid": "sha80_shared",
+        "mergedAt": "2026-12-01T00:00:00Z",
+        "files": [{"path": "py/tau/domain/multi.py"}],
+        "reviews": [
+            {
+                "state": "REQUEST_CHANGES",
+                "body": "Needs fix",
+                "submittedAt": "2026-11-30T10:00:00Z",
+                "commit": {"oid": "sha80_shared"},
+            }
+        ],
+        "commits": [
+            {
+                "oid": "sha80_after",
+                "committedDate": "2026-11-30T12:00:00Z",
+                "message": "fix: logic",
+            }
+        ],
+    }
+    pr81: dict[str, Any] = {
+        "number": 81,
+        "title": "fix: multi follow-up",
+        "state": "MERGED",
+        "headRefOid": "sha81",
+        "mergedAt": "2026-12-03T00:00:00Z",
+        "files": [{"path": "py/tau/domain/multi.py"}],
+    }
+    miss_issue = {
+        "number": 800,
+        "title": "miss: multi",
+        "body": "Caused by #80",
+        "createdAt": "2026-12-04T00:00:00Z",
+    }
+
+    # Tier 4 beats 3, 2, 1 regardless of PR input order
+    out_fwd = derive_rework_outcomes(
+        [pr80, pr81],
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=[miss_issue],
+        maturity_days=14,
+    )
+    out_rev = derive_rework_outcomes(
+        [pr81, pr80],
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=[miss_issue],
+        maturity_days=14,
+    )
+    assert out_fwd == out_rev
+    multi_records = [o for o in out_fwd if o.pr_head_sha == "sha80_shared"]
+    assert len(multi_records) == 1
+    assert multi_records[0].source == "linked_miss_issue"
+
+    # Without miss issue: Tier 3 (post_review_blocker_fix) beats Tier 2 (post_merge_fix_or_revert)
+    out_no_miss = derive_rework_outcomes(
+        [pr80, pr81],
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    multi_no_miss = [o for o in out_no_miss if o.pr_head_sha == "sha80_shared"]
+    assert len(multi_no_miss) == 1
+    assert multi_no_miss[0].source == "post_review_blocker_fix"
+
+
+def test_harvest_rework_null_safe_graphql_nodes(tmp_path: Path) -> None:
+    import json
+    from collections.abc import Sequence
+    from typing import cast
+
+    from tau.contracts.process import Exit
+
+    graphql_response: dict[str, Any] = {
+        "data": {
+            "repository": {
+                "pullRequests": {"nodes": None},
+                "issues": {"nodes": [None, "bad-entry"]},
+            }
+        }
+    }
+
+    class _FakeProcess:
+        def run(self, argv: Sequence[str], **_kwargs: Any) -> Exit:
+            return Exit(
+                argv=tuple(argv),
+                status=0,
+                stdout=json.dumps(graphql_response).encode("utf-8"),
+                stderr=b"",
+            )
+
+    store = FsClassificationTelemetryStore(tmp_path)
+    outcomes = telemetry_app.harvest_rework(
+        "e0da/tau",
+        process=cast(Any, _FakeProcess()),
+        telemetry=store,
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+    )
+    assert outcomes == ()

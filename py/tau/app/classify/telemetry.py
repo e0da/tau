@@ -50,6 +50,10 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }
 """.strip()
+# GitHub's GraphQL PullRequestFile type does not expose unified diff `patch`, so
+# `files { nodes { path } }` omits `patch`; `is_cosmetic_churn` treats an empty/absent
+# patch as non-cosmetic unless the file path or commit message/PR title matches RA-SZZ
+# cosmetic-churn filters.
 _REWORK_HARVEST_QUERY = """
 query($owner: String!, $name: String!, $limit: Int!) {
   repository(owner: $owner, name: $name) {
@@ -79,6 +83,7 @@ query($owner: String!, $name: String!, $limit: Int!) {
         number
         title
         body
+        createdAt
       }
     }
   }
@@ -94,6 +99,17 @@ def _as_dict(value: Any) -> dict[str, Any] | None:
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
 
 
+def _dict_nodes(conn: dict[str, Any] | None) -> list[dict[str, Any]]:
+    raw_nodes: Any = conn.get("nodes") if conn is not None else None
+    if not isinstance(raw_nodes, list):
+        return []
+    return [
+        cast(dict[str, Any], item)
+        for item in cast(list[object], raw_nodes)
+        if isinstance(item, dict)
+    ]
+
+
 def _normalize_graphql_pr(raw: dict[str, Any], *, repo: str, pr_number: int) -> dict[str, Any]:
     data = _as_dict(raw.get("data"))
     repo_node = _as_dict(data.get("repository")) if data is not None else None
@@ -103,19 +119,16 @@ def _normalize_graphql_pr(raw: dict[str, Any], *, repo: str, pr_number: int) -> 
     files_conn = _as_dict(pr.get("files"))
     reviews_conn = _as_dict(pr.get("reviews"))
     commits_conn = _as_dict(pr.get("commits"))
-    raw_commit_nodes: Any = commits_conn.get("nodes", []) if commits_conn is not None else []
-    commit_nodes = cast(list[Any], raw_commit_nodes) if isinstance(raw_commit_nodes, list) else []
     commits: list[dict[str, Any]] = []
-    for item in commit_nodes:
-        node = _as_dict(item)
-        commit_obj = _as_dict(node.get("commit")) if node is not None else None
+    for node in _dict_nodes(commits_conn):
+        commit_obj = _as_dict(node.get("commit"))
         if commit_obj is not None:
             commits.append({"committedDate": commit_obj.get("committedDate", "")})
     return {
         "headRefOid": pr.get("headRefOid", ""),
         "state": pr.get("state", ""),
-        "files": files_conn.get("nodes", []) if files_conn is not None else [],
-        "reviews": reviews_conn.get("nodes", []) if reviews_conn is not None else [],
+        "files": _dict_nodes(files_conn),
+        "reviews": _dict_nodes(reviews_conn),
         "commits": commits,
         "reviewThreads": pr.get("reviewThreads") or {"nodes": []},
     }
@@ -204,10 +217,8 @@ def harvest_rework(  # noqa: PLR0913
         raise RuntimeError(f"failed to harvest rework outcomes for {repo}: repository not found")
     prs_conn = _as_dict(repo_node.get("pullRequests"))
     issues_conn = _as_dict(repo_node.get("issues"))
-    raw_prs: Any = prs_conn.get("nodes", []) if prs_conn is not None else []
-    raw_issues: Any = issues_conn.get("nodes", []) if issues_conn is not None else []
-    prs = [cast(dict[str, Any], p) for p in raw_prs if isinstance(p, dict)]
-    issues = [cast(dict[str, Any], i) for i in raw_issues if isinstance(i, dict)]
+    prs = _dict_nodes(prs_conn)
+    issues = _dict_nodes(issues_conn)
     outcomes = derive_rework_outcomes(
         prs,
         repo=repo,
