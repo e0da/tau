@@ -364,3 +364,163 @@ def test_outbox_non_connection_error_passthrough_and_app_list(tmp_path: Path) ->
     assert listed == (
         {"kind": "ci_telemetry", "subject_id": "run-f1", "since_seq": 5, "limit": 10},
     )
+
+
+class _TransientErrorClient:
+    def __init__(self) -> None:
+        self.fail_status: int | None = 503
+        self.captured: list[dict[str, Any]] = []
+
+    def health(self) -> bool:
+        return self.fail_status is None
+
+    def capture(self, record: dict[str, Any]) -> CaptureResult:
+        if self.fail_status == 0:
+            raise JournalError(status=0, code="connection_error", message="offline")
+        if self.fail_status is not None:
+            code = "unauthorized" if self.fail_status == 401 else "http_error"
+            raise JournalError(
+                status=self.fail_status, code=code, message=f"http {self.fail_status}"
+            )
+        self.captured.append(record)
+        return CaptureResult(status="captured", journal_seq=len(self.captured))
+
+    def query(
+        self,
+        *,
+        kind: str | None = None,
+        subject_id: str | None = None,
+        since_seq: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        return tuple(self.captured)
+
+    def checkpoint(self, visibility: str) -> int:
+        return len(self.captured)
+
+
+class _CoordinatedFlushClient:
+    def __init__(
+        self,
+        captured_ids: list[str],
+        lock: Any,
+        *,
+        offline: bool = False,
+        started: Any = None,
+        release: Any = None,
+    ) -> None:
+        self._captured_ids = captured_ids
+        self._lock = lock
+        self._offline = offline
+        self._started = started
+        self._release = release
+
+    def health(self) -> bool:
+        return not self._offline
+
+    def capture(self, record: dict[str, Any]) -> CaptureResult:
+        if self._offline:
+            raise JournalError(status=0, code="connection_error", message="offline")
+        if self._started is not None and self._release is not None:
+            started, release = self._started, self._release
+            self._started = None
+            started.set()
+            release.wait(timeout=5.0)
+        with self._lock:
+            self._captured_ids.append(str(record["record_id"]))
+            seq = len(self._captured_ids)
+        return CaptureResult(status="captured", journal_seq=seq)
+
+    def query(
+        self,
+        *,
+        kind: str | None = None,
+        subject_id: str | None = None,
+        since_seq: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        return ()
+
+    def checkpoint(self, visibility: str) -> int:
+        return len(self._captured_ids)
+
+
+def test_outbox_retains_transient_503_and_401_for_retry_without_deadletter(
+    tmp_path: Path,
+) -> None:
+    """5xx server outages and 401/408/429 transient errors stay queued for retry."""
+    backend = _TransientErrorClient()
+    outbox = OutboxJournalClient(backend, outbox_path=tmp_path / "outbox.jsonl")
+
+    backend.fail_status = 0
+    assert (
+        outbox.capture(_sample_record("r-503", "ci_telemetry", "ext-503", "1")).status == "queued"
+    )
+    assert (
+        outbox.capture(_sample_record("r-401", "ci_telemetry", "ext-401", "2")).status == "queued"
+    )
+
+    backend.fail_status = 503
+    assert outbox.flush() == OutboxFlushResult(flushed=0, duplicate=0, remaining=2)
+    assert not outbox.deadletter_path.exists()
+
+    backend.fail_status = 401
+    assert outbox.flush() == OutboxFlushResult(flushed=0, duplicate=0, remaining=2)
+    assert not outbox.deadletter_path.exists()
+
+    backend.fail_status = None
+    assert outbox.flush() == OutboxFlushResult(flushed=2, duplicate=0, remaining=0)
+    assert [r["record_id"] for r in backend.captured] == ["r-503", "r-401"]
+
+
+def test_outbox_overlapping_flush_and_concurrent_capture_never_loses_records(
+    tmp_path: Path,
+) -> None:
+    """Two overlapping flush() calls plus concurrent capture() preserve every record."""
+    import threading
+
+    outbox_path = tmp_path / "outbox.jsonl"
+    flushing_started = threading.Event()
+    release_flush = threading.Event()
+    captured_ids: list[str] = []
+    lock = threading.Lock()
+
+    offline_writer = OutboxJournalClient(
+        _CoordinatedFlushClient(captured_ids, lock, offline=True), outbox_path=outbox_path
+    )
+    assert (
+        offline_writer.capture(_sample_record("r-1", "ci_telemetry", "e-1", "a")).status == "queued"
+    )
+    assert (
+        offline_writer.capture(_sample_record("r-2", "ci_telemetry", "e-2", "b")).status == "queued"
+    )
+
+    flusher_a = OutboxJournalClient(
+        _CoordinatedFlushClient(
+            captured_ids, lock, started=flushing_started, release=release_flush
+        ),
+        outbox_path=outbox_path,
+    )
+    flusher_b = OutboxJournalClient(
+        _CoordinatedFlushClient(captured_ids, lock), outbox_path=outbox_path
+    )
+
+    t_a = threading.Thread(target=flusher_a.flush)
+    t_a.start()
+    assert flushing_started.wait(timeout=5.0)
+
+    t_b = threading.Thread(target=flusher_b.flush)
+    t_b.start()
+    assert (
+        offline_writer.capture(_sample_record("r-3-concurrent", "ci_telemetry", "e-3", "c")).status
+        == "queued"
+    )
+    assert offline_writer.pending_count() >= 1
+
+    release_flush.set()
+    t_a.join(timeout=5.0)
+    t_b.join(timeout=5.0)
+
+    flusher_b.flush()
+    assert not outbox_path.exists()
+    assert set(captured_ids) == {"r-1", "r-2", "r-3-concurrent"}

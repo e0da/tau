@@ -12,9 +12,27 @@ from typing import Any, cast
 
 from tau.contracts.journal import CaptureResult, JournalClient, JournalError, OutboxFlushResult
 
+_HTTP_CLIENT_ERROR_MIN = 400
+_HTTP_SERVER_ERROR_MIN = 500
+_TRANSIENT_HTTP_STATUSES = frozenset({401, 408, 429})
+
 
 def default_outbox_path() -> Path:
     return Path.home() / ".cache" / "tau" / "outbox.jsonl"
+
+
+def _is_permanent_rejection(err: JournalError) -> bool:
+    """Return True only for permanent client record-rejection 4xx responses.
+
+    Network/connection failures, 5xx server outages, auth expiry (401), timeouts (408),
+    and rate limits (429) are transient and MUST remain queued for retry.
+    """
+    if err.code == "connection_error":
+        return False
+    return (
+        _HTTP_CLIENT_ERROR_MIN <= err.status < _HTTP_SERVER_ERROR_MIN
+        and err.status not in _TRANSIENT_HTTP_STATUSES
+    )
 
 
 class OutboxJournalClient:
@@ -23,7 +41,9 @@ class OutboxJournalClient:
     When the remote journal server is unreachable (`JournalError` with
     `code == "connection_error"`), `capture()` durably appends the record to the local outbox
     file and returns `CaptureResult(status="queued")`. Calling `flush()` drains queued records
-    idempotently once the server is reachable again.
+    idempotently once the server is reachable again, serializing concurrent flushers via an
+    independent flush lock and atomic inflight rotation so concurrent `capture()` appends are
+    never blocked or lost.
     """
 
     def __init__(self, client: JournalClient, *, outbox_path: Path | None = None) -> None:
@@ -39,8 +59,16 @@ class OutboxJournalClient:
         return self._outbox_path.with_name(f"{self._outbox_path.stem}.deadletter.jsonl")
 
     @property
+    def _inflight_path(self) -> Path:
+        return self._outbox_path.with_name(f"{self._outbox_path.name}.inflight")
+
+    @property
     def _lock_path(self) -> Path:
         return self._outbox_path.with_suffix(self._outbox_path.suffix + ".lock")
+
+    @property
+    def _flush_lock_path(self) -> Path:
+        return self._outbox_path.with_suffix(self._outbox_path.suffix + ".flush.lock")
 
     def health(self) -> bool:
         return self._client.health()
@@ -74,33 +102,56 @@ class OutboxJournalClient:
         return self._client.checkpoint(visibility)
 
     def pending_count(self) -> int:
+        """Read-only count of valid queued records across inflight and outbox files."""
         with self._locked():
-            records, _, had_corrupt = self._read_snapshot_locked()
-            if had_corrupt:
-                self._write_outbox_locked(records)
-            return len(records)
+            count = 0
+            for path in (self._inflight_path, self._outbox_path):
+                if path.is_file():
+                    records, _ = self._parse_lines(path.read_text(encoding="utf-8").splitlines())
+                    count += len(records)
+            return count
 
     def flush(self) -> OutboxFlushResult:
-        with self._locked():
-            queued, snapshot_lines, had_corrupt = self._read_snapshot_locked()
-            if not queued:
-                if had_corrupt:
-                    self._write_outbox_locked([])
-                return OutboxFlushResult(flushed=0, duplicate=0, remaining=0)
+        with self._flush_locked():
+            with self._locked():
+                queued = self._claim_batch_locked()
+                if not queued:
+                    self._inflight_path.unlink(missing_ok=True)
+                    return OutboxFlushResult(flushed=0, duplicate=0, remaining=0)
 
-        flushed, duplicate, remaining_snapshot, poison_pills = self._send_batch(queued)
+            flushed, duplicate, remaining_snapshot, poison_pills = self._send_batch(queued)
 
-        with self._locked():
-            self._quarantine_poison_pills_locked(poison_pills)
-            concurrent_records = self._read_tail_locked(snapshot_lines)
-            final_remaining = remaining_snapshot + concurrent_records
-            self._write_outbox_locked(final_remaining)
+            with self._locked():
+                self._quarantine_poison_pills_locked(poison_pills)
+                concurrent_records = self._drain_file_locked(self._outbox_path)
+                final_remaining = remaining_snapshot + concurrent_records
+                self._write_file_locked(self._outbox_path, final_remaining)
+                self._inflight_path.unlink(missing_ok=True)
 
-        return OutboxFlushResult(
-            flushed=flushed,
-            duplicate=duplicate,
-            remaining=len(final_remaining),
-        )
+            return OutboxFlushResult(
+                flushed=flushed,
+                duplicate=duplicate,
+                remaining=len(final_remaining),
+            )
+
+    def _claim_batch_locked(self) -> list[dict[str, Any]]:
+        """Atomically rotate outbox into inflight (merging any prior crashed inflight batch)."""
+        prior_inflight = self._drain_file_locked(self._inflight_path)
+        fresh = self._drain_file_locked(self._outbox_path)
+        combined = prior_inflight + fresh
+        if combined:
+            self._write_file_locked(self._inflight_path, combined)
+        self._outbox_path.unlink(missing_ok=True)
+        return combined
+
+    def _drain_file_locked(self, path: Path) -> list[dict[str, Any]]:
+        if not path.is_file():
+            return []
+        raw_lines = path.read_text(encoding="utf-8").splitlines()
+        records, corrupt = self._parse_lines(raw_lines)
+        for entry in corrupt:
+            self._append_deadletter_locked(entry)
+        return records
 
     def _send_batch(
         self, queued: list[dict[str, Any]]
@@ -114,15 +165,17 @@ class OutboxJournalClient:
             try:
                 res = self._client.capture(record)
             except JournalError as err:
-                if err.code == "connection_error":
-                    remaining_snapshot.extend(queued[idx:])
-                    break
-                poison_pills.append((record, err))
-                continue
+                if _is_permanent_rejection(err):
+                    poison_pills.append((record, err))
+                    continue
+                remaining_snapshot.extend(queued[idx:])
+                break
             if res.status == "captured":
                 flushed += 1
             elif res.status == "duplicate":
                 duplicate += 1
+            elif res.status == "queued":
+                remaining_snapshot.append(record)
 
         return flushed, duplicate, remaining_snapshot, poison_pills
 
@@ -150,6 +203,16 @@ class OutboxJournalClient:
             finally:
                 fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
 
+    @contextmanager
+    def _flush_locked(self) -> Generator[None]:
+        self._outbox_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._flush_lock_path.open("a+", encoding="utf-8") as lock_fh:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
     def _append_outbox_locked(self, record: dict[str, Any]) -> None:
         self._outbox_path.parent.mkdir(parents=True, exist_ok=True)
         with self._outbox_path.open("a", encoding="utf-8") as fh:
@@ -162,25 +225,10 @@ class OutboxJournalClient:
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
             fh.flush()
 
-    def _read_snapshot_locked(self) -> tuple[list[dict[str, Any]], int, bool]:
-        if not self._outbox_path.is_file():
-            return [], 0, False
-        raw_lines = self._outbox_path.read_text(encoding="utf-8").splitlines()
-        records, had_corrupt = self._parse_lines_locked(raw_lines)
-        return records, len(raw_lines), had_corrupt
-
-    def _read_tail_locked(self, offset: int) -> list[dict[str, Any]]:
-        if not self._outbox_path.is_file():
-            return []
-        raw_lines = self._outbox_path.read_text(encoding="utf-8").splitlines()
-        if len(raw_lines) <= offset:
-            return []
-        records, _ = self._parse_lines_locked(raw_lines[offset:])
-        return records
-
-    def _parse_lines_locked(self, raw_lines: list[str]) -> tuple[list[dict[str, Any]], bool]:
+    @staticmethod
+    def _parse_lines(raw_lines: list[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         records: list[dict[str, Any]] = []
-        had_corrupt = False
+        corrupt: list[dict[str, Any]] = []
         for raw in raw_lines:
             line = raw.strip()
             if not line:
@@ -188,36 +236,34 @@ class OutboxJournalClient:
             try:
                 parsed = json.loads(line)
             except json.JSONDecodeError:
-                had_corrupt = True
-                self._append_deadletter_locked({"reason": "corrupt_json", "raw": line})
+                corrupt.append({"reason": "corrupt_json", "raw": line})
                 continue
             if isinstance(parsed, dict):
                 records.append(cast(dict[str, Any], parsed))
             else:
-                had_corrupt = True
-                self._append_deadletter_locked({"reason": "non_object_json", "raw": line})
-        return records, had_corrupt
+                corrupt.append({"reason": "non_object_json", "raw": line})
+        return records, corrupt
 
-    def _write_outbox_locked(self, records: list[dict[str, Any]]) -> None:
+    @staticmethod
+    def _write_file_locked(target: Path, records: list[dict[str, Any]]) -> None:
         if not records:
-            if self._outbox_path.exists():
-                self._outbox_path.unlink()
+            target.unlink(missing_ok=True)
             return
-        self._outbox_path.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
         tmp_path: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
-                dir=self._outbox_path.parent,
-                prefix=f".{self._outbox_path.name}.",
+                dir=target.parent,
+                prefix=f".{target.name}.",
                 suffix=".tmp",
                 delete=False,
             ) as fh:
                 tmp_path = Path(fh.name)
                 fh.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in records))
                 fh.flush()
-            tmp_path.replace(self._outbox_path)
+            tmp_path.replace(target)
         except BaseException:
             if tmp_path is not None:
                 tmp_path.unlink(missing_ok=True)
