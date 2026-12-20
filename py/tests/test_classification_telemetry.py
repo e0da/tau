@@ -35,6 +35,7 @@ from tau.domain.classification_telemetry import (
     derive_rework_outcomes,
     evaluate_drift,
     is_cosmetic_churn,
+    is_test_file_path,
     join_classifications_and_outcomes,
     promote_confirmed_cases,
     scope_storage_subpath,
@@ -1181,3 +1182,100 @@ def test_harvest_rework_null_safe_graphql_nodes(tmp_path: Path) -> None:
         recorded_at="2026-12-19T00:00:00Z",
     )
     assert outcomes == ()
+
+
+def test_is_test_file_path_patterns() -> None:
+    assert is_test_file_path("") is False
+    assert is_test_file_path("   ") is False
+    assert is_test_file_path("tests/unit/foo.py") is True
+    assert is_test_file_path("py/tests/test_classification_telemetry.py") is True
+    assert is_test_file_path("pkg/test_helper.py") is True
+    assert is_test_file_path("pkg/helper_test.py") is True
+    assert is_test_file_path("ex/test/tau/foo_test.exs") is True
+    assert is_test_file_path("js/src/app.spec.ts") is True
+    assert is_test_file_path("js/src/app.test.tsx") is True
+    assert is_test_file_path("py/tau/domain/classification_telemetry.py") is False
+    assert is_test_file_path("py/tau/domain/testimony.py") is False
+
+
+def test_derive_rework_outcomes_no_cochanged_test_blame() -> None:
+    prs: list[dict[str, Any]] = [
+        # PR 100: original feature PR touching both prod and test
+        {
+            "number": 100,
+            "title": "feat: add widget",
+            "state": "MERGED",
+            "headRefOid": "pr100_sha",
+            "mergedAt": "2026-12-01T00:00:00Z",
+            "files": [
+                {"path": "py/tau/domain/widget.py"},
+                {"path": "py/tests/test_widget.py"},
+            ],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 101: mixed prod + regression test fix PR -> MUST blame prod only, NOT co-changed test
+        {
+            "number": 101,
+            "title": "fix: handle empty widget",
+            "state": "MERGED",
+            "headRefOid": "pr101_sha",
+            "mergedAt": "2026-12-04T00:00:00Z",
+            "files": [
+                {"path": "py/tau/domain/widget.py", "patch": "-return x\n+return x or 0\n"},
+                {
+                    "path": "py/tests/test_widget.py",
+                    "patch": "+def test_empty(): assert widget(None) == 0\n",
+                },
+            ],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 200: original PR adding a test file
+        {
+            "number": 200,
+            "title": "feat: add flaky test",
+            "state": "MERGED",
+            "headRefOid": "pr200_sha",
+            "mergedAt": "2026-12-01T00:00:00Z",
+            "files": [{"path": "py/tests/test_flaky.py"}],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 201: test-only fix PR -> MUST blame the test file as post_merge_fix_or_revert
+        {
+            "number": 201,
+            "title": "fix: deflake test_flaky",
+            "state": "MERGED",
+            "headRefOid": "pr201_sha",
+            "mergedAt": "2026-12-05T00:00:00Z",
+            "files": [
+                {"path": "py/tests/test_flaky.py", "patch": "-sleep(0.1)\n+wait_ready()\n"},
+            ],
+            "reviews": [],
+            "commits": [],
+        },
+    ]
+
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    by_sha_path = {(o.pr_head_sha, o.file_path): o for o in outcomes}
+
+    # Mixed prod+test fix PR blames widget.py, NOT test_widget.py
+    prod_out = by_sha_path[("pr100_sha", "py/tau/domain/widget.py")]
+    assert prod_out.observed_label == "high"
+    assert prod_out.source == "post_merge_fix_or_revert"
+
+    cochanged_test_out = by_sha_path[("pr100_sha", "py/tests/test_widget.py")]
+    assert cochanged_test_out.observed_label == "low"
+    assert cochanged_test_out.source == "github_review"
+
+    # Test-only fix PR DOES blame test_flaky.py
+    flaky_test_out = by_sha_path[("pr200_sha", "py/tests/test_flaky.py")]
+    assert flaky_test_out.observed_label == "high"
+    assert flaky_test_out.source == "post_merge_fix_or_revert"
