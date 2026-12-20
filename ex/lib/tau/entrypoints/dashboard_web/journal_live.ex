@@ -432,7 +432,7 @@ defmodule Tau.Entrypoints.DashboardWeb.JournalLive do
   end
 
   defp truncate_payload(str) when byte_size(str) > @max_payload_bytes do
-    binary_part(str, 0, @max_payload_bytes) <> "... (truncated)"
+    String.slice(str, 0, @max_payload_bytes) <> "... (truncated)"
   end
 
   defp truncate_payload(str), do: str
