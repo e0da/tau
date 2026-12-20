@@ -1,4 +1,4 @@
-module label_catalog {
+module issue_labels {
   type Label = { name: str, color: str, description: str }
   type Catalog = Set[Label]
 

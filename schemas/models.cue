@@ -4,7 +4,7 @@ package schemas
 // Binds every formal model in docs/models/ to its doc, Quint specs in models/,
 // schemas, vocabulary terms (TEP-3), architecture ports (TEP-4), and verified invariants.
 
-#ModelStatus: "prose-only" | "simulated" | "verified"
+#ModelStatus: "prose-only" | "simulated" | "model_checked" | "bounded_symbolic" | "inductive" | "lean_proved" | "verified"
 
 #ParityBinding: {
 	schema:     string & !=""
@@ -44,8 +44,10 @@ _vocab_names: {
 	itf_drivers?:     [...(string & !="")]
 	terms:            [...or([for k, _ in _vocab_names {k}])]
 	ports:            [...or([for p, _ in architecture.ports {p}])]
-	invariants:       [...(string & !="")]
-	parity?:          [...#ParityBinding]
+	invariants:          [...(string & !="")]
+	conformance_bridge?: string & !=""
+	exploratory?:        bool
+	parity?:             [...#ParityBinding]
 	failure_modes?:   [...#FailureMode]
 
 	if status == "prose-only" {
@@ -582,8 +584,8 @@ models: #ModelsRegistry & {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"
 		status:          "verified"
-		qnt:             "models/issue_labels/label_catalog.qnt"
-		defects_qnt:     "models/issue_labels/label_catalog_defects.qnt"
+		qnt:             "models/issue_labels/issue_labels.qnt"
+		defects_qnt:     "models/issue_labels/issue_labels_defects.qnt"
 		schemas:         ["schemas/issue-labels.cue"]
 		implementations: ["py/tau/domain/issue_label.py"]
 		itf_drivers:     ["py/tests/test_issue_labels_model_bdd.py"]

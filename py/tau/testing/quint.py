@@ -154,6 +154,43 @@ def spec_dir_content_hash(spec_path: Path | str) -> str:
     return digest.hexdigest()
 
 
+def quint_spells_dir() -> Path:
+    """Resolve the shared Quint spells directory in-repo or from packaged `tau/_quint_spells/`."""
+    tau_pkg_dir = Path(__file__).resolve().parents[1]
+    repo_spells = tau_pkg_dir.parents[1] / "models" / "spells"
+    if repo_spells.is_dir():
+        return repo_spells
+    packaged_spells = tau_pkg_dir / "_quint_spells"
+    if packaged_spells.is_dir():
+        return packaged_spells
+    raise FileNotFoundError(
+        "Could not locate tau Quint spells directory "
+        f"(checked {repo_spells} and {packaged_spells})."
+    )
+
+
+def find_vendored_spell_duplicates(repo_models_dir: Path) -> list[tuple[Path, str]]:
+    """Flag any `.qnt` file under `repo_models_dir` duplicating a tau spell by content SHA-256."""
+    spells_dir = quint_spells_dir().resolve()
+    spell_hashes: dict[str, str] = {
+        hashlib.sha256(spell_file.read_bytes()).hexdigest(): spell_file.name
+        for spell_file in sorted(spells_dir.glob("*.qnt"))
+    }
+    if not spell_hashes or not repo_models_dir.is_dir():
+        return []
+
+    duplicates: list[tuple[Path, str]] = []
+    for qnt_file in sorted(repo_models_dir.rglob("*.qnt")):
+        resolved = qnt_file.resolve()
+        if resolved.parent == spells_dir:
+            continue
+        file_hash = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        matched_spell = spell_hashes.get(file_hash)
+        if matched_spell is not None:
+            duplicates.append((qnt_file, matched_spell))
+    return duplicates
+
+
 class QuintSession:
     """Persistent Node.js worker talking JSON-lines to `@informalsystems/quint`."""
 

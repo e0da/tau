@@ -1,6 +1,6 @@
 // Seeded defects for models/journal/journal.qnt — one deliberate violation per invariant
 
-module journal_seeded_defects {
+module journal_defects {
   import journal.* from "./journal"
 
   action step_defect_duplicate_capture = any {

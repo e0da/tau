@@ -188,7 +188,11 @@ def test_all_qnt_files_under_models_are_registered() -> None:
         for module_rel in entry.get("modules", []):
             registered_qnt.add(module_rel)
 
-    actual_qnt = {path.relative_to(REPO_ROOT).as_posix() for path in MODELS_DIR.rglob("*.qnt")}
+    actual_qnt = {
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in MODELS_DIR.rglob("*.qnt")
+        if not path.relative_to(REPO_ROOT).as_posix().startswith("models/spells/")
+    }
     unregistered = sorted(actual_qnt - registered_qnt)
     assert not unregistered, f"Unregistered .qnt files under models/: {unregistered}"
 

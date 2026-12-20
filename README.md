@@ -105,6 +105,7 @@ mise run docs:generate
 - [Resource-Oriented APIs and Declarative Entrypoints](docs/standards/api-and-entrypoints.md) (`standard-api-and-entrypoints`)
 - [Defensive Code Standard and Anti-Patterns](docs/standards/defensive-code.md) (`standard-defensive-code`)
 - [Canonical Formats and Schema Pipeline](docs/standards/formats.md) (`standard-formats`)
+- [Quint Modeling Standard and Verification Ladder](docs/standards/modeling.md) (`standard-modeling`)
 - [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](docs/standards/testing-and-ci.md) (`standard-testing-and-ci`)
 
 ### TEPs

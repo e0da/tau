@@ -18,7 +18,7 @@ _CATALOG_CASES = (
     ("write_on_refusal", "inv_refusal"),
 )
 _MODELS = {
-    "label_catalog": ("label_catalog_defects", _CATALOG_CASES),
+    "issue_labels": ("issue_labels_defects", _CATALOG_CASES),
 }
 
 
@@ -115,7 +115,7 @@ def test_catalog_fixture_matches_model_witness_and_schema(tmp_path: Path) -> Non
     fixture = _ROOT / "schemas/conformance/issue-labels/apply-catalog.json"
     _validate_fixture(fixture, "#LabelCatalogFixture")
     witness = _check_witness(
-        tmp_path, "label_catalog.qnt", "catalog_converges", "catalog-converges.itf.json"
+        tmp_path, "issue_labels.qnt", "catalog_converges", "catalog-converges.itf.json"
     )
     states = cast("_CatalogTrace", json.loads(witness.read_text()))["states"]
     assert json.loads(fixture.read_text()) == {

@@ -72,6 +72,7 @@
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |
+| `standard-modeling` | `standard` | `active` | [Quint Modeling Standard and Verification Ladder](standards/modeling.md) | `guide-model-to-ship`, `principle-engineering` |
 | `standard-testing-and-ci` | `standard` | `active` | [Testing, Static Analysis, Linter Litmus Test, and Cross-Runtime Parity](standards/testing-and-ci.md) | `adr-0003` |
 | `tep-0` | `tep` | `active` | [tau + overlays](teps/0-tau-and-overlays.md) | `adr-0001`, `tep-2`, `tep-11` |
 | `tep-1` | `tep` | `draft` | [Assurance by Composition](teps/1-assurance-by-composition.md) | `tep-11`, `adr-0003`, `model-0005-causal-graph`, `standard-testing-and-ci`, `guide-model-to-ship` |

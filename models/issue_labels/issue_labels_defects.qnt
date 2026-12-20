@@ -1,5 +1,5 @@
-module label_catalog_defects {
-  import label_catalog.* from "./label_catalog"
+module issue_labels_defects {
+  import issue_labels.* from "./issue_labels"
 
   action write_while_planning =
     progress(apply(live, plan(live)), live, "planned")
