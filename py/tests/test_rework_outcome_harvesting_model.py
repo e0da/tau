@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIR = REPO_ROOT / "docs/models/rework-outcome-harvesting"
+MODEL_DIR = REPO_ROOT / "models/rework_outcome_harvesting"
 MODEL_FILE = MODEL_DIR / "rework_outcome_harvesting.qnt"
 DEFECTS_FILE = MODEL_DIR / "rework_outcome_harvesting_defects.qnt"
 

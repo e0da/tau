@@ -1,8 +1,8 @@
 package schemas
 
 // The executable models registry (Part of #617).
-// Binds every formal model in docs/models/ to its doc, Quint specs, schemas,
-// vocabulary terms (TEP-3), architecture ports (TEP-4), and verified invariants.
+// Binds every formal model in docs/models/ to its doc, Quint specs in models/,
+// schemas, vocabulary terms (TEP-3), architecture ports (TEP-4), and verified invariants.
 
 #ModelStatus: "prose-only" | "simulated" | "verified"
 
@@ -19,16 +19,20 @@ _vocab_names: {
 	status:       #ModelStatus
 	qnt?:         string & !=""
 	defects_qnt?: string & !=""
-	schemas: [...string]
+	modules?: [...(string & !="")]
+	schemas: [...(string & !="")]
 	terms: [...or([for k, _ in _vocab_names {k}])]
 	ports: [...or([for p, _ in architecture.ports {p}])]
-	invariants: [...string]
+	invariants: [...(string & !="")]
 
+	if status == "prose-only" {
+		invariants: []
+	}
 	if status != "prose-only" {
 		qnt: string & !=""
 	}
 	if status == "verified" {
-		invariants: [string & !="", ...string]
+		invariants: [string & !="", ...(string & !="")]
 	}
 }
 
@@ -138,8 +142,8 @@ models: #ModelsRegistry & {
 		title:       "Component Maturity and Spine Enforcement Gate"
 		doc:         "docs/models/0011-maturity-and-spine-gate.md"
 		status:      "verified"
-		qnt:         "docs/models/maturity-and-spine-gate/maturity_spine_gate.qnt"
-		defects_qnt: "docs/models/maturity-and-spine-gate/maturity_spine_gate_defects.qnt"
+		qnt:         "models/maturity_spine_gate/maturity_spine_gate.qnt"
+		defects_qnt: "models/maturity_spine_gate/maturity_spine_gate_defects.qnt"
 		schemas:     ["schemas/maturity.cue"]
 		terms:       ["maturity", "spine", "gate", "Gate run"]
 		ports:       ["doc_store", "schema_engine"]
@@ -160,8 +164,8 @@ models: #ModelsRegistry & {
 		title:       "Hosts as Desired State (TEP-8)"
 		doc:         "docs/models/0012-hosts-as-desired-state.md"
 		status:      "verified"
-		qnt:         "docs/models/hosts-as-desired-state/hosts_desired_state.qnt"
-		defects_qnt: "docs/models/hosts-as-desired-state/hosts_desired_state_defects.qnt"
+		qnt:         "models/hosts_desired_state/hosts_desired_state.qnt"
+		defects_qnt: "models/hosts_desired_state/hosts_desired_state_defects.qnt"
 		schemas:     ["schemas/host-role.cue"]
 		terms:       ["Host", "host", "Overlay", "state"]
 		ports:       ["git", "process"]
@@ -179,8 +183,8 @@ models: #ModelsRegistry & {
 		title:       "Live Dashboard"
 		doc:         "docs/models/0013-live-dashboard.md"
 		status:      "verified"
-		qnt:         "docs/models/live-dashboard/live_dashboard.qnt"
-		defects_qnt: "docs/models/live-dashboard/live_dashboard_defects.qnt"
+		qnt:         "models/live_dashboard/live_dashboard.qnt"
+		defects_qnt: "models/live_dashboard/live_dashboard_defects.qnt"
 		schemas:     ["schemas/dashboard.cue", "schemas/deck.cue"]
 		terms:       ["deck", "Stack", "Question bundle", "Observer"]
 		ports:       ["bus"]
@@ -198,8 +202,8 @@ models: #ModelsRegistry & {
 		title:       "Self-Review Classifier Ladder and Declarative Classifier"
 		doc:         "docs/models/0014-classifier-ladder.md"
 		status:      "verified"
-		qnt:         "docs/models/classifier-ladder/classifier_ladder.qnt"
-		defects_qnt: "docs/models/classifier-ladder/classifier_ladder_defects.qnt"
+		qnt:         "models/classifier_ladder/classifier_ladder.qnt"
+		defects_qnt: "models/classifier_ladder/classifier_ladder_defects.qnt"
 		schemas:     ["schemas/classification.cue", "schemas/classification_telemetry.cue"]
 		terms:       ["classify", "ladder", "Abstain", "Calibration", "Classification verdict"]
 		ports:       ["classification_telemetry"]
@@ -217,8 +221,8 @@ models: #ModelsRegistry & {
 		title:       "Multimodal Parallel Classifier Ladder and Stage-Substance Gate"
 		doc:         "docs/models/0015-multimodal-parallel-ladder.md"
 		status:      "verified"
-		qnt:         "docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt"
-		defects_qnt: "docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder_defects.qnt"
+		qnt:         "models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt"
+		defects_qnt: "models/multimodal_parallel_ladder/multimodal_parallel_ladder_defects.qnt"
 		schemas:     ["schemas/classification.cue", "schemas/classification_telemetry.cue"]
 		terms:       ["classify", "classify_telemetry", "ladder", "Score", "Outcome"]
 		ports:       ["classification_telemetry"]
@@ -239,8 +243,9 @@ models: #ModelsRegistry & {
 		title:       "Decision Graph Composition Algebra"
 		doc:         "docs/models/0016-decision-graph.md"
 		status:      "verified"
-		qnt:         "docs/models/decision-graph/decision_graph.qnt"
-		defects_qnt: "docs/models/decision-graph/decision_graph_defects.qnt"
+		qnt:         "models/decision_graph/algebra.qnt"
+		defects_qnt: "models/decision_graph/algebra_defects.qnt"
+		modules:     ["models/decision_graph/types.qnt"]
 		schemas:     ["schemas/decision_graph.cue"]
 		terms:       ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
 		ports:       []
@@ -263,8 +268,9 @@ models: #ModelsRegistry & {
 		title:       "Decision Graph Execution Semantics"
 		doc:         "docs/models/0017-decision-graph-execution.md"
 		status:      "verified"
-		qnt:         "docs/models/decision-graph-execution/decision_graph_execution.qnt"
-		defects_qnt: "docs/models/decision-graph-execution/decision_graph_execution_defects.qnt"
+		qnt:         "models/decision_graph/execution.qnt"
+		defects_qnt: "models/decision_graph/execution_defects.qnt"
+		modules:     ["models/decision_graph/types.qnt"]
 		schemas:     ["schemas/decision_graph.cue"]
 		terms:       ["Decision graph", "Trace", "Abstain"]
 		ports:       []
@@ -282,8 +288,9 @@ models: #ModelsRegistry & {
 		title:       "Advanced Decision Graph Topologies"
 		doc:         "docs/models/0018-decision-graph-topologies.md"
 		status:      "verified"
-		qnt:         "docs/models/decision-graph-topologies/decision_graph_topologies.qnt"
-		defects_qnt: "docs/models/decision-graph-topologies/decision_graph_topologies_defects.qnt"
+		qnt:         "models/decision_graph/topologies.qnt"
+		defects_qnt: "models/decision_graph/topologies_defects.qnt"
+		modules:     ["models/decision_graph/types.qnt"]
 		schemas:     ["schemas/decision_graph.cue"]
 		terms:       ["Decision graph", "Decision combinator", "Review"]
 		ports:       []
@@ -299,8 +306,8 @@ models: #ModelsRegistry & {
 		title:       "GitHub Rework Outcome Harvesting"
 		doc:         "docs/models/0019-rework-outcome-harvesting.md"
 		status:      "verified"
-		qnt:         "docs/models/rework-outcome-harvesting/rework_outcome_harvesting.qnt"
-		defects_qnt: "docs/models/rework-outcome-harvesting/rework_outcome_harvesting_defects.qnt"
+		qnt:         "models/rework_outcome_harvesting/rework_outcome_harvesting.qnt"
+		defects_qnt: "models/rework_outcome_harvesting/rework_outcome_harvesting_defects.qnt"
 		schemas:     ["schemas/classification_telemetry.cue"]
 		terms:       ["Outcome", "outcome", "pr", "Review"]
 		ports:       ["forge", "classification_telemetry"]
@@ -317,8 +324,8 @@ models: #ModelsRegistry & {
 		title:       "GitHub Issue Label Catalog"
 		doc:         "docs/specs/issue-labels.feature"
 		status:      "verified"
-		qnt:         "docs/models/issue-labels/label_catalog.qnt"
-		defects_qnt: "docs/models/issue-labels/label_catalog_defects.qnt"
+		qnt:         "models/issue_labels/label_catalog.qnt"
+		defects_qnt: "models/issue_labels/label_catalog_defects.qnt"
 		schemas:     ["schemas/issue-labels.cue"]
 		terms:       ["GitHub issue label", "issue_label", "Label"]
 		ports:       ["forge"]
@@ -333,8 +340,8 @@ models: #ModelsRegistry & {
 		title:       "Journal Capture, Checkpoint, and Outbox"
 		doc:         "docs/specs/journal.feature"
 		status:      "verified"
-		qnt:         "docs/models/journal/journal.qnt"
-		defects_qnt: "docs/models/journal/journal_seeded_defects.qnt"
+		qnt:         "models/journal/journal.qnt"
+		defects_qnt: "models/journal/journal_defects.qnt"
 		schemas:     ["schemas/journal.cue"]
 		terms:       ["journal", "Message log", "Trace"]
 		ports:       ["recorder"]

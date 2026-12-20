@@ -8,8 +8,8 @@ depends_on:
   - guide-model-to-ship
   - model-0016-decision-graph
 evidence:
-  - docs/models/decision-graph-execution/decision_graph_execution.qnt
-  - docs/models/decision-graph-execution/decision_graph_execution_defects.qnt
+  - models/decision_graph/execution.qnt
+  - models/decision_graph/execution_defects.qnt
   - py/tests/test_decision_graph_execution_model.py
 ---
 
@@ -17,8 +17,8 @@ evidence:
 
 Level 2 Quint model for `e0da/tau#601` (Stage 2: general DAG execution with shared-node memoization, trace soundness, short-circuit/lazy evaluation with explicit `skipped` markers, budget/timeout exhaustion degrading to `abstain` -> `human`, and shadow execution isolation).
 
-- **Model:** [decision_graph_execution.qnt](decision-graph-execution/decision_graph_execution.qnt)
-- **Seeded defects:** [decision_graph_execution_defects.qnt](decision-graph-execution/decision_graph_execution_defects.qnt)
+- **Model:** [decision_graph_execution.qnt](../../models/decision_graph/execution.qnt)
+- **Seeded defects:** [decision_graph_execution_defects.qnt](../../models/decision_graph/execution_defects.qnt)
 
 ## Scope & State Space
 
@@ -55,7 +55,7 @@ Level 2 Quint model for `e0da/tau#601` (Stage 2: general DAG execution with shar
 
 ```bash
 quint verify --max-steps=5 --invariant=inv_all \
-  docs/models/decision-graph-execution/decision_graph_execution.qnt
+  models/decision_graph/execution.qnt
 ```
 
 - **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 16 verification condition(s)`.
@@ -66,7 +66,7 @@ quint verify --max-steps=5 --invariant=inv_all \
 
 ```bash
 quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
-  docs/models/decision-graph-execution/decision_graph_execution.qnt
+  models/decision_graph/execution.qnt
 ```
 
 Result: `[ok] No violation found (101ms at 19802 traces/second)` across 2,000 traces (max 20 steps).

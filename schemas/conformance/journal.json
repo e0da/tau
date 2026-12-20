@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "derived_from": "docs/models/journal/journal.qnt",
+  "derived_from": "models/journal/journal.qnt",
   "cases": [
     {
       "id": "idempotent_capture",

@@ -6,8 +6,11 @@ import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_MODELS_DIR = REPO_ROOT / "docs" / "models"
+MODELS_DIR = REPO_ROOT / "models"
 
 
 def _export_models_registry() -> dict[str, dict[str, Any]]:
@@ -21,6 +24,22 @@ def _export_models_registry() -> dict[str, dict[str, Any]]:
     data: object = json.loads(result.stdout)
     assert isinstance(data, dict)
     return cast(dict[str, dict[str, Any]], data)
+
+
+def _vet_candidate_entry(tmp_path: Path, cue_snippet: str) -> subprocess.CompletedProcess[str]:
+    candidate = tmp_path / "candidate.cue"
+    candidate.write_text(f"package schemas\n\n{cue_snippet}\n", encoding="utf-8")
+    schema_files = [
+        str(REPO_ROOT / "schemas" / name)
+        for name in ("vocabulary.cue", "architecture.cue", "models.cue")
+    ]
+    return subprocess.run(
+        ["cue", "vet", *schema_files, str(candidate)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def test_cue_vet_schemas_passes() -> None:
@@ -64,8 +83,12 @@ def test_registered_models_artifacts_and_invariants_exist() -> None:
             defects_path = REPO_ROOT / defects_rel
             assert defects_path.is_file(), f"{model_id}: missing defects_qnt {defects_rel}"
 
+        for module_rel in entry.get("modules", []):
+            module_path = REPO_ROOT / module_rel
+            assert module_path.is_file(), f"{model_id}: missing module {module_rel}"
 
-def test_all_qnt_files_under_docs_models_are_registered() -> None:
+
+def test_all_qnt_files_under_models_are_registered() -> None:
     models = _export_models_registry()
     registered_qnt: set[str] = set()
     for entry in models.values():
@@ -73,10 +96,19 @@ def test_all_qnt_files_under_docs_models_are_registered() -> None:
             registered_qnt.add(entry["qnt"])
         if "defects_qnt" in entry:
             registered_qnt.add(entry["defects_qnt"])
+        for module_rel in entry.get("modules", []):
+            registered_qnt.add(module_rel)
 
-    actual_qnt = {path.relative_to(REPO_ROOT).as_posix() for path in DOCS_MODELS_DIR.rglob("*.qnt")}
+    actual_qnt = {path.relative_to(REPO_ROOT).as_posix() for path in MODELS_DIR.rglob("*.qnt")}
     unregistered = sorted(actual_qnt - registered_qnt)
-    assert not unregistered, f"Unregistered .qnt files under docs/models/: {unregistered}"
+    assert not unregistered, f"Unregistered .qnt files under models/: {unregistered}"
+
+
+def test_no_qnt_files_remain_under_docs_models() -> None:
+    leftover = sorted(
+        path.relative_to(REPO_ROOT).as_posix() for path in DOCS_MODELS_DIR.rglob("*.qnt")
+    )
+    assert not leftover, f"Executable .qnt files must live in models/, not docs/models/: {leftover}"
 
 
 def test_all_md_files_under_docs_models_are_registered() -> None:
@@ -86,3 +118,74 @@ def test_all_md_files_under_docs_models_are_registered() -> None:
     actual_md = {path.relative_to(REPO_ROOT).as_posix() for path in DOCS_MODELS_DIR.rglob("*.md")}
     unregistered = sorted(actual_md - registered_docs)
     assert not unregistered, f"Unregistered .md files under docs/models/: {unregistered}"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "snippet"),
+    [
+        (
+            "unregistered_term",
+            """
+            _bad_term: #ModelEntry & {
+                id: "bad-term"
+                title: "Bad Term"
+                doc: "docs/models/0001-software-channels.md"
+                status: "prose-only"
+                schemas: []
+                terms: ["not_a_real_vocabulary_term"]
+                ports: []
+                invariants: []
+            }
+            """,
+        ),
+        (
+            "unregistered_port",
+            """
+            _bad_port: #ModelEntry & {
+                id: "bad-port"
+                title: "Bad Port"
+                doc: "docs/models/0001-software-channels.md"
+                status: "prose-only"
+                schemas: []
+                terms: []
+                ports: ["not_a_real_architecture_port"]
+                invariants: []
+            }
+            """,
+        ),
+        (
+            "verified_empty_invariants",
+            """
+            _bad_verified: #ModelEntry & {
+                id: "bad-verified"
+                title: "Bad Verified"
+                doc: "docs/models/0011-maturity-and-spine-gate.md"
+                status: "verified"
+                qnt: "models/maturity_spine_gate/maturity_spine_gate.qnt"
+                schemas: []
+                terms: []
+                ports: []
+                invariants: []
+            }
+            """,
+        ),
+        (
+            "prose_only_nonempty_invariants",
+            """
+            _bad_prose: #ModelEntry & {
+                id: "bad-prose"
+                title: "Bad Prose"
+                doc: "docs/models/0001-software-channels.md"
+                status: "prose-only"
+                schemas: []
+                terms: []
+                ports: []
+                invariants: ["inv_should_not_exist"]
+            }
+            """,
+        ),
+    ],
+)
+def test_cue_vet_rejects_invalid_model_entries(tmp_path: Path, case_id: str, snippet: str) -> None:
+    result = _vet_candidate_entry(tmp_path, snippet)
+    assert result.returncode != 0, f"cue vet unexpectedly accepted invalid case {case_id!r}"

@@ -1,4 +1,4 @@
-// Seeded defects for docs/models/hosts-as-desired-state/hosts_desired_state.qnt
+// Seeded defects for models/hosts_desired_state/hosts_desired_state.qnt
 // Proves every invariant is load-bearing by producing a concrete counterexample.
 
 module hosts_desired_state_defects {

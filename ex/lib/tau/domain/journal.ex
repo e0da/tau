@@ -1,6 +1,6 @@
 defmodule Tau.Domain.Journal do
   @moduledoc """
-  Pure Sans-IO state machine for the `tau` durable journal (`docs/models/journal/journal.qnt`).
+  Pure Sans-IO state machine for the `tau` durable journal (`models/journal/journal.qnt`).
 
   Enforces all five safety invariants:
   1. `inv_idempotent_capture`: unique `{subject, content_hash}` per append-only record.

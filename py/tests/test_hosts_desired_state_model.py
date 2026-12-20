@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIR = REPO_ROOT / "docs/models/hosts-as-desired-state"
+MODEL_DIR = REPO_ROOT / "models/hosts_desired_state"
 MODEL_FILE = MODEL_DIR / "hosts_desired_state.qnt"
 DEFECTS_FILE = MODEL_DIR / "hosts_desired_state_defects.qnt"
 

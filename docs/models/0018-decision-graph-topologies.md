@@ -9,8 +9,8 @@ depends_on:
   - model-0016-decision-graph
   - model-0017-decision-graph-execution
 evidence:
-  - docs/models/decision-graph-topologies/decision_graph_topologies.qnt
-  - docs/models/decision-graph-topologies/decision_graph_topologies_defects.qnt
+  - models/decision_graph/topologies.qnt
+  - models/decision_graph/topologies_defects.qnt
   - py/tests/test_decision_graph_topologies_model.py
 ---
 
@@ -18,8 +18,8 @@ evidence:
 
 Level 2 Quint model for `e0da/tau#601` (Stage 2: safety invariants of all 4 advanced decision-graph topologies: asymmetric two-sided deferral, router-to-specialist DAG, confirm-before-escalate diamond, and two-level PR top-k aggregator).
 
-- **Model:** [decision_graph_topologies.qnt](decision-graph-topologies/decision_graph_topologies.qnt)
-- **Seeded defects:** [decision_graph_topologies_defects.qnt](decision-graph-topologies/decision_graph_topologies_defects.qnt)
+- **Model:** [decision_graph_topologies.qnt](../../models/decision_graph/topologies.qnt)
+- **Seeded defects:** [decision_graph_topologies_defects.qnt](../../models/decision_graph/topologies_defects.qnt)
 
 ## Scope & State Space
 
@@ -50,7 +50,7 @@ Level 2 Quint model for `e0da/tau#601` (Stage 2: safety invariants of all 4 adva
 
 ```bash
 quint verify --max-steps=5 --invariant=inv_all \
-  docs/models/decision-graph-topologies/decision_graph_topologies.qnt
+  models/decision_graph/topologies.qnt
 ```
 
 - **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 11 verification condition(s)`.
@@ -61,7 +61,7 @@ quint verify --max-steps=5 --invariant=inv_all \
 
 ```bash
 quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
-  docs/models/decision-graph-topologies/decision_graph_topologies.qnt
+  models/decision_graph/topologies.qnt
 ```
 
 Result: `[ok] No violation found (94ms at 21277 traces/second)` across 2,000 traces (max 20 steps).

@@ -1,4 +1,4 @@
-// Load-bearing seeded defects for docs/models/live-dashboard/live_dashboard.qnt
+// Load-bearing seeded defects for models/live_dashboard/live_dashboard.qnt
 // Each defect module violates its target invariant and produces a concrete counterexample.
 
 // Defect 1: Short-circuit validation drops errors after the first failing card.

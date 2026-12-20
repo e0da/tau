@@ -81,7 +81,7 @@ def _load_fixture() -> dict[str, Any]:
 def test_loads_canonical_journal_conformance_fixture() -> None:
     fixture = _load_fixture()
     assert fixture["schema_version"] == "1.0.0"
-    assert fixture["derived_from"] == "docs/models/journal/journal.qnt"
+    assert fixture["derived_from"] == "models/journal/journal.qnt"
     assert len(fixture["cases"]) >= 5
 
 

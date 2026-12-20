@@ -1,4 +1,4 @@
-"""Executable Quint formal model checks for docs/models/live-dashboard/ (e0da/tau#543)."""
+"""Executable Quint formal model checks for models/live_dashboard/ (e0da/tau#543)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_MODEL = _REPO_ROOT / "docs" / "models" / "live-dashboard" / "live_dashboard.qnt"
-_DEFECTS = _REPO_ROOT / "docs" / "models" / "live-dashboard" / "live_dashboard_defects.qnt"
+_MODEL = _REPO_ROOT / "models" / "live_dashboard" / "live_dashboard.qnt"
+_DEFECTS = _REPO_ROOT / "models" / "live_dashboard" / "live_dashboard_defects.qnt"
 
 
 def _quint_cmd(*args: str) -> list[str]:

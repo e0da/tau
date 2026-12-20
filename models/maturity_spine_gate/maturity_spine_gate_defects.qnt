@@ -1,4 +1,4 @@
-// Seeded defects for docs/models/maturity-and-spine-gate/maturity_spine_gate.qnt
+// Seeded defects for models/maturity_spine_gate/maturity_spine_gate.qnt
 // One deliberate violation per invariant to prove each invariant is load-bearing.
 
 module maturity_spine_gate_defects {

@@ -8,8 +8,8 @@ depends_on:
   - guide-model-to-ship
   - model-0014-classifier-ladder
 evidence:
-  - docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt
-  - docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder_defects.qnt
+  - models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt
+  - models/multimodal_parallel_ladder/multimodal_parallel_ladder_defects.qnt
   - py/tests/test_multimodal_parallel_ladder_model.py
 ---
 
@@ -17,8 +17,8 @@ evidence:
 
 Level 2 Quint model for `e0da/tau#583` (native `/v1/systemone` OneJev adapter, multi-question shared-state bundles, bounded parallel per-file PR classification, advisory multimodal vision rung), `e0da/tau#584` (mechanical Stage 1/Stage 3 substance gate), and `e0da/tau#596` (TypeSafe center-MAD `score_confidence`, `cache_scope`-isolated classification telemetry, and same-scope GitHub outcome join & idempotent `promote_cases`).
 
-- **Model:** [multimodal_parallel_ladder.qnt](multimodal-parallel-ladder/multimodal_parallel_ladder.qnt)
-- **Seeded defects:** [multimodal_parallel_ladder_defects.qnt](multimodal-parallel-ladder/multimodal_parallel_ladder_defects.qnt)
+- **Model:** [multimodal_parallel_ladder.qnt](../../models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt)
+- **Seeded defects:** [multimodal_parallel_ladder_defects.qnt](../../models/multimodal_parallel_ladder/multimodal_parallel_ladder_defects.qnt)
 
 ## Scope & State Space
 
@@ -68,7 +68,7 @@ Level 2 Quint model for `e0da/tau#583` (native `/v1/systemone` OneJev adapter, m
 
 ```bash
 quint verify --max-steps=5 --invariant=inv_all \
-  docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt
+  models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt
 ```
 
 - **Checker:** Apalache `0.62.4` (`build: 7954daf`), `VCGen produced 46 verification condition(s)`.
@@ -79,7 +79,7 @@ quint verify --max-steps=5 --invariant=inv_all \
 
 ```bash
 quint run --max-samples=2000 --max-steps=20 --invariant=inv_all \
-  docs/models/multimodal-parallel-ladder/multimodal_parallel_ladder.qnt
+  models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt
 ```
 
 Result: `[ok] No violation found (78ms at 25641 traces/second)` across 2,000 traces (max 20 steps).

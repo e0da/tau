@@ -12,18 +12,13 @@
 //      below budget k; uninspected overflow above budget escalates explicitly.
 
 module decision_graph_topologies {
+  import types.* from "./types"
+
   // -------------------------------------------------------------------------
   // Constants & Types
   // -------------------------------------------------------------------------
 
-  pure val PASS: str = "pass"
-  pure val FAIL: str = "fail"
-  pure val ABSTAIN: str = "abstain"
-  pure val SKIPPED: str = "skipped"
-
-  pure val VERDICTS: Set[str] = Set(PASS, FAIL, ABSTAIN)
-  pure val BINARY_VERDICTS: Set[str] = Set(PASS, FAIL)
-  pure val VERIFIER_STATES: Set[str] = Set(PASS, FAIL, ABSTAIN, SKIPPED)
+  pure val VERIFIER_STATES: Set[str] = TRACE_STATES
 
   pure val DECLARED_SPECIALISTS: Set[str] = Set("security", "perf", "style")
   pure val ROUTER_OUTPUTS: Set[str] = Set("security", "perf", "style", ABSTAIN)

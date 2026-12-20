@@ -15,7 +15,7 @@ evidence:
 
 The Stage 2 Level 2 Quint formal model for e0da/tau#543. It specifies and verifies the core invariants of the Live Dashboard deck, two-channel ordering (`my_order` vs `recommended`), atomic card resolution with an append-only attention ledger, stack-as-unit entity folding, batch deck validation, and canonical component completeness.
 
-The model lives in `docs/models/live-dashboard/live_dashboard.qnt`, with thirteen load-bearing seeded defect modules in `docs/models/live-dashboard/live_dashboard_defects.qnt`, and is exercised by `py/tests/test_live_dashboard_model.py` (`mise run model:check`).
+The model lives in `models/live_dashboard/live_dashboard.qnt`, with thirteen load-bearing seeded defect modules in `models/live_dashboard/live_dashboard_defects.qnt`, and is exercised by `py/tests/test_live_dashboard_model.py` (`mise run model:check`).
 
 ## State space
 
@@ -46,6 +46,6 @@ The model lives in `docs/models/live-dashboard/live_dashboard.qnt`, with thirtee
 
 ## Verification
 
-- **Bounded symbolic proof (Apalache):** `quint verify --max-steps=5 --invariant=inv_all docs/models/live-dashboard/live_dashboard.qnt` proves `inv_all` with `The outcome is: NoError`.
-- **Simulation:** `quint run --max-samples=2000 --max-steps=20 --invariant=inv_all docs/models/live-dashboard/live_dashboard.qnt` reports `[ok] No violation found`.
-- **Seeded defects:** All 13 defect modules in `docs/models/live-dashboard/live_dashboard_defects.qnt` produce concrete `[violation]` counterexamples against their target invariants.
+- **Bounded symbolic proof (Apalache):** `quint verify --max-steps=5 --invariant=inv_all models/live_dashboard/live_dashboard.qnt` proves `inv_all` with `The outcome is: NoError`.
+- **Simulation:** `quint run --max-samples=2000 --max-steps=20 --invariant=inv_all models/live_dashboard/live_dashboard.qnt` reports `[ok] No violation found`.
+- **Seeded defects:** All 13 defect modules in `models/live_dashboard/live_dashboard_defects.qnt` produce concrete `[violation]` counterexamples against their target invariants.

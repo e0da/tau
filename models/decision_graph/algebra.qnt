@@ -10,14 +10,11 @@
 //   - Both worked examples: `tau pr ready` (5-condition all) and `risk` decomposition
 
 module decision_graph {
+  import types.* from "./types"
+
   // -------------------------------------------------------------------------
   // Constants & Types
   // -------------------------------------------------------------------------
-
-  pure val PASS: str = "pass"
-  pure val FAIL: str = "fail"
-  pure val ABSTAIN: str = "abstain"
-  pure val VERDICTS: Set[str] = Set(PASS, FAIL, ABSTAIN)
 
   pure val LEAF_KINDS: Set[str] = Set("system_one", "deterministic", "heuristic", "human")
   pure val REDUCERS: Set[str] = Set("all", "any", "k_of_n")

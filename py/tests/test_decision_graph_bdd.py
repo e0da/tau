@@ -167,10 +167,10 @@ def check_branch_and_fallback(ctx: BddContext) -> None:
     assert ctx.fallback.resolved_by == "human"
 
 
-@given("docs/models/decision-graph/decision_graph.qnt and decision_graph_defects.qnt")
+@given("models/decision_graph/algebra.qnt and decision_graph_defects.qnt")
 def given_quint_models(ctx: BddContext) -> None:
-    ctx.model = REPO_ROOT / "docs/models/decision-graph/decision_graph.qnt"
-    ctx.defects = REPO_ROOT / "docs/models/decision-graph/decision_graph_defects.qnt"
+    ctx.model = REPO_ROOT / "models/decision_graph/algebra.qnt"
+    ctx.defects = REPO_ROOT / "models/decision_graph/algebra_defects.qnt"
 
 
 @when("Apalache verifies inv_all to depth 5 and checks each seeded defect action")

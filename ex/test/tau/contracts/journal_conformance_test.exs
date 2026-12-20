@@ -12,7 +12,7 @@ defmodule Tau.Contracts.JournalConformanceTest do
 
   test "loads canonical journal conformance fixture", %{fixture: fixture} do
     assert fixture["schema_version"] == "1.0.0"
-    assert fixture["derived_from"] == "docs/models/journal/journal.qnt"
+    assert fixture["derived_from"] == "models/journal/journal.qnt"
     assert is_list(fixture["cases"])
     assert length(fixture["cases"]) >= 5
   end

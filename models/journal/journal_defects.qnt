@@ -1,4 +1,4 @@
-// Seeded defects for docs/models/journal/journal.qnt — one deliberate violation per invariant
+// Seeded defects for models/journal/journal.qnt — one deliberate violation per invariant
 
 module journal_seeded_defects {
   import journal.* from "./journal"

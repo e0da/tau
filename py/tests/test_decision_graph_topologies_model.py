@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MODEL_DIR = REPO_ROOT / "docs/models/decision-graph-topologies"
-MODEL_FILE = MODEL_DIR / "decision_graph_topologies.qnt"
-DEFECTS_FILE = MODEL_DIR / "decision_graph_topologies_defects.qnt"
+MODEL_DIR = REPO_ROOT / "models/decision_graph"
+MODEL_FILE = MODEL_DIR / "topologies.qnt"
+DEFECTS_FILE = MODEL_DIR / "topologies_defects.qnt"
 
 
 def _run_quint(*args: str) -> subprocess.CompletedProcess[str]:

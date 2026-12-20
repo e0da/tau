@@ -1,4 +1,4 @@
-// Seeded defects for docs/models/classifier-ladder/classifier_ladder.qnt
+// Seeded defects for models/classifier_ladder/classifier_ladder.qnt
 // Proves every invariant is load-bearing by producing a concrete counterexample.
 
 module classifier_ladder_defects {

@@ -1,5 +1,5 @@
 Feature: Provision GitHub issue label definitions
-  Derived from docs/models/issue-labels/ for TEP #417.
+  Derived from models/issue_labels/ for TEP #417.
 
   Scenario Outline: <behavior>
     When the "<model>" model explores "<outcome>"
