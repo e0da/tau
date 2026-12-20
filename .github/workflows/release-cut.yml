@@ -1,0 +1,163 @@
+name: Cut Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "CLI package name from py/pyproject.toml [project.scripts]"
+        type: string
+        default: "tau"
+        required: true
+      tag:
+        description: "Optional explicit tag (<package>/vX.Y.Z); defaults to tau release plan"
+        type: string
+        default: ""
+        required: false
+      dry_run:
+        description: "Compute plan and verify checks without creating a tag"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cut-release:
+    name: Cut GitHub-Verified Release Tag
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Verify release is cut from main
+        env:
+          GITHUB_REF: ${{ github.ref }}
+        shell: sh
+        run: |
+          set -eu
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "ERROR: Releases may only be cut from refs/heads/main (got $GITHUB_REF)." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Compute and validate release plan
+        id: plan
+        env:
+          PACKAGE: ${{ inputs.package }}
+          EXPLICIT_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(tau release plan "$PACKAGE" --path py/tau --json)
+          if [ -n "$EXPLICIT_TAG" ]; then
+            args+=(--for-tag "$EXPLICIT_TAG")
+          fi
+          plan_json="$(mise exec -- uv --directory py run "${args[@]}")"
+          printf '%s\n' "$plan_json" > release-plan.json
+
+          mise exec -- uv --directory py run python - <<'PY'
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          from tau.adapters.release_build import load_pyproject_scripts
+          from tau.domain.release import check_tag_monotonic, validate_release_target
+
+          plan = json.loads(Path("../release-plan.json").read_text(encoding="utf-8"))
+          package = plan["package"]
+          tag = plan["tag"]
+
+          scripts = load_pyproject_scripts(Path("pyproject.toml"))
+          validate_release_target(package, scripts.keys())
+
+          existing_tags = subprocess.check_output(
+              ["git", "tag", "--list", f"{package}/v*"], text=True
+          ).splitlines()
+          check_tag_monotonic(tag, existing_tags)
+
+          gh_out = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_out.open("a", encoding="utf-8") as fh:
+              fh.write(f"tag={tag}\n")
+              fh.write(f"package={package}\n")
+              fh.write(f"next_version={plan['next_version']}\n")
+              fh.write(f"bump={plan['bump']}\n")
+
+          summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as fh:
+              fh.write(f"## Release Plan: `{tag}`\n\n")
+              fh.write(f"- **Package:** `{package}`\n")
+              fh.write(f"- **Current version:** `{plan['current_version'] or 'none'}`\n")
+              fh.write(f"- **Next version:** `{plan['next_version']}` (`{plan['bump']}`)\n")
+              fh.write(f"- **Commits:** {plan['commit_count']}\n\n")
+              fh.write(plan["notes"])
+          PY
+
+      - name: Run full verification before cutting tag
+        run: mise run check
+
+      - name: Require Release App secrets
+        if: ${{ !inputs.dry_run }}
+        env:
+          APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        shell: sh
+        run: |
+          set -eu
+          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "ERROR: RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY secrets are required." >&2
+            exit 1
+          fi
+
+      - name: Mint scoped Release App token
+        if: ${{ !inputs.dry_run }}
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Create GitHub-verified annotated release tag
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          PACKAGE: ${{ steps.plan.outputs.package }}
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          SERVER_URL: ${{ github.server_url }}
+        shell: sh
+        run: |
+          set -eu
+          TAG_OBJ_SHA="$(gh api \
+            --method POST \
+            "repos/${REPO}/git/tags" \
+            -f tag="$TAG" \
+            -f message="${PACKAGE} ${NEXT_VERSION}" \
+            -f object="$HEAD_SHA" \
+            -f type="commit" \
+            --jq '.sha')"
+
+          gh api \
+            --method POST \
+            "repos/${REPO}/git/refs" \
+            -f ref="refs/tags/${TAG}" \
+            -f sha="$TAG_OBJ_SHA" >/dev/null
+
+          echo "Created GitHub-verified tag ${TAG} at ${HEAD_SHA} (tag object ${TAG_OBJ_SHA})."
+          echo "Release workflow: ${SERVER_URL}/${REPO}/actions/workflows/release.yml"

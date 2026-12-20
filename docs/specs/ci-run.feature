@@ -17,6 +17,7 @@ Feature: Unified CI Runner (`tau ci run`)
     Then the stages run in exact order:
       | argv                        |
       | uv lock --check             |
+      | tau overlay pin check       |
       | tau overlay sync --validate |
       | mise run check              |
     And the exit code is 0
@@ -27,6 +28,7 @@ Feature: Unified CI Runner (`tau ci run`)
     Then the stages run in exact order:
       | argv                        |
       | uv lock --check             |
+      | tau overlay pin check       |
       | tau overlay sync --validate |
       | mise run check              |
     And the exit code is 0
@@ -37,6 +39,7 @@ Feature: Unified CI Runner (`tau ci run`)
     Then the stages run in exact order:
       | argv                        |
       | uv lock --check             |
+      | tau overlay pin check       |
       | tau overlay sync --validate |
       | mise run check              |
     And the exit code is 0

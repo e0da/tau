@@ -22,6 +22,7 @@ def test_tau_runs_its_own_checks() -> None:
 def test_an_overlay_checks_its_lock_config_and_repo_checks() -> None:
     assert [s.argv for s in plan(RepoKind.OVERLAY)] == [
         ("uv", "lock", "--check"),
+        ("tau", "overlay", "pin", "check"),
         ("tau", "overlay", "sync", "--validate"),
         ("mise", "run", "check"),
     ]

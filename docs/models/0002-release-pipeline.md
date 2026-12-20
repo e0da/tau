@@ -10,6 +10,8 @@ depends_on:
   - guide-releases-and-deprecation
 evidence:
   - py/tests/test_release_model.py
+  - py/tests/test_release.py
+  - py/tests/test_overlay_pin.py
 ---
 
 # Formal Model: Release Pipeline & Tag Invariants
@@ -29,3 +31,5 @@ Verified by executable Z3 proofs in `py/tests/test_release_model.py` (`mise run 
 2. **Forward-Only Rollback:** Rolling back a bad release $v_{\text{bad}}$ produces $v_{\text{rb}} = \text{next}(v_{\text{bad}}, \text{patch}) > v_{\text{bad}}$, preserving tag immutability.
 3. **Closed CLI Target Set:** Every release tag targets $c \in S$; unknown targets are rejected before building artifacts.
 4. **Artifact–Formula Digest Consistency:** A release produces a single sdist with SHA-256 $h_{\text{sdist}}$ and a formula recording $h_{\text{formula}}$; the pipeline guarantees $h_{\text{formula}} = h_{\text{sdist}}$ and formula `test do` invokes `#{bin}/<c> --version`.
+5. **Single-Pin Consistency:** Every `e0da/tau` reference across an overlay's `.github/workflows/*.{yml,yaml}` and `pyproject.toml` resolves to a single consistent pin: a full 40-character lowercase hexadecimal commit SHA in workflows (with an optional `# <tag>` comment) and either that exact `<tag>` or `<sha>` in `pyproject.toml`. Verified by property-based and negative tests in `py/tests/test_overlay_pin.py`.
+6. **Zero-Agent-Key Verified Tagging:** Cutting a release tag requires maintainer approval (`environment: release`), strict SemVer monotonicity ($\text{next} > \text{current}$ and non-duplicate tag on a known target $c \in S$), and a scoped Release App Git Database API call (zero agent SSH signing keys; creating the annotated tag via GitHub App signs it as GitHub Verified and triggers downstream `release.yml`). Verified by property-based and negative tests in `py/tests/test_release.py`.

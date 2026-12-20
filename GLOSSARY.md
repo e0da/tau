@@ -296,6 +296,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `maturity` | — | `maturity` |
 | `classify` | — | `classify` |
 | `classify_telemetry` | `classify` | `classify_telemetry` |
+| `pin` | `overlay` | `pins` |
 | `ci` | — | `cis` |
 | `subscription` | `bus` | `subscriptions` |
 | `state` | `bus` | `states` |

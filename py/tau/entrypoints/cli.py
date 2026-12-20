@@ -200,15 +200,41 @@ def _cmd_maturity(args: argparse.Namespace) -> int:
 
 
 def _add_overlay_parser(overlay_parser: argparse.ArgumentParser) -> None:
-    sync_parser = overlay_parser.add_subparsers(dest="overlay_action", required=True).add_parser(
+    overlay_sub = overlay_parser.add_subparsers(dest="overlay_action", required=True)
+    sync_parser = overlay_sub.add_parser(
         "sync", help="Write tau's user-level config from the chain"
     )
     mode = sync_parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Exit 1 on drift; write nothing")
     mode.add_argument("--validate", action="store_true", help="Refuse a conflict; write nothing")
 
+    pin_parser = overlay_sub.add_parser("pin", help="Check and atomically sync e0da/tau pins")
+    pin_sub = pin_parser.add_subparsers(dest="pin_action", required=True)
+    pin_check = pin_sub.add_parser(
+        "check", help="Verify e0da/tau pins match across workflows and pyproject.toml"
+    )
+    pin_check.add_argument("--root", type=Path, default=None, help="Overlay root directory")
+    pin_sync = pin_sub.add_parser(
+        "sync", help="Atomically rewrite e0da/tau pins across workflows and pyproject.toml"
+    )
+    pin_sync.add_argument("--tag", default=None, help="Release tag (e.g. tau/v0.1.0)")
+    pin_sync.add_argument("--sha", default=None, help="40-char lowercase hex commit SHA")
+    pin_sync.add_argument("--root", type=Path, default=None, help="Overlay root directory")
+    pin_sync.add_argument(
+        "--dry-run", action="store_true", help="Report changes without writing files"
+    )
+
 
 def _cmd_overlay(args: argparse.Namespace) -> int:
+    if args.overlay_action == "pin":
+        if args.pin_action == "check":
+            return actions.overlay_pin_check(root=args.root)
+        return actions.overlay_pin_sync(
+            sha=args.sha,
+            tag=args.tag,
+            root=args.root,
+            dry_run=bool(args.dry_run),
+        )
     return actions.overlay_sync(check=bool(args.check), validate=bool(args.validate))
 
 
@@ -476,6 +502,9 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("package")
     plan_parser.add_argument("--path", default=".")
     plan_parser.add_argument("--for-tag", default=None)
+    plan_parser.add_argument(
+        "--json", action="store_true", dest="as_json", help="Emit structured JSON release plan"
+    )
     formula_parser = (
         rel_sub.add_parser("formula", help="The release's Homebrew formula")
         .add_subparsers(dest="formula_action", required=True)
@@ -593,6 +622,12 @@ def _cmd_docs(args: argparse.Namespace) -> int:
 
 def _cmd_release(root: Path, args: argparse.Namespace) -> int:
     if args.rel_action == "plan":
+        if getattr(args, "as_json", False):
+            details = actions.release_get(
+                str(args.package), path=str(args.path), for_tag=args.for_tag
+            )
+            print(json.dumps(details.to_dict(), indent=2))
+            return 0
         notes = actions.release_plan(str(args.package), path=str(args.path), for_tag=args.for_tag)
         print(notes, end="")
         return 0

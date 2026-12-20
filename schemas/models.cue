@@ -84,7 +84,7 @@ models: #ModelsRegistry & {
 		doc:             "docs/models/0002-release-pipeline.md"
 		status:          "prose-only"
 		schemas:         []
-		implementations: ["py/tau/domain/release.py"]
+		implementations: ["py/tau/domain/release.py", "py/tau/domain/overlay_pin.py"]
 		terms:           ["release", "formula", "Provenance / Attestation"]
 		ports:           ["build", "git", "forge"]
 		invariants:      []

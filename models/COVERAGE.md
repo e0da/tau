@@ -11,7 +11,7 @@
 - **Total invariants:** 97
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 10
-- **Bound implementation files:** 27
+- **Bound implementation files:** 28
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 22 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -20,7 +20,7 @@
 | ID | Title | Status | Bound Schemas | Implementations | ITF Drivers | Bound Terms | Bound Ports | Invariants | Parity | Artifacts |
 | :--- | :--- | :--- | :--- | :--- | ---: | :--- | :--- | ---: | ---: | :--- |
 | `0001` | Software Channel Inheritance & Context Precedence | `prose-only` | `schemas/channels.cue` | `py/tau/domain/channels.py` | 0 | `Channel`, `Scope`, `Config` | `config`, `env` | 0 | 0 | [doc](../docs/models/0001-software-channels.md) |
-| `0002` | Release Pipeline & Tag Invariants | `prose-only` | — | `py/tau/domain/release.py` | 0 | `release`, `formula`, `Provenance / Attestation` | `build`, `git`, `forge` | 0 | 0 | [doc](../docs/models/0002-release-pipeline.md) |
+| `0002` | Release Pipeline & Tag Invariants | `prose-only` | — | `py/tau/domain/release.py`, `py/tau/domain/overlay_pin.py` | 0 | `release`, `formula`, `Provenance / Attestation` | `build`, `git`, `forge` | 0 | 0 | [doc](../docs/models/0002-release-pipeline.md) |
 | `0003` | ChatGPT Export DAG & Atomic Bundle Invariants | `prose-only` | — | `py/tau/domain/chatgpt.py` | 0 | `chatgpt`, `bundle`, `conversation` | `chatgpt`, `browser`, `archive` | 0 | 0 | [doc](../docs/models/0003-chatgpt-export.md) |
 | `0004` | Semantic Config Precedence & Context Isolation | `prose-only` | — | `py/tau/domain/config.py` | 0 | `Config`, `Config level`, `Scope`, `Env` | `config`, `env` | 0 | 0 | [doc](../docs/models/0004-config-precedence.md) |
 | `0005` | Causal Graph & Pinned Provenance | `prose-only` | `schemas/doc-frontmatter.cue` | `py/tau/domain/docs.py` | 0 | `Governed doc`, `docs`, `index` | `doc_store` | 0 | 0 | [doc](../docs/models/0005-causal-graph.md) |
