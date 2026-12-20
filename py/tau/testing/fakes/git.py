@@ -129,3 +129,6 @@ class FakeGit:
             if before.get(path) != after.get(path)
         )
         return hashlib.sha256(repr(change).encode()).hexdigest() if change else ""
+
+    def commit_files(self, revision: str) -> tuple[str, ...]:
+        return tuple(sorted(self.history[self._resolve(revision)].writes))

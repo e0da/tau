@@ -33,6 +33,85 @@ _VISUAL_EVIDENCE_PATTERNS = (
 )
 
 
+_SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b", re.IGNORECASE)
+_URL_RE = re.compile(r"https?://\S+|file://\S+", re.IGNORECASE)
+_BACKTICK_PATH_RE = re.compile(r"`([^`\s]+)`")
+_PLAIN_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_./:-])((?:\.?[A-Za-z0-9_-]+/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9_+-]+)(?::\d+(?:-\d+)?)?(?:#L\d+(?:-L?\d+)?)?"
+)
+
+
+def _normalize_repo_path(raw: str) -> str:
+    cleaned = raw.strip().strip("`'\"").replace("\\", "/")
+    cleaned = re.sub(r"(?:#L\d+(?:-L?\d+)?|:\d+(?:-\d+)?)$", "", cleaned)
+    if cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned
+
+
+def _looks_like_repo_path(candidate: str) -> bool:
+    if not candidate or "/" not in candidate:
+        return False
+    if candidate.startswith(("/", "http://", "https://", "file://")):
+        return False
+    last = candidate.rsplit("/", 1)[-1]
+    return "." in last and not last.startswith(".")
+
+
+def _extract_cited_paths(claim_text: str) -> tuple[str, ...]:
+    scrubbed = _URL_RE.sub(" ", claim_text)
+    found: list[str] = []
+    seen: set[str] = set()
+    for match in _BACKTICK_PATH_RE.finditer(scrubbed):
+        norm = _normalize_repo_path(match.group(1))
+        if _looks_like_repo_path(norm) and norm not in seen:
+            seen.add(norm)
+            found.append(norm)
+    without_backticks = _BACKTICK_PATH_RE.sub(" ", scrubbed)
+    for match in _PLAIN_PATH_RE.finditer(without_backticks):
+        norm = _normalize_repo_path(match.group(1))
+        if _looks_like_repo_path(norm) and norm not in seen:
+            seen.add(norm)
+            found.append(norm)
+    return tuple(found)
+
+
+_MIN_SHA_LEN = 7
+
+
+def verify_fix_claim(
+    claim_text: str,
+    *,
+    commit_sha: str,
+    changed_files: Sequence[str],
+) -> list[str]:
+    """Validate that a fixup claim cites `commit_sha` and only modified files (#652)."""
+    target_sha = commit_sha.strip().lower()
+    if len(target_sha) < _MIN_SHA_LEN or not re.fullmatch(r"[0-9a-f]{7,40}", target_sha):
+        return [f"Invalid commit SHA {commit_sha!r}; expected 7-40 hex characters."]
+
+    errors: list[str] = []
+    cited_shas = [m.group(1).lower() for m in _SHA_RE.finditer(claim_text)]
+    if not any(target_sha.startswith(sha) or sha.startswith(target_sha) for sha in cited_shas):
+        errors.append(
+            f"Fix claim does not cite commit {target_sha[:12]} "
+            "(expected a 7-40 char hex SHA matching the commit)."
+        )
+
+    modified = {_normalize_repo_path(p) for p in changed_files if p.strip()}
+    cited_paths = _extract_cited_paths(claim_text)
+    matched = [p for p in cited_paths if p in modified]
+    unmodified = [p for p in cited_paths if p not in modified]
+
+    if not matched:
+        errors.append(f"Fix claim does not cite any file modified in commit {target_sha[:12]}.")
+    for path in unmodified:
+        errors.append(
+            f"Fix claim cites file {path!r} which was not modified in commit {target_sha[:12]}."
+        )
+    return errors
+
+
 def is_ui_file(path: str) -> bool:
     """Return True when a repository path belongs to a rendered UI surface (#577)."""
     normalized = path.strip().replace("\\", "/").lower()

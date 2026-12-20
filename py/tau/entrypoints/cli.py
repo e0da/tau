@@ -1856,6 +1856,8 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     check_parser.add_argument("pr_number", type=int, nargs="?", default=None)
     check_parser.add_argument("--body", default=None)
     check_parser.add_argument("--body-file", type=Path, default=None)
+    check_parser.add_argument("--fix-claim-file", type=Path, default=None)
+    check_parser.add_argument("--commit", default=None)
     pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
         "pr_number", type=int
     )
@@ -2088,10 +2090,26 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_pr_check_fix_claim(args: argparse.Namespace) -> int:
+    if not args.fix_claim_file.is_file():
+        print(f"error: --fix-claim-file not found: {args.fix_claim_file}", file=sys.stderr)
+        return 2
+    if not args.commit:
+        print("error: --commit is required with --fix-claim-file", file=sys.stderr)
+        return 2
+    claim_text = args.fix_claim_file.read_text(encoding="utf-8")
+    return actions.pr_check(fix_claim=claim_text, commit=str(args.commit))
+
+
 def _cmd_pr_check(args: argparse.Namespace) -> int:
+    if args.fix_claim_file is not None:
+        return _cmd_pr_check_fix_claim(args)
     sources = sum(1 for item in (args.pr_number, args.body, args.body_file) if item is not None)
     if sources != 1:
-        print("error: pass exactly one of PR_NUMBER, --body, or --body-file", file=sys.stderr)
+        print(
+            "error: pass exactly one of PR_NUMBER, --body, --body-file, or --fix-claim-file",
+            file=sys.stderr,
+        )
         return 2
     if args.body_file is not None and not args.body_file.is_file():
         print(f"error: --body-file not found: {args.body_file}", file=sys.stderr)

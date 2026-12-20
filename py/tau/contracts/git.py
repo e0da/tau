@@ -48,6 +48,10 @@ class Git(Protocol):
         included. Empty when nothing changes."""
         ...
 
+    def commit_files(self, revision: str) -> tuple[str, ...]:
+        """The repository-relative file paths modified by `revision`."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class WorktreeInfo:
