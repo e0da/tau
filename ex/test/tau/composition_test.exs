@@ -7,7 +7,10 @@ defmodule Tau.CompositionTest do
   defmodule FakeStore do
     def migrate!(:fake_conn), do: :ok
     def capture(:fake_conn, record), do: {:ok, :captured, record["journal_seq"]}
-    def query(:fake_conn, visibilities), do: [%{"visibilities" => visibilities}]
+
+    def query(:fake_conn, visibilities, _filters \\ %{}),
+      do: [%{"visibilities" => visibilities}]
+
     def checkpoint(:fake_conn, "public", _allowed), do: 42
     def pending_outbox(:fake_conn), do: [1, 2]
     def mark_outbox_published(:fake_conn, 1), do: :ok

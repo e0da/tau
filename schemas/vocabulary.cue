@@ -340,7 +340,7 @@ vocabulary: #Vocabulary & {
 		}
 		context: {
 			pref_label:   "Scope"
-			definition:   "Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function. Distinct from an LLM `context window`, a C4 `system context view`, and the `pr.context` PR-review resource."
+			definition:   "Cascading ambient state (env, config, channel and flags, telemetry, IO sinks) that a call subtree inherits and can override through `scope(...)`."
 			source:       ["adr-0003", "e0da/tau#651"]
 			history_note: ["Renamed from Context to Scope in v2 (#651) to avoid collision with LLM context windows and C4 system context views."]
 			head:         "domain"

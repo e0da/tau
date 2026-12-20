@@ -15,8 +15,20 @@ def create(record: dict[str, Any], *, journal_client: JournalClient) -> CaptureR
     return journal_client.capture(record)
 
 
-def list(*, journal_client: JournalClient) -> tuple[dict[str, Any], ...]:
-    return journal_client.query()
+def list(
+    *,
+    journal_client: JournalClient,
+    kind: str | None = None,
+    subject_id: str | None = None,
+    since_seq: int | None = None,
+    limit: int | None = None,
+) -> tuple[dict[str, Any], ...]:
+    return journal_client.query(
+        kind=kind,
+        subject_id=subject_id,
+        since_seq=since_seq,
+        limit=limit,
+    )
 
 
 def get(visibility: str, *, journal_client: JournalClient) -> int:

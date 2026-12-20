@@ -68,10 +68,54 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
         "JOURNAL_BEARER_TOKEN" => "secret",
         "PORT" => "4090",
-        "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:ops"
+        "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:ops",
+        "JOURNAL_OUTBOX_SWEEP_MS" => "2500",
+        "TAU_DASHBOARD_LEDGER_PATH" => "/tmp/test_ledger.jsonl",
+        "TAU_DASHBOARD_CONFIG_PATH" => "config/dashboard/default.cue"
       })
 
-    assert length(children) == 2
+    assert length(children) == 5
+
+    ids =
+      Enum.map(children, fn
+        %{id: id} -> id
+        {mod, _opts} -> mod
+      end)
+
+    assert ids == [
+             Tau.Journal.Repo,
+             Phoenix.PubSub,
+             Tau.Adapters.Journal.OutboxRelay,
+             Tau.Composition.Dashboard,
+             Bandit
+           ]
+
+    {Tau.Adapters.Journal.OutboxRelay, relay_opts} = Enum.at(children, 2)
+    assert relay_opts[:conn] == Tau.Journal.Repo
+    assert relay_opts[:sweep_interval_ms] == 2500
+    assert is_function(relay_opts[:publish_fn], 1)
+
+    {Tau.Composition.Dashboard, dash_opts} = Enum.at(children, 3)
+    assert dash_opts[:ledger_path] == "/tmp/test_ledger.jsonl"
+    assert dash_opts[:config_path] == "config/dashboard/default.cue"
+    assert dash_opts[:pubsub] == Tau.PubSub
+
+    for spec <- children do
+      normalized = Supervisor.child_spec(spec, [])
+      assert is_map(normalized)
+      assert Map.has_key?(normalized, :id)
+      assert Map.has_key?(normalized, :start)
+    end
+
+    disabled_children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+        "JOURNAL_BEARER_TOKEN" => "secret",
+        "TAU_DASHBOARD_ENABLED" => "false"
+      })
+
+    assert length(disabled_children) == 4
+    refute Enum.any?(disabled_children, &match?({Tau.Composition.Dashboard, _}, &1))
   end
 
   setup_all do

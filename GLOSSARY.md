@@ -53,7 +53,7 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Owned library** | A third-party or raw-IO module (`nats`, `httpx`, `os`) that exactly one driver may import. |
 | **Boundary** | Enforced seam between layers or packages verified by import-fencing linters (`import-linter`, `boundary`, `dependency-cruiser`) or compiler visibility (`pub(crate)`). |
 | **Trust boundary** | Edge where untrusted input enters a system (CLI args, harness hook payloads, HTTP/socket payloads, external APIs, config files, env vars) and is parsed once into strict domain types. |
-| **Scope** | Scoped, cascading runtime state (env, config, channel/flags, telemetry, IO sinks) inherited and overridable down a call subtree via the canonical `scope(...)` function. Distinct from an LLM `context window`, a C4 `system context view`, and the `pr.context` PR-review resource. |
+| **Scope** | Cascading ambient state (env, config, channel and flags, telemetry, IO sinks) that a call subtree inherits and can override through `scope(...)`. |
 
 ## API model
 

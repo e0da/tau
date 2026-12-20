@@ -6,6 +6,10 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   alias Tau.Entrypoints.Journal.Router
 
   @default_port 4080
+  @default_outbox_sweep_ms 5_000
+  @default_dashboard_ledger_path "tmp/dashboard_ledger.jsonl"
+  @default_dashboard_config_path "config/dashboard/default.cue"
+  @outbox_pubsub_topic "journal:outbox"
 
   @spec parse_database_url(String.t()) :: {:ok, keyword()} | {:error, term()}
   def parse_database_url(url) when is_binary(url) do
@@ -86,14 +90,57 @@ defmodule Tau.Entrypoints.Journal.Runtime do
         visibilities = parse_allowed_visibilities(Map.get(env, "JOURNAL_ALLOWED_VISIBILITIES"))
         auth_fn = build_auth_fn(token, visibilities)
 
+        sweep_ms =
+          parse_positive_int(Map.get(env, "JOURNAL_OUTBOX_SWEEP_MS"), @default_outbox_sweep_ms)
+
+        outbox_publish_fn = fn seq ->
+          Phoenix.PubSub.broadcast(
+            Tau.PubSub,
+            @outbox_pubsub_topic,
+            {:journal_outbox_published, seq}
+          )
+        end
+
+        dashboard_children =
+          if dashboard_enabled?(Map.get(env, "TAU_DASHBOARD_ENABLED")) do
+            [
+              {Tau.Composition.Dashboard,
+               name: Tau.Composition.Dashboard,
+               ledger_path:
+                 non_empty_or(
+                   Map.get(env, "TAU_DASHBOARD_LEDGER_PATH"),
+                   @default_dashboard_ledger_path
+                 ),
+               config_path:
+                 non_empty_or(
+                   Map.get(env, "TAU_DASHBOARD_CONFIG_PATH"),
+                   @default_dashboard_config_path
+                 ),
+               pubsub: Tau.PubSub}
+            ]
+          else
+            []
+          end
+
         [
           %{
             id: Tau.Journal.Repo,
             start: {Postgrex, :start_link, [Keyword.put(pg_opts, :name, Tau.Journal.Repo)]}
           },
-          {Bandit,
-           plug: {Router, conn: Tau.Journal.Repo, auth_fn: auth_fn}, port: port, ip: {0, 0, 0, 0}}
-        ]
+          {Phoenix.PubSub, name: Tau.PubSub},
+          {Tau.Adapters.Journal.OutboxRelay,
+           name: Tau.Adapters.Journal.OutboxRelay,
+           conn: Tau.Journal.Repo,
+           publish_fn: outbox_publish_fn,
+           sweep_interval_ms: sweep_ms}
+        ] ++
+          dashboard_children ++
+          [
+            {Bandit,
+             plug: {Router, conn: Tau.Journal.Repo, auth_fn: auth_fn},
+             port: port,
+             ip: {0, 0, 0, 0}}
+          ]
     end
   end
 
@@ -107,6 +154,18 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   defp parse_port(nil), do: @default_port
   defp parse_port(""), do: @default_port
   defp parse_port(raw), do: String.to_integer(raw)
+
+  defp parse_positive_int(nil, default), do: default
+  defp parse_positive_int("", default), do: default
+  defp parse_positive_int(raw, _default), do: String.to_integer(raw)
+
+  defp non_empty_or(nil, default), do: default
+  defp non_empty_or("", default), do: default
+  defp non_empty_or(val, _default), do: val
+
+  defp dashboard_enabled?(nil), do: true
+  defp dashboard_enabled?(""), do: true
+  defp dashboard_enabled?(raw), do: String.downcase(String.trim(raw)) not in ["0", "false", "no"]
 
   defp parse_userinfo(nil), do: {"postgres", nil}
 

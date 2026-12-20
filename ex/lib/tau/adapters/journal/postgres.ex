@@ -131,31 +131,66 @@ defmodule Tau.Adapters.Journal.Postgres do
     end
   end
 
+  @max_query_limit 1_000
+
   @doc """
   Queries journal records visible to `allowed_visibilities`, enforced by Postgres RLS.
+  Supports optional filters: `:kind`, `:subject_id`, `:since_seq`, and `:limit`.
   """
-  @spec query(Postgrex.conn(), [String.t()]) :: [map()]
-  def query(conn, allowed_visibilities) when is_list(allowed_visibilities) do
+  @spec query(Postgrex.conn(), [String.t()], map()) :: [map()]
+  def query(conn, allowed_visibilities, filters \\ %{})
+      when is_list(allowed_visibilities) and is_map(filters) do
+    {sql, params} = build_query_sql(filters)
+
     {:ok, rows} =
       Postgrex.transaction(conn, fn tx ->
         set_visibilities!(tx, allowed_visibilities)
-
-        %{rows: rows} =
-          Postgrex.query!(
-            tx,
-            """
-            SELECT journal_seq, record_id, visibility, repo, kind, external_id,
-                   content_hash, source_updated_at, observed_at, delivery_id, payload::text
-            FROM journal_records
-            ORDER BY journal_seq ASC
-            """,
-            []
-          )
-
+        %{rows: rows} = Postgrex.query!(tx, sql, params)
         Enum.map(rows, &row_to_record/1)
       end)
 
     rows
+  end
+
+  defp build_query_sql(filters) do
+    {clauses, params} =
+      {[], []}
+      |> maybe_add_filter(Map.get(filters, :kind), fn idx -> "kind = $#{idx}" end)
+      |> maybe_add_filter(Map.get(filters, :subject_id), fn idx -> "external_id = $#{idx}" end)
+      |> maybe_add_filter(Map.get(filters, :since_seq), fn idx -> "journal_seq > $#{idx}" end)
+
+    where_sql =
+      case clauses do
+        [] -> ""
+        list -> "WHERE " <> Enum.join(list, " AND ")
+      end
+
+    limit =
+      case Map.get(filters, :limit) do
+        n when is_integer(n) and n > 0 -> min(n, @max_query_limit)
+        _ -> @max_query_limit
+      end
+
+    limit_idx = length(params) + 1
+
+    sql = """
+    SELECT journal_seq, record_id, visibility, repo, kind, external_id,
+           content_hash, source_updated_at, observed_at, delivery_id, payload::text
+    FROM journal_records
+    #{where_sql}
+    ORDER BY journal_seq ASC
+    LIMIT $#{limit_idx}
+    """
+
+    {sql, params ++ [limit]}
+  end
+
+  defp maybe_add_filter(acc, nil, _clause_fn), do: acc
+  defp maybe_add_filter(acc, "", _clause_fn), do: acc
+
+  defp maybe_add_filter({clauses, params}, value, clause_fn) do
+    idx = length(params) + 1
+    {clauses ++ [clause_fn.(idx)], params ++ [value]}
   end
 
   @doc """

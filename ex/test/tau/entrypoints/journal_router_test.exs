@@ -165,4 +165,78 @@ defmodule Tau.Entrypoints.JournalRouterTest do
              "journal_seq" => priv_seq
            }
   end
+
+  test "supports kind, subject_id, since_seq, and limit query filters with RLS enforcement", %{
+    opts: opts
+  } do
+    r1 =
+      sample_record("public", "jrec_01h2xcejqtf2nbrexx3vqjhp71", String.duplicate("1", 64))
+      |> put_in(["subject", "kind"], "ci_telemetry")
+      |> put_in(["subject", "external_id"], "run-1")
+
+    r2 =
+      sample_record("public", "jrec_01h2xcejqtf2nbrexx3vqjhp72", String.duplicate("2", 64))
+      |> put_in(["subject", "kind"], "deck_state")
+      |> put_in(["subject", "external_id"], "card-1")
+
+    r3 =
+      sample_record("private:acme", "jrec_01h2xcejqtf2nbrexx3vqjhp73", String.duplicate("3", 64))
+      |> put_in(["subject", "kind"], "ci_telemetry")
+      |> put_in(["subject", "external_id"], "run-2")
+
+    r4 =
+      sample_record("public", "jrec_01h2xcejqtf2nbrexx3vqjhp74", String.duplicate("4", 64))
+      |> put_in(["subject", "kind"], "ci_telemetry")
+      |> put_in(["subject", "external_id"], "run-3")
+
+    for {rec, tok} <- [
+          {r1, "public-token"},
+          {r2, "public-token"},
+          {r3, "private-token"},
+          {r4, "public-token"}
+        ] do
+      assert request(:post, "/v1/journal/records", JSON.encode!(rec), tok, opts).status == 201
+    end
+
+    # Filter by kind (public token must not see private ci_telemetry)
+    by_kind_pub =
+      request(:get, "/v1/journal/records?kind=ci_telemetry", nil, "public-token", opts)
+
+    assert by_kind_pub.status == 200
+    pub_ids = Enum.map(JSON.decode!(by_kind_pub.resp_body)["records"], & &1["record_id"])
+    assert pub_ids == [r1["record_id"], r4["record_id"]]
+
+    # Private token sees all 3 ci_telemetry records
+    by_kind_priv =
+      request(:get, "/v1/journal/records?kind=ci_telemetry", nil, "private-token", opts)
+
+    assert by_kind_priv.status == 200
+    priv_ids = Enum.map(JSON.decode!(by_kind_priv.resp_body)["records"], & &1["record_id"])
+    assert priv_ids == [r1["record_id"], r3["record_id"], r4["record_id"]]
+
+    # Filter by subject_id
+    by_sub = request(:get, "/v1/journal/records?subject_id=card-1", nil, "public-token", opts)
+    assert by_sub.status == 200
+
+    assert Enum.map(JSON.decode!(by_sub.resp_body)["records"], & &1["record_id"]) == [
+             r2["record_id"]
+           ]
+
+    # Filter by since_seq and limit
+    by_seq =
+      request(:get, "/v1/journal/records?since_seq=1&limit=1", nil, "public-token", opts)
+
+    assert by_seq.status == 200
+
+    assert Enum.map(JSON.decode!(by_seq.resp_body)["records"], & &1["record_id"]) == [
+             r2["record_id"]
+           ]
+
+    # Invalid query params -> 400
+    assert request(:get, "/v1/journal/records?since_seq=-1", nil, "public-token", opts).status ==
+             400
+
+    assert request(:get, "/v1/journal/records?limit=0", nil, "public-token", opts).status == 400
+    assert request(:get, "/v1/journal/records?limit=abc", nil, "public-token", opts).status == 400
+  end
 end

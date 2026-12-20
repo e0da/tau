@@ -250,7 +250,7 @@ system_model: #SystemModel & {
 			scope:         "machine"
 			hosted_by:     "backing.local_fs"
 			owner_process: "process.tau_cli"
-			bound_to:      ["py/tau/adapters/telemetry.py"]
+			bound_to:      ["py/tau/adapters/telemetry.py", "py/tau/adapters/journal_outbox.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.hook_decisions_local_log": {
