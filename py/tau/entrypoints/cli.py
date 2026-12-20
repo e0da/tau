@@ -454,6 +454,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
     _add_stack_parser(sub.add_parser("stack", help="Stacked PR operations and single-stack guard"))
+    _add_model_parser(
+        sub.add_parser("model", help="Whole-system Model Room spine and Reflexion drift (#648)")
+    )
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -2462,6 +2465,89 @@ def _cmd_assurance(args: argparse.Namespace) -> int:
     return 2
 
 
+def _add_model_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="model_cmd", required=True)
+    for verb, help_text in (
+        ("check", "Validate the system model and report Reflexion drift"),
+        ("drift", "Compute Reflexion convergences, divergences, absences, and claim audits"),
+        ("status", "Summarize spine entity counts, drift, and open defeaters"),
+    ):
+        p = sub.add_parser(verb, help=help_text)
+        p.add_argument("--json", action="store_true", help="Emit JSON output")
+    get_p = sub.add_parser(
+        "get", help="Query a spine element, path binding, store owner, or impact"
+    )
+    get_p.add_argument("element_id", nargs="?", default=None, help="Spine element ID to view")
+    get_p.add_argument("--where", default=None, help="Find spine elements bound to a repo path")
+    get_p.add_argument(
+        "--owner", default=None, help="Look up owner_process and hosted_by for a store"
+    )
+    get_p.add_argument(
+        "--impact", default=None, help="Show downstream stores, claims, and processes"
+    )
+    get_p.add_argument("--depth", type=int, default=1, help="Neighborhood depth for element view")
+    get_p.add_argument("--json", action="store_true", help="Emit JSON output")
+    list_p = sub.add_parser("list", help="List spine elements, assumptions, or GSN claims")
+    list_p.add_argument("--assumptions", action="store_true", help="List explicit assumptions")
+    list_p.add_argument("--claims", action="store_true", help="List audited GSN claims")
+    list_p.add_argument("--json", action="store_true", help="Emit JSON output")
+
+
+def _cmd_model(args: argparse.Namespace) -> int:
+    from dataclasses import asdict
+
+    from tau.composition import system_model as build_system_model
+
+    port = build_system_model()
+    sub = str(args.model_cmd)
+    if sub in ("check", "drift"):
+        report = (actions.model_check if sub == "check" else actions.model_drift)(system_model=port)
+        if args.json:
+            print(json.dumps(asdict(report), indent=2))
+        else:
+            print(
+                f"convergences={len(report.convergences)} "
+                f"divergences={len(report.divergences)} "
+                f"absences={len(report.absences)} "
+                f"open_defeaters={report.open_defeater_count}"
+            )
+            for finding in (*report.divergences, *report.absences):
+                print(
+                    f"[{finding.kind}] {finding.category} {finding.subject_id}: {finding.message}"
+                )
+        return 1 if sub == "check" and report.drift_count > 0 else 0
+    if sub == "status":
+        summary = actions.model_status(system_model=port)
+        print(
+            json.dumps(summary, indent=2)
+            if args.json
+            else (
+                f"processes={summary['processes']} stores={summary['stores']} "
+                f"claims={summary['claims']} drift={summary['drift_count']} "
+                f"open_defeaters={summary['open_defeater_count']}"
+            )
+        )
+        return 0
+    if sub == "get":
+        payload = actions.model_get(
+            args.element_id,
+            where=args.where,
+            owner=args.owner,
+            impact=args.impact,
+            system_model=port,
+        )
+    elif sub == "list":
+        payload = actions.model_list(
+            assumptions=args.assumptions,
+            claims=args.claims,
+            system_model=port,
+        )
+    else:
+        return 2
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     if (command := _COMMANDS.get(str(args.command))) is not None:
@@ -2483,6 +2569,7 @@ def main(argv: list[str] | None = None) -> None:
         "host",
         "spine",
         "assurance",
+        "model",
     ):
         handlers = {
             "mail": _cmd_mail,
@@ -2493,6 +2580,7 @@ def main(argv: list[str] | None = None) -> None:
             "host": _cmd_host,
             "spine": _cmd_spine,
             "assurance": _cmd_assurance,
+            "model": _cmd_model,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":

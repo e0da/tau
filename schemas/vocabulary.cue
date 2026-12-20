@@ -1577,6 +1577,7 @@ vocabulary: #Vocabulary & {
 		deck:               {}
 		outcome:            {parent: "classify"}
 		stack:              {}
+		model:              {}
 	}
 	events: {
 		created: semantics:   "A resource was made."

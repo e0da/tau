@@ -75,6 +75,7 @@ mise run docs:generate
 | `tau lane` | Agent lanes and reconciliation (TEP-346) |
 | `tau mail` | Message other agents through a file mailbox |
 | `tau maturity` | Check and report component maturity |
+| `tau model` | Whole-system Model Room spine and Reflexion drift (#648) |
 | `tau overlay` | Generate the chain's user-level files |
 | `tau pr` | Guarded pull request operations |
 | `tau release` | Plan SemVer releases and changelog rollups |

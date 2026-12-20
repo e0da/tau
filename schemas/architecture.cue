@@ -129,6 +129,7 @@ architecture: #Architecture & {
 			default: *"fs" | _
 		}
 		stack: {drivers: gh_stack: {uses: ["process"]}, default: *"gh_stack" | _}
+		system_model: {drivers: repo_extractor: {uses: ["process"]}, default: *"repo_extractor" | _}
 	}
 
 	programs: {

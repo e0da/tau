@@ -39,6 +39,7 @@ import tau.app.lane as lane
 import tau.app.mail as mail
 import tau.app.mail.hook as mail_hook
 import tau.app.maturity as maturity
+import tau.app.model as model
 import tau.app.overlay as overlay
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
@@ -144,6 +145,8 @@ from tau.contracts.pr import Thread
 from tau.contracts.stack import StackPlan
 from tau.contracts.stack import StackStatus
 from tau.contracts.stack import StackTool
+from tau.contracts.system_model import ReflexionDriftReport
+from tau.contracts.system_model import SystemModelPort
 from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
@@ -518,6 +521,26 @@ def maturity_check(root: Path, *, system: str | None = None, manifest_path: Path
 
 def maturity_report(root: Path, *, system: str | None = None, manifest_path: Path | None = None, schema_path: Path | None = None) -> tuple[tuple[ComponentMaturity, ...], tuple[str, ...]]:
     return maturity.report(root, system=system, manifest_path=manifest_path, schema_path=schema_path, process=composition.process())
+
+
+def model_check(*, repo_root: Path | None = None, system_model: SystemModelPort) -> ReflexionDriftReport:
+    return model.check(repo_root=repo_root, system_model=system_model)
+
+
+def model_drift(*, repo_root: Path | None = None, system_model: SystemModelPort) -> ReflexionDriftReport:
+    return model.drift(repo_root=repo_root, system_model=system_model)
+
+
+def model_get(element_id: str | None = None, *, where: str | None = None, owner: str | None = None, impact: str | None = None, repo_root: Path | None = None, system_model: SystemModelPort) -> dict[str, Any]:
+    return model.get(element_id, where=where, owner=owner, impact=impact, repo_root=repo_root, system_model=system_model)
+
+
+def model_list(*, assumptions: bool = False, claims: bool = False, repo_root: Path | None = None, system_model: SystemModelPort) -> dict[str, Any]:
+    return model.list(assumptions=assumptions, claims=claims, repo_root=repo_root, system_model=system_model)
+
+
+def model_status(*, repo_root: Path | None = None, system_model: SystemModelPort) -> dict[str, Any]:
+    return model.status(repo_root=repo_root, system_model=system_model)
 
 
 def overlay_sync(*, check: bool = False, validate: bool = False, store: OverlayPort | None = None) -> int:

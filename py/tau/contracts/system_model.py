@@ -1,0 +1,167 @@
+"""Contracts for the federated Model Room spine and Reflexion drift engine (#648, #649)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal, Protocol
+
+ProcessWorkspace = Literal["py", "ex", "external"]
+ProcessKind = Literal["invocation", "daemon", "service"]
+StoreRole = Literal["owner", "mirror", "cache", "outbox"]
+StoreScope = Literal["process", "machine", "fleet"]
+IntentOwner = Literal["maintainer", "agent"]
+AssumptionStatus = Literal["verified", "monitored", "unverified"]
+PropertyClass = Literal[
+    "structural",
+    "algebraic",
+    "safety",
+    "liveness",
+    "statistical",
+    "hyperproperty",
+]
+EvidenceLevel = Literal[
+    "types",
+    "db_constraint",
+    "pbt",
+    "mutation",
+    "simulated",
+    "model_checked",
+    "bounded_symbolic",
+    "inductive",
+    "lean_proved",
+    "runtime_monitor",
+]
+FactKind = Literal[
+    "local_store_write",
+    "otp_module_defined",
+    "otp_child_supervised",
+    "bound_path_exists",
+]
+DriftKind = Literal["convergence", "divergence", "absence"]
+
+
+@dataclass(frozen=True)
+class ProcessSpec:
+    id: str
+    workspace: ProcessWorkspace
+    kind: ProcessKind
+    bound_to: tuple[str, ...]
+    supervised_children: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class BackingServiceSpec:
+    id: str
+    kind: str
+    description: str
+
+
+@dataclass(frozen=True)
+class StoreSpec:
+    id: str
+    role: StoreRole
+    scope: StoreScope
+    hosted_by: str
+    owner_process: str
+    bound_to: tuple[str, ...]
+    intent_owner: IntentOwner
+
+
+@dataclass(frozen=True)
+class SurfaceSpec:
+    id: str
+    kind: str
+    bound_to: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AssumptionSpec:
+    id: str
+    statement: str
+    status: AssumptionStatus
+    owner: IntentOwner
+    monitored_by: str | None = None
+
+
+@dataclass(frozen=True)
+class ClaimSpec:
+    id: str
+    goal: str
+    property_class: PropertyClass
+    subjects: tuple[str, ...]
+    required_evidence: EvidenceLevel
+    observed_evidence: EvidenceLevel
+    conformance_bridge: str
+    assumptions: tuple[str, ...]
+    open_defeaters: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SystemModel:
+    processes: dict[str, ProcessSpec] = field(default_factory=dict)
+    backing_services: dict[str, BackingServiceSpec] = field(default_factory=dict)
+    stores: dict[str, StoreSpec] = field(default_factory=dict)
+    surfaces: dict[str, SurfaceSpec] = field(default_factory=dict)
+    assumptions: dict[str, AssumptionSpec] = field(default_factory=dict)
+    claims: dict[str, ClaimSpec] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ExtractedFact:
+    kind: FactKind
+    subject_id: str
+    source_path: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class DriftFinding:
+    kind: DriftKind
+    category: str
+    subject_id: str
+    source_path: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ClaimAudit:
+    claim_id: str
+    goal: str
+    property_class: PropertyClass
+    required_evidence: EvidenceLevel
+    observed_evidence: EvidenceLevel
+    evidence_gap: bool
+    open_defeaters: tuple[str, ...]
+    unverified_assumptions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class DriftReport:
+    convergences: tuple[DriftFinding, ...]
+    divergences: tuple[DriftFinding, ...]
+    absences: tuple[DriftFinding, ...]
+    claim_audits: tuple[ClaimAudit, ...]
+
+    @property
+    def drift_count(self) -> int:
+        return len(self.divergences) + len(self.absences)
+
+    @property
+    def open_defeater_count(self) -> int:
+        return sum(len(c.open_defeaters) for c in self.claim_audits)
+
+
+ReflexionDriftReport = DriftReport
+
+
+class SystemModelPort(Protocol):
+    """Port for loading the federated system model and extracting repository facts."""
+
+    def load_model(self, repo_root: Path | None = None) -> SystemModel: ...
+
+    def extract_facts(
+        self,
+        model: SystemModel,
+        repo_root: Path | None = None,
+    ) -> tuple[ExtractedFact, ...]: ...
