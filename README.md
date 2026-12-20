@@ -17,8 +17,8 @@ flowchart LR
     grill["Grill"] --> model["Quint Model (+ Seeded Defects)"]
     model --> bdd["BDD Spec"]
     bdd --> build["Red-Green Build"]
-    build --> graph["Local Classifiers & Decision Graph"]
-    graph --> review["Cold Two-Axis Review"]
+    build --> classify["Local Classifiers & Decision Graph"]
+    classify --> review["Cold Two-Axis Review"]
     review --> pr["Stacked PR"]
 ```
 
