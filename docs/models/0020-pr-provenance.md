@@ -2,7 +2,7 @@
 id: model-0020-pr-provenance
 kind: model
 status: active
-title: Formal Model of PR Provenance and Durable Snapshot Retention
+title: Formal Model of PR Provenance and Durable PR Record Retention
 applies_to: repo
 depends_on:
   - guide-model-to-ship
@@ -13,9 +13,9 @@ evidence:
   - py/tests/test_pr_provenance_model.py
 ---
 
-# Formal Model of PR Provenance and Durable Snapshot Retention
+# Formal Model of PR Provenance and Durable PR Record Retention
 
-Level 2 Quint model for `e0da/tau#637` (Peel 1: formalizing PR provenance, head retention against force-push GC, fixup claim ordering, and durable off-repo snapshot completeness before merging).
+Level 2 Quint model for `e0da/tau#637` (Peel 1: formalizing PR provenance, head retention against force-push GC, fixup claim ordering, and durable off-repo PR record completeness before merging).
 
 - **Model:** [pr_provenance.qnt](../../models/pr_provenance/pr_provenance.qnt)
 - **Seeded defects:** [pr_provenance_defects.qnt](../../models/pr_provenance/pr_provenance_defects.qnt)
