@@ -49,8 +49,12 @@ import "strings"
 }
 
 #View: {
-	app:            or([for a, _ in ui.apps {a}])
-	route:          =~"^/" & strings.HasPrefix(ui.apps[app].base_route)
+	app:         or([for a, _ in ui.apps {a}])
+	_base_route: ui.apps[app].base_route
+	route:       =~"^/"
+	if _base_route != "/" {
+		route: _base_route | strings.HasPrefix(_base_route + "/")
+	}
 	layout_pattern: or([for k, _ in ui.layout_patterns {k}])
 	object:         or([for o, _ in ui.objects {o}])
 
@@ -63,7 +67,7 @@ import "strings"
 	slot_bindings: {
 		[string]: _valid_bindings
 		for slot_name, slot in ui.layout_patterns[layout_pattern].slots if slot.required {
-			(slot_name): _valid_bindings
+			(slot_name)!: _valid_bindings
 		}
 	}
 	for slot_name, _ in slot_bindings {

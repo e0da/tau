@@ -135,6 +135,16 @@ run = '"${TAU_INFERENCE_VENV:-$HOME/.local/share/qev-venv}/bin/qev" serve --gguf
 description = "Format all active workspaces"
 run = ["uv --directory py run ruff format .", "cd ex && mix format"]
 
+[tasks."tokens:generate"]
+description = "Generate ex/priv/static/tokens.css from schemas/design_tokens.cue"
+sources = ["schemas/design_tokens.cue", "py/tau_dev/design_tokens.py"]
+outputs = ["ex/priv/static/tokens.css"]
+run = "uv --directory py run python -m tau_dev.design_tokens --output ex/priv/static/tokens.css"
+
+[tasks."tokens:check"]
+description = "Verify ex/priv/static/tokens.css is in sync with schemas/design_tokens.cue"
+run = "uv --directory py run python -m tau_dev.design_tokens --check ex/priv/static/tokens.css"
+
 [tasks.lint]
 description = "Lint and check formatting across active workspaces"
 depends = ["ex:compile"]
@@ -183,7 +193,7 @@ run = "gitleaks dir --no-banner ."
 
 [tasks.check]
 description = "Run repo-wide verification checks"
-depends = ["lock:check", "schemas:export", "docs:check", "ci:lint", "lint", "typecheck", "boundaries", "secrets", "test"]
+depends = ["lock:check", "schemas:export", "tokens:check", "docs:check", "ci:lint", "lint", "typecheck", "boundaries", "secrets", "test"]
 run = "uv --directory py run python -m tau_dev.repo_tasks check-files"
 
 [settings.npm]

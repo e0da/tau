@@ -1,0 +1,33 @@
+/* Generated from schemas/design_tokens.cue. Do not edit by hand. */
+:root {
+  --border-default: oklch(0.840 0.008 247);
+  --border-strong: oklch(0.550 0.012 247);
+  --border-subtle: oklch(0.915 0.006 247);
+  --ink-inverse: oklch(0.985 0.002 247);
+  --ink-muted: oklch(0.550 0.012 247);
+  --ink-primary: oklch(0.145 0.010 247);
+  --ink-secondary: oklch(0.360 0.014 247);
+  --radius-lg: 0.75rem;
+  --radius-md: 0.5rem;
+  --radius-sm: 0.25rem;
+  --space-card-pad: 1rem;
+  --space-default: 1rem;
+  --space-inline: 0.25rem;
+  --space-loose: 1.5rem;
+  --space-page-gutter: 1.5rem;
+  --space-section: 2rem;
+  --space-tight: 0.5rem;
+  --status-abstain: oklch(0.660 0.150 85);
+  --status-fail: oklch(0.560 0.200 25);
+  --status-info: oklch(0.550 0.160 250);
+  --status-pass: oklch(0.560 0.150 150);
+  --surface-canvas: oklch(0.985 0.002 247);
+  --surface-elevated: oklch(1 0 0);
+  --surface-inset: oklch(0.915 0.006 247);
+  --surface-panel: oklch(0.965 0.004 247);
+  --type-body: 1rem/1.5 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --type-heading: 600 1.25rem/1.3 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --type-label: 600 0.875rem/1.25 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --type-mono: 0.875rem/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --type-title: 700 1.5rem/1.2 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}

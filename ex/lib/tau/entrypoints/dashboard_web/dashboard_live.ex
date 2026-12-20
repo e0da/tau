@@ -13,6 +13,10 @@ defmodule Tau.Entrypoints.DashboardWeb.DashboardLive do
 
   use Phoenix.LiveView
 
+  import Tau.Entrypoints.DashboardWeb.UI.Components
+  import Tau.Entrypoints.DashboardWeb.UI.Patterns
+  import Tau.Entrypoints.DashboardWeb.UI.Primitives
+
   alias Tau.Composition.Dashboard
   alias Tau.Contracts.Dashboard.{Card, CardKind, PolicyConfig}
 
@@ -179,171 +183,183 @@ defmodule Tau.Entrypoints.DashboardWeb.DashboardLive do
       )
 
     ~H"""
-    <main phx-window-keydown="keydown" aria-label={@deck.view.title}>
-      <section role="region" aria-label="Attention Budget Banner" class="budget-banner">
-        <div class="budget-title">{@deck.view.title}</div>
-        <div class="budget-pills">
-          <span class="pill">Active Slot: {@deck.budget.active_concern || "unassigned"}</span>
-          <span class="pill">Remaining: {@deck.budget.remaining_minutes}m</span>
-          <span class="pill pill-accent">
-            Channel: {channel_label(@deck.active_channel)}
-          </span>
-        </div>
-      </section>
+    <.inset phx_window_keydown="keydown" aria_label={@deck.view.title}>
+      <.triage_queue>
+        <:budget>
+          <.banner title={@deck.view.title} aria_label="Attention Budget Banner">
+            <.pill>Active Slot: {@deck.budget.active_concern || "unassigned"}</.pill>
+            <.pill>Remaining: {@deck.budget.remaining_minutes}m</.pill>
+            <.pill tone="accent">Channel: {channel_label(@deck.active_channel)}</.pill>
+          </.banner>
+        </:budget>
 
-      <section role="region" aria-label="Active Deck Channel" class="deck-section">
-        <div class="deck-toolbar">
-          <div role="status" aria-live="polite" class="status-line">
-            <%= if length(@ids) > 0 do %>
-              Card 1 of {length(@ids)} ({@deck.active_channel})
+        <:heading>
+          <.section aria_label="Active Deck Channel">
+            <.toolbar>
+              <:status>
+                <.status_line>
+                  <%= if length(@ids) > 0 do %>
+                    Card 1 of {length(@ids)} ({@deck.active_channel})
+                  <% else %>
+                    Deck empty ({@deck.active_channel})
+                  <% end %>
+                </.status_line>
+              </:status>
+              <:actions>
+                <.button
+                  tone="accent"
+                  phx_click="toggle_channel"
+                  aria_label="Toggle deck channel"
+                >
+                  Switch to {other_channel_label(@deck.active_channel)}
+                </.button>
+                <.button
+                  tone="warn"
+                  phx_click="validate_deck"
+                  aria_label="Validate deck"
+                >
+                  Validate Deck
+                </.button>
+              </:actions>
+            </.toolbar>
+
+            <%= if @top_card do %>
+              <.card title={@top_card.title} tone="accent" aria_label="Card Detail Panel">
+                <:meta>
+                  <.pill>Concern: {@top_card.concern}</.pill>
+                  <.pill>Weight: {@top_card.weight}</.pill>
+                  <.pill>Kind: {@top_card.kind}</.pill>
+                  <%= if @deck.active_channel == :recommended do %>
+                    <.pill tone="info">
+                      {weight_reason(@top_card, @deck.budget.active_concern)}
+                    </.pill>
+                  <% end %>
+                </:meta>
+                <:actions>
+                  <.button phx_click="swipe_left" aria_label="Swipe left to defer">
+                    Defer
+                  </.button>
+                  <.button
+                    tone="success"
+                    phx_click="answer_card"
+                    phx_value_id={@top_card.id}
+                    phx_value_answer="y"
+                    aria_label="Swipe right to answer yes"
+                  >
+                    Answer Yes (y)
+                  </.button>
+                  <.button
+                    phx_click="toggle_expand"
+                    aria_label="Expand card details"
+                    aria_expanded={@expanded}
+                  >
+                    <%= if @expanded, do: "Show less", else: "Show more" %>
+                  </.button>
+                </:actions>
+                <:details :if={@expanded}>
+                  <.stack gap="inline" aria_label="Expanded Card Evidence">
+                    <.kv_row label="Card ID" value={@top_card.id} mono={true} />
+                    <.kv_row label="URL" value={@top_card.url} mono={true} />
+                    <.kv_row
+                      :if={@top_card.metadata["state"]}
+                      label="State"
+                      value={@top_card.metadata["state"]}
+                    />
+                    <.kv_row
+                      :if={@top_card.metadata["blocked_on"]}
+                      label="Blocked on"
+                      value={@top_card.metadata["blocked_on"]}
+                    />
+                    <.kv_row
+                      :if={@top_card.links != []}
+                      label="Links"
+                      value={Enum.join(@top_card.links, ", ")}
+                    />
+                  </.stack>
+                </:details>
+              </.card>
             <% else %>
-              Deck empty ({@deck.active_channel})
+              <.empty_state message="No active cards in this channel." />
             <% end %>
-          </div>
+          </.section>
+        </:heading>
 
-          <div class="toolbar-actions">
-            <button
-              type="button"
-              class="btn-primary"
-              phx-click="toggle_channel"
-              aria-label="Toggle deck channel"
-            >
-              Switch to {other_channel_label(@deck.active_channel)}
-            </button>
-            <button
-              type="button"
-              class="btn-warn"
-              phx-click="validate_deck"
-              aria-label="Validate deck"
-            >
-              Validate Deck
-            </button>
-          </div>
-        </div>
-
-        <%= if @top_card do %>
-          <article role="region" aria-label="Card Detail Panel" class="focus-card">
-            <h2>{@top_card.title}</h2>
-            <p class="card-meta">
-              <span class="pill pill-light">Concern: {@top_card.concern}</span>
-              <span class="pill pill-light">Weight: {@top_card.weight}</span>
-              <span class="pill pill-light">Kind: {@top_card.kind}</span>
-              <%= if @deck.active_channel == :recommended do %>
-                <span class="pill pill-reason">
-                  {weight_reason(@top_card, @deck.budget.active_concern)}
-                </span>
-              <% end %>
-            </p>
-            <div class="card-actions">
-              <button type="button" phx-click="swipe_left" aria-label="Swipe left to defer">
-                Defer
-              </button>
-              <button
-                type="button"
-                class="btn-success"
-                phx-click="answer_card"
-                phx-value-id={@top_card.id}
-                phx-value-answer="y"
-                aria-label="Swipe right to answer yes"
+        <:priority>
+          <.section aria_label="Above Fold Queue Section">
+            <.list_group aria_label="Above Fold Queue">
+              <.list_item
+                :for={{card, idx} <- Enum.with_index(@visible_cards)}
+                data_card_id={card.id}
+                tone={if idx == 0, do: "accent", else: "neutral"}
               >
-                Answer Yes (y)
-              </button>
-              <button type="button" phx-click="toggle_expand" aria-label="Expand card details">
-                <%= if @expanded, do: "Show less", else: "Show more" %>
-              </button>
-            </div>
-            <%= if @expanded do %>
-              <div aria-label="Expanded Card Evidence" class="expanded-panel">
-                <div><strong>Card ID:</strong> <code>{@top_card.id}</code></div>
-                <div><strong>URL:</strong> <code>{@top_card.url}</code></div>
-                <%= if @top_card.metadata["state"] do %>
-                  <div><strong>State:</strong> {@top_card.metadata["state"]}</div>
-                <% end %>
-                <%= if @top_card.metadata["blocked_on"] do %>
-                  <div><strong>Blocked on:</strong> {@top_card.metadata["blocked_on"]}</div>
-                <% end %>
-                <%= if @top_card.links != [] do %>
-                  <div><strong>Links:</strong> {Enum.join(@top_card.links, ", ")}</div>
-                <% end %>
-              </div>
-            <% end %>
-          </article>
-        <% end %>
+                <span>{idx + 1}. {card.title}</span>
+                <.pill>{card.concern} · w={card.weight}</.pill>
+              </.list_item>
+            </.list_group>
+          </.section>
+        </:priority>
 
-        <ul aria-label="Above Fold Queue" class="queue-list">
-          <%= for {card, idx} <- Enum.with_index(@visible_cards) do %>
-            <li data-card-id={card.id} class={if idx == 0, do: "is-top", else: ""}>
-              <span>{idx + 1}. {card.title}</span>
-              <span class="pill pill-light">{card.concern} · w={card.weight}</span>
-            </li>
-          <% end %>
-        </ul>
-      </section>
+        <:context>
+          <.stack gap="default">
+            <.alert
+              :if={@validation_errors != nil}
+              title={"Batch Validation Errors (#{length(@validation_errors)} cards with problems)"}
+              tone="danger"
+              aria_label="Validation Results"
+            >
+              <:actions>
+                <.button phx_click="clear_validation" aria_label="Dismiss validation">
+                  Dismiss
+                </.button>
+              </:actions>
+              <.list_group>
+                <.list_item :for={err <- @validation_errors} tone="danger">
+                  <span>
+                    <strong>{err.card_id}</strong>: missing {Enum.join(err.missing, ", ")}
+                  </span>
+                </.list_item>
+              </.list_group>
+            </.alert>
 
-      <%= if @validation_errors != nil do %>
-        <section role="region" aria-label="Validation Results" class="validation-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-            <h3>Batch Validation Errors ({length(@validation_errors)} cards with problems)</h3>
-            <button type="button" phx-click="clear_validation" aria-label="Dismiss validation">
-              Dismiss
-            </button>
-          </div>
-          <ul>
-            <%= for err <- @validation_errors do %>
-              <li>
-                <strong>{err.card_id}</strong>: missing {Enum.join(err.missing, ", ")}
-              </li>
-            <% end %>
-          </ul>
-        </section>
-      <% end %>
+            <.section title="Activity / Ledger (JSONL)" aria_label="Activity Ledger">
+              <.list_group mono={true}>
+                <.list_item
+                  :for={ev <- @recent_ledger}
+                  mono={true}
+                  tone={if ev.type == "card.answered", do: "success", else: "neutral"}
+                >
+                  {format_ledger_jsonl(ev)}
+                </.list_item>
+              </.list_group>
+            </.section>
 
-      <section role="region" aria-label="Activity Ledger" class="ledger-section">
-        <h3>Activity / Ledger (JSONL)</h3>
-        <ul class="ledger-list">
-          <%= for ev <- @recent_ledger do %>
-            <li class={if ev.type == "card.answered", do: "is-answered", else: ""}>
-              {format_ledger_jsonl(ev)}
-            </li>
-          <% end %>
-        </ul>
-      </section>
-
-      <section role="region" aria-label="Summary Tables" class="summary-section">
-        <div class="summary-grid">
-          <div class="summary-card">
-            <h3>PR Stacks ({length(@pr_stacks)})</h3>
-            <table aria-label="PR Stacks">
-              <tbody>
-                <%= for c <- @pr_stacks do %>
-                  <tr><td>{c.title}</td></tr>
-                <% end %>
-              </tbody>
-            </table>
-          </div>
-          <div class="summary-card">
-            <h3>Reviews Owed ({length(@reviews_owed)})</h3>
-            <table aria-label="Reviews Owed">
-              <tbody>
-                <%= for c <- @reviews_owed do %>
-                  <tr><td>{c.title}</td><td>{c.review_type}</td></tr>
-                <% end %>
-              </tbody>
-            </table>
-          </div>
-          <div class="summary-card">
-            <h3>Open Bugs ({length(@open_bugs)})</h3>
-            <table aria-label="Open Bugs">
-              <tbody>
-                <%= for c <- @open_bugs do %>
-                  <tr><td>{c.title}</td></tr>
-                <% end %>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-    </main>
+            <.section aria_label="Summary Tables">
+              <.split gap="default" columns="auto">
+                <.section title={"PR Stacks (#{length(@pr_stacks)})"} aria_label="PR Stacks Section">
+                  <.data_table rows={@pr_stacks} aria_label="PR Stacks">
+                    <:col :let={c}>{c.title}</:col>
+                  </.data_table>
+                </.section>
+                <.section
+                  title={"Reviews Owed (#{length(@reviews_owed)})"}
+                  aria_label="Reviews Owed Section"
+                >
+                  <.data_table rows={@reviews_owed} aria_label="Reviews Owed">
+                    <:col :let={c}>{c.title}</:col>
+                    <:col :let={c}>{c.review_type}</:col>
+                  </.data_table>
+                </.section>
+                <.section title={"Open Bugs (#{length(@open_bugs)})"} aria_label="Open Bugs Section">
+                  <.data_table rows={@open_bugs} aria_label="Open Bugs">
+                    <:col :let={c}>{c.title}</:col>
+                  </.data_table>
+                </.section>
+              </.split>
+            </.section>
+          </.stack>
+        </:context>
+      </.triage_queue>
+    </.inset>
     """
   end
 
