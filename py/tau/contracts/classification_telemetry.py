@@ -12,6 +12,9 @@ OutcomeSource = Literal[
     "github_post_review_diff",
     "github_test_check",
     "manual_correction",
+    "post_review_blocker_fix",
+    "post_merge_fix_or_revert",
+    "linked_miss_issue",
 ]
 
 

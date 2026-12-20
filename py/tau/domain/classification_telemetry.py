@@ -8,7 +8,9 @@ sweeping, model drift detection, and GitHub PR outcome derivation.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from tau.contracts.classification import CacheScope
@@ -25,6 +27,23 @@ from tau.domain.classification import hash_text, validate_cache_scope
 from tau.domain.pr_classify import is_test_path
 
 _DOC_OR_META_SUFFIXES = (".md", ".rst", ".txt", ".cue", ".toml", ".yaml", ".yml", ".json", ".lock")
+_COSMETIC_DOC_SUFFIXES = (".md", ".rst", ".txt", ".adoc")
+_COSMETIC_COMMIT_RE = re.compile(
+    r"(?:"
+    r"\bfix\s*\(\s*(?:lint|format|fmt|style|typo|docs|chore)\s*\)"
+    r"|^(?:style|docs)\s*(?:\([^)]*\))?:"
+    r"|\b(?:ruff|black|isort|prettier|rustfmt|gofmt|biome|eslint|flake8"
+    r"|reformat|formatting|format\s+only|whitespace|lint(?:ing)?\s+fix"
+    r"|fix\s+lint|typos?|pr\s+body|commit\s+message)\b"
+    r")",
+    re.IGNORECASE,
+)
+_FIX_OR_REVERT_TITLE_RE = re.compile(
+    r"^(?:fix(?:\([^)]*\))?!?:|revert\b)",
+    re.IGNORECASE,
+)
+_ISSUE_PR_REF_RE = re.compile(r"#(\d+)")
+_COMMENT_PREFIXES = ("#", "//", "/*", "*", "*/", "--", "<!--")
 _TEST_REQUEST_TERMS = ("test", "tests", "unit test", "coverage", "spec", "regression")
 _CANDIDATE_THRESHOLDS: tuple[float, ...] = tuple(round(0.50 + 0.05 * i, 2) for i in range(10))
 _ECE_BINS = 10
@@ -592,3 +611,432 @@ def derive_github_pr_outcomes(
                 )
             )
     return tuple(outcomes)
+
+
+def _is_comment_line(line: str) -> bool:
+    stripped = line.lstrip()
+    return any(stripped.startswith(prefix) for prefix in _COMMENT_PREFIXES)
+
+
+def _is_cosmetic_diff_hunk(diff_hunk: str) -> bool:
+    added: list[str] = []
+    removed: list[str] = []
+    for raw_line in diff_hunk.splitlines():
+        if raw_line.startswith(("+++", "---")):
+            continue
+        if raw_line.startswith("+"):
+            added.append(raw_line[1:])
+        elif raw_line.startswith("-"):
+            removed.append(raw_line[1:])
+    if not added and not removed:
+        return True
+    norm_added = ["".join(line.split()) for line in added if line.strip()]
+    norm_removed = ["".join(line.split()) for line in removed if line.strip()]
+    if norm_added == norm_removed:
+        return True
+    non_empty = [line for line in (*added, *removed) if line.strip()]
+    return bool(non_empty) and all(_is_comment_line(line) for line in non_empty)
+
+
+def is_cosmetic_churn(path: str, diff_hunk: str, commit_message: str) -> bool:
+    """RA-SZZ cosmetic-churn filter (Herbold et al. / Xia et al.).
+
+    Returns True for docs-only/markdown, lint/formatting/typo/PR-body commits,
+    and whitespace-only or comment-only diff hunks; False for substantive code changes.
+    """
+    if path.strip().lower().endswith(_COSMETIC_DOC_SUFFIXES):
+        return True
+    if commit_message and _COSMETIC_COMMIT_RE.search(commit_message.strip()):
+        return True
+    return bool(diff_hunk.strip()) and _is_cosmetic_diff_hunk(diff_hunk)
+
+
+def _parse_iso_utc(raw: str) -> datetime | None:
+    text = raw.strip()
+    if not text:
+        return None
+    normalized = text[:-1] + "+00:00" if text.endswith("Z") else text
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def _extract_file_entries(raw_files: object) -> list[tuple[str, str]]:
+    entries: list[tuple[str, str]] = []
+    for item in _unwrap_nodes(raw_files):
+        path = str(item.get("path", "")).strip()
+        if path:
+            entries.append((path, str(item.get("patch", ""))))
+    if not entries and isinstance(raw_files, list):
+        for item in cast(list[object], raw_files):
+            if isinstance(item, str) and item.strip():
+                entries.append((item.strip(), ""))
+    return entries
+
+
+def _extract_commits(raw_commits: object) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for node in _unwrap_nodes(raw_commits):
+        inner = node.get("commit")
+        obj = cast(dict[str, Any], inner) if isinstance(inner, dict) else node
+        result.append(obj)
+    return result
+
+
+def _pr_sha(pr: Mapping[str, Any]) -> str:
+    head = str(pr.get("headRefOid", "")).strip()
+    if head:
+        return head
+    mc = pr.get("mergeCommit")
+    if isinstance(mc, dict):
+        return str(cast(dict[str, Any], mc).get("oid", "")).strip()
+    return ""
+
+
+def _make_rework_outcome(  # noqa: PLR0913
+    *,
+    repo: str,
+    pr_number: int,
+    sha: str,
+    path: str,
+    observed_label: str,
+    source: OutcomeSource,
+    provenance: str,
+    recorded_at: str,
+    scope: CacheScope,
+) -> OutcomeRecord:
+    return OutcomeRecord(
+        outcome_id=f"rw_{hash_text(f'{provenance}:risk:{observed_label}')[:16]}",
+        recorded_at=recorded_at,
+        content_hash="",
+        artifact_ref=f"{repo}#{pr_number}:{path}",
+        task_name="risk",
+        observed_label=observed_label,
+        source=source,
+        provenance=provenance,
+        cache_scope=scope,
+        pr_head_sha=sha or None,
+        file_path=path,
+    )
+
+
+_REWORK_SIGNAL_PRECEDENCE: dict[str, int] = {
+    "linked_miss_issue": 4,
+    "post_review_blocker_fix": 3,
+    "post_merge_fix_or_revert": 2,
+    "github_review": 1,
+}
+
+
+def _first_blocker_review(pr: Mapping[str, Any]) -> tuple[datetime, str] | None:
+    blocker_reviews: list[tuple[datetime, str]] = []
+    for rev in _unwrap_nodes(pr.get("reviews")):
+        if str(rev.get("state", "")).upper() != "REQUEST_CHANGES":
+            continue
+        submitted_dt = _parse_iso_utc(str(rev.get("submittedAt", "")))
+        commit_obj = rev.get("commit")
+        reviewed_sha = (
+            str(cast(dict[str, Any], commit_obj).get("oid", "")).strip()
+            if isinstance(commit_obj, dict)
+            else str(rev.get("commitOid", "")).strip()
+        )
+        if submitted_dt is not None and reviewed_sha:
+            blocker_reviews.append((submitted_dt, reviewed_sha))
+    return min(blocker_reviews, key=lambda item: (item[0], item[1])) if blocker_reviews else None
+
+
+def _collect_blocker_fix_outcomes(
+    pr: Mapping[str, Any],
+    *,
+    repo: str,
+    scope: CacheScope,
+    recorded_at: str,
+    positive_keys: set[tuple[int, str]],
+) -> list[OutcomeRecord]:
+    first_blocker = _first_blocker_review(pr)
+    if first_blocker is None:
+        return []
+    first_review_dt, reviewed_sha = first_blocker
+    post_commits: list[dict[str, Any]] = []
+    for commit in _extract_commits(pr.get("commits")):
+        commit_dt = _parse_iso_utc(str(commit.get("committedDate", "")))
+        if commit_dt is not None and commit_dt > first_review_dt:
+            post_commits.append(commit)
+    if not post_commits:
+        return []
+
+    pr_num = int(pr.get("number", 0))
+    pr_files = _extract_file_entries(pr.get("files"))
+    outcomes: list[OutcomeRecord] = []
+    for commit in post_commits:
+        msg = str(commit.get("message", "") or commit.get("messageHeadline", ""))
+        for path, patch in _extract_file_entries(commit.get("files")) or pr_files:
+            if is_cosmetic_churn(path, patch, msg):
+                continue
+            positive_keys.add((pr_num, path))
+            provenance = f"{repo}#{pr_num}@{reviewed_sha}:{path}:post_review_blocker_fix"
+            outcomes.append(
+                _make_rework_outcome(
+                    repo=repo,
+                    pr_number=pr_num,
+                    sha=reviewed_sha,
+                    path=path,
+                    observed_label="high",
+                    source="post_review_blocker_fix",
+                    provenance=provenance,
+                    recorded_at=recorded_at,
+                    scope=scope,
+                )
+            )
+    return outcomes
+
+
+def _earlier_prs_touching_path(
+    merged_prs: Sequence[tuple[datetime, Mapping[str, Any]]],
+    *,
+    later_dt: datetime,
+    later_num: int,
+    path: str,
+    window_seconds: float,
+) -> list[tuple[int, str]]:
+    matches: list[tuple[int, str]] = []
+    for earlier_dt, earlier_pr in merged_prs:
+        delta = (later_dt - earlier_dt).total_seconds()
+        earlier_num = int(earlier_pr.get("number", 0))
+        if delta <= 0 or delta > window_seconds or earlier_num == later_num:
+            continue
+        earlier_paths = {p for p, _ in _extract_file_entries(earlier_pr.get("files"))}
+        if path in earlier_paths:
+            matches.append((earlier_num, _pr_sha(earlier_pr)))
+    return matches
+
+
+def _collect_post_merge_fix_outcomes(
+    merged_prs: Sequence[tuple[datetime, Mapping[str, Any]]],
+    *,
+    repo: str,
+    scope: CacheScope,
+    recorded_at: str,
+    maturity_days: int,
+    positive_keys: set[tuple[int, str]],
+) -> list[OutcomeRecord]:
+    outcomes: list[OutcomeRecord] = []
+    window_seconds = maturity_days * 86400.0
+    for later_dt, later_pr in merged_prs:
+        later_title = str(later_pr.get("title", "")).strip()
+        if not _FIX_OR_REVERT_TITLE_RE.search(later_title):
+            continue
+        later_num = int(later_pr.get("number", 0))
+        for path, patch in _extract_file_entries(later_pr.get("files")):
+            if is_cosmetic_churn(path, patch, later_title):
+                continue
+            for earlier_num, earlier_sha in _earlier_prs_touching_path(
+                merged_prs,
+                later_dt=later_dt,
+                later_num=later_num,
+                path=path,
+                window_seconds=window_seconds,
+            ):
+                positive_keys.add((earlier_num, path))
+                provenance = f"{repo}#{earlier_num}@{earlier_sha}:{path}:fixed_by_#{later_num}"
+                outcomes.append(
+                    _make_rework_outcome(
+                        repo=repo,
+                        pr_number=earlier_num,
+                        sha=earlier_sha,
+                        path=path,
+                        observed_label="high",
+                        source="post_merge_fix_or_revert",
+                        provenance=provenance,
+                        recorded_at=recorded_at,
+                        scope=scope,
+                    )
+                )
+    return outcomes
+
+
+def _extract_linked_pr_numbers(issue: Mapping[str, Any]) -> set[int]:
+    linked: set[int] = set()
+    raw_nums = issue.get("linked_pr_numbers")
+    if isinstance(raw_nums, list):
+        for n in cast(list[object], raw_nums):
+            if isinstance(n, int):
+                linked.add(n)
+    body = str(issue.get("body", ""))
+    for match in _ISSUE_PR_REF_RE.finditer(body):
+        linked.add(int(match.group(1)))
+    return linked
+
+
+def _causal_miss_issue_links(
+    miss_issues: Sequence[Mapping[str, Any]],
+    prs_by_num: Mapping[int, Mapping[str, Any]],
+) -> list[tuple[int, int, Mapping[str, Any]]]:
+    pairs: list[tuple[int, int, Mapping[str, Any]]] = []
+    for issue in miss_issues:
+        issue_dt = _parse_iso_utc(str(issue.get("createdAt") or issue.get("created_at") or ""))
+        if issue_dt is None:
+            continue
+        issue_num = int(issue.get("number", 0))
+        for pr_num in sorted(_extract_linked_pr_numbers(issue)):
+            linked_pr = prs_by_num.get(pr_num)
+            merged_dt = (
+                _parse_iso_utc(str(linked_pr.get("mergedAt", "")))
+                if linked_pr is not None
+                else None
+            )
+            if linked_pr is not None and merged_dt is not None and issue_dt > merged_dt:
+                pairs.append((issue_num, pr_num, linked_pr))
+    return pairs
+
+
+def _collect_miss_issue_outcomes(
+    miss_issues: Sequence[Mapping[str, Any]],
+    prs_by_num: Mapping[int, Mapping[str, Any]],
+    *,
+    repo: str,
+    scope: CacheScope,
+    recorded_at: str,
+    positive_keys: set[tuple[int, str]],
+) -> list[OutcomeRecord]:
+    outcomes: list[OutcomeRecord] = []
+    for issue_num, pr_num, linked_pr in _causal_miss_issue_links(miss_issues, prs_by_num):
+        sha = _pr_sha(linked_pr)
+        for path, patch in _extract_file_entries(linked_pr.get("files")):
+            if is_cosmetic_churn(path, patch, ""):
+                continue
+            positive_keys.add((pr_num, path))
+            provenance = f"{repo}#{pr_num}@{sha}:{path}:miss_issue_#{issue_num}"
+            outcomes.append(
+                _make_rework_outcome(
+                    repo=repo,
+                    pr_number=pr_num,
+                    sha=sha,
+                    path=path,
+                    observed_label="high",
+                    source="linked_miss_issue",
+                    provenance=provenance,
+                    recorded_at=recorded_at,
+                    scope=scope,
+                )
+            )
+    return outcomes
+
+
+def _collect_matured_clean_outcomes(
+    merged_prs: Sequence[tuple[datetime, Mapping[str, Any]]],
+    *,
+    maturity_days: int,
+    repo: str,
+    scope: CacheScope,
+    recorded_at: str,
+    positive_keys: set[tuple[int, str]],
+) -> list[OutcomeRecord]:
+    now_dt = _parse_iso_utc(recorded_at)
+    if now_dt is None:
+        return []
+    outcomes: list[OutcomeRecord] = []
+    for merged_dt, pr in merged_prs:
+        if (now_dt - merged_dt).total_seconds() / 86400.0 < maturity_days:
+            continue
+        pr_num = int(pr.get("number", 0))
+        sha = _pr_sha(pr)
+        for path, patch in _extract_file_entries(pr.get("files")):
+            if (pr_num, path) in positive_keys or is_cosmetic_churn(path, patch, ""):
+                continue
+            provenance = f"{repo}#{pr_num}@{sha}:{path}:matured_clean_{maturity_days}d"
+            outcomes.append(
+                _make_rework_outcome(
+                    repo=repo,
+                    pr_number=pr_num,
+                    sha=sha,
+                    path=path,
+                    observed_label="low",
+                    source="github_review",
+                    provenance=provenance,
+                    recorded_at=recorded_at,
+                    scope=scope,
+                )
+            )
+    return outcomes
+
+
+def _rework_rank_key(rec: OutcomeRecord) -> tuple[int, str]:
+    return (-_REWORK_SIGNAL_PRECEDENCE.get(rec.source, 0), rec.outcome_id)
+
+
+def derive_rework_outcomes(
+    prs: Sequence[Mapping[str, Any]],
+    *,
+    repo: str,
+    cache_scope: CacheScope,
+    recorded_at: str,
+    miss_issues: Sequence[Mapping[str, Any]] = (),
+    maturity_days: int = 14,
+) -> tuple[OutcomeRecord, ...]:
+    """Derive RA-SZZ rework OutcomeRecords with pre-fix SHA binding and right-censoring."""
+    scope = validate_cache_scope(cache_scope.value)
+    positive_keys: set[tuple[int, str]] = set()
+    by_sha_path: dict[tuple[str, str], OutcomeRecord] = {}
+
+    def _add(records: Sequence[OutcomeRecord]) -> None:
+        for rec in records:
+            key = (rec.pr_head_sha or "", rec.file_path or "")
+            existing = by_sha_path.get(key)
+            if existing is None or _rework_rank_key(rec) < _rework_rank_key(existing):
+                by_sha_path[key] = rec
+
+    prs_by_num: dict[int, Mapping[str, Any]] = {}
+    merged_prs: list[tuple[datetime, Mapping[str, Any]]] = []
+    for pr in prs:
+        pr_num = int(pr.get("number", 0))
+        if pr_num > 0:
+            prs_by_num[pr_num] = pr
+        _add(
+            _collect_blocker_fix_outcomes(
+                pr,
+                repo=repo,
+                scope=scope,
+                recorded_at=recorded_at,
+                positive_keys=positive_keys,
+            )
+        )
+        if str(pr.get("state", "")).upper() == "MERGED":
+            merged_dt = _parse_iso_utc(str(pr.get("mergedAt", "")))
+            if merged_dt is not None:
+                merged_prs.append((merged_dt, pr))
+
+    merged_prs.sort(key=lambda item: item[0])
+    _add(
+        _collect_post_merge_fix_outcomes(
+            merged_prs,
+            repo=repo,
+            scope=scope,
+            recorded_at=recorded_at,
+            maturity_days=maturity_days,
+            positive_keys=positive_keys,
+        )
+    )
+    _add(
+        _collect_miss_issue_outcomes(
+            miss_issues,
+            prs_by_num,
+            repo=repo,
+            scope=scope,
+            recorded_at=recorded_at,
+            positive_keys=positive_keys,
+        )
+    )
+    _add(
+        _collect_matured_clean_outcomes(
+            merged_prs,
+            maturity_days=maturity_days,
+            repo=repo,
+            scope=scope,
+            recorded_at=recorded_at,
+            positive_keys=positive_keys,
+        )
+    )
+    return tuple(by_sha_path[k] for k in sorted(by_sha_path))

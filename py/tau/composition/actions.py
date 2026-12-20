@@ -319,6 +319,10 @@ def classify_telemetry_harvest(repo: str, pr_number: int, *, telemetry: Classifi
     return classify_telemetry.harvest(repo, pr_number, telemetry=telemetry, cache_scope=cache_scope, process=composition.process())
 
 
+def classify_telemetry_harvest_rework(repo: str, *, telemetry: ClassificationTelemetryPort, cache_scope: CacheScope | None = None, limit: int = 50, maturity_days: int = 14, recorded_at: str | None = None) -> tuple[OutcomeRecord, ...]:
+    return classify_telemetry.harvest_rework(repo, telemetry=telemetry, cache_scope=cache_scope, limit=limit, maturity_days=maturity_days, recorded_at=recorded_at, process=composition.process())
+
+
 def classify_telemetry_join(*, telemetry: ClassificationTelemetryPort, task_name: str | None = None, cache_scope: CacheScope | None = None) -> tuple[JoinedOutcome, ...]:
     return classify_telemetry.join(telemetry=telemetry, task_name=task_name, cache_scope=cache_scope)
 

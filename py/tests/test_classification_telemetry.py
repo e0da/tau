@@ -32,7 +32,9 @@ from tau.domain.classification import hash_text, make_cache_key
 from tau.domain.classification_telemetry import (
     calibrate_from_joined,
     derive_github_pr_outcomes,
+    derive_rework_outcomes,
     evaluate_drift,
+    is_cosmetic_churn,
     join_classifications_and_outcomes,
     promote_confirmed_cases,
     scope_storage_subpath,
@@ -586,7 +588,7 @@ def test_harvest_graphql_review_threads(tmp_path: Path) -> None:
     from tau.app.classify.telemetry import harvest
     from tau.contracts.process import Exit
 
-    graphql_response = {
+    graphql_response: dict[str, Any] = {
         "data": {
             "repository": {
                 "pullRequest": {
@@ -641,3 +643,541 @@ def test_harvest_graphql_review_threads(tmp_path: Path) -> None:
     assert by_key[("py/tau/app/foo.py", "risk")].source == "github_post_review_diff"
     assert by_key[("docs/readme.md", "needs_test")].observed_label == "no"
     assert len(store.read_outcomes(CacheScope("public"))) == len(outcomes)
+
+
+def test_is_cosmetic_churn_ra_szz_filters() -> None:
+    assert is_cosmetic_churn("docs/guide.md", "+hello\n", "feat: update docs") is True
+    assert is_cosmetic_churn("py/tau/a.py", "+x = 1\n", "fix(lint): satisfy ruff") is True
+    assert is_cosmetic_churn("py/tau/a.py", "+x = 1\n", "fix: typo in PR body") is True
+    assert is_cosmetic_churn("py/tau/a.py", "-x=1+2\n+x = 1 + 2\n", "refactor: clean") is True
+    assert is_cosmetic_churn("py/tau/a.py", "-# old comment\n+# new comment\n", "chore") is True
+    assert (
+        is_cosmetic_churn(
+            "py/tau/domain/a.py",
+            "-if x > 0:\n+if x >= 0:\n",
+            "fix: handle zero boundary",
+        )
+        is False
+    )
+
+
+def test_derive_rework_outcomes_prefix_sha_raszz_miss_and_right_censoring() -> None:
+    prs: list[dict[str, Any]] = [
+        # PR 10: intra-PR REQUEST_CHANGES at pre_fix_sha, fixed later -> binds to pre_fix_sha
+        {
+            "number": 10,
+            "title": "feat: add parser",
+            "state": "MERGED",
+            "headRefOid": "post_fix_head_sha",
+            "mergeCommit": {"oid": "squashed_merge_sha"},
+            "mergedAt": "2026-12-01T00:00:00Z",
+            "files": [{"path": "py/tau/domain/parser.py"}],
+            "reviews": [
+                {
+                    "state": "REQUEST_CHANGES",
+                    "body": "Blocker: missing bounds check",
+                    "submittedAt": "2026-11-30T10:00:00Z",
+                    "commit": {"oid": "pre_fix_sha"},
+                }
+            ],
+            "commits": [
+                {
+                    "oid": "post_fix_head_sha",
+                    "committedDate": "2026-11-30T12:00:00Z",
+                    "message": "fix: add bounds check",
+                }
+            ],
+        },
+        # PR 20: merged clean initially, then fixed by PR 21 (substantive) within 14d
+        {
+            "number": 20,
+            "title": "feat: add cache",
+            "state": "MERGED",
+            "headRefOid": "pr20_sha",
+            "mergedAt": "2026-12-01T00:00:00Z",
+            "files": [{"path": "py/tau/domain/cache.py"}],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 21: substantive follow-up fix within 5 days -> flags PR 20
+        {
+            "number": 21,
+            "title": "fix: evict stale cache entries",
+            "state": "MERGED",
+            "headRefOid": "pr21_sha",
+            "mergedAt": "2026-12-06T00:00:00Z",
+            "files": [{"path": "py/tau/domain/cache.py", "patch": "-if a:\n+if a and b:\n"}],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 22: cosmetic lint-only follow-up fix -> MUST be filtered out by RA-SZZ
+        {
+            "number": 22,
+            "title": "fix(lint): ruff format",
+            "state": "MERGED",
+            "headRefOid": "pr22_sha",
+            "mergedAt": "2026-12-07T00:00:00Z",
+            "files": [{"path": "py/tau/domain/clean_old.py"}],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 30: matured clean PR (age 18d >= 14d) -> emitted as clean low
+        {
+            "number": 30,
+            "title": "feat: matured clean",
+            "state": "MERGED",
+            "headRefOid": "pr30_sha",
+            "mergedAt": "2026-12-01T00:00:00Z",
+            "files": [{"path": "py/tau/domain/clean_old.py"}],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 31: unmatured clean PR (age 5d < 14d) -> right-censored, NOT emitted
+        {
+            "number": 31,
+            "title": "feat: recent clean",
+            "state": "MERGED",
+            "headRefOid": "pr31_sha",
+            "mergedAt": "2026-12-14T00:00:00Z",
+            "files": [{"path": "py/tau/domain/recent.py"}],
+            "reviews": [],
+            "commits": [],
+        },
+        # PR 40: linked from a miss-labelled issue -> linked_miss_issue
+        {
+            "number": 40,
+            "title": "feat: router",
+            "state": "MERGED",
+            "headRefOid": "pr40_sha",
+            "mergedAt": "2026-12-02T00:00:00Z",
+            "files": [{"path": "py/tau/domain/router.py"}],
+            "reviews": [],
+            "commits": [],
+        },
+    ]
+    miss_issues = [
+        {
+            "number": 99,
+            "title": "miss: router edge case",
+            "body": "Regressed in #40",
+            "createdAt": "2026-12-05T00:00:00Z",
+        }
+    ]
+
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=miss_issues,
+        maturity_days=14,
+    )
+    by_path_src = {(o.file_path, o.source): o for o in outcomes}
+
+    # 1. Pre-fix SHA binding on post_review_blocker_fix
+    blocker = by_path_src[("py/tau/domain/parser.py", "post_review_blocker_fix")]
+    assert blocker.observed_label == "high"
+    assert blocker.pr_head_sha == "pre_fix_sha"
+    assert blocker.pr_head_sha != "post_fix_head_sha"
+
+    # 2. Post-merge fix binds to earlier PR SHA; cosmetic fix(lint) ignored
+    post_merge = by_path_src[("py/tau/domain/cache.py", "post_merge_fix_or_revert")]
+    assert post_merge.observed_label == "high"
+    assert post_merge.pr_head_sha == "pr20_sha"
+    assert ("py/tau/domain/clean_old.py", "post_merge_fix_or_revert") not in by_path_src
+
+    # 3. Linked miss issue
+    miss = by_path_src[("py/tau/domain/router.py", "linked_miss_issue")]
+    assert miss.observed_label == "high"
+    assert miss.pr_head_sha == "pr40_sha"
+
+    # 4. Right-censoring: matured clean emitted as low, unmatured skipped
+    clean_old = by_path_src[("py/tau/domain/clean_old.py", "github_review")]
+    assert clean_old.observed_label == "low"
+    assert clean_old.pr_head_sha == "pr30_sha"
+    assert all(o.file_path != "py/tau/domain/recent.py" for o in outcomes)
+
+
+def test_harvest_rework_batched_graphql_and_cue_vet(tmp_path: Path) -> None:
+    import json
+    from collections.abc import Sequence
+    from typing import cast
+
+    from tau.contracts.process import Exit
+
+    graphql_response: dict[str, Any] = {
+        "data": {
+            "repository": {
+                "pullRequests": {
+                    "nodes": [
+                        {
+                            "number": 101,
+                            "title": "feat: alpha",
+                            "state": "MERGED",
+                            "headRefOid": "head101",
+                            "mergedAt": "2026-12-01T00:00:00Z",
+                            "mergeCommit": {"oid": "merge101"},
+                            "files": {"nodes": [{"path": "py/tau/domain/alpha.py"}]},
+                            "reviews": {
+                                "nodes": [
+                                    {
+                                        "state": "REQUEST_CHANGES",
+                                        "body": "Blocker",
+                                        "submittedAt": "2026-11-30T01:00:00Z",
+                                        "commit": {"oid": "prefix101"},
+                                    }
+                                ]
+                            },
+                            "commits": {
+                                "nodes": [
+                                    {
+                                        "commit": {
+                                            "oid": "head101",
+                                            "committedDate": "2026-11-30T02:00:00Z",
+                                            "messageHeadline": "fix: logic",
+                                            "message": "fix: logic",
+                                        }
+                                    }
+                                ]
+                            },
+                        },
+                        {
+                            "number": 102,
+                            "title": "feat: beta",
+                            "state": "MERGED",
+                            "headRefOid": "head102",
+                            "mergedAt": "2026-12-01T00:00:00Z",
+                            "mergeCommit": {"oid": "merge102"},
+                            "files": {"nodes": [{"path": "py/tau/domain/beta.py"}]},
+                            "reviews": {"nodes": []},
+                            "commits": {"nodes": []},
+                        },
+                        {
+                            "number": 103,
+                            "title": "fix: beta edge case",
+                            "state": "MERGED",
+                            "headRefOid": "head103",
+                            "mergedAt": "2026-12-05T00:00:00Z",
+                            "mergeCommit": {"oid": "merge103"},
+                            "files": {"nodes": [{"path": "py/tau/domain/beta.py"}]},
+                            "reviews": {"nodes": []},
+                            "commits": {"nodes": []},
+                        },
+                        {
+                            "number": 104,
+                            "title": "feat: gamma",
+                            "state": "MERGED",
+                            "headRefOid": "head104",
+                            "mergedAt": "2026-12-01T00:00:00Z",
+                            "mergeCommit": {"oid": "merge104"},
+                            "files": {"nodes": [{"path": "py/tau/domain/gamma.py"}]},
+                            "reviews": {"nodes": []},
+                            "commits": {"nodes": []},
+                        },
+                    ]
+                },
+                "issues": {
+                    "nodes": [
+                        {
+                            "number": 200,
+                            "title": "miss: gamma",
+                            "body": "Caused by #104",
+                            "createdAt": "2026-12-03T00:00:00Z",
+                        },
+                    ]
+                },
+            }
+        }
+    }
+
+    captured_cmds: list[tuple[str, ...]] = []
+
+    class _FakeProcess:
+        def run(self, argv: Sequence[str], **_kwargs: Any) -> Exit:
+            captured_cmds.append(tuple(argv))
+            return Exit(
+                argv=tuple(argv),
+                status=0,
+                stdout=json.dumps(graphql_response).encode("utf-8"),
+                stderr=b"",
+            )
+
+    store = FsClassificationTelemetryStore(tmp_path)
+    outcomes = telemetry_app.harvest_rework(
+        "e0da/tau",
+        process=cast(Any, _FakeProcess()),
+        telemetry=store,
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+    )
+    assert len(captured_cmds) == 1
+    assert captured_cmds[0][:3] == ("gh", "api", "graphql")
+    assert any("createdAt" in arg for arg in captured_cmds[0])
+    sources = {o.source for o in outcomes}
+    assert {"post_review_blocker_fix", "post_merge_fix_or_revert", "linked_miss_issue"} <= sources
+
+    schema = REPO_ROOT / "schemas/classification_telemetry.cue"
+    lines = (tmp_path / "public" / "outcomes.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == len(outcomes)
+    for line in lines:
+        vet = subprocess.run(
+            ["cue", "vet", "-c", "-d", "#OutcomeRecord", str(schema), "json:", "-"],
+            input=line,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert vet.returncode == 0, vet.stderr
+
+
+def test_rework_outcomes_no_false_blocker_on_approved_or_commented() -> None:
+    prs: list[dict[str, Any]] = [
+        {
+            "number": 50,
+            "title": "feat: safe",
+            "state": "MERGED",
+            "headRefOid": "sha50",
+            "mergedAt": "2026-12-15T00:00:00Z",
+            "files": [{"path": "py/tau/domain/safe.py"}],
+            "reviews": [
+                {
+                    "state": "APPROVED",
+                    "body": "LGTM, no blockers found.",
+                    "submittedAt": "2026-12-14T10:00:00Z",
+                    "commit": {"oid": "pre50"},
+                },
+                {
+                    "state": "COMMENTED",
+                    "body": "Zero blockers, minor nit.",
+                    "submittedAt": "2026-12-14T11:00:00Z",
+                    "commit": {"oid": "pre50"},
+                },
+            ],
+            "commits": [
+                {
+                    "oid": "sha50",
+                    "committedDate": "2026-12-14T12:00:00Z",
+                    "message": "fix: nit",
+                }
+            ],
+        }
+    ]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    assert outcomes == ()
+
+
+def test_rework_outcomes_acausal_timestamps_and_timezone_offsets() -> None:
+    prs: list[dict[str, Any]] = [
+        {
+            "number": 60,
+            "title": "feat: tz-check",
+            "state": "MERGED",
+            "headRefOid": "sha60",
+            "mergedAt": "2026-12-15T00:00:00Z",
+            "files": [{"path": "py/tau/domain/tz.py"}],
+            "reviews": [
+                {
+                    "state": "REQUEST_CHANGES",
+                    "body": "Fix edge case",
+                    # 10:00 UTC
+                    "submittedAt": "2026-12-14T12:00:00+02:00",
+                    "commit": {"oid": "pre60"},
+                }
+            ],
+            "commits": [
+                {
+                    "oid": "sha60_before",
+                    # 09:30 UTC (strictly before review despite later wall-clock string if unparsed)
+                    "committedDate": "2026-12-14T09:30:00Z",
+                    "message": "fix: earlier",
+                },
+                {
+                    "oid": "sha60_equal",
+                    # 10:00 UTC (equal to review, not strictly after)
+                    "committedDate": "2026-12-14T10:00:00Z",
+                    "message": "fix: equal",
+                },
+            ],
+        }
+    ]
+    miss_issues: list[dict[str, Any]] = [
+        # Missing createdAt -> rejected
+        {"number": 601, "title": "miss: no date", "body": "See #60"},
+        # Unparseable createdAt -> rejected
+        {"number": 602, "title": "miss: bad date", "body": "See #60", "createdAt": "not-a-date"},
+        # 2026-12-14T23:30:00Z < 2026-12-15T00:00:00Z (despite +02:00 string sorting after!)
+        {
+            "number": 603,
+            "title": "miss: acausal tz",
+            "body": "See #60",
+            "createdAt": "2026-12-15T01:30:00+02:00",
+        },
+        # Equal to mergedAt -> rejected
+        {
+            "number": 604,
+            "title": "miss: equal",
+            "body": "See #60",
+            "createdAt": "2026-12-15T00:00:00Z",
+        },
+    ]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=miss_issues,
+        maturity_days=14,
+    )
+    assert outcomes == ()
+
+
+def test_rework_outcomes_exact_maturity_boundary() -> None:
+    prs: list[dict[str, Any]] = [
+        {
+            "number": 70,
+            "title": "feat: exact-14d",
+            "state": "MERGED",
+            "headRefOid": "sha70",
+            "mergedAt": "2026-12-05T00:00:00Z",
+            "files": [{"path": "py/tau/domain/exact.py"}],
+        },
+        {
+            "number": 71,
+            "title": "feat: 1s-shy",
+            "state": "MERGED",
+            "headRefOid": "sha71",
+            "mergedAt": "2026-12-05T00:00:01Z",
+            "files": [{"path": "py/tau/domain/shy.py"}],
+        },
+    ]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    assert len(outcomes) == 1
+    assert outcomes[0].file_path == "py/tau/domain/exact.py"
+    assert outcomes[0].observed_label == "low"
+    assert outcomes[0].source == "github_review"
+
+
+def test_rework_outcomes_precedence_deterministic_across_tiers() -> None:
+    # PR 80 triggers:
+    # - post_review_blocker_fix (tier 3) on sha80_shared
+    # - post_merge_fix_or_revert (tier 2) via PR 81 on sha80_shared
+    # - linked_miss_issue (tier 4) via issue 800 on sha80_shared
+    pr80: dict[str, Any] = {
+        "number": 80,
+        "title": "feat: multi-signal",
+        "state": "MERGED",
+        "headRefOid": "sha80_shared",
+        "mergedAt": "2026-12-01T00:00:00Z",
+        "files": [{"path": "py/tau/domain/multi.py"}],
+        "reviews": [
+            {
+                "state": "REQUEST_CHANGES",
+                "body": "Needs fix",
+                "submittedAt": "2026-11-30T10:00:00Z",
+                "commit": {"oid": "sha80_shared"},
+            }
+        ],
+        "commits": [
+            {
+                "oid": "sha80_after",
+                "committedDate": "2026-11-30T12:00:00Z",
+                "message": "fix: logic",
+            }
+        ],
+    }
+    pr81: dict[str, Any] = {
+        "number": 81,
+        "title": "fix: multi follow-up",
+        "state": "MERGED",
+        "headRefOid": "sha81",
+        "mergedAt": "2026-12-03T00:00:00Z",
+        "files": [{"path": "py/tau/domain/multi.py"}],
+    }
+    miss_issue = {
+        "number": 800,
+        "title": "miss: multi",
+        "body": "Caused by #80",
+        "createdAt": "2026-12-04T00:00:00Z",
+    }
+
+    # Tier 4 beats 3, 2, 1 regardless of PR input order
+    out_fwd = derive_rework_outcomes(
+        [pr80, pr81],
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=[miss_issue],
+        maturity_days=14,
+    )
+    out_rev = derive_rework_outcomes(
+        [pr81, pr80],
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        miss_issues=[miss_issue],
+        maturity_days=14,
+    )
+    assert out_fwd == out_rev
+    multi_records = [o for o in out_fwd if o.pr_head_sha == "sha80_shared"]
+    assert len(multi_records) == 1
+    assert multi_records[0].source == "linked_miss_issue"
+
+    # Without miss issue: Tier 3 (post_review_blocker_fix) beats Tier 2 (post_merge_fix_or_revert)
+    out_no_miss = derive_rework_outcomes(
+        [pr80, pr81],
+        repo="e0da/tau",
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+        maturity_days=14,
+    )
+    multi_no_miss = [o for o in out_no_miss if o.pr_head_sha == "sha80_shared"]
+    assert len(multi_no_miss) == 1
+    assert multi_no_miss[0].source == "post_review_blocker_fix"
+
+
+def test_harvest_rework_null_safe_graphql_nodes(tmp_path: Path) -> None:
+    import json
+    from collections.abc import Sequence
+    from typing import cast
+
+    from tau.contracts.process import Exit
+
+    graphql_response: dict[str, Any] = {
+        "data": {
+            "repository": {
+                "pullRequests": {"nodes": None},
+                "issues": {"nodes": [None, "bad-entry"]},
+            }
+        }
+    }
+
+    class _FakeProcess:
+        def run(self, argv: Sequence[str], **_kwargs: Any) -> Exit:
+            return Exit(
+                argv=tuple(argv),
+                status=0,
+                stdout=json.dumps(graphql_response).encode("utf-8"),
+                stderr=b"",
+            )
+
+    store = FsClassificationTelemetryStore(tmp_path)
+    outcomes = telemetry_app.harvest_rework(
+        "e0da/tau",
+        process=cast(Any, _FakeProcess()),
+        telemetry=store,
+        cache_scope=CacheScope("public"),
+        recorded_at="2026-12-19T00:00:00Z",
+    )
+    assert outcomes == ()

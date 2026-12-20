@@ -356,6 +356,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `add` | Registered | Evaluate pre-card policy gates and append a new card to a deck. |
 | `eval` | Registered | Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration. |
 | `harvest` | Registered | Fetch external ground-truth outcomes (e.g., GitHub PR review and test signals) and append them to the telemetry store. |
+| `harvest_rework` | Registered | Batch-fetch GitHub PR rework signals (pre-fix blocker fixes, post-merge fixes/reverts, linked miss issues, and matured clean merges) and append them to the telemetry store. |
 | `record` | Registered | Append a manual ground-truth outcome record to the telemetry store. |
 | `promote_cases` | Registered | Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance. |
 | `calibrate` | Registered | Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples. |

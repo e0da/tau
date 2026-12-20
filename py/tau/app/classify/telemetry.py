@@ -22,6 +22,7 @@ from tau.domain.classification import hash_text, validate_cache_scope
 from tau.domain.classification_telemetry import (
     calibrate_from_joined,
     derive_github_pr_outcomes,
+    derive_rework_outcomes,
     evaluate_drift,
     join_classifications_and_outcomes,
     promote_confirmed_cases,
@@ -49,6 +50,45 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }
 """.strip()
+# GitHub's GraphQL PullRequestFile type does not expose unified diff `patch`, so
+# `files { nodes { path } }` omits `patch`; `is_cosmetic_churn` treats an empty/absent
+# patch as non-cosmetic unless the file path or commit message/PR title matches RA-SZZ
+# cosmetic-churn filters.
+_REWORK_HARVEST_QUERY = """
+query($owner: String!, $name: String!, $limit: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(
+      first: $limit
+      states: [MERGED, OPEN]
+      orderBy: {field: UPDATED_AT, direction: DESC}
+    ) {
+      nodes {
+        number
+        title
+        state
+        headRefOid
+        mergedAt
+        mergeCommit { oid }
+        files(first: 100) { nodes { path } }
+        reviews(first: 50) { nodes { state body submittedAt commit { oid } } }
+        commits(first: 50) { nodes { commit { oid committedDate messageHeadline message } } }
+      }
+    }
+    issues(
+      first: 50
+      labels: ["miss"]
+      orderBy: {field: UPDATED_AT, direction: DESC}
+    ) {
+      nodes {
+        number
+        title
+        body
+        createdAt
+      }
+    }
+  }
+}
+""".strip()
 
 
 def _utc_now_iso() -> str:
@@ -57,6 +97,17 @@ def _utc_now_iso() -> str:
 
 def _as_dict(value: Any) -> dict[str, Any] | None:
     return cast(dict[str, Any], value) if isinstance(value, dict) else None
+
+
+def _dict_nodes(conn: dict[str, Any] | None) -> list[dict[str, Any]]:
+    raw_nodes: Any = conn.get("nodes") if conn is not None else None
+    if not isinstance(raw_nodes, list):
+        return []
+    return [
+        cast(dict[str, Any], item)
+        for item in cast(list[object], raw_nodes)
+        if isinstance(item, dict)
+    ]
 
 
 def _normalize_graphql_pr(raw: dict[str, Any], *, repo: str, pr_number: int) -> dict[str, Any]:
@@ -68,19 +119,16 @@ def _normalize_graphql_pr(raw: dict[str, Any], *, repo: str, pr_number: int) -> 
     files_conn = _as_dict(pr.get("files"))
     reviews_conn = _as_dict(pr.get("reviews"))
     commits_conn = _as_dict(pr.get("commits"))
-    raw_commit_nodes: Any = commits_conn.get("nodes", []) if commits_conn is not None else []
-    commit_nodes = cast(list[Any], raw_commit_nodes) if isinstance(raw_commit_nodes, list) else []
     commits: list[dict[str, Any]] = []
-    for item in commit_nodes:
-        node = _as_dict(item)
-        commit_obj = _as_dict(node.get("commit")) if node is not None else None
+    for node in _dict_nodes(commits_conn):
+        commit_obj = _as_dict(node.get("commit"))
         if commit_obj is not None:
             commits.append({"committedDate": commit_obj.get("committedDate", "")})
     return {
         "headRefOid": pr.get("headRefOid", ""),
         "state": pr.get("state", ""),
-        "files": files_conn.get("nodes", []) if files_conn is not None else [],
-        "reviews": reviews_conn.get("nodes", []) if reviews_conn is not None else [],
+        "files": _dict_nodes(files_conn),
+        "reviews": _dict_nodes(reviews_conn),
         "commits": commits,
         "reviewThreads": pr.get("reviewThreads") or {"nodes": []},
     }
@@ -124,6 +172,60 @@ def harvest(
         pr_number=pr_number,
         cache_scope=scope,
         recorded_at=_utc_now_iso(),
+    )
+    for outcome in outcomes:
+        telemetry.append_outcome(outcome)
+    return outcomes
+
+
+def harvest_rework(  # noqa: PLR0913
+    repo: str,
+    *,
+    process: Process,
+    telemetry: ClassificationTelemetryPort,
+    cache_scope: CacheScope | None = None,
+    limit: int = 50,
+    maturity_days: int = 14,
+    recorded_at: str | None = None,
+) -> tuple[OutcomeRecord, ...]:
+    """Batch-fetch PRs and miss issues via gh api graphql and persist rework outcomes."""
+    scope = validate_cache_scope(cache_scope.value if cache_scope is not None else "public")
+    if "/" not in repo:
+        raise ValueError(f"invalid GitHub repo {repo!r}: expected 'owner/name'")
+    owner, name = repo.split("/", 1)
+    cmd = (
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        f"query={_REWORK_HARVEST_QUERY}",
+        "-F",
+        f"owner={owner}",
+        "-F",
+        f"name={name}",
+        "-F",
+        f"limit={limit}",
+    )
+    res = process.run(cmd)
+    if res.status != 0:
+        detail = res.err.strip() or res.out.strip()
+        raise RuntimeError(f"failed to harvest rework outcomes for {repo}: {detail}")
+    raw = cast(dict[str, Any], json.loads(_ANSI_ESCAPE_RE.sub("", res.out)))
+    data = _as_dict(raw.get("data"))
+    repo_node = _as_dict(data.get("repository")) if data is not None else None
+    if repo_node is None:
+        raise RuntimeError(f"failed to harvest rework outcomes for {repo}: repository not found")
+    prs_conn = _as_dict(repo_node.get("pullRequests"))
+    issues_conn = _as_dict(repo_node.get("issues"))
+    prs = _dict_nodes(prs_conn)
+    issues = _dict_nodes(issues_conn)
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo=repo,
+        cache_scope=scope,
+        recorded_at=recorded_at or _utc_now_iso(),
+        miss_issues=issues,
+        maturity_days=maturity_days,
     )
     for outcome in outcomes:
         telemetry.append_outcome(outcome)
