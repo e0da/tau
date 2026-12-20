@@ -94,6 +94,7 @@ def render_models_coverage(models: dict[str, dict[str, Any]], root: Path = _REPO
     prose_only = sum(1 for e in entries if e["status"] == "prose-only")
     total_invariants = sum(len(e.get("invariants", [])) for e in entries)
     total_parity = sum(len(e.get("parity", [])) for e in entries)
+    total_failure_modes = sum(len(e.get("failure_modes", [])) for e in entries)
     unique_impls = {impl for e in entries for impl in e.get("implementations", [])}
     unique_drivers = {driver for e in entries for driver in e.get("itf_drivers", [])}
     unmodeled_py, unmodeled_ex, unmodeled_schemas = _unmodeled_counts(models, root)
@@ -111,6 +112,7 @@ def render_models_coverage(models: dict[str, dict[str, Any]], root: Path = _REPO
         f"- **Prose-only:** {prose_only}",
         f"- **Total invariants:** {total_invariants}",
         f"- **Total parity bindings:** {total_parity}",
+        f"- **Failure-mode containment proofs:** {total_failure_modes}",
         f"- **Bound implementation files:** {len(unique_impls)}",
         f"- **Registered ITF drivers:** {len(unique_drivers)}",
         (
@@ -145,6 +147,30 @@ def render_models_coverage(models: dict[str, dict[str, Any]], root: Path = _REPO
             f"| {itf_driver_count} | {terms} | {ports} | {inv_count} | {parity_count} "
             f"| {artifacts} |"
         )
+
+    lines.extend(
+        [
+            "",
+            "## Failure-Mode Containment Map",
+            "",
+            (
+                "| Model | Failure Mode | Fault | Broken Invariant | Routing Guard "
+                "| Unguarded / Mitigated / Progress |"
+            ),
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+        ]
+    )
+
+    for entry in entries:
+        model_id = entry["id"]
+        for fm in entry.get("failure_modes", []):
+            triad = (
+                f"`{fm['defect_action']}` / `{fm['mitigated_action']}` / `{fm['progress_witness']}`"
+            )
+            lines.append(
+                f"| `{model_id}` | `{fm['id']}` | {fm['fault']} | `{fm['broken_invariant']}` "
+                f"| {fm['routing_guard']} | {triad} |"
+            )
 
     lines.append("")
     return "\n".join(lines)

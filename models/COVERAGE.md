@@ -4,12 +4,13 @@
 
 ## Summary
 
-- **Total models:** 23
+- **Total models:** 24
 - **Verified:** 11
-- **Simulated:** 1
+- **Simulated:** 2
 - **Prose-only:** 11
-- **Total invariants:** 87
+- **Total invariants:** 92
 - **Total parity bindings:** 6
+- **Failure-mode containment proofs:** 6
 - **Bound implementation files:** 23
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 22 Python domain, 1 Elixir domain, 1 domain schemas
@@ -39,5 +40,17 @@
 | `0018` | Advanced Decision Graph Topologies | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/decision_graph_topologies_sim.py` | 0 | `Decision graph`, `Decision combinator`, `Review` | — | 5 | 1 | [doc](../docs/models/0018-decision-graph-topologies.md) · [qnt](decision_graph/topologies.qnt) |
 | `0019` | GitHub Rework Outcome Harvesting | `verified` | `schemas/classification_telemetry.cue` | `py/tau/domain/classification_telemetry.py` | 0 | `Outcome`, `outcome`, `pr`, `Review` | `forge`, `classification_telemetry` | 7 | 1 | [doc](../docs/models/0019-rework-outcome-harvesting.md) · [qnt](rework_outcome_harvesting/rework_outcome_harvesting.qnt) |
 | `0020` | PR Provenance and Durable Snapshot Retention | `simulated` | — | — | 0 | `pr`, `Review` | `forge` | 5 | 0 | [doc](../docs/models/0020-pr-provenance.md) · [qnt](pr_provenance/pr_provenance.qnt) |
+| `0021` | Capability Lifecycle and Fault Containment | `simulated` | — | — | 0 | `bus`, `overlay`, `pr`, `release`, `review`, `session`, `subscription` | `bus`, `forge`, `git` | 5 | 0 | [doc](../docs/models/0021-capability-lifecycle.md) · [qnt](capability_lifecycle/capability_lifecycle.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/label_catalog.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal_telemetry.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
+
+## Failure-Mode Containment Map
+
+| Model | Failure Mode | Fault | Broken Invariant | Routing Guard | Unguarded / Mitigated / Progress |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `0021` | `claimant_crash` | Builder crashes holding claim | `inv_single_claimant` | Lease expiry + reclaim | `step_defect_claimant_crash` / `step_mitigated_claimant_crash` / `inv_progress_claimant_crash` |
+| `0021` | `duplicate_requests` | Two sessions submit overlapping requests | `inv_notify_monotonic_and_honest` | Triage cluster dedup + subscriber transfer | `step_defect_duplicate_requests` / `step_mitigated_duplicate_requests` / `inv_progress_duplicate_requests` |
+| `0021` | `bus_loss_and_reorder` | Bus drops or reorders milestone notifications | `inv_notify_monotonic_and_honest` | Consumer monotonic high-water filter + canonical state query | `step_defect_bus_loss_and_reorder` / `step_mitigated_bus_loss_and_reorder` / `inv_progress_bus_loss_and_reorder` |
+| `0021` | `review_rejection` | PR rejected at review or changes requested | `inv_invoke_only_pinned_not_revoked` | `closed_unmerged` terminal + rework loop gating `released` | `step_defect_review_rejection` / `step_mitigated_review_rejection` / `inv_progress_review_rejection` |
+| `0021` | `overlay_pin_lag` | New capability released while overlay still on older pin | `inv_invoke_only_pinned_not_revoked` | Overlay pin check before invocation | `step_defect_overlay_pin_lag` / `step_mitigated_overlay_pin_lag` / `inv_progress_overlay_pin_lag` |
+| `0021` | `revert_after_release` | Released capability reverted | `inv_invoke_only_pinned_not_revoked` | `revoked` transition + subscriber notice + invoke exclusion | `step_defect_revert_after_release` / `step_mitigated_revert_after_release` / `inv_progress_revert_after_release` |
