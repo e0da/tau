@@ -24,7 +24,6 @@ jobs:
     permissions:
       actions: read
       contents: read
-      pull-requests: write # the bookkeeping comment
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,10 +43,9 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-
 
-      - name: Update the PR's bookkeeping comment with coverage and mutation
+      - name: Render coverage bookkeeping section
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -58,13 +56,56 @@ jobs:
             --coverage "$RUNNER_TEMP/coverage.json" \
             --diff "$RUNNER_TEMP/pr.diff" \
             --run-url "$RUN_URL" > "$RUNNER_TEMP/coverage.section"
+
+      - name: Upload coverage bookkeeping section
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bookkeeping-coverage-${{ github.run_id }}
+          path: ${{ runner.temp }}/coverage.section
+          retention-days: 1
+
+  mutation:
+    name: Mutation Bookkeeping
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Render mutation bookkeeping section
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git diff -U0 "$BASE_SHA...HEAD" > "$RUNNER_TEMP/pr.diff"
           mise run mutate -- --diff "$RUNNER_TEMP/pr.diff" --out "$RUNNER_TEMP/mutation.json"
           uv --directory py run tau pr bookkeeping render \
             --mutation "$RUNNER_TEMP/mutation.json" \
             --run-url "$RUN_URL" > "$RUNNER_TEMP/mutation.section"
-          mise run pr:bookkeeping -- "$PR" \
-            --section "coverage=$RUNNER_TEMP/coverage.section" \
-            --section "mutation=$RUNNER_TEMP/mutation.section"
+
+      - name: Upload mutation bookkeeping section
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bookkeeping-mutation-${{ github.run_id }}
+          path: ${{ runner.temp }}/mutation.section
+          retention-days: 1
 
   burndown:
     # TEP-4 rollout: report only. Keep it out of the required checks until both counts reach zero.
@@ -72,7 +113,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write # the bookkeeping comment
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,12 +147,59 @@ jobs:
           mise run architecture:check -- --report "$@" | tee "$RUNNER_TEMP/architecture.md"
           grep -v '^::' "$RUNNER_TEMP/architecture.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Update the PR's bookkeeping comment
+      - name: Render architecture bookkeeping section
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
           set -o pipefail
           grep -v '^::' "$RUNNER_TEMP/architecture.md" > "$RUNNER_TEMP/architecture.section"
-          mise run pr:bookkeeping -- "$PR" --section "architecture=$RUNNER_TEMP/architecture.section"
+
+      - name: Upload architecture bookkeeping section
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bookkeeping-architecture-${{ github.run_id }}
+          path: ${{ runner.temp }}/architecture.section
+          retention-days: 1
+
+  bookkeeping:
+    name: Bookkeeping Comment
+    needs: [coverage, mutation, burndown]
+    if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write # the bookkeeping comment
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Update the PR's bookkeeping comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sections"
+          args=()
+          for name in architecture coverage mutation; do
+            if gh run download "$RUN_ID" -n "bookkeeping-$name-$RUN_ID" -D "$RUNNER_TEMP/sections" 2>/dev/null; then
+              if [ -f "$RUNNER_TEMP/sections/$name.section" ]; then
+                args+=(--section "$name=$RUNNER_TEMP/sections/$name.section")
+              fi
+            fi
+          done
+          mise run pr:bookkeeping -- "$PR" "${args[@]}"

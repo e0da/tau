@@ -508,6 +508,222 @@ def test_mutation_run_ignores_pycache_and_counts_exit_5_or_no_tests_as_survivors
     assert not proc_five.saw_pyc
 
 
+def test_mutation_run_runs_primary_tests_first_and_skips_secondary_on_kill(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def check(x: int) -> bool:\n    return x == 1 and x < 5\n")
+    tests_dir = root / "py" / "tests"
+    tests_dir.mkdir(parents=True)
+    unit_test = tests_dir / "test_tiny.py"
+    unit_test.write_text("from tau.domain.tiny import check\n")
+    model_test = tests_dir / "test_tiny_model.py"
+    model_test.write_text("from tau.domain.tiny import check\n")
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    class TwoPhaseProcess:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, ...]] = []
+
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            argv_t = tuple(argv)
+            self.calls.append(argv_t)
+            assert cwd is not None
+            src = (cwd / "tau" / "domain" / "tiny.py").read_text()
+            if str(unit_test) in argv_t:
+                # Primary test kills `!=` mutation, lets others pass
+                status = 1 if "!=" in src else 0
+                return Exit(argv_t, status, b"", b"")
+            # Secondary model test kills `<=` mutation, lets `or` survive
+            status = 1 if "<=" in src else 0
+            return Exit(argv_t, status, b"", b"")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    proc = TwoPhaseProcess()
+    report = run_mutation(root, diff, process=proc, workers=2)
+    assert report.total == 3
+    assert report.killed == 2
+    assert report.survivors == (Survivor("tau.domain.tiny", 2, "`and` → `or`"),)
+    # 3 primary calls + only 2 secondary calls (killed mutant skipped secondary)
+    assert len(proc.calls) == 5
+    assert all("-p" in call and "no:xdist" in call for call in proc.calls)
+    assert all("--no-cov" not in call for call in proc.calls)
+
+
+def test_mutation_run_invokes_real_pytest_with_zero_exit_on_passing_test(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    (root / "py" / "tau" / "__init__.py").write_text("")
+    (root / "py" / "tau" / "domain" / "__init__.py").write_text("")
+    mod.write_text("def is_one(x: int) -> bool:\n    return x == 1\n")
+    tests_dir = root / "py" / "tests"
+    tests_dir.mkdir(parents=True)
+    # Intentionally weak test that passes even when `==` is mutated to `!=`, so real pytest must
+    # return exit code 0 (not 4 from invalid CLI flags).
+    (tests_dir / "test_tiny.py").write_text(
+        "from tau.domain.tiny import is_one\n\n"
+        "def test_smoke() -> None:\n"
+        "    assert callable(is_one)\n"
+    )
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    exit_codes: list[int] = []
+
+    class RealSubprocess:
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            cp = subprocess.run(argv, cwd=cwd, capture_output=True, check=False)
+            exit_codes.append(cp.returncode)
+            return Exit(tuple(argv), cp.returncode, cp.stdout, cp.stderr)
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    report = run_mutation(root, diff, process=RealSubprocess(), workers=1)
+    assert exit_codes == [0]
+    assert report.total == 1
+    assert report.killed == 0
+
+
+@pytest.mark.parametrize("exit_code", [3, 4])
+def test_mutation_run_raises_on_pytest_usage_or_internal_error(
+    tmp_path: pytest.TempPathFactory, exit_code: int
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def is_one(x: int) -> bool:\n    return x == 1\n")
+    tests_dir = root / "py" / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_tiny.py").write_text("from tau.domain.tiny import is_one\n")
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    class BrokenPytestProcess:
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            return Exit(tuple(argv), exit_code, b"", b"ERROR: unrecognized arguments")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    with pytest.raises(RuntimeError, match=f"exit code {exit_code}"):
+        run_mutation(root, diff, process=BrokenPytestProcess(), workers=1)
+
+
+def test_mutation_run_caps_sandboxes_to_max_mutants_and_skips_copy_for_zero(
+    tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def noop(x: int) -> int:\n    return x\n")
+    (root / "py" / "tests").mkdir(parents=True)
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    copied_roots: list[Path] = []
+    real_copytree = shutil.copytree
+
+    def counting_copytree(src: object, dst: object, *args: object, **kwargs: object) -> object:
+        if Path(str(src)) == root / "py" / "tau":
+            copied_roots.append(Path(str(dst)))
+        return real_copytree(src, dst, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(shutil, "copytree", counting_copytree)
+
+    class PassProcess:
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            return Exit(tuple(argv), 0, b"", b"")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    # 0 mutants -> 0 sandbox copies
+    zero_report = run_mutation(root, diff, process=PassProcess(), workers=8)
+    assert zero_report == MutationReport(("tau.domain.tiny",), 0, 0, ())
+    assert len(copied_roots) == 0
+
+    # 1 mutant with workers=8 -> only 1 sandbox copy
+    mod.write_text("def is_one(x: int) -> bool:\n    return x == 1\n")
+    (root / "py" / "tests" / "test_tiny.py").write_text("from tau.domain.tiny import is_one\n")
+    one_report = run_mutation(root, diff, process=PassProcess(), workers=8)
+    assert one_report.total == 1
+    assert len(copied_roots) == 1
+
+
 def test_review_section_shows_round_verdict_head_and_movement() -> None:
     same = review_section(
         AgentReview(2, "approved", "gemini", "11b4251999", "11b4251999", head_moved=False)
