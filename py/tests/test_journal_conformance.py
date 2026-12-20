@@ -14,7 +14,24 @@ _FIXTURE_PATH = _REPO_ROOT / "schemas" / "conformance" / "journal.json"
 
 _VISIBILITY_RE = re.compile(r"^(public|private:[a-z0-9][a-z0-9_-]*)$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-_SUBJECT_KINDS = frozenset({"issue", "pr", "comment", "ci_run", "ci_job", "ci_step", "verdict"})
+_SUBJECT_KINDS = frozenset(
+    {
+        "issue",
+        "pr",
+        "comment",
+        "ci_run",
+        "ci_job",
+        "ci_step",
+        "verdict",
+        "pr_record",
+        "deck_state",
+        "ci_telemetry",
+        "classification_telemetry",
+        "gate_ladder",
+        "usage_metric",
+        "agent_mail",
+    }
+)
 _SUBJECT_KEYS = frozenset({"visibility", "repo", "kind", "external_id"})
 _RECORD_KEYS = frozenset(
     {

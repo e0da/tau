@@ -18,8 +18,15 @@ class JournalError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class CaptureResult:
-    status: Literal["captured", "duplicate"]
+    status: Literal["captured", "duplicate", "queued"]
     journal_seq: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OutboxFlushResult:
+    flushed: int
+    duplicate: int
+    remaining: int
 
 
 class JournalClient(Protocol):
@@ -29,6 +36,13 @@ class JournalClient(Protocol):
 
     def capture(self, record: dict[str, Any]) -> CaptureResult: ...
 
-    def query(self) -> tuple[dict[str, Any], ...]: ...
+    def query(
+        self,
+        *,
+        kind: str | None = None,
+        subject_id: str | None = None,
+        since_seq: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, Any], ...]: ...
 
     def checkpoint(self, visibility: str) -> int: ...

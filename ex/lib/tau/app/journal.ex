@@ -12,8 +12,9 @@ defmodule Tau.App.Journal do
           | {:error, :invalid_record | :duplicate_record_id}
   def capture(store, conn, record), do: store.capture(conn, record)
 
-  @spec query(module(), Postgrex.conn(), [String.t()]) :: [map()]
-  def query(store, conn, allowed_visibilities), do: store.query(conn, allowed_visibilities)
+  @spec query(module(), Postgrex.conn(), [String.t()], map()) :: [map()]
+  def query(store, conn, allowed_visibilities, filters \\ %{}),
+    do: store.query(conn, allowed_visibilities, filters)
 
   @spec checkpoint(module(), Postgrex.conn(), String.t(), [String.t()]) :: non_neg_integer()
   def checkpoint(store, conn, visibility, allowed_visibilities),

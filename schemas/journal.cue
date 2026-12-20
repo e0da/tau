@@ -8,7 +8,7 @@ package schemas
 #Subject: {
 	visibility:  #Visibility
 	repo:        string & !=""
-	kind:        "issue" | "pr" | "comment" | "ci_run" | "ci_job" | "ci_step" | "verdict"
+	kind:        "issue" | "pr" | "comment" | "ci_run" | "ci_job" | "ci_step" | "verdict" | "pr_record" | "deck_state" | "ci_telemetry" | "classification_telemetry" | "gate_ladder" | "usage_metric" | "agent_mail"
 	external_id: string & !=""
 }
 

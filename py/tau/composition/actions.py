@@ -467,8 +467,8 @@ def journal_get(visibility: str, *, journal_client: JournalClient) -> int:
     return journal.get(visibility, journal_client=journal_client)
 
 
-def journal_list(*, journal_client: JournalClient) -> tuple[dict[str, Any], ...]:
-    return journal.list(journal_client=journal_client)
+def journal_list(*, journal_client: JournalClient, kind: str | None = None, subject_id: str | None = None, since_seq: int | None = None, limit: int | None = None) -> tuple[dict[str, Any], ...]:
+    return journal.list(journal_client=journal_client, kind=kind, subject_id=subject_id, since_seq=since_seq, limit=limit)
 
 
 def lane_control(store: LaneStore, deps: ObserveDeps, policy: WipPolicy, req: ControlRequest, *, apply: bool = False) -> LifecycleReport:

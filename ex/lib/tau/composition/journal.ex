@@ -15,8 +15,9 @@ defmodule Tau.Composition.Journal do
           | {:error, :invalid_record | :duplicate_record_id}
   def capture(conn, record), do: Journal.capture(Postgres, conn, record)
 
-  @spec query(Postgrex.conn(), [String.t()]) :: [map()]
-  def query(conn, allowed_visibilities), do: Journal.query(Postgres, conn, allowed_visibilities)
+  @spec query(Postgrex.conn(), [String.t()], map()) :: [map()]
+  def query(conn, allowed_visibilities, filters \\ %{}),
+    do: Journal.query(Postgres, conn, allowed_visibilities, filters)
 
   @spec checkpoint(Postgrex.conn(), String.t(), [String.t()]) :: non_neg_integer()
   def checkpoint(conn, visibility, allowed_visibilities),

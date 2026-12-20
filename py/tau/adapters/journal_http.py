@@ -8,6 +8,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, cast
 
+from tau.adapters import config as config_adapter
 from tau.contracts.journal import CaptureResult, JournalError
 
 
@@ -40,6 +41,14 @@ class HttpJournalClient:
         self._token = token
         self._timeout = timeout
 
+    @classmethod
+    def from_env(cls, *, timeout: float = 10.0) -> HttpJournalClient | None:
+        url = config_adapter.journal_url()
+        if not url:
+            return None
+        token = config_adapter.journal_token()
+        return cls(url, token, timeout=timeout)
+
     def health(self) -> bool:
         payload = self._request("GET", "/healthz")
         return payload.get("status") == "ok"
@@ -56,8 +65,27 @@ class HttpJournalClient:
             return CaptureResult(status="duplicate", journal_seq=None)
         raise JournalError(500, "invalid_response", f"Unexpected status: {status!r}")
 
-    def query(self) -> tuple[dict[str, Any], ...]:
-        payload = self._request("GET", "/v1/journal/records")
+    def query(
+        self,
+        *,
+        kind: str | None = None,
+        subject_id: str | None = None,
+        since_seq: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        params: dict[str, str] = {}
+        if kind is not None and kind != "":
+            params["kind"] = kind
+        if subject_id is not None and subject_id != "":
+            params["subject_id"] = subject_id
+        if since_seq is not None:
+            params["since_seq"] = str(since_seq)
+        if limit is not None:
+            params["limit"] = str(limit)
+        path = "/v1/journal/records"
+        if params:
+            path = f"{path}?{urllib.parse.urlencode(params)}"
+        payload = self._request("GET", path)
         records = payload.get("records")
         if not isinstance(records, list):
             raise JournalError(500, "invalid_response", "Missing records list")

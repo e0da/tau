@@ -250,7 +250,7 @@ system_model: #SystemModel & {
 			scope:         "machine"
 			hosted_by:     "backing.local_fs"
 			owner_process: "process.tau_cli"
-			bound_to:      ["py/tau/adapters/telemetry.py"]
+			bound_to:      ["py/tau/adapters/telemetry.py", "py/tau/adapters/journal_outbox.py"]
 			intent_owner:  "maintainer"
 		}
 		"store.hook_decisions_local_log": {
@@ -332,7 +332,7 @@ system_model: #SystemModel & {
 			observed_evidence:  "simulated"
 			conformance_bridge: "ex/test/tau/contracts/journal_conformance_test.exs"
 			assumptions:        ["assumption.postgres_rls_enforced"]
-			open_defeaters:     ["Tau.Adapters.Journal.OutboxRelay is not yet supervised in Tau.Entrypoints.Application.start"]
+			open_defeaters:     []
 		}
 		"claim.rls_tenant_isolation": {
 			goal:               "Visibility-scoped journal queries never leak records outside caller-allowed visibilities."

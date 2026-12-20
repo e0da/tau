@@ -34,8 +34,24 @@ class _MemoryJournalClient:
         self.records.append({**record, "journal_seq": seq})
         return CaptureResult(status="captured", journal_seq=seq)
 
-    def query(self) -> tuple[dict[str, Any], ...]:
-        return tuple(self.records)
+    def query(
+        self,
+        *,
+        kind: str | None = None,
+        subject_id: str | None = None,
+        since_seq: int | None = None,
+        limit: int | None = None,
+    ) -> tuple[dict[str, Any], ...]:
+        results = list(self.records)
+        if kind:
+            results = [r for r in results if r.get("subject", {}).get("kind") == kind]
+        if subject_id:
+            results = [r for r in results if r.get("subject", {}).get("external_id") == subject_id]
+        if since_seq is not None:
+            results = [r for r in results if int(r.get("journal_seq", 0)) > since_seq]
+        if limit is not None:
+            results = results[:limit]
+        return tuple(results)
 
     def checkpoint(self, visibility: str) -> int:
         return len(self.records)

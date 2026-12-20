@@ -5,7 +5,10 @@ defmodule Tau.Contracts.Journal do
 
   @visibility_re ~r/^(public|private:[a-z0-9][a-z0-9_-]*)$/
   @sha256_re ~r/^[0-9a-f]{64}$/
-  @subject_kinds ~w(issue pr comment ci_run ci_job ci_step verdict)
+  @subject_kinds ~w(
+    issue pr comment ci_run ci_job ci_step verdict
+    pr_record deck_state ci_telemetry classification_telemetry gate_ladder usage_metric agent_mail
+  )
   @subject_keys MapSet.new(~w(visibility repo kind external_id))
   @record_keys MapSet.new(
                  ~w(schema_version journal_seq record_id subject content_hash source_updated_at observed_at delivery_id payload)
