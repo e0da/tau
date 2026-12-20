@@ -65,6 +65,7 @@ mise run docs:generate
 | `tau classify` | Declarative classification (#507) |
 | `tau deck` | Inspect, validate, add, and answer deck cards |
 | `tau docs` | Validate governed docs or render generated ones |
+| `tau flow` | PR flow bottleneck analytics |
 | `tau gate` | Assurance gates (TEP-1) |
 | `tau git` | Git workflow commands (e.g. spike-trunk peel) |
 | `tau harness-hook` | Bridge an agent harness hook event to lefthook |

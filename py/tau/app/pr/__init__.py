@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.git import Git, GitError
@@ -17,6 +18,7 @@ from tau.domain.pr_gate import (
     merge_state_error,
     pr_body_errors,
 )
+from tau.domain.pr_provenance import PrSnapshot
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
 
@@ -247,3 +249,76 @@ def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
             return rc
         merged.append(num)
     return 0
+
+
+def history(
+    repo: str | None = None,
+    pr_number: int | None = None,
+    *,
+    from_snapshot: Path | None = None,
+) -> str:
+    """Render a PR provenance timeline summary as Markdown."""
+    from datetime import UTC, datetime
+
+    from tau.domain.pr_provenance import (
+        PrSnapshot,
+        build_pr_snapshot,
+        render_pr_history_markdown,
+    )
+
+    if from_snapshot is not None:
+        raw = json.loads(from_snapshot.read_text(encoding="utf-8"))
+        snap = PrSnapshot.from_dict(raw)
+        return render_pr_history_markdown(snap)
+    if not repo or pr_number is None:
+        raise ValueError("Provide either --from-snapshot <path> or <repo> <pr_number>.")
+    snap = build_pr_snapshot(
+        repo=repo,
+        pr_number=pr_number,
+        heads=("HEAD",),
+        checks=(),
+        reviews=(),
+        fix_claims=(),
+        retained_heads=(),
+        merged=False,
+        captured_at=datetime.now(UTC).isoformat(),
+    )
+    return render_pr_history_markdown(snap)
+
+
+def snapshot(
+    repo: str,
+    pr_number: int,
+    *,
+    out: Path,
+    from_json: Path | None = None,
+    captured_at: str | None = None,
+) -> PrSnapshot:
+    """Freeze a validated PR provenance snapshot JSON record to disk."""
+    from datetime import UTC, datetime
+
+    from tau.domain.pr_provenance import PrSnapshot, build_pr_snapshot
+
+    ts = captured_at or datetime.now(UTC).isoformat()
+    if from_json is not None:
+        raw = json.loads(from_json.read_text(encoding="utf-8"))
+        raw.setdefault("repo", repo)
+        raw.setdefault("pr_number", pr_number)
+        if captured_at is not None or not raw.get("captured_at"):
+            raw["captured_at"] = ts
+        snap = PrSnapshot.from_dict(raw)
+    else:
+        snap = build_pr_snapshot(
+            repo=repo,
+            pr_number=pr_number,
+            heads=("HEAD",),
+            checks=(),
+            reviews=(),
+            fix_claims=(),
+            retained_heads=(),
+            merged=False,
+            captured_at=ts,
+        )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(snap.to_dict(), indent=2) + "\n", encoding="utf-8")
+    return snap

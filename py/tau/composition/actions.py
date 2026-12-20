@@ -28,6 +28,7 @@ import tau.app.docs.glossary as docs_glossary
 import tau.app.docs.index as docs_index
 import tau.app.docs.migration as docs_migration
 import tau.app.docs.prose as docs_prose
+import tau.app.flow as flow
 import tau.app.gate as gate
 import tau.app.gate.ladder as gate_ladder
 import tau.app.git.peel as git_peel
@@ -153,6 +154,8 @@ from tau.domain.hook import HookResult
 from tau.domain.maturity import ComponentMaturity
 from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
+from tau.domain.pr_provenance import FlowReport
+from tau.domain.pr_provenance import PrSnapshot
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
 from tau.domain.spine_gate import StageSubstanceResult
@@ -387,6 +390,14 @@ def docs_prose_check(root: Path) -> NoProseResult:
     return docs_prose.check(root)
 
 
+def flow_render(snapshots_dir: Path) -> str:
+    return flow.render(snapshots_dir)
+
+
+def flow_report(snapshots_dir: Path) -> FlowReport:
+    return flow.report(snapshots_dir)
+
+
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
 
@@ -439,8 +450,8 @@ def host_plan(target: str, *, host_driver: HostDriver, roles: Sequence[RoleSpec]
     return host.plan(target, host_driver=host_driver, roles=roles, options=options)
 
 
-def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:
-    return issue.create(repository, kind, title, body, forge=composition.forge())
+def issue_create(repository: str, kind: str, title: str, body: str, *, modality_shift: tuple[str, str] | None = None) -> IssueSnapshot:
+    return issue.create(repository, kind, title, body, modality_shift=modality_shift, forge=composition.forge())
 
 
 def journal_check(*, journal_client: JournalClient) -> bool:
@@ -523,12 +534,20 @@ def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, pulls: Pulls | None = 
     return pr.create(spec, cap=cap, pulls=pulls, creator=creator)
 
 
+def pr_history(repo: str | None = None, pr_number: int | None = None, *, from_snapshot: Path | None = None) -> str:
+    return pr.history(repo, pr_number, from_snapshot=from_snapshot)
+
+
 def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.merge(pr_number, gh=gh, git=composition.git())
 
 
 def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.ready(pr_number, gh=gh, git=composition.git())
+
+
+def pr_snapshot(repo: str, pr_number: int, *, out: Path, from_json: Path | None = None, captured_at: str | None = None) -> PrSnapshot:
+    return pr.snapshot(repo, pr_number, out=out, from_json=from_json, captured_at=captured_at)
 
 
 def pr_sync(pr_number: int, *, gh: Forge | None = None) -> int:

@@ -417,13 +417,15 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0020": {
-		title:       "PR Provenance and Durable Snapshot Retention"
-		doc:         "docs/models/0020-pr-provenance.md"
-		status:      "simulated"
-		qnt:         "models/pr_provenance/pr_provenance.qnt"
-		defects_qnt: "models/pr_provenance/pr_provenance_defects.qnt"
-		terms:       ["pr", "Review"]
-		ports:       ["forge"]
+		title:           "PR Provenance and Durable Snapshot Retention"
+		doc:             "docs/models/0020-pr-provenance.md"
+		status:          "simulated"
+		qnt:             "models/pr_provenance/pr_provenance.qnt"
+		defects_qnt:     "models/pr_provenance/pr_provenance_defects.qnt"
+		implementations: ["py/tau/domain/pr_provenance.py"]
+		itf_drivers:     ["py/tests/test_pr_provenance_itf_replay.py"]
+		terms:           ["pr", "Review"]
+		ports:           ["forge"]
 		invariants: [
 			"inv_snapshot_complete_at_merge",
 			"inv_approve_after_request_changes",

@@ -1110,6 +1110,8 @@ vocabulary: #Vocabulary & {
 		new: {kind: "registered", semantics: "Extract a new peel branch from a spike trunk and re-base the trunk onto it."}
 		fix: {kind: "registered", semantics: "Restore review-fix paths from a spike trunk onto an existing peel branch and amend it."}
 		report: {kind: "registered", semantics: "Compute and display a read-only summary sorted by evidence."}
+		history: {kind: "registered", semantics: "Render the immutable provenance timeline summary for a resource."}
+		snapshot: {kind: "registered", semantics: "Freeze a validated, immutable provenance snapshot record to disk."}
 		answer: {kind: "registered", semantics: "Record a decision answer on an open or preparing deck card and append to the ledger."}
 		pr: {kind: "registered", semantics: "Classify every file patch of a pull request or unified diff in parallel and route files to review."}
 		batch: {kind: "registered", semantics: "Execute a bounded parallel batch of evaluations while preserving exact input order."}
@@ -1160,6 +1162,7 @@ vocabulary: #Vocabulary & {
 		bundle: {parent: "chatgpt"}
 		session: {parent: "chatgpt"}
 		pr: {}
+		flow: {}
 		issue: {}
 		bookkeeping: {parent: "pr", plural: "bookkeeping"}
 		context: {parent: "pr"}

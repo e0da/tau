@@ -293,6 +293,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `bundle` | `chatgpt` | `bundles` |
 | `session` | `chatgpt` | `sessions` |
 | `pr` | — | `prs` |
+| `flow` | — | `flows` |
 | `issue` | — | `issues` |
 | `bookkeeping` | `pr` | `bookkeeping` |
 | `context` | `pr` | `contexts` |
@@ -351,6 +352,8 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `new` | Registered | Extract a new peel branch from a spike trunk and re-base the trunk onto it. |
 | `fix` | Registered | Restore review-fix paths from a spike trunk onto an existing peel branch and amend it. |
 | `report` | Registered | Compute and display a read-only summary sorted by evidence. |
+| `history` | Registered | Render the immutable provenance timeline summary for a resource. |
+| `snapshot` | Registered | Freeze a validated, immutable provenance snapshot record to disk. |
 | `answer` | Registered | Record a decision answer on an open or preparing deck card and append to the ledger. |
 | `pr` | Registered | Classify every file patch of a pull request or unified diff in parallel and route files to review. |
 | `batch` | Registered | Execute a bounded parallel batch of evaluations while preserving exact input order. |

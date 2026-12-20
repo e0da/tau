@@ -7,6 +7,15 @@ import "strings"
 // entries, and replaces a port's default driver by registering its own.
 #Layer: "contracts" | "domain" | "app" | "adapters" | "composition" | "entrypoints"
 
+#ComputeModality:
+	"deterministic" |
+	"formal" |
+	"stochastic" |
+	"perceptual_s1" |
+	"generative_s2" |
+	"specialized_api" |
+	"human"
+
 // Fixed canonical middleware stages for composable async data access (CI6, CI10).
 #MiddlewareStage:
 	"logical_span" |
@@ -64,6 +73,7 @@ import "strings"
 
 	ports: [#Identifier]: {
 		ambient: *false | true // reached through the Context, not a parameter
+		modality?: #ComputeModality
 		formerly?: [...#Identifier] // names the port had before, so a reader of old text can follow it
 		drivers: [#Identifier]: {
 			// top-level modules only this driver may import: the import graph sees no deeper

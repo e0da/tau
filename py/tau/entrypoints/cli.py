@@ -72,6 +72,14 @@ def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
     create.add_argument("--kind", required=True)
     create.add_argument("--title", required=True)
     create.add_argument("--body-file", type=Path, required=True)
+    create.add_argument("--failed-modality", default=None)
+    create.add_argument("--target-modality", default=None)
+
+
+def _add_flow_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="flow_action", required=True)
+    report = sub.add_parser("report", help="Analyze PR flow stage bottlenecks from saved snapshots")
+    report.add_argument("--snapshots-dir", type=Path, required=True)
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -443,6 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
+    _add_flow_parser(sub.add_parser("flow", help="PR flow bottleneck analytics"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -711,15 +720,31 @@ def _cmd_bus(args: argparse.Namespace) -> int:
 
 
 def _cmd_issue(args: argparse.Namespace) -> int:
+    modality_shift = (
+        (str(args.failed_modality), str(args.target_modality))
+        if args.failed_modality and args.target_modality
+        else None
+    )
     try:
         result = actions.issue_create(
-            args.repository, args.kind, args.title, issue_body(args.body_file)
+            args.repository,
+            args.kind,
+            args.title,
+            issue_body(args.body_file),
+            modality_shift=modality_shift,
         )
     except IssueLabelError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
     print(result.url)
     return 0
+
+
+def _cmd_flow(args: argparse.Namespace) -> int:
+    if args.flow_action == "report":
+        print(actions.flow_render(args.snapshots_dir), end="")
+        return 0
+    return 2
 
 
 def _cmd_repo(args: argparse.Namespace) -> int:
@@ -1880,6 +1905,16 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     _add_pr_review_parser(
         pr_sub.add_parser("review", help="Post a PR review as the configured review App")
     )
+    history_p = pr_sub.add_parser("history", help="Render PR provenance timeline summary")
+    history_p.add_argument("repo", nargs="?", default=None)
+    history_p.add_argument("pr_number", type=int, nargs="?", default=None)
+    history_p.add_argument("--from-snapshot", type=Path, default=None)
+    snapshot_p = pr_sub.add_parser("snapshot", help="Freeze a PR provenance snapshot JSON record")
+    snapshot_p.add_argument("repo")
+    snapshot_p.add_argument("pr_number", type=int)
+    snapshot_p.add_argument("--out", type=Path, required=True)
+    snapshot_p.add_argument("--from-json", type=Path, default=None)
+    snapshot_p.add_argument("--captured-at", default=None)
 
 
 def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
@@ -2107,6 +2142,30 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
     return actions.pr_check(pr_number, body=body)
 
 
+def _cmd_pr_history(args: argparse.Namespace) -> int:
+    print(
+        actions.pr_history(
+            args.repo,
+            args.pr_number,
+            from_snapshot=args.from_snapshot,
+        ),
+        end="",
+    )
+    return 0
+
+
+def _cmd_pr_snapshot(args: argparse.Namespace) -> int:
+    actions.pr_snapshot(
+        args.repo,
+        int(args.pr_number),
+        out=args.out,
+        from_json=args.from_json,
+        captured_at=args.captured_at,
+    )
+    print(args.out)
+    return 0
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "check": _cmd_pr_check,
@@ -2118,6 +2177,8 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         "wip": _cmd_pr_wip,
         "bookkeeping": _cmd_bookkeeping,
         "review": _cmd_pr_review,
+        "history": _cmd_pr_history,
+        "snapshot": _cmd_pr_snapshot,
     }
     return handlers[str(args.pr_action)](args)
 
@@ -2307,6 +2368,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
+    if args.command == "flow":
+        raise SystemExit(_cmd_flow(args))
     if args.command in (
         "mail",
         "bus",
