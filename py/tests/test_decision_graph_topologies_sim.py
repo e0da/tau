@@ -174,3 +174,12 @@ def test_pareto_frontier_and_markdown_formatting() -> None:
     assert "| Regime | Topology | Variant |" in table
     assert "redundant_sensor" in table
     assert "disjunctive_cause" in table
+
+
+def test_pareto_frontier_does_not_dominate_across_regimes() -> None:
+    rows = run_all_topologies_benchmark(config=SimulationConfig(trials=400, seed=42))
+    unified = pareto_frontier(rows)
+    per_regime_union = pareto_frontier(rows, regime="disjunctive_cause") + pareto_frontier(
+        rows, regime="redundant_sensor"
+    )
+    assert unified == per_regime_union

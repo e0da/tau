@@ -352,7 +352,7 @@ def _eval_router_trial(
     active_indices = [i for i, ct in enumerate(cause_truths) if ct]
     if active_indices:
         true_cat = active_indices[0]
-        if rng.random() < router_acc:
+        if rng.random() < router_acc or n_categories <= 1:
             chosen = true_cat
         else:
             chosen = rng.choice([i for i in range(n_categories) if i != true_cat])
@@ -453,6 +453,7 @@ def simulate_asymmetric_cascade(
     config: SimulationConfig | None = None,
 ) -> tuple[TopologyBenchmarkRow, ...]:
     cfg = config or SimulationConfig()
+    # Scalar-score attenuation simplification for disjunctive_cause (single-score cascade).
     atten = 1.0 if regime == "redundant_sensor" else 0.85
     stages: tuple[tuple[float, float, float, float], ...] = (
         (COST_CHEAP_MS, 1.2 * atten, -1.2 * atten, 1.2),
@@ -662,7 +663,11 @@ def pareto_frontier(
     frontier = [
         candidate
         for candidate in filtered
-        if not any(_dominates(other, candidate) for other in filtered if other is not candidate)
+        if not any(
+            _dominates(other, candidate)
+            for other in filtered
+            if other is not candidate and other.regime == candidate.regime
+        )
     ]
     frontier.sort(key=lambda r: (r.regime, r.regret, r.mean_cost_ms))
     return tuple(frontier)
