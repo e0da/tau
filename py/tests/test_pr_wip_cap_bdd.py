@@ -133,6 +133,7 @@ def _open_pr(ctx: Ctx) -> None:
     try:
         ctx.create_rc = pr_app.create(
             NewPR(title="feat: sample"),
+            allow_parallel_reason="wip-cap test",
             pulls=FakePulls(ctx.prs),
             creator=ctx.forge,
         )

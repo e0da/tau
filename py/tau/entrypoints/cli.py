@@ -33,6 +33,7 @@ from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError,
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
+from tau.contracts.stack import SingleStackViolation, StackError
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
 from tau.domain.decision_graph import PrFileChange
@@ -443,6 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_lane_parser(sub.add_parser("lane", help="Agent lanes and reconciliation (TEP-346)"))
     _add_pr_parser(sub.add_parser("pr", help="Guarded pull request operations"))
+    _add_stack_parser(sub.add_parser("stack", help="Stacked PR operations and single-stack guard"))
     _add_repo_parser(sub.add_parser("repo", help="Operate on this repository"))
     _add_issue_parser(sub.add_parser("issue", help="File GitHub issues"))
     _add_overlay_parser(sub.add_parser("overlay", help="Generate the chain's user-level files"))
@@ -1870,6 +1872,11 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     create_p.add_argument("--base", default="")
     create_p.add_argument("--draft", action="store_true")
     create_p.add_argument("--repo", default=None)
+    create_p.add_argument(
+        "--allow-parallel-reason",
+        default=None,
+        help="Explicit reason to bypass the single-stack guard for a parallel base=main PR",
+    )
     wip_check = (
         pr_sub.add_parser("wip", help="Open PR units waiting on human review")
         .add_subparsers(dest="wip_action", required=True)
@@ -2054,6 +2061,132 @@ def _cmd_pr_wip(args: argparse.Namespace) -> int:
     return 1 if status.capped else 0
 
 
+def _add_stack_parser(stack_parser: argparse.ArgumentParser) -> None:
+    stack_sub = stack_parser.add_subparsers(dest="stack_action", required=True)
+    status_p = stack_sub.add_parser("status", help="Show active stack topology and merge point")
+    status_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    onto_p = stack_sub.add_parser("onto", help="Plan or rebase a branch onto a new target base")
+    onto_p.add_argument("target_base", help="Target base branch")
+    onto_p.add_argument("--branch", default=None, help="Branch to rebase (defaults to current)")
+    onto_p.add_argument("--apply", action="store_true", help="Execute the rebase")
+    onto_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    after_p = stack_sub.add_parser(
+        "after-merge",
+        aliases=["after_merge"],
+        help="Plan or run local-only retarget sync after a downstack PR merges",
+    )
+    after_p.add_argument("merged_branch", help="Downstack branch that merged into main")
+    after_p.add_argument("--apply", action="store_true", help="Execute local sync")
+    after_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    mp_p = stack_sub.add_parser(
+        "merge-point",
+        aliases=["merge_point"],
+        help="Select the highest PR whose entire downstack is green, approved, and ready",
+    )
+    mp_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    link_p = stack_sub.add_parser("link", help="Link a branch onto its parent in the stack")
+    link_p.add_argument("branch", help="Child branch")
+    link_p.add_argument("parent", help="Parent branch")
+    link_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+    submit_p = stack_sub.add_parser(
+        "submit", help="Submit a stack branch as a PR through the single-stack guard"
+    )
+    submit_p.add_argument("--title", required=True)
+    submit_p.add_argument("--body", default="")
+    submit_p.add_argument("--base", default="main")
+    submit_p.add_argument("--branch", default=None)
+    submit_p.add_argument("--draft", action="store_true")
+    submit_p.add_argument("--allow-parallel-reason", default=None)
+
+
+def _emit_stack_plan(plan: object, *, as_json: bool) -> int:
+    if as_json:
+        print(json.dumps(asdict(plan), indent=2))  # type: ignore[call-overload]
+        return 0
+    reason = getattr(plan, "reason", "")
+    commands = getattr(plan, "commands", ())
+    if reason:
+        print(reason)
+    for cmd in commands:
+        print(f"  {cmd}")
+    return 0
+
+
+def _cmd_stack_status(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    report = actions.stack_status(tool=composition.stack())
+    if args.as_json:
+        print(json.dumps(asdict(report), indent=2))
+        return 0
+    print(f"active_top: {report.active_top or 'none'}")
+    print(f"merge_point: {report.merge_point or 'none'}")
+    for b in report.branches:
+        print(f"  {b.name} -> {b.base} (PR #{b.pr_number or '?'})")
+    return 0
+
+
+def _cmd_stack_merge_point(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    mp = actions.stack_merge_point(tool=composition.stack())
+    if args.as_json:
+        print(json.dumps({"merge_point": mp}))
+    else:
+        print(mp if mp is not None else "none")
+    return 0
+
+
+def _cmd_stack_submit(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    return actions.stack_submit(
+        NewPR(
+            title=str(args.title),
+            body=str(args.body),
+            base=str(args.base),
+            draft=bool(args.draft),
+        ),
+        branch=args.branch,
+        allow_parallel_reason=args.allow_parallel_reason,
+        tool=composition.stack(),
+    )
+
+
+def _cmd_stack(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    action = str(args.stack_action).replace("-", "_")
+    tool = composition.stack()
+    handlers: dict[str, Callable[[argparse.Namespace], int]] = {
+        "status": _cmd_stack_status,
+        "onto": lambda a: _emit_stack_plan(
+            actions.stack_onto(str(a.target_base), branch=a.branch, apply=bool(a.apply), tool=tool),
+            as_json=bool(a.as_json),
+        ),
+        "after_merge": lambda a: _emit_stack_plan(
+            actions.stack_after_merge(str(a.merged_branch), apply=bool(a.apply), tool=tool),
+            as_json=bool(a.as_json),
+        ),
+        "merge_point": _cmd_stack_merge_point,
+        "link": lambda a: _emit_stack_plan(
+            actions.stack_link(str(a.branch), str(a.parent), tool=tool),
+            as_json=bool(a.as_json),
+        ),
+        "submit": _cmd_stack_submit,
+    }
+    try:
+        return handlers[action](args)
+    except StackError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+
 def _cmd_pr_create(args: argparse.Namespace) -> int:
     from tau import composition
 
@@ -2066,10 +2199,11 @@ def _cmd_pr_create(args: argparse.Namespace) -> int:
                 draft=bool(args.draft),
             ),
             cap=composition.pr_wip_cap(),
+            allow_parallel_reason=args.allow_parallel_reason,
             pulls=composition.pulls(repo=args.repo),
             creator=composition.pr_creator(repo=args.repo),
         )
-    except WipCapError as err:
+    except (WipCapError, SingleStackViolation) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
@@ -2325,6 +2459,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_cmd_usage(args))
     if args.command == "pr":
         raise SystemExit(_cmd_pr(args))
+    if args.command == "stack":
+        raise SystemExit(_cmd_stack(args))
     if args.command in (
         "mail",
         "bus",

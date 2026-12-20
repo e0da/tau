@@ -722,9 +722,8 @@ vocabulary: #Vocabulary & {
 		"tau + overlays": {
 			definition: "tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `<repo> only` to name a single repository without overlay resolution."
 			source: ["tep-0", "tep-2"]
-			replaces: ["effective tau", "tau stack"]
+			replaces: ["effective tau"]
 			never: [
-				{pattern: "\\btau stacks?\\b", use: "tau + overlays (stack is reserved for PR stacks)"},
 				{pattern: "\\beffective tau\\b", use: "tau + overlays (rejected alternative)"},
 			]
 			head:  "domain"
@@ -1232,6 +1231,11 @@ vocabulary: #Vocabulary & {
 		calibrate: {kind: "registered", semantics: "Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples."}
 		drift: {kind: "registered", semantics: "Evaluate agreement and abstention drift between two model runs over shared artifacts."}
 		explain: {kind: "registered", semantics: "Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling."}
+		onto: {kind: "registered", semantics: "Plan or rebase a stack branch onto a new target base after checking preconditions."}
+		after_merge: {kind: "registered", semantics: "Plan or run local-only retarget sync for upstack branches after a downstack PR merges."}
+		merge_point: {kind: "registered", semantics: "Select the highest PR in a stack whose entire downstack is green, approved, and shippable."}
+		link: {kind: "registered", semantics: "Register or display parent-child branch linkage within a stack."}
+		submit: {kind: "registered", semantics: "Submit a stack branch as a PR through the single-stack guard."}
 	}
 	resources: {
 		bus: {plural: "buses"}
@@ -1289,6 +1293,7 @@ vocabulary: #Vocabulary & {
 		classify: {plural: "classify"}
 		outcome: {parent: "classify"}
 		classify_telemetry: {parent: "classify", plural: "classify_telemetry"}
+		stack: {}
 	}
 	events: {
 		created: semantics: "A resource was made."

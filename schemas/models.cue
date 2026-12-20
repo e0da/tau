@@ -521,6 +521,62 @@ models: #ModelsRegistry & {
 			},
 		]
 	}
+	"0022": {
+		title:           "Stack Operations and Single-Stack Integrator Guard"
+		doc:             "docs/models/0022-stack-operations.md"
+		status:          "simulated"
+		qnt:             "models/stack_operations/stack_operations.qnt"
+		defects_qnt:     "models/stack_operations/stack_operations_defects.qnt"
+		schemas:         []
+		implementations: ["py/tau/domain/stack.py"]
+		terms:           ["pr", "stack"]
+		ports:           ["forge", "git", "stack"]
+		invariants: [
+			"inv_single_active_stack",
+			"inv_only_integrator_pushes_shared",
+			"inv_no_push_after_downstack_merge",
+			"inv_merge_point_sound",
+			"inv_all",
+		]
+		failure_modes: [
+			{
+				id:               "parallel_main_pr"
+				fault:            "Opening a second base=main PR without an exemption"
+				defect_action:    "step_defect_parallel_main_pr"
+				broken_invariant: "inv_single_active_stack"
+				routing_guard:    "Single-stack guard requiring stacking onto active top or explicit exemption"
+				mitigated_action: "step_mitigated_parallel_main_pr"
+				progress_witness: "inv_progress_parallel_main_pr"
+			},
+			{
+				id:               "builder_direct_push"
+				fault:            "Builder pushes directly to a shared stack branch"
+				defect_action:    "step_defect_builder_direct_push"
+				broken_invariant: "inv_only_integrator_pushes_shared"
+				routing_guard:    "Builder-local commits only; single integrator owns shared pushes"
+				mitigated_action: "step_mitigated_builder_direct_push"
+				progress_witness: "inv_progress_builder_direct_push"
+			},
+			{
+				id:               "premature_push_after_merge"
+				fault:            "Force-pushing upstack branch after downstack merge"
+				defect_action:    "step_defect_premature_push_after_merge"
+				broken_invariant: "inv_no_push_after_downstack_merge"
+				routing_guard:    "Local-only sync after GitHub retargets upstack PR"
+				mitigated_action: "step_mitigated_premature_push_after_merge"
+				progress_witness: "inv_progress_premature_push_after_merge"
+			},
+			{
+				id:               "stale_merge_point"
+				fault:            "Selecting an upstack PR across an unapproved middle PR"
+				defect_action:    "step_defect_stale_merge_point"
+				broken_invariant: "inv_merge_point_sound"
+				routing_guard:    "Full-downstack shippability check for merge-point selection"
+				mitigated_action: "step_mitigated_stale_merge_point"
+				progress_witness: "inv_progress_stale_merge_point"
+			},
+		]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

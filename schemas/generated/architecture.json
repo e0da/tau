@@ -389,6 +389,19 @@
                 }
             },
             "default": "fs"
+        },
+        "stack": {
+            "ambient": false,
+            "drivers": {
+                "gh_stack": {
+                    "owns": [],
+                    "data": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "gh_stack"
         }
     },
     "programs": {
