@@ -89,6 +89,19 @@ Every classification telemetry record is appended as one JSONL line under the ca
 
 Private-ring (`private:<ring>`) and `principal` records are never written to or joined against `public/`.
 
+## Rework Outcome Harvester (RA-SZZ, Pre-Fix SHA Binding, Right-Censoring)
+
+To harvest non-proxy file-level `risk` outcomes from GitHub PR history without human annotation (`e0da/tau#601`), `derive_rework_outcomes` implements three positive rework signals plus right-censored clean negatives:
+
+1. **`post_review_blocker_fix` (intra-PR rework, pre-fix SHA binding):** When a PR receives a `REQUEST_CHANGES` review (or cold-review blocker) at commit `reviewed_sha` (`review.commit.oid`) and a subsequent substantive commit modifies a file, the positive `high` outcome is bound to **`reviewed_sha`** (the pre-fix commit SHA) — never the post-fix head or squashed merge SHA.
+2. **`post_merge_fix_or_revert` (post-merge rework, RA-SZZ filtered):** When a subsequent substantive `fix:` PR or revert touches the same file within `maturity_days = 14` of an earlier merged PR, the earlier merged PR's SHA is labeled `high`.
+3. **`linked_miss_issue`:** When a `miss`-labelled issue links to a PR, the substantive code files touched by that PR are labeled `high` against the PR's SHA.
+4. **RA-SZZ cosmetic-churn filtering (Herbold et al. / Xia et al.):** `is_cosmetic_churn(path, diff_hunk, commit_message)` filters out non-substantive rework before emitting positive outcomes:
+   - Docs-only / markdown / static metadata paths (`.md`, `.rst`, `.txt`, etc.)
+   - Lint-only, formatting-only, typo, or PR-body fix commits (e.g., `fix(lint):`, `ruff`, `format`, `typo`, `PR body`)
+   - Whitespace-only or comment-only diff hunks (where added/removed lines differ only in whitespace or comment lines)
+5. **Right-censoring (`maturity_days = 14`):** Clean merged PRs younger than `maturity_days` relative to `now` are treated as `"unmatured"` and skipped — never falsely emitted as confirmed clean `low` negatives until `age_days >= maturity_days`.
+
 ## Requirement -> Gherkin Scenario Map
 
 | Requirement | Gherkin Scenario(s) | Real vs. Harness |

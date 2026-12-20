@@ -22,6 +22,7 @@ from tau.domain.classification import hash_text, validate_cache_scope
 from tau.domain.classification_telemetry import (
     calibrate_from_joined,
     derive_github_pr_outcomes,
+    derive_rework_outcomes,
     evaluate_drift,
     join_classifications_and_outcomes,
     promote_confirmed_cases,
@@ -44,6 +45,40 @@ query($owner: String!, $name: String!, $number: Int!) {
           isResolved
           comments(first: 20) { nodes { body } }
         }
+      }
+    }
+  }
+}
+""".strip()
+_REWORK_HARVEST_QUERY = """
+query($owner: String!, $name: String!, $limit: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(
+      first: $limit
+      states: [MERGED, OPEN]
+      orderBy: {field: UPDATED_AT, direction: DESC}
+    ) {
+      nodes {
+        number
+        title
+        state
+        headRefOid
+        mergedAt
+        mergeCommit { oid }
+        files(first: 100) { nodes { path } }
+        reviews(first: 50) { nodes { state body submittedAt commit { oid } } }
+        commits(first: 50) { nodes { commit { oid committedDate messageHeadline message } } }
+      }
+    }
+    issues(
+      first: 50
+      labels: ["miss"]
+      orderBy: {field: UPDATED_AT, direction: DESC}
+    ) {
+      nodes {
+        number
+        title
+        body
       }
     }
   }
@@ -124,6 +159,62 @@ def harvest(
         pr_number=pr_number,
         cache_scope=scope,
         recorded_at=_utc_now_iso(),
+    )
+    for outcome in outcomes:
+        telemetry.append_outcome(outcome)
+    return outcomes
+
+
+def harvest_rework(  # noqa: PLR0913
+    repo: str,
+    *,
+    process: Process,
+    telemetry: ClassificationTelemetryPort,
+    cache_scope: CacheScope | None = None,
+    limit: int = 50,
+    maturity_days: int = 14,
+    recorded_at: str | None = None,
+) -> tuple[OutcomeRecord, ...]:
+    """Batch-fetch PRs and miss issues via gh api graphql and persist rework outcomes."""
+    scope = validate_cache_scope(cache_scope.value if cache_scope is not None else "public")
+    if "/" not in repo:
+        raise ValueError(f"invalid GitHub repo {repo!r}: expected 'owner/name'")
+    owner, name = repo.split("/", 1)
+    cmd = (
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        f"query={_REWORK_HARVEST_QUERY}",
+        "-F",
+        f"owner={owner}",
+        "-F",
+        f"name={name}",
+        "-F",
+        f"limit={limit}",
+    )
+    res = process.run(cmd)
+    if res.status != 0:
+        detail = res.err.strip() or res.out.strip()
+        raise RuntimeError(f"failed to harvest rework outcomes for {repo}: {detail}")
+    raw = cast(dict[str, Any], json.loads(_ANSI_ESCAPE_RE.sub("", res.out)))
+    data = _as_dict(raw.get("data"))
+    repo_node = _as_dict(data.get("repository")) if data is not None else None
+    if repo_node is None:
+        raise RuntimeError(f"failed to harvest rework outcomes for {repo}: repository not found")
+    prs_conn = _as_dict(repo_node.get("pullRequests"))
+    issues_conn = _as_dict(repo_node.get("issues"))
+    raw_prs: Any = prs_conn.get("nodes", []) if prs_conn is not None else []
+    raw_issues: Any = issues_conn.get("nodes", []) if issues_conn is not None else []
+    prs = [cast(dict[str, Any], p) for p in raw_prs if isinstance(p, dict)]
+    issues = [cast(dict[str, Any], i) for i in raw_issues if isinstance(i, dict)]
+    outcomes = derive_rework_outcomes(
+        prs,
+        repo=repo,
+        cache_scope=scope,
+        recorded_at=recorded_at or _utc_now_iso(),
+        miss_issues=issues,
+        maturity_days=maturity_days,
     )
     for outcome in outcomes:
         telemetry.append_outcome(outcome)
