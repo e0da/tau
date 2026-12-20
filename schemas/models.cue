@@ -11,7 +11,7 @@ package schemas
 	cue_def:    string & !=""
 	qnt_file:   string & !=""
 	qnt_symbol: string & !=""
-	case_map?: {[string]: string}
+	case_map?:  {[string]: string & !=""}
 }
 
 _vocab_names: {
@@ -21,18 +21,20 @@ _vocab_names: {
 }
 
 #ModelEntry: {
-	id:           string & !=""
-	title:        string & !=""
-	doc:          string & !=""
-	status:       #ModelStatus
-	qnt?:         string & !=""
-	defects_qnt?: string & !=""
-	modules?: [...(string & !="")]
-	schemas: [...(string & !="")]
-	terms: [...or([for k, _ in _vocab_names {k}])]
-	ports: [...or([for p, _ in architecture.ports {p}])]
-	invariants: [...(string & !="")]
-	parity?: [...#ParityBinding]
+	id:               string & !=""
+	title:            string & !=""
+	doc:              string & !=""
+	status:           #ModelStatus
+	qnt?:             string & !=""
+	defects_qnt?:     string & !=""
+	modules?:         [...(string & !="")]
+	schemas:          [...(string & !="")]
+	implementations?: [...(string & !="")]
+	itf_drivers?:     [...(string & !="")]
+	terms:            [...or([for k, _ in _vocab_names {k}])]
+	ports:            [...or([for p, _ in architecture.ports {p}])]
+	invariants:       [...(string & !="")]
+	parity?:          [...#ParityBinding]
 
 	if status == "prose-only" {
 		invariants: []
@@ -45,80 +47,88 @@ _vocab_names: {
 	}
 }
 
-#ModelsRegistry: [string]~(K, _): #ModelEntry & {id: K}
+#ModelsRegistry: [string]~(K,_): #ModelEntry & {id: K}
 
 models: #ModelsRegistry & {
 	"0001": {
-		title:      "Software Channel Inheritance & Context Precedence"
-		doc:        "docs/models/0001-software-channels.md"
-		status:     "prose-only"
-		schemas:    ["schemas/channels.cue"]
-		terms:      ["Channel", "Context", "Config"]
-		ports:      ["config", "env"]
-		invariants: []
+		title:           "Software Channel Inheritance & Context Precedence"
+		doc:             "docs/models/0001-software-channels.md"
+		status:          "prose-only"
+		schemas:         ["schemas/channels.cue"]
+		implementations: ["py/tau/domain/channels.py"]
+		terms:           ["Channel", "Context", "Config"]
+		ports:           ["config", "env"]
+		invariants:      []
 	}
 	"0002": {
-		title:      "Release Pipeline & Tag Invariants"
-		doc:        "docs/models/0002-release-pipeline.md"
-		status:     "prose-only"
-		schemas:    []
-		terms:      ["release", "formula", "Provenance / Attestation"]
-		ports:      ["build", "git", "forge"]
-		invariants: []
+		title:           "Release Pipeline & Tag Invariants"
+		doc:             "docs/models/0002-release-pipeline.md"
+		status:          "prose-only"
+		schemas:         []
+		implementations: ["py/tau/domain/release.py"]
+		terms:           ["release", "formula", "Provenance / Attestation"]
+		ports:           ["build", "git", "forge"]
+		invariants:      []
 	}
 	"0003": {
-		title:      "ChatGPT Export DAG & Atomic Bundle Invariants"
-		doc:        "docs/models/0003-chatgpt-export.md"
-		status:     "prose-only"
-		schemas:    []
-		terms:      ["chatgpt", "bundle", "conversation"]
-		ports:      ["chatgpt", "browser", "archive"]
-		invariants: []
+		title:           "ChatGPT Export DAG & Atomic Bundle Invariants"
+		doc:             "docs/models/0003-chatgpt-export.md"
+		status:          "prose-only"
+		schemas:         []
+		implementations: ["py/tau/domain/chatgpt.py"]
+		terms:           ["chatgpt", "bundle", "conversation"]
+		ports:           ["chatgpt", "browser", "archive"]
+		invariants:      []
 	}
 	"0004": {
-		title:      "Semantic Config Precedence & Context Isolation"
-		doc:        "docs/models/0004-config-precedence.md"
-		status:     "prose-only"
-		schemas:    []
-		terms:      ["Config", "Config level", "Context", "Env"]
-		ports:      ["config", "env"]
-		invariants: []
+		title:           "Semantic Config Precedence & Context Isolation"
+		doc:             "docs/models/0004-config-precedence.md"
+		status:          "prose-only"
+		schemas:         []
+		implementations: ["py/tau/domain/config.py"]
+		terms:           ["Config", "Config level", "Context", "Env"]
+		ports:           ["config", "env"]
+		invariants:      []
 	}
 	"0005": {
-		title:      "Causal Graph & Pinned Provenance"
-		doc:        "docs/models/0005-causal-graph.md"
-		status:     "prose-only"
-		schemas:    ["schemas/doc-frontmatter.cue"]
-		terms:      ["Governed doc", "docs", "index"]
-		ports:      ["doc_store"]
-		invariants: []
+		title:           "Causal Graph & Pinned Provenance"
+		doc:             "docs/models/0005-causal-graph.md"
+		status:          "prose-only"
+		schemas:         ["schemas/doc-frontmatter.cue"]
+		implementations: ["py/tau/domain/docs.py"]
+		terms:           ["Governed doc", "docs", "index"]
+		ports:           ["doc_store"]
+		invariants:      []
 	}
 	"0006": {
-		title:      "Agent Mail"
-		doc:        "docs/models/0006-agent-mail.md"
-		status:     "prose-only"
-		schemas:    []
-		terms:      ["Mailbox", "Inbox", "Message", "mail"]
-		ports:      ["mail_store"]
-		invariants: []
+		title:           "Agent Mail"
+		doc:             "docs/models/0006-agent-mail.md"
+		status:          "prose-only"
+		schemas:         []
+		implementations: ["py/tau/domain/mail.py"]
+		terms:           ["Mailbox", "Inbox", "Message", "mail"]
+		ports:           ["mail_store"]
+		invariants:      []
 	}
 	"0007": {
-		title:      "The Bus"
-		doc:        "docs/models/0007-bus.md"
-		status:     "prose-only"
-		schemas:    []
-		terms:      ["bus", "Topic", "Subscription", "Durable consumer", "At-most-once processing"]
-		ports:      ["bus", "bus_server"]
-		invariants: []
+		title:           "The Bus"
+		doc:             "docs/models/0007-bus.md"
+		status:          "prose-only"
+		schemas:         []
+		implementations: ["py/tau/domain/bus.py"]
+		terms:           ["bus", "Topic", "Subscription", "Durable consumer", "At-most-once processing"]
+		ports:           ["bus", "bus_server"]
+		invariants:      []
 	}
 	"0008-usage": {
-		title:      "Plan Usage Window Model"
-		doc:        "docs/models/0008-usage.md"
-		status:     "prose-only"
-		schemas:    []
-		terms:      ["usage", "Telemetry"]
-		ports:      ["quota_source", "usage_store"]
-		invariants: []
+		title:           "Plan Usage Window Model"
+		doc:             "docs/models/0008-usage.md"
+		status:          "prose-only"
+		schemas:         []
+		implementations: ["py/tau/domain/usage.py"]
+		terms:           ["usage", "Telemetry"]
+		ports:           ["quota_source", "usage_store"]
+		invariants:      []
 	}
 	"0008-waits": {
 		title:      "Operational Waits"
@@ -130,13 +140,14 @@ models: #ModelsRegistry & {
 		invariants: []
 	}
 	"0009": {
-		title:      "GitHub Sensor and Harness Hook"
-		doc:        "docs/models/0009-github-sensor.md"
-		status:     "prose-only"
-		schemas:    ["schemas/github-sensor.cue"]
-		terms:      ["Harness hook", "Hook decision", "Trigger", "Trigger run"]
-		ports:      ["forge", "harness", "bus"]
-		invariants: []
+		title:           "GitHub Sensor and Harness Hook"
+		doc:             "docs/models/0009-github-sensor.md"
+		status:          "prose-only"
+		schemas:         ["schemas/github-sensor.cue"]
+		implementations: ["py/tau/domain/hook.py"]
+		terms:           ["Harness hook", "Hook decision", "Trigger", "Trigger run"]
+		ports:           ["forge", "harness", "bus"]
+		invariants:      []
 	}
 	"0010": {
 		title:      "Member Naming"
@@ -154,8 +165,12 @@ models: #ModelsRegistry & {
 		qnt:         "models/maturity_spine_gate/maturity_spine_gate.qnt"
 		defects_qnt: "models/maturity_spine_gate/maturity_spine_gate_defects.qnt"
 		schemas:     ["schemas/maturity.cue"]
-		terms:       ["maturity", "spine", "gate", "Gate run"]
-		ports:       ["doc_store", "schema_engine"]
+		implementations: [
+			"py/tau/domain/maturity.py",
+			"py/tau/domain/spine_gate.py",
+		]
+		terms: ["maturity", "spine", "gate", "Gate run"]
+		ports: ["doc_store", "schema_engine"]
 		invariants: [
 			"inv_completeness",
 			"inv_exact_level_soundness",
@@ -178,14 +193,15 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0012": {
-		title:       "Hosts as Desired State (TEP-8)"
-		doc:         "docs/models/0012-hosts-as-desired-state.md"
-		status:      "verified"
-		qnt:         "models/hosts_desired_state/hosts_desired_state.qnt"
-		defects_qnt: "models/hosts_desired_state/hosts_desired_state_defects.qnt"
-		schemas:     ["schemas/host-role.cue"]
-		terms:       ["Host", "host", "Overlay", "state"]
-		ports:       ["git", "process"]
+		title:           "Hosts as Desired State (TEP-8)"
+		doc:             "docs/models/0012-hosts-as-desired-state.md"
+		status:          "verified"
+		qnt:             "models/hosts_desired_state/hosts_desired_state.qnt"
+		defects_qnt:     "models/hosts_desired_state/hosts_desired_state_defects.qnt"
+		schemas:         ["schemas/host-role.cue"]
+		implementations: ["py/tau/domain/host.py"]
+		terms:           ["Host", "host", "Overlay", "state"]
+		ports:           ["git", "process"]
 		invariants: [
 			"inv_convergence_and_idempotency",
 			"inv_role_conflict_and_guarantees",
@@ -203,8 +219,12 @@ models: #ModelsRegistry & {
 		qnt:         "models/live_dashboard/live_dashboard.qnt"
 		defects_qnt: "models/live_dashboard/live_dashboard_defects.qnt"
 		schemas:     ["schemas/dashboard.cue", "schemas/deck.cue"]
-		terms:       ["deck", "Stack", "Question bundle", "Observer"]
-		ports:       ["bus"]
+		implementations: [
+			"ex/lib/tau/domain/dashboard.ex",
+			"py/tau/domain/deck.py",
+		]
+		terms: ["deck", "Stack", "Question bundle", "Observer"]
+		ports: ["bus"]
 		invariants: [
 			"inv_batch_validation_and_optional_edges",
 			"inv_two_channel_non_destructive",
@@ -222,8 +242,13 @@ models: #ModelsRegistry & {
 		qnt:         "models/classifier_ladder/classifier_ladder.qnt"
 		defects_qnt: "models/classifier_ladder/classifier_ladder_defects.qnt"
 		schemas:     ["schemas/classification.cue", "schemas/classification_telemetry.cue"]
-		terms:       ["classify", "ladder", "Abstain", "Calibration", "Classification verdict"]
-		ports:       ["classification_telemetry"]
+		implementations: [
+			"py/tau/domain/classification.py",
+			"py/tau/domain/classification_telemetry.py",
+			"py/tau/domain/ladder.py",
+		]
+		terms: ["classify", "ladder", "Abstain", "Calibration", "Classification verdict"]
+		ports: ["classification_telemetry"]
 		invariants: [
 			"inv_abstention_and_fallback_soundness",
 			"inv_calibration_gated_blocking",
@@ -241,8 +266,13 @@ models: #ModelsRegistry & {
 		qnt:         "models/multimodal_parallel_ladder/multimodal_parallel_ladder.qnt"
 		defects_qnt: "models/multimodal_parallel_ladder/multimodal_parallel_ladder_defects.qnt"
 		schemas:     ["schemas/classification.cue", "schemas/classification_telemetry.cue"]
-		terms:       ["classify", "classify_telemetry", "ladder", "Score", "Outcome"]
-		ports:       ["classification_telemetry"]
+		implementations: [
+			"py/tau/domain/classification.py",
+			"py/tau/domain/classification_telemetry.py",
+			"py/tau/domain/ladder.py",
+		]
+		terms: ["classify", "classify_telemetry", "ladder", "Score", "Outcome"]
+		ports: ["classification_telemetry"]
 		invariants: [
 			"inv_systemone_primitive_soundness",
 			"inv_bundle_order_and_completeness",
@@ -265,15 +295,16 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0016": {
-		title:       "Decision Graph Composition Algebra"
-		doc:         "docs/models/0016-decision-graph.md"
-		status:      "verified"
-		qnt:         "models/decision_graph/algebra.qnt"
-		defects_qnt: "models/decision_graph/algebra_defects.qnt"
-		modules:     ["models/decision_graph/types.qnt"]
-		schemas:     ["schemas/decision_graph.cue"]
-		terms:       ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
-		ports:       []
+		title:           "Decision Graph Composition Algebra"
+		doc:             "docs/models/0016-decision-graph.md"
+		status:          "verified"
+		qnt:             "models/decision_graph/algebra.qnt"
+		defects_qnt:     "models/decision_graph/algebra_defects.qnt"
+		modules:         ["models/decision_graph/types.qnt"]
+		schemas:         ["schemas/decision_graph.cue"]
+		implementations: ["py/tau/domain/decision_graph.py"]
+		terms:           ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
+		ports:           []
 		invariants: [
 			"inv_leaf_metadata",
 			"inv_law1_order_invariance",
@@ -305,8 +336,12 @@ models: #ModelsRegistry & {
 		defects_qnt: "models/decision_graph/execution_defects.qnt"
 		modules:     ["models/decision_graph/types.qnt"]
 		schemas:     ["schemas/decision_graph.cue"]
-		terms:       ["Decision graph", "Trace", "Abstain"]
-		ports:       []
+		implementations: [
+			"py/tau/domain/decision_graph.py",
+			"py/tau/domain/decision_graph_sim.py",
+		]
+		terms: ["Decision graph", "Trace", "Abstain"]
+		ports: []
 		invariants: [
 			"inv_dag_acyclic",
 			"inv_memoization_faithful",
@@ -326,15 +361,16 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0018": {
-		title:       "Advanced Decision Graph Topologies"
-		doc:         "docs/models/0018-decision-graph-topologies.md"
-		status:      "verified"
-		qnt:         "models/decision_graph/topologies.qnt"
-		defects_qnt: "models/decision_graph/topologies_defects.qnt"
-		modules:     ["models/decision_graph/types.qnt"]
-		schemas:     ["schemas/decision_graph.cue"]
-		terms:       ["Decision graph", "Decision combinator", "Review"]
-		ports:       []
+		title:           "Advanced Decision Graph Topologies"
+		doc:             "docs/models/0018-decision-graph-topologies.md"
+		status:          "verified"
+		qnt:             "models/decision_graph/topologies.qnt"
+		defects_qnt:     "models/decision_graph/topologies_defects.qnt"
+		modules:         ["models/decision_graph/types.qnt"]
+		schemas:         ["schemas/decision_graph.cue"]
+		implementations: ["py/tau/domain/decision_graph_topologies_sim.py"]
+		terms:           ["Decision graph", "Decision combinator", "Review"]
+		ports:           []
 		invariants: [
 			"inv_asymmetric_deferral_safe",
 			"inv_router_specialist_safe",
@@ -352,14 +388,15 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0019": {
-		title:       "GitHub Rework Outcome Harvesting"
-		doc:         "docs/models/0019-rework-outcome-harvesting.md"
-		status:      "verified"
-		qnt:         "models/rework_outcome_harvesting/rework_outcome_harvesting.qnt"
-		defects_qnt: "models/rework_outcome_harvesting/rework_outcome_harvesting_defects.qnt"
-		schemas:     ["schemas/classification_telemetry.cue"]
-		terms:       ["Outcome", "outcome", "pr", "Review"]
-		ports:       ["forge", "classification_telemetry"]
+		title:           "GitHub Rework Outcome Harvesting"
+		doc:             "docs/models/0019-rework-outcome-harvesting.md"
+		status:          "verified"
+		qnt:             "models/rework_outcome_harvesting/rework_outcome_harvesting.qnt"
+		defects_qnt:     "models/rework_outcome_harvesting/rework_outcome_harvesting_defects.qnt"
+		schemas:         ["schemas/classification_telemetry.cue"]
+		implementations: ["py/tau/domain/classification_telemetry.py"]
+		terms:           ["Outcome", "outcome", "pr", "Review"]
+		ports:           ["forge", "classification_telemetry"]
 		invariants: [
 			"inv_prefix_sha_binding",
 			"inv_cosmetic_churn_excluded",
@@ -378,14 +415,16 @@ models: #ModelsRegistry & {
 		]
 	}
 	"issue-labels": {
-		title:       "GitHub Issue Label Catalog"
-		doc:         "docs/specs/issue-labels.feature"
-		status:      "verified"
-		qnt:         "models/issue_labels/label_catalog.qnt"
-		defects_qnt: "models/issue_labels/label_catalog_defects.qnt"
-		schemas:     ["schemas/issue-labels.cue"]
-		terms:       ["GitHub issue label", "issue_label", "Label"]
-		ports:       ["forge"]
+		title:           "GitHub Issue Label Catalog"
+		doc:             "docs/specs/issue-labels.feature"
+		status:          "verified"
+		qnt:             "models/issue_labels/label_catalog.qnt"
+		defects_qnt:     "models/issue_labels/label_catalog_defects.qnt"
+		schemas:         ["schemas/issue-labels.cue"]
+		implementations: ["py/tau/domain/issue_label.py"]
+		itf_drivers:     ["py/tests/test_issue_labels_model_bdd.py"]
+		terms:           ["GitHub issue label", "issue_label", "Label"]
+		ports:           ["forge"]
 		invariants: [
 			"inv_read_only",
 			"inv_guard",
@@ -400,8 +439,16 @@ models: #ModelsRegistry & {
 		qnt:         "models/journal/journal.qnt"
 		defects_qnt: "models/journal/journal_defects.qnt"
 		schemas:     ["schemas/journal.cue"]
-		terms:       ["journal", "Message log", "Trace"]
-		ports:       ["recorder"]
+		implementations: [
+			"ex/lib/tau/domain/journal.ex",
+			"py/tau/domain/journal_telemetry.py",
+		]
+		itf_drivers: [
+			"ex/test/tau/contracts/journal_conformance_test.exs",
+			"py/tests/test_journal_conformance.py",
+		]
+		terms: ["journal", "Message log", "Trace"]
+		ports: ["recorder"]
 		invariants: [
 			"inv_idempotent_capture",
 			"inv_checkpoint_monotonic",
