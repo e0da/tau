@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
+import queue
 import shutil
 import sys
 import tempfile
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import cast
 
@@ -53,26 +56,66 @@ def render(
     return coverage_section(report, run_url=run_url)
 
 
-def _select_tests(tests_dir: Path, stem: str) -> list[str]:
-    direct = sorted(
-        str(p)
-        for p in tests_dir.glob("test_*.py")
-        if p.name != "test_bus_conformance_model.py"
-        and (stem in p.name or f"tau.domain.{stem}" in p.read_text())
-    )
-    if direct:
-        return direct
-    return sorted(str(p) for p in tests_dir.glob("test_domain*.py"))
+def _select_tests(tests_dir: Path, stem: str) -> tuple[list[str], list[str]]:
+    """Split matching tests into fast direct unit tests and slower/indirect tests."""
+    primary: list[str] = []
+    secondary: list[str] = []
+    for p in sorted(tests_dir.glob("test_*.py")):
+        if p.name == "test_bus_conformance_model.py":
+            continue
+        if stem in p.name and not p.name.endswith("_model.py"):
+            primary.append(str(p))
+        elif stem in p.name or f"tau.domain.{stem}" in p.read_text():
+            secondary.append(str(p))
+    if primary or secondary:
+        return primary, secondary
+    return sorted(str(p) for p in tests_dir.glob("test_domain*.py")), []
 
 
 _PYTEST_NO_TESTS = 5
+
+
+def _pytest_kills(process: Process, python: str, tests: list[str], cwd: Path) -> bool:
+    argv = [
+        python,
+        "-B",
+        "-m",
+        "pytest",
+        "-x",
+        "-q",
+        "--no-cov",
+        "-p",
+        "no:cov",
+        "-p",
+        "no:xdist",
+        "-o",
+        "addopts=",
+        *tests,
+    ]
+    return process.run(argv, cwd=cwd).status not in (0, _PYTEST_NO_TESTS)
+
+
+def _eval_mutant(
+    sandbox: Path,
+    src_name: str,
+    source: str,
+    *,
+    test_phases: tuple[list[str], list[str]],
+    process: Process,
+    python: str,
+) -> bool:
+    primary, secondary = test_phases
+    (sandbox / "tau" / "domain" / src_name).write_text(source)
+    if primary and _pytest_kills(process, python, primary, sandbox):
+        return True
+    return bool(secondary and _pytest_kills(process, python, secondary, sandbox))
 
 
 def _run_module_mutants(
     src_path: Path,
     lines: frozenset[int] | None,
     *,
-    tmp: Path,
+    sandboxes: list[Path],
     tests_dir: Path,
     process: Process,
     python: str,
@@ -80,20 +123,46 @@ def _run_module_mutants(
     mod_name = f"tau.domain.{src_path.stem}"
     original = src_path.read_text()
     mutants = find_mutants(original, mod_name, lines=lines)
-    tests = _select_tests(tests_dir, src_path.stem)
-    if not tests:
+    primary, secondary = _select_tests(tests_dir, src_path.stem)
+    if not primary and not secondary:
         return 0, len(mutants), [Survivor(m.module, m.line, m.description) for m in mutants]
-    target = tmp / "tau" / "domain" / src_path.name
-    killed = 0
-    survivors: list[Survivor] = []
-    for mutant in mutants:
-        target.write_text(mutant.source)
-        argv = [python, "-B", "-m", "pytest", "-x", "-q", "--no-cov", "-o", "addopts=", *tests]
-        if process.run(argv, cwd=tmp).status not in (0, _PYTEST_NO_TESTS):
-            killed += 1
-        else:
-            survivors.append(Survivor(mutant.module, mutant.line, mutant.description))
-    target.write_text(original)
+
+    def _run_one(sandbox: Path, source: str) -> bool:
+        return _eval_mutant(
+            sandbox,
+            src_path.name,
+            source,
+            test_phases=(primary, secondary),
+            process=process,
+            python=python,
+        )
+
+    if len(mutants) <= 1 or len(sandboxes) <= 1:
+        results = [_run_one(sandboxes[0], m.source) for m in mutants]
+    else:
+        pool: queue.SimpleQueue[Path] = queue.SimpleQueue()
+        for sb in sandboxes:
+            pool.put(sb)
+
+        def _eval_pooled(source: str) -> bool:
+            sb = pool.get()
+            try:
+                return _run_one(sb, source)
+            finally:
+                pool.put(sb)
+
+        with ThreadPoolExecutor(max_workers=len(sandboxes)) as ex:
+            results = list(ex.map(_eval_pooled, (m.source for m in mutants)))
+
+    for sb in sandboxes:
+        (sb / "tau" / "domain" / src_path.name).write_text(original)
+
+    killed = sum(1 for r in results if r)
+    survivors = [
+        Survivor(m.module, m.line, m.description)
+        for m, is_killed in zip(mutants, results, strict=True)
+        if not is_killed
+    ]
     return killed, len(mutants), survivors
 
 
@@ -103,6 +172,7 @@ def run(
     *,
     process: Process,
     python: str = sys.executable,
+    workers: int | None = None,
 ) -> MutationReport:
     """Run AST mutation testing on changed lines in changed `tau.domain` modules."""
     changed = changed_lines(diff_file.read_text())
@@ -110,16 +180,21 @@ def run(
     if not mod_paths:
         return MutationReport((), 0, 0, ())
     tests_dir = (root / "py" / "tests").resolve()
+    worker_count = max(1, workers if workers is not None else multiprocessing.cpu_count())
     modules: list[str] = []
     survivors: list[Survivor] = []
     killed = total = 0
     with tempfile.TemporaryDirectory() as tmp_str:
         tmp = Path(tmp_str).resolve()
-        shutil.copytree(
-            root / "py" / "tau",
-            tmp / "tau",
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
+        sandboxes: list[Path] = []
+        for idx in range(worker_count):
+            sb = tmp / f"w{idx}"
+            shutil.copytree(
+                root / "py" / "tau",
+                sb / "tau",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
+            sandboxes.append(sb)
         for rel in mod_paths:
             src_path = root / rel
             if not src_path.is_file():
@@ -128,7 +203,7 @@ def run(
             mod_killed, mod_total, mod_surv = _run_module_mutants(
                 src_path,
                 changed.get(rel),
-                tmp=tmp,
+                sandboxes=sandboxes,
                 tests_dir=tests_dir,
                 process=process,
                 python=python,

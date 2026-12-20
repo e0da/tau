@@ -508,6 +508,68 @@ def test_mutation_run_ignores_pycache_and_counts_exit_5_or_no_tests_as_survivors
     assert not proc_five.saw_pyc
 
 
+def test_mutation_run_runs_primary_tests_first_and_skips_secondary_on_kill(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def check(x: int) -> bool:\n    return x == 1 and x < 5\n")
+    tests_dir = root / "py" / "tests"
+    tests_dir.mkdir(parents=True)
+    unit_test = tests_dir / "test_tiny.py"
+    unit_test.write_text("from tau.domain.tiny import check\n")
+    model_test = tests_dir / "test_tiny_model.py"
+    model_test.write_text("from tau.domain.tiny import check\n")
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    class TwoPhaseProcess:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, ...]] = []
+
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            argv_t = tuple(argv)
+            self.calls.append(argv_t)
+            assert cwd is not None
+            src = (cwd / "tau" / "domain" / "tiny.py").read_text()
+            if str(unit_test) in argv_t:
+                # Primary test kills `!=` mutation, lets others pass
+                status = 1 if "!=" in src else 0
+                return Exit(argv_t, status, b"", b"")
+            # Secondary model test kills `<=` mutation, lets `or` survive
+            status = 1 if "<=" in src else 0
+            return Exit(argv_t, status, b"", b"")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    proc = TwoPhaseProcess()
+    report = run_mutation(root, diff, process=proc, workers=2)
+    assert report.total == 3
+    assert report.killed == 2
+    assert report.survivors == (Survivor("tau.domain.tiny", 2, "`and` → `or`"),)
+    # 3 primary calls + only 2 secondary calls (killed mutant skipped secondary)
+    assert len(proc.calls) == 5
+    assert all("-p" in call and "no:xdist" in call for call in proc.calls)
+
+
 def test_review_section_shows_round_verdict_head_and_movement() -> None:
     same = review_section(
         AgentReview(2, "approved", "gemini", "11b4251999", "11b4251999", head_moved=False)

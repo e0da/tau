@@ -2,7 +2,7 @@ name: tau CI
 
 # The one CI for tau and every overlay. A caller's whole workflow is:
 #   jobs: { ci: { uses: e0da/tau/.github/workflows/tau-ci.yml@<tau sha> } }
-# `tau ci run` decides what runs from the repo it is in.
+# `tau` fans out into parallel jobs; overlays run `tau ci run` in `tau CI`.
 on:
   workflow_call:
 
@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    name: tau CI
+  lint-and-docs:
+    name: lint-and-docs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -20,11 +20,13 @@ jobs:
           fetch-depth: 0
 
       - name: Setup mise toolchain
+        if: hashFiles('py/tau/__init__.py') != ''
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           cache: true
 
       - name: Cache uv downloads
+        if: hashFiles('py/tau/__init__.py') != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/uv
@@ -32,38 +34,8 @@ jobs:
           restore-keys: |
             uv-${{ runner.os }}-
 
-      - name: Cache Quint Rust evaluator
-        if: hashFiles('mise.toml') != ''
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ~/.quint
-          key: quint-${{ runner.os }}-${{ hashFiles('mise.toml') }}
-          restore-keys: |
-            quint-${{ runner.os }}-
-
-      - name: Cache Elixir deps and build
-        if: hashFiles('ex/mix.exs') != ''
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ex/deps
-            ex/_build
-          key: mix-${{ runner.os }}-${{ hashFiles('ex/mix.lock') }}
-          restore-keys: |
-            mix-${{ runner.os }}-
-
-      - name: Fetch Elixir deps
-        if: hashFiles('ex/mix.exs') != ''
-        run: |
-          mise exec -- mix local.hex --if-missing --force
-          mise exec -- mix local.rebar --if-missing --force
-          cd ex && mise exec -- mix deps.get
-
-      - name: Record start timestamp
-        id: timer
-        run: echo "start_ms=$(date +%s%3N)" >> "$GITHUB_OUTPUT"
-
       - name: Scan for secrets
+        if: hashFiles('py/tau/__init__.py') != ''
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
@@ -72,15 +44,55 @@ jobs:
             mise exec gitleaks@8.30.1 -- gitleaks git --no-banner
           fi
 
-      - name: Run this repo's CI
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Lint, typecheck, boundaries, docs, schemas, and workflows
+        if: hashFiles('py/tau/__init__.py') != ''
         run: |
-          if [ -f py/tau/__init__.py ]; then
-            mise exec -- uv --directory py run tau ci run
-          else
-            mise exec -- uv run --frozen tau ci run
-          fi
+          mise run lock:check
+          mise run schemas:export
+          mise run docs:check
+          mise run ci:lint
+          mise exec -- uv --directory py run ruff format --check .
+          mise exec -- uv --directory py run ruff check .
+          mise exec -- uv --directory py run basedpyright
+          mise exec -- uv --directory py run lint-imports
+          mise exec -- uv --directory py run python -m tau_dev.repo_tasks check-files
+
+  py-tests:
+    name: py-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup mise toolchain
+        if: hashFiles('py/tau/__init__.py') != ''
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        if: hashFiles('py/tau/__init__.py') != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock', 'py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Cache Quint Rust evaluator
+        if: hashFiles('py/tau/__init__.py') != '' && hashFiles('mise.toml') != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.quint
+          key: quint-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+          restore-keys: |
+            quint-${{ runner.os }}-
+
+      - name: Run Python tests
+        if: hashFiles('py/tau/__init__.py') != ''
+        run: mise exec -- uv --directory py run pytest -n auto --cov=tau.domain --cov-branch --cov-fail-under=90
 
       - name: Export coverage JSON
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('py/tau/__init__.py') != ''
@@ -94,16 +106,86 @@ jobs:
           path: ${{ runner.temp }}/coverage.json
           retention-days: 1
 
-      - name: Emit CI telemetry JSONL
-        if: always() && steps.timer.outcome == 'success' && hashFiles('py/tau/__init__.py') != ''
-        env:
-          JOB_STATUS: ${{ job.status }}
-        run: mise exec -- uv --directory py run tau ci telemetry create --start-ms "${{ steps.timer.outputs.start_ms }}"
-
-      - name: Upload CI telemetry artifact
-        if: always() && steps.timer.outcome == 'success' && hashFiles('py/tau/__init__.py') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  ex-tests:
+    name: ex-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: ci-telemetry-${{ github.job }}-${{ github.run_id }}
-          path: .tau-cache/ci-telemetry.jsonl
-          retention-days: 90
+          fetch-depth: 0
+
+      - name: Setup mise toolchain
+        if: hashFiles('ex/mix.exs') != ''
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache Elixir deps and build
+        if: hashFiles('ex/mix.exs') != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ex/deps
+            ex/_build
+          key: mix-${{ runner.os }}-${{ hashFiles('ex/mix.lock') }}
+          restore-keys: |
+            mix-${{ runner.os }}-
+
+      - name: Compile, lint, and test Elixir
+        if: hashFiles('ex/mix.exs') != ''
+        run: |
+          mise exec -- mix local.hex --if-missing --force
+          mise exec -- mix local.rebar --if-missing --force
+          cd ex
+          mise exec -- mix deps.get
+          mise exec -- mix compile --warnings-as-errors
+          mise exec -- mix format --check-formatted
+          mise exec -- mix credo --strict
+          mise exec -- mix test --cover
+
+  ci:
+    name: tau CI
+    needs: [lint-and-docs, py-tests, ex-tests]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check parallel jobs
+        if: ${{ contains(needs.*.result, 'failure') }}
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup mise toolchain
+        if: hashFiles('py/tau/__init__.py') == ''
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        if: hashFiles('py/tau/__init__.py') == ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock', 'py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Scan for secrets
+        if: hashFiles('py/tau/__init__.py') == ''
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            range="${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+            mise exec gitleaks@8.30.1 -- gitleaks git --log-opts="$range" --no-banner
+          else
+            mise exec gitleaks@8.30.1 -- gitleaks git --no-banner
+          fi
+
+      - name: Run this repo's CI
+        if: hashFiles('py/tau/__init__.py') == ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise exec -- uv run --frozen tau ci run
