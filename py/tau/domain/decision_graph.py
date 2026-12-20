@@ -1784,19 +1784,70 @@ class ThresholdDecisionSummary:
     selective_recall: float | None
 
 
+def _validate_target_base_rate(target_base_rate: float | None) -> None:
+    if target_base_rate is not None and not (
+        math.isfinite(target_base_rate) and 0.0 < target_base_rate < 1.0
+    ):
+        raise ValueError(f"target_base_rate must be finite and in (0, 1), got {target_base_rate}")
+
+
+def _count_threshold_outcomes(
+    outcomes: Sequence[ScoredOutcome],
+    tau_low: float,
+    tau_high: float,
+) -> tuple[int, int, int, int, int, int]:
+    fn = 0
+    fp = 0
+    esc_pos = 0
+    esc_neg = 0
+    tp = 0
+    tn = 0
+    for outcome in outcomes:
+        if outcome.score < tau_low:
+            if outcome.actual_high:
+                fn += 1
+            else:
+                tn += 1
+        elif outcome.score >= tau_high:
+            if outcome.actual_high:
+                tp += 1
+            else:
+                fp += 1
+        elif outcome.actual_high:
+            esc_pos += 1
+        else:
+            esc_neg += 1
+    return fn, fp, esc_pos, esc_neg, tp, tn
+
+
 def _summarize_threshold_counts(  # noqa: PLR0913
     *,
     tau_low: float,
     tau_high: float,
     fn: int,
     fp: int,
-    esc: int,
+    esc_pos: int,
+    esc_neg: int,
     tp: int,
     tn: int,
     costs: CostWeights,
+    target_base_rate: float | None = None,
 ) -> ThresholdDecisionSummary:
+    esc = esc_pos + esc_neg
     n = fn + fp + esc + tp + tn
-    total_regret = costs.c_fn * fn + costs.c_fp * fp + costs.c_esc * esc
+    n_pos = fn + tp + esc_pos
+    n_neg = fp + tn + esc_neg
+    if target_base_rate is not None and n_pos > 0 and n_neg > 0:
+        w_pos = (target_base_rate * n) / n_pos
+        w_neg = ((1.0 - target_base_rate) * n) / n_neg
+    else:
+        w_pos = 1.0
+        w_neg = 1.0
+    total_regret = (
+        costs.c_fn * (fn * w_pos)
+        + costs.c_fp * (fp * w_neg)
+        + costs.c_esc * (esc_pos * w_pos + esc_neg * w_neg)
+    )
     mean_regret = total_regret / n if n > 0 else 0.0
     coverage = (n - esc) / n if n > 0 else 0.0
     selective_precision = tp / (tp + fp) if (tp + fp) > 0 else None
@@ -1823,6 +1874,8 @@ def evaluate_thresholds(
     tau_low: float,
     tau_high: float,
     costs: CostWeights = CostWeights(),
+    *,
+    target_base_rate: float | None = None,
 ) -> ThresholdDecisionSummary:
     """Evaluate asymmetric deferral thresholds ``(tau_low, tau_high)`` on scored outcomes.
 
@@ -1835,45 +1888,34 @@ def evaluate_thresholds(
             f"thresholds must satisfy 0.0 <= tau_low <= tau_high <= 1.0, "
             f"got tau_low={tau_low}, tau_high={tau_high}"
         )
-    fn = 0
-    fp = 0
-    esc = 0
-    tp = 0
-    tn = 0
-    for outcome in outcomes:
-        if outcome.score < tau_low:
-            if outcome.actual_high:
-                fn += 1
-            else:
-                tn += 1
-        elif outcome.score >= tau_high:
-            if outcome.actual_high:
-                tp += 1
-            else:
-                fp += 1
-        else:
-            esc += 1
+    _validate_target_base_rate(target_base_rate)
+    fn, fp, esc_pos, esc_neg, tp, tn = _count_threshold_outcomes(outcomes, tau_low, tau_high)
     return _summarize_threshold_counts(
         tau_low=tau_low,
         tau_high=tau_high,
         fn=fn,
         fp=fp,
-        esc=esc,
+        esc_pos=esc_pos,
+        esc_neg=esc_neg,
         tp=tp,
         tn=tn,
         costs=costs,
+        target_base_rate=target_base_rate,
     )
 
 
 def fit_conditional_cost_thresholds(
     outcomes: Sequence[ScoredOutcome],
     costs: CostWeights = CostWeights(),
+    *,
+    target_base_rate: float | None = None,
 ) -> tuple[float, float]:
     """Fit ``(tau_low, tau_high)`` minimizing regret via deterministic grid search.
 
     Searches cutpoints in ``[0, 1]`` under ``score < tau_low`` (``low``) and
     ``score >= tau_high`` (``high``), so ``score == 1.0`` always maps to ``high``.
     """
+    _validate_target_base_rate(target_base_rate)
     if not outcomes:
         return (0.0, 1.0)
     cutpoints = sorted({0.0, 1.0, *(o.score for o in outcomes)})
@@ -1881,7 +1923,13 @@ def fit_conditional_cost_thresholds(
     best_key: tuple[float, float, float, float] | None = None
     for idx, tau_low in enumerate(cutpoints):
         for tau_high in cutpoints[idx:]:
-            summary = evaluate_thresholds(outcomes, tau_low, tau_high, costs)
+            summary = evaluate_thresholds(
+                outcomes,
+                tau_low,
+                tau_high,
+                costs,
+                target_base_rate=target_base_rate,
+            )
             key = (summary.total_regret, -summary.coverage, tau_high - tau_low, tau_low)
             if best_key is None or key < best_key:
                 best_key = key
@@ -1892,6 +1940,8 @@ def fit_conditional_cost_thresholds(
 def leave_one_group_out_calibration(
     outcomes: Sequence[ScoredOutcome],
     costs: CostWeights = CostWeights(),
+    *,
+    target_base_rate: float | None = None,
 ) -> ThresholdDecisionSummary:
     """Out-of-fold grouped CV threshold calibration preventing in-sample and same-group leakage.
 
@@ -1899,21 +1949,25 @@ def leave_one_group_out_calibration(
     while counts, regret, coverage, selective precision, and selective recall are
     aggregated across all out-of-fold evaluations.
     """
+    _validate_target_base_rate(target_base_rate)
     if not outcomes:
         return _summarize_threshold_counts(
             tau_low=0.0,
             tau_high=1.0,
             fn=0,
             fp=0,
-            esc=0,
+            esc_pos=0,
+            esc_neg=0,
             tp=0,
             tn=0,
             costs=costs,
+            target_base_rate=target_base_rate,
         )
     group_ids = sorted({o.group_id for o in outcomes})
     fn = 0
     fp = 0
-    esc = 0
+    esc_pos = 0
+    esc_neg = 0
     tp = 0
     tn = 0
     fitted_lows: list[float] = []
@@ -1921,15 +1975,22 @@ def leave_one_group_out_calibration(
     for group_id in group_ids:
         train = [o for o in outcomes if o.group_id != group_id]
         test = [o for o in outcomes if o.group_id == group_id]
-        tau_low, tau_high = fit_conditional_cost_thresholds(train, costs)
+        tau_low, tau_high = fit_conditional_cost_thresholds(
+            train,
+            costs,
+            target_base_rate=target_base_rate,
+        )
         fitted_lows.append(tau_low)
         fitted_highs.append(tau_high)
-        fold = evaluate_thresholds(test, tau_low, tau_high, costs)
-        fn += fold.fn
-        fp += fold.fp
-        esc += fold.esc
-        tp += fold.tp
-        tn += fold.tn
+        fold_fn, fold_fp, fold_esc_pos, fold_esc_neg, fold_tp, fold_tn = _count_threshold_outcomes(
+            test, tau_low, tau_high
+        )
+        fn += fold_fn
+        fp += fold_fp
+        esc_pos += fold_esc_pos
+        esc_neg += fold_esc_neg
+        tp += fold_tp
+        tn += fold_tn
     median_low = _percentile(sorted(fitted_lows), 0.5)
     median_high = _percentile(sorted(fitted_highs), 0.5)
     return _summarize_threshold_counts(
@@ -1937,8 +1998,10 @@ def leave_one_group_out_calibration(
         tau_high=median_high,
         fn=fn,
         fp=fp,
-        esc=esc,
+        esc_pos=esc_pos,
+        esc_neg=esc_neg,
         tp=tp,
         tn=tn,
         costs=costs,
+        target_base_rate=target_base_rate,
     )
