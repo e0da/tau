@@ -226,7 +226,7 @@ flowchart LR
 
 ## Model obligations (before building)
 
-The merge is a pure function over the chain and its contributions, so it lives in `domain/` and gets a Z3 model with seeded bugs, plus a stateful Hypothesis test.
+The merge is a pure function over the chain and its contributions, so it lives in `domain/` and gets a Quint model with seeded bugs, plus a stateful Hypothesis test.
 
 | Id | Invariant | Seeded bug the model must catch |
 | --- | --- | --- |

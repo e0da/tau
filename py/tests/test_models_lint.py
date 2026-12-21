@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import ast
+import re
+import tomllib
+from itertools import chain
 from pathlib import Path
 
 from tau.testing.quint import quint_spells_dir
@@ -69,3 +73,15 @@ def test_check_vendored_spell_duplicates_flags_copy(tmp_path: Path) -> None:
     errors = check_vendored_spell_duplicates(tmp_path)
     assert len(errors) == 1
     assert "models/my_model/fault_spells.qnt" in errors[0]
+
+
+def test_standalone_solver_stays_retired() -> None:
+    project = tomllib.loads((REPO_ROOT / "py/pyproject.toml").read_text(encoding="utf-8"))
+    assert not re.search(r"\bz3[-_.]+solver\b", repr(project), re.IGNORECASE)
+    sources = chain((REPO_ROOT / "py/tau").rglob("*.py"), (REPO_ROOT / "py/tests").rglob("*.py"))
+    for path in sources:
+        for node in ast.walk(ast.parse(path.read_bytes())):
+            if isinstance(node, ast.Import):
+                assert all(alias.name.split(".")[0] != "z3" for alias in node.names), path
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                assert (node.module or "").split(".")[0] != "z3", path

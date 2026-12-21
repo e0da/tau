@@ -37,7 +37,6 @@ LEGACY_UNMODELED_PY_DOMAIN: tuple[str, ...] = (
     "py/tau/domain/docs_migration.py",
     "py/tau/domain/gate.py",
     "py/tau/domain/git_hook.py",
-    "py/tau/domain/git_peel.py",
     "py/tau/domain/glossary.py",
     "py/tau/domain/homebrew.py",
     "py/tau/domain/issue.py",
@@ -56,7 +55,7 @@ LEGACY_UNMODELED_EX_DOMAIN: tuple[str, ...] = ("ex/lib/tau/domain/stepper.ex",)
 
 LEGACY_UNMODELED_SCHEMAS: tuple[str, ...] = ("schemas/ci-telemetry.cue",)
 
-MAX_PROSE_ONLY_MODELS = 11
+MAX_PROSE_ONLY_MODELS = 6
 
 
 def _export_models_registry() -> dict[str, dict[str, Any]]:

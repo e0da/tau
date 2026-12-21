@@ -14,7 +14,7 @@ depends_on:
 
 ## Causal Testing, BDD & Seam Selection
 
-- **Model-first & Executable BDD:** Every `kind: model` doc in `docs/models/` must declare an executable `test_*_model.py` proof in `evidence` (verified by `mise run model:check`). Every Z3 model test must pair its `UNSAT` invariant proof with a seeded-bug `SAT` counterexample so proofs cannot degrade into vacuous `P ∧ ¬P` tautologies. Every `kind: spec` doc in `docs/specs/` must link to a `model-*` doc in `depends_on` and declare an executable `.feature` Gherkin file in `evidence` executed by `pytest-bdd` in `mise run test` (prose-only BDD is forbidden).
+- **Model-first & Executable BDD:** Every `kind: model` doc in `docs/models/` must declare an executable `test_*_model.py` proof in `evidence` (verified by `mise run model:check`). Quint models pair invariants with seeded defect witnesses to check non-vacuity. Every `kind: spec` doc in `docs/specs/` must link to a `model-*` doc in `depends_on` and declare an executable `.feature` Gherkin file in `evidence` executed by `pytest-bdd` in `mise run test` (prose-only BDD is forbidden).
 - **Red → Green** is mandatory for new behavior and bug fixes (observe failure first, record it in the PR's Verification section).
 - **Green → Red → Green** is mandatory when pinning legacy/untested code.
 - **Test at deep module seams:**
@@ -29,7 +29,7 @@ depends_on:
    Every pre-commit command runs through `tau repo git-hook run <name> -- <command>` (`repo.git_hook.run`), which streams its output and, when it fails, keeps a copy with the exit status, worktree, branch, head and `uptime` in `$(git rev-parse --git-common-dir)/hook-logs/`. A failure is diagnosable even when the caller discarded the hook's output; `test_git_hook.py` requires every pre-commit command to use it.
 2. **PR Gate (`1–3 min`, affected-only via CI DAG):** Tier 1 + affected contract/integration tests + doc/YAML/shell lints + diff-scoped `domain/` mutation check.
 3. **Merge to `main`:** cross-package integration + supply-chain audit (`osv-scanner`, `cargo-deny`, `pip-audit`).
-4. **Nightly / Pre-release:** full `domain/` mutation sweep, deep property/fuzzing, formal model checks (`Quint`/`Z3`), copy-paste (`jscpd`), dead-code & deprecation audits, free GitHub `CodeQL` on public `tau`.
+4. **Nightly / Pre-release:** full `domain/` mutation sweep, deep property/fuzzing, formal model checks (Quint), copy-paste (`jscpd`), dead-code & deprecation audits, free GitHub `CodeQL` on public `tau`.
 
 ## Linter Litmus Test
 

@@ -165,7 +165,7 @@ vocabulary: #Vocabulary & {
 		}
 		tier: {
 			pref_label: "tier"
-			definition: "When a gate runs, one of `T1` to `T5` (TEP-1), each with a budget."
+			definition: "A class with defined criteria. CI tiers classify gate timing and budget (TEP-1), and verification tiers classify properties."
 			source:     ["CI presubmit, postsubmit, nightly and release stages", "TEP-1"]
 			never:      [{pattern: "\\bconfig tiers?\\b", use: "config level"}, {pattern: "\\b(complexity|package) tiers?\\b", use: "package kind"}]
 		}
@@ -207,7 +207,7 @@ vocabulary: #Vocabulary & {
 			definition:   "A checked formal representation of a system slice; always qualified by kind per C7 (`behavioral model`, `structural model`, `data model`, `UI model`, `assurance model`), composed into a `system model`. Never an LLM (say LLM)."
 			source:       ["guide-model-to-ship", "e0da/tau#651"]
 			history_note: ["Promoted from term to qualified primitive in v2 (#651)."]
-			never:        [{pattern: "(?i)\\b(LLM|foundation) models?\\b", use: "LLM"}]
+			never:        [{pattern: "(?i)\\b(LLM|foundation) models?\\b", use: "LLM"}, {pattern: "(?i)\\b(hand-written|standalone) Z3 (proofs?|models?|tests?)\\b", use: "Quint models or targeted Lean proofs"}]
 		}
 	}
 	groups: {
@@ -928,9 +928,23 @@ vocabulary: #Vocabulary & {
 			head:       "domain"
 			group:      "Repository and delivery"
 		}
+		verification_tiers: {
+			pref_label: "Verification tiers"
+			definition: "Property classes that determine which evidence kinds apply: structural and policy contracts, behavioral state machines, unbounded proofs, acceptance, and code-level falsification."
+			source:     ["guide-model-to-ship", "e0da/tau#673"]
+			head:       "tier"
+			group:      "Process, modeling and verification"
+		}
+		evidence_kinds: {
+			pref_label: "Evidence kinds"
+			definition: "Forms of verification recorded for an obligation, such as an ITF replay, a Lean 4 proof, a characterization test, or a drift check."
+			source:     ["guide-model-to-ship", "e0da/tau#673"]
+			head:       "model"
+			group:      "Process, modeling and verification"
+		}
 		behavioral_model: {
 			pref_label:   "Behavioral model"
-			definition:   "Executable state-machine or temporal model verified before freezing a spec (Quint, Apalache, Z3, explicit-state search)."
+			definition:   "Executable state-machine or temporal model verified before freezing a spec (Quint with the Rust evaluator or Apalache)."
 			source:       ["guide-model-to-ship", "e0da/tau#651"]
 			history_note: ["Added in v2 (#651) as a qualified kind of the `model` primitive."]
 			head:         "model"

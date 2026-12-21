@@ -13,7 +13,7 @@ evidence:
 
 # Formal Model: Causal Graph & Pinned Provenance
 
-Verified by executable Z3 proofs (`UNSAT` invariants + seeded-bug `SAT` counterexamples) in `py/tests/test_causal_graph_model.py` (`mise run model:check`).
+Executable Quint evidence lives in `models/causal_graph/causal_graph.qnt` and runs through `mise run model:check`.
 
 ## State Space
 
@@ -35,4 +35,4 @@ Verified by executable Z3 proofs (`UNSAT` invariants + seeded-bug `SAT` countere
 
 ## Scope
 
-Invariants 1 and 2 are checked over every graph of 6 nodes (invariant 1 over every DAG in topological numbering, invariant 2 over cycles of any length); invariant 3 over files of 8 characters and quotes of 2 (small-scope hypothesis). Invariant 4 assumes a collision-free hash. Invariant 1's topological numbering is justified by invariant 2 only if the platform enforces a strict rank on `rests_on`. The platform implementation will be checked against these invariants with Hypothesis property tests over larger graphs when it lands.
+The Quint model uses six nodes ordered by rank and seven candidate quote positions. It takes matching positions as input and checks the decision to derive an anchor. The verdict model checks which inputs are bound under the collision-free assumption. The Rust evaluator samples transitions within this scope.

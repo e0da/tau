@@ -13,7 +13,7 @@ FlagSubscriber = Callable[[ChannelName], None]
 class ChannelStore:
     """Cascading inheritable boolean feature flag store (Model 0001).
 
-    Resolution precedence (proven in Z3 Model 0001):
+    Resolution precedence (checked by Quint Model 0001):
       Context flag override > Active channel (Context or store) > Parent channel > stable base
     """
 
