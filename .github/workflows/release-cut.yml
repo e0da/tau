@@ -22,12 +22,16 @@ permissions:
   contents: read
 
 jobs:
-  cut-release:
-    name: Cut GitHub-Verified Release Tag
+  plan:
+    name: Plan & Verify Release
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      package: ${{ steps.plan.outputs.package }}
+      next_version: ${{ steps.plan.outputs.next_version }}
+      head_sha: ${{ steps.plan.outputs.head_sha }}
     steps:
       - name: Verify release is cut from main
         env:
@@ -56,6 +60,8 @@ jobs:
         env:
           PACKAGE: ${{ inputs.package }}
           EXPLICIT_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          GITHUB_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -90,28 +96,79 @@ jobs:
           ).splitlines()
           check_release_cut(Path(".."), package, tag, existing_tags)
 
+          head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          github_sha = os.environ["GITHUB_SHA"]
+          if head_sha != github_sha:
+              raise SystemExit(
+                  f"ERROR: Checkout HEAD ({head_sha}) does not match github.sha ({github_sha})."
+              )
+
           gh_out = Path(os.environ["GITHUB_OUTPUT"])
           with gh_out.open("a", encoding="utf-8") as fh:
               fh.write(f"tag={tag}\n")
               fh.write(f"package={package}\n")
               fh.write(f"next_version={plan['next_version']}\n")
               fh.write(f"bump={plan['bump']}\n")
+              fh.write(f"head_sha={head_sha}\n")
 
+          dry_run = os.environ.get("DRY_RUN", "false")
           summary = Path(os.environ["GITHUB_STEP_SUMMARY"])
           with summary.open("a", encoding="utf-8") as fh:
               fh.write(f"## Release Plan: `{tag}`\n\n")
               fh.write(f"- **Package:** `{package}`\n")
+              fh.write(f"- **Target commit:** `{head_sha}`\n")
               fh.write(f"- **Current version:** `{plan['current_version'] or 'none'}`\n")
               fh.write(f"- **Next version:** `{plan['next_version']}` (`{plan['bump']}`)\n")
-              fh.write(f"- **Commits:** {plan['commit_count']}\n\n")
+              fh.write(f"- **Commits:** {plan['commit_count']}\n")
+              fh.write(f"- **Dry run:** `{dry_run}`\n\n")
               fh.write(plan["notes"])
           PY
 
       - name: Run full verification before cutting tag
         run: mise run check
 
+  cut:
+    name: Cut GitHub-Verified Release Tag
+    needs: [plan]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Validate release cut inputs
+        env:
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_SHA: ${{ github.sha }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          PACKAGE: ${{ needs.plan.outputs.package }}
+          NEXT_VERSION: ${{ needs.plan.outputs.next_version }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "ERROR: Releases may only be cut from refs/heads/main (got $GITHUB_REF)." >&2
+            exit 1
+          fi
+          if [[ ! "$PACKAGE" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+            echo "ERROR: Invalid package output: '$PACKAGE'." >&2
+            exit 1
+          fi
+          if [[ ! "$NEXT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: Invalid next_version output: '$NEXT_VERSION'." >&2
+            exit 1
+          fi
+          if [ "$TAG" != "${PACKAGE}/v${NEXT_VERSION}" ]; then
+            echo "ERROR: Tag output '$TAG' does not match expected '${PACKAGE}/v${NEXT_VERSION}'." >&2
+            exit 1
+          fi
+          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || [ "$HEAD_SHA" != "$GITHUB_SHA" ]; then
+            echo "ERROR: Head SHA output '$HEAD_SHA' does not match github.sha '$GITHUB_SHA'." >&2
+            exit 1
+          fi
+
       - name: Require Release App secrets
-        if: ${{ !inputs.dry_run }}
         env:
           APP_ID: ${{ secrets.RELEASE_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -124,7 +181,6 @@ jobs:
           fi
 
       - name: Mint scoped Release App token
-        if: ${{ !inputs.dry_run }}
         id: app-token
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
         with:
@@ -135,14 +191,13 @@ jobs:
           permission-contents: write
 
       - name: Create GitHub-verified annotated release tag
-        if: ${{ !inputs.dry_run }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.sha }}
-          TAG: ${{ steps.plan.outputs.tag }}
-          PACKAGE: ${{ steps.plan.outputs.package }}
-          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          PACKAGE: ${{ needs.plan.outputs.package }}
+          NEXT_VERSION: ${{ needs.plan.outputs.next_version }}
           SERVER_URL: ${{ github.server_url }}
         shell: sh
         run: |
@@ -168,3 +223,10 @@ jobs:
 
           echo "Created GitHub-verified tag ${TAG} at ${HEAD_SHA} (tag object ${TAG_OBJ_SHA})."
           echo "Release workflow: ${SERVER_URL}/${REPO}/actions/workflows/release.yml"
+          {
+            echo "## Release Tag Created: \`${TAG}\`"
+            echo ""
+            echo "- **Target commit:** \`${HEAD_SHA}\`"
+            echo "- **Tag object:** \`${TAG_OBJ_SHA}\`"
+            echo "- **Release workflow:** ${SERVER_URL}/${REPO}/actions/workflows/release.yml"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -67,6 +67,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: e0da
           repositories: homebrew-tap
+          permission-contents: write
 
       - name: Publish Homebrew formula to e0da/homebrew-tap
         env:
