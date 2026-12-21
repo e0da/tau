@@ -11,39 +11,26 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 
-
-class K3Verdict(StrEnum):
-    """Three-valued Kleene (K3) assurance gate verdict."""
-
-    PASS = "pass"  # noqa: S105
-    FAIL = "fail"
-    ABSTAIN = "abstain"
-
+from tau.contracts.assurance import (
+    GateEvaluationRecord as GateEvaluationRecord,
+)
+from tau.contracts.assurance import (
+    GateMode as GateMode,
+)
+from tau.contracts.assurance import (
+    K3Verdict as K3Verdict,
+)
+from tau.contracts.assurance import (
+    TruthLabelEvent as TruthLabelEvent,
+)
+from tau.contracts.assurance import (
+    TruthLabelKind as TruthLabelKind,
+)
 
 PASS: K3Verdict = K3Verdict.PASS
 FAIL: K3Verdict = K3Verdict.FAIL
 ABSTAIN: K3Verdict = K3Verdict.ABSTAIN
-
-
-class GateMode(StrEnum):
-    """Operating mode of an assurance gate (mirrors schemas/assurance.cue)."""
-
-    ADVISORY = "advisory"
-    ENFORCING = "enforcing"
-
-
-class TruthLabelKind(StrEnum):
-    """Ground-truth outcome label kinds (mirrors schemas/assurance.cue #TruthLabelKind)."""
-
-    REVERT = "revert"
-    FIX_PR = "fix_pr"
-    MISS_ISSUE = "miss_issue"
-    PROD_BUG = "prod_bug"
-    HUMAN_UAT = "human_uat"
-    REVIEW_DEFECT_FOUND = "review_defect_found"
-
 
 TRUTH_LABEL_KINDS: frozenset[str] = frozenset(kind.value for kind in TruthLabelKind)
 DIAGNOSTIC_LABEL_KINDS: frozenset[str] = frozenset(
@@ -115,35 +102,6 @@ def k3_or(*verdicts: K3Verdict) -> K3Verdict:
 
 
 @dataclass(frozen=True, slots=True)
-class TruthLabelEvent:
-    """Typed ground-truth outcome event for assurance calibration."""
-
-    event_id: str
-    subject_id: str
-    kind: TruthLabelKind
-    recorded_at: str
-    is_defect: bool = True
-    propensity: float = 1.0
-    source_ref: str = ""
-
-    def __post_init__(self) -> None:
-        if not self.event_id.strip():
-            raise ValueError("event_id must be non-empty")
-        if not self.subject_id.strip():
-            raise ValueError("subject_id must be non-empty")
-        if type(self.kind) is not TruthLabelKind:
-            raise ValueError(f"kind must be a TruthLabelKind, got {self.kind!r}")
-        if not self.recorded_at.strip():
-            raise ValueError("recorded_at must be non-empty")
-        _validate_unit_interval("propensity", self.propensity, allow_zero=False)
-
-    @property
-    def dedup_key(self) -> tuple[str, TruthLabelKind, str]:
-        """Canonical deduplication key for idempotent truth-label ingestion."""
-        return (self.subject_id, self.kind, self.event_id)
-
-
-@dataclass(frozen=True, slots=True)
 class IngestionResult:
     """Result of deduplicating and ingesting truth-label events."""
 
@@ -180,20 +138,6 @@ def ingest_truth_labels(
         accepted_count=accepted,
         duplicate_count=duplicates,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class GateEvaluationRecord:
-    """Paired gate verdict and ground-truth outcome for one evaluated subject."""
-
-    subject_id: str
-    verdict: K3Verdict
-    actual_defect: bool
-
-    def __post_init__(self) -> None:
-        if not self.subject_id.strip():
-            raise ValueError("subject_id must be non-empty")
-        object.__setattr__(self, "verdict", _coerce_verdict(self.verdict))
 
 
 @dataclass(frozen=True, slots=True)
