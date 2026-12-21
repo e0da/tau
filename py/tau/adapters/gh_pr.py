@@ -18,7 +18,11 @@ from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, I
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
 
 NOT_IN_STACK_EXIT = 2
-_ALLOWED_MERGE_METHODS = frozenset({"squash", "merge", "rebase"})
+_MERGE_METHOD_FLAGS: dict[str, str] = {
+    "squash": "--squash",
+    "merge": "--merge",
+    "rebase": "--rebase",
+}
 _REVIEWER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:/[A-Za-z0-9_.-]+)?$")
 _MERGE_POLL_INTERVAL = 1.0
 _MERGE_MAX_POLLS = 60
@@ -441,10 +445,11 @@ class SubprocessGh:
         return res.returncode
 
     def enable_auto_merge(self, pr_number: int, *, merge_method: str = "squash") -> int:
-        if merge_method not in _ALLOWED_MERGE_METHODS:
+        flag = _MERGE_METHOD_FLAGS.get(merge_method)
+        if flag is None:
             raise ValueError(
                 f"Invalid merge_method {merge_method!r}; "
-                f"expected one of {sorted(_ALLOWED_MERGE_METHODS)}."
+                f"expected one of {sorted(_MERGE_METHOD_FLAGS)}."
             )
         res = self._run(
             [
@@ -454,7 +459,7 @@ class SubprocessGh:
                 str(pr_number),
                 *self._repo_args(),
                 "--auto",
-                f"--{merge_method}",
+                flag,
             ],
             env=self._env(),
             check=False,
