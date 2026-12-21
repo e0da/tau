@@ -9,6 +9,8 @@ defmodule Tau.Adapters do
     exports: [
       Journal.Postgres,
       Journal.OutboxRelay,
+      SeatPool.Memory,
+      SeatPool.Postgres,
       Dashboard.LedgerJsonl,
       Dashboard.ViewFs,
       Dashboard.GenericForge,
