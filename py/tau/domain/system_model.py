@@ -190,6 +190,8 @@ def compute_reflexion_drift(
 def query_where(model: SystemModel, path: str) -> tuple[str, ...]:
     """Return all spine element IDs bound to a given repository path (exact or prefix)."""
     normalized = path.strip().lstrip("./")
+    if not normalized:
+        return ()
     matches: list[str] = []
     for proc in model.processes.values():
         if any(
@@ -326,6 +328,31 @@ def _all_model_ids(model: SystemModel) -> set[str]:
     )
 
 
+def _binding_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.repo_authority_bindings:
+        binding = model.repo_authority_bindings[element_id]
+        related.add(binding.trust_boundary)
+        related.update(
+            pid
+            for pid in (
+                binding.author_principal,
+                binding.review_principal,
+                binding.approver_principal,
+            )
+            if pid is not None
+        )
+    for binding in model.repo_authority_bindings.values():
+        if element_id in (
+            binding.trust_boundary,
+            binding.author_principal,
+            binding.review_principal,
+            binding.approver_principal,
+        ):
+            related.add(binding.id)
+    return related
+
+
 def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
     related = _neighbors(model, element_id)
     if element_id in model.principals:
@@ -333,21 +360,33 @@ def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
     for principal in model.principals.values():
         if principal.trust_boundary == element_id:
             related.add(principal.id)
-    if element_id in model.repo_authority_bindings:
-        binding = model.repo_authority_bindings[element_id]
-        related.add(binding.trust_boundary)
-        for pid in (
-            binding.author_principal,
-            binding.review_principal,
-            binding.approver_principal,
-        ):
-            if pid is not None:
-                related.add(pid)
+    related.update(_binding_neighbors(model, element_id))
     return related
 
 
 def _estimate_tokens(payload: dict[str, Any]) -> int:
     return len(json.dumps(payload, sort_keys=True)) // 4
+
+
+def _finalize_slice_payload(
+    target: str,
+    budget: int,
+    included_ids: list[str],
+    elements: dict[str, dict[str, Any]],
+    *,
+    truncated: bool,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "target": target,
+        "token_budget": budget,
+        "estimated_tokens": 0,
+        "truncated": truncated,
+        "included_ids": included_ids,
+        "elements": elements,
+    }
+    payload["estimated_tokens"] = _estimate_tokens(payload)
+    payload["estimated_tokens"] = _estimate_tokens(payload)
+    return payload
 
 
 def build_model_slice(
@@ -357,6 +396,9 @@ def build_model_slice(
     token_budget: int = 2000,
 ) -> dict[str, Any]:
     """Return a compact, token-budgeted neighborhood slice for a file path or spine ID."""
+    if token_budget <= 0:
+        raise ValueError("budget must be positive")
+
     all_ids = _all_model_ids(model)
     seeds = [target] if target in all_ids else [*query_where(model, target)]
 
@@ -368,7 +410,6 @@ def build_model_slice(
     elements: dict[str, dict[str, Any]] = {}
     included_ids: list[str] = []
     truncated = False
-    budget = max(token_budget, 1)
 
     for eid in ordered_ids:
         item = _element_payload(model, eid)
@@ -376,27 +417,18 @@ def build_model_slice(
             continue
         candidate_elements = {**elements, eid: item}
         candidate_included = [*included_ids, eid]
-        candidate_payload: dict[str, Any] = {
-            "target": target,
-            "token_budget": budget,
-            "estimated_tokens": 0,
-            "truncated": truncated,
-            "included_ids": candidate_included,
-            "elements": candidate_elements,
-        }
-        if _estimate_tokens(candidate_payload) > budget and included_ids:
+        candidate = _finalize_slice_payload(
+            target, token_budget, candidate_included, candidate_elements, truncated=False
+        )
+        if candidate["estimated_tokens"] > token_budget:
+            if not included_ids:
+                elements = candidate_elements
+                included_ids = candidate_included
             truncated = True
             break
         elements = candidate_elements
         included_ids = candidate_included
 
-    result: dict[str, Any] = {
-        "target": target,
-        "token_budget": budget,
-        "estimated_tokens": 0,
-        "truncated": truncated,
-        "included_ids": included_ids,
-        "elements": elements,
-    }
-    result["estimated_tokens"] = _estimate_tokens(result)
-    return result
+    return _finalize_slice_payload(
+        target, token_budget, included_ids, elements, truncated=truncated
+    )

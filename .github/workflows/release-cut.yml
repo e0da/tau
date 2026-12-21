@@ -55,6 +55,48 @@ jobs:
         with:
           cache: true
 
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Restore Quint Rust evaluator cache
+        id: quint-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.quint
+          key: quint-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+          restore-keys: |
+            quint-${{ runner.os }}-
+
+      - name: Warm Quint Rust evaluator
+        id: quint-warm
+        if: steps.quint-cache.outputs.cache-hit != 'true'
+        run: |
+          if mise which quint >/dev/null 2>&1; then
+            tmp=$(mktemp /tmp/quint-warmup-XXXXXX.qnt)
+            cat <<'EOF' > "$tmp"
+          module warmup {
+            var x: int
+            action init = x' = 0
+            action step = x' = x
+          }
+          EOF
+            mise exec -- quint run --backend=rust --max-samples=1 --max-steps=1 "$tmp"
+            rm -f "$tmp"
+            echo 'warmed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save Quint Rust evaluator cache
+        if: steps.quint-cache.outputs.cache-hit != 'true' && steps.quint-warm.outputs.warmed == 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.quint
+          key: quint-${{ runner.os }}-${{ hashFiles('mise.toml') }}
+
       - name: Compute and validate release plan
         id: plan
         env:
@@ -202,6 +244,11 @@ jobs:
         shell: sh
         run: |
           set -eu
+          CURRENT_MAIN_SHA="$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha')"
+          if [ "$CURRENT_MAIN_SHA" != "$HEAD_SHA" ]; then
+            echo "ERROR: refs/heads/main moved from ${HEAD_SHA} to ${CURRENT_MAIN_SHA} while waiting for approval." >&2
+            exit 1
+          fi
           TAG_OBJ_SHA="$(gh api \
             --method POST \
             "repos/${REPO}/git/tags" \

@@ -197,6 +197,14 @@ def test_overlay_unification_enforcing_passes(tmp_path: Path) -> None:
             }
             """,
         ),
+        (
+            "overlay_unknown_garbage_key",
+            """
+            assurance: {
+                bogus_key: true
+            }
+            """,
+        ),
     ],
 )
 def test_overlay_unification_invalid_enforcing_fails(
@@ -206,6 +214,21 @@ def test_overlay_unification_invalid_enforcing_fails(
     assert result.returncode != 0, (
         f"cue vet unexpectedly accepted invalid enforcing overlay {case_id!r}"
     )
+
+
+def test_overlay_unification_evidence_producers_passes(tmp_path: Path) -> None:
+    snippet = """
+    assurance: {
+        evidence_producers: {
+            "pytest_unit": {
+                command:       "uv --directory py run pytest"
+                freshness_key: "py/uv.lock"
+            }
+        }
+    }
+    """
+    result = _vet_assurance_candidate(tmp_path, snippet)
+    assert result.returncode == 0, f"expected evidence_producers overlay to pass:\n{result.stderr}"
 
 
 def test_assurance_schema_text_matches_repo_schema() -> None:

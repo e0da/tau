@@ -2,31 +2,44 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
 from tau.composition import system_model as build_system_model
 from tau.domain.cue_errors import format_cue_error
 from tau.domain.system_model import build_model_slice
+from tau.entrypoints.cli import build_parser, main
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_format_cue_error_empty_input() -> None:
     assert "empty stderr" in format_cue_error("   \n")
 
 
-def test_format_cue_error_compresses_disjunction_wall() -> None:
-    branches = "\n".join(
-        f'    system_model.stores."store.x".hosted_by: conflicting values "b{i}" and "bad"'
-        for i in range(40)
+def test_format_cue_error_compresses_real_cue_disjunction_stderr(tmp_path: Path) -> None:
+    bad_cue = tmp_path / "bad.cue"
+    bad_cue.write_text(
+        'package t\n#S: { kind: "a" | "b" | "c" | "d" | "e" }\ns: #S & { kind: "z" }\n',
+        encoding="utf-8",
     )
-    raw = (
-        'system_model.stores."store.x".hosted_by: 40 errors in empty disjunction:\n'
-        + branches
-        + "\n    ./schemas/system_model_defs.cue:140:14\n"
+    proc = subprocess.run(
+        ["cue", "vet", "-c", str(bad_cue)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    formatted = format_cue_error(raw, max_lines=6)
+    assert proc.returncode != 0
+    formatted = format_cue_error(proc.stderr, max_lines=6)
     lines = formatted.splitlines()
-    assert len(lines) <= 6
-    assert "Failed:" in lines[0]
-    assert "schemas/system_model_defs.cue:140:14" in formatted
-    assert "+40 more allowed values" in formatted
+    assert len(lines) == 3
+    assert lines[0].startswith("Failed: s.kind: 5 errors in empty disjunction:")
+    assert "bad.cue:" in lines[1]
+    assert "+5 more allowed values" in lines[2]
 
 
 def test_format_cue_error_simple_multiple_conflicts() -> None:
@@ -35,7 +48,9 @@ def test_format_cue_error_simple_multiple_conflicts() -> None:
         "assurance.graduation: incomplete value\n"
         "    ./schemas/assurance.cue:60:2\n"
     )
-    formatted = format_cue_error(raw, max_lines=8)
+    formatted = format_cue_error(raw, max_lines=4)
+    lines = formatted.splitlines()
+    assert len(lines) == 4
     assert "Failed: assurance.mode: conflicting values" in formatted
     assert "also: assurance.graduation: incomplete value" in formatted
     assert "Rule:   ./schemas/assurance.cue:60:2" in formatted
@@ -54,6 +69,10 @@ def test_build_model_slice_by_path_and_id_and_budget() -> None:
     by_id = build_model_slice(model, "principal.integrator_app", token_budget=2000)
     assert "principal.integrator_app" in by_id["included_ids"]
     assert "boundary.primary" in by_id["included_ids"]
+    assert "repo_binding.primary_managed" in by_id["included_ids"]
+
+    by_boundary = build_model_slice(model, "boundary.primary", token_budget=2000)
+    assert "repo_binding.primary_managed" in by_boundary["included_ids"]
 
     by_binding = build_model_slice(model, "repo_binding.primary_managed", token_budget=2000)
     assert "repo_binding.primary_managed" in by_binding["included_ids"]
@@ -62,3 +81,42 @@ def test_build_model_slice_by_path_and_id_and_budget() -> None:
     tight = build_model_slice(model, "store.github_app_vault", token_budget=10)
     assert tight["truncated"] is True
     assert len(tight["included_ids"]) == 1
+
+
+def test_build_model_slice_edge_cases() -> None:
+    model = build_system_model().load_model()
+
+    with pytest.raises(ValueError, match="budget must be positive"):
+        build_model_slice(model, "store.github_app_vault", token_budget=0)
+
+    with pytest.raises(ValueError, match="budget must be positive"):
+        build_model_slice(model, "store.github_app_vault", token_budget=-5)
+
+    for empty_target in ("", ".", "./", "   "):
+        empty_slice = build_model_slice(model, empty_target, token_budget=500)
+        assert empty_slice["included_ids"] == []
+        assert empty_slice["elements"] == {}
+        assert empty_slice["truncated"] is False
+
+    unknown = build_model_slice(model, "nonexistent.spine.id", token_budget=500)
+    assert unknown["included_ids"] == []
+    assert unknown["elements"] == {}
+
+
+def test_cli_model_get_slice_and_invalid_budget(capsys: pytest.CaptureFixture[str]) -> None:
+    args = build_parser().parse_args(
+        ["model", "get", "--slice", "principal.integrator_app", "--budget", "2000"]
+    )
+    assert args.slice_target == "principal.integrator_app"
+    assert args.budget == 2000
+
+    with pytest.raises(SystemExit) as exc_ok:
+        main(["model", "get", "--slice", "principal.integrator_app", "--budget", "2000"])
+    assert exc_ok.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "principal.integrator_app" in payload["included_ids"]
+
+    with pytest.raises(SystemExit) as exc_bad:
+        main(["model", "get", "--slice", "principal.integrator_app", "--budget", "0"])
+    assert exc_bad.value.code == 2
+    assert "budget must be positive" in capsys.readouterr().err

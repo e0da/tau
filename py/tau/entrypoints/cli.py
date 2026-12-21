@@ -2622,25 +2622,32 @@ def _cmd_model(args: argparse.Namespace) -> int:
         )
         return 0
     if sub == "get":
-        payload = actions.model_get(
-            args.element_id,
-            where=args.where,
-            owner=args.owner,
-            impact=args.impact,
-            slice_target=args.slice_target,
-            budget=args.budget,
-            system_model=port,
-        )
+        try:
+            payload = actions.model_get(
+                args.element_id,
+                where=args.where,
+                owner=args.owner,
+                impact=args.impact,
+                slice_target=args.slice_target,
+                budget=args.budget,
+                system_model=port,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(payload, indent=2))
+        rc = 0
     elif sub == "list":
         payload = actions.model_list(
             assumptions=args.assumptions,
             claims=args.claims,
             system_model=port,
         )
+        print(json.dumps(payload, indent=2))
+        rc = 0
     else:
-        return 2
-    print(json.dumps(payload, indent=2))
-    return 0
+        rc = 2
+    return rc
 
 
 def main(argv: list[str] | None = None) -> None:

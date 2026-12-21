@@ -49,7 +49,9 @@ import "list"
 }
 
 #Store: {
-	#PolicySubject
+	archetype?:    #ArchetypeId
+	extra_traits?: {[#TraitId]: true}
+	exemptions?: [...#Exemption]
 	role:          #StoreRole
 	scope:         #StoreScope
 	hosted_by:     #SpineId
@@ -130,8 +132,13 @@ import "list"
 
 #SystemModel: {
 	traits: [#TraitId]: #Trait
+	_defined_traits: close({
+		for k, _ in traits {
+			(k)?: true
+		}
+	})
 	archetypes: [#ArchetypeId]: #Archetype & {
-		traits: [or([for k, _ in traits {k}])]: true
+		traits: _defined_traits
 	}
 
 	processes: [#SpineId]:        #Process

@@ -130,6 +130,86 @@ def _vet_overlay(tmp_path: Path, cue_snippet: str) -> subprocess.CompletedProces
             }
             """,
         ),
+        (
+            "misspelled_field_on_store",
+            """
+            system_model: stores: "store.bad_typo_field": {
+                archtype:      "archetype.fleet_owner_store"
+                role:          "cache"
+                scope:         "machine"
+                hosted_by:     "backing.local_fs"
+                owner_process: "process.tau_cli"
+                bound_to:      ["py/tau/adapters/telemetry.py"]
+                intent_owner:  "maintainer"
+            }
+            """,
+        ),
+        (
+            "unknown_trait_in_unused_archetype",
+            """
+            system_model: archetypes: "archetype.bad_unused": {
+                description: "Unused archetype referencing an undefined trait."
+                traits: {
+                    "trait.does_not_exist": true
+                }
+            }
+            """,
+        ),
+        (
+            "cross_variant_field_on_exemption",
+            """
+            system_model: {
+                traits: "trait.prefer_postgres": {
+                    guaranteed:  false
+                    description: "Prefer PostgreSQL."
+                    #constraint: {
+                        hosted_by!: "backing.postgres"
+                        ...
+                    }
+                }
+                stores: "store.bad_exemption_field": {
+                    extra_traits: {"trait.prefer_postgres": true}
+                    role:          "cache"
+                    scope:         "machine"
+                    hosted_by:     "backing.local_fs"
+                    owner_process: "process.tau_cli"
+                    bound_to:      ["py/tau/adapters/telemetry.py"]
+                    intent_owner:  "maintainer"
+                    exemptions: [{
+                        trait:         "trait.prefer_postgres"
+                        reason:        "intentional_tradeoff"
+                        justification: "Includes a field from another exemption variant."
+                        owner:         "maintainer"
+                        mandate_ref:   "SEC-123"
+                    }]
+                }
+            }
+            """,
+        ),
+        (
+            "missing_required_field_in_trait_constraint",
+            """
+            system_model: {
+                traits: "trait.require_archetype": {
+                    guaranteed:  false
+                    description: "Requires archetype field to be present."
+                    #constraint: {
+                        archetype!: #ArchetypeId
+                        ...
+                    }
+                }
+                stores: "store.missing_required_field": {
+                    extra_traits: {"trait.require_archetype": true}
+                    role:          "cache"
+                    scope:         "machine"
+                    hosted_by:     "backing.local_fs"
+                    owner_process: "process.tau_cli"
+                    bound_to:      ["py/tau/adapters/telemetry.py"]
+                    intent_owner:  "maintainer"
+                }
+            }
+            """,
+        ),
     ],
 )
 def test_policy_algebra_rejects_invalid_subjects(

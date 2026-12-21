@@ -593,7 +593,7 @@ models: #ModelsRegistry & {
 		status:      "simulated"
 		qnt:         "models/principal_authority/principal_authority.qnt"
 		defects_qnt: "models/principal_authority/principal_authority_defects.qnt"
-		schemas:     ["schemas/system_model.cue"]
+		schemas:     ["schemas/system_model.cue", "schemas/system_model_defs.cue"]
 		implementations: [
 			"ex/lib/tau/domain/principal_authority.ex",
 			"py/tau/domain/git_credential.py",

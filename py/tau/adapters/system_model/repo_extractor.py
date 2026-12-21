@@ -22,6 +22,7 @@ from tau.contracts.system_model import (
     SystemModel,
     TrustBoundarySpec,
 )
+from tau.domain.cue_errors import format_cue_error
 
 _WRITE_MODE_CHARS = frozenset({"w", "a", "x", "+"})
 _EX_DEFMODULE_RE = re.compile(r"^\s*defmodule\s+([A-Z][A-Za-z0-9_.]+)\s+do", re.MULTILINE)
@@ -50,7 +51,9 @@ class RepoSystemModelExtractor:
         result = self._process.run(
             ["cue", "export", "-e", "system_model", "./schemas"],
             cwd=root,
-        ).checked()
+        )
+        if result.status != 0:
+            raise RuntimeError(format_cue_error(result.err or result.out))
         raw = cast(dict[str, Any], json.loads(result.out))
         return _parse_system_model(raw)
 
