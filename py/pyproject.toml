@@ -112,7 +112,10 @@ name = "tau forbids raw os outside tau.adapters.env"
 type = "forbidden"
 source_modules = ["tau"]
 forbidden_modules = ["os"]
-ignore_imports = ["tau.adapters.env -> os"]
+ignore_imports = [
+    "tau.adapters.env -> os",
+    "tau.adapters.fsync -> os",
+]
 unmatched_ignore_imports_alerting = "error"
 
 [[tool.importlinter.contracts]]
