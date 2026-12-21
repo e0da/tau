@@ -37,6 +37,8 @@ def test_system_model_negative_conformance_fixtures_fail_cue_vet(fixture_name: s
             "cue",
             "vet",
             "-c",
+            "schemas/policy_algebra.cue",
+            "schemas/system_model_defs.cue",
             "schemas/system_model.cue",
             str(fixture.relative_to(REPO_ROOT)),
         ],

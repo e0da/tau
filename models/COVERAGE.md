@@ -11,7 +11,7 @@
 - **Total invariants:** 103
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 13
-- **Bound implementation files:** 30
+- **Bound implementation files:** 31
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 22 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -30,7 +30,7 @@
 | `0008-waits` | Operational Waits | `prose-only` | — | — | 0 | `Wake`, `Lost wakeup`, `Idle gate` | `bus`, `terminal` | 0 | 0 | [doc](../docs/models/0008-waits.md) |
 | `0009` | GitHub Sensor and Harness Hook | `prose-only` | `schemas/github-sensor.cue` | `py/tau/domain/hook.py` | 0 | `Harness hook`, `Hook decision`, `Trigger`, `Trigger run` | `forge`, `harness`, `bus` | 0 | 0 | [doc](../docs/models/0009-github-sensor.md) |
 | `0010` | Member Naming | `prose-only` | — | — | 0 | `Member`, `Identity`, `Address` | — | 0 | 0 | [doc](../docs/models/0010-member-naming.md) |
-| `0011` | Component Maturity and Spine Enforcement Gate | `verified` | `schemas/maturity.cue`, `schemas/system_model.cue` | `py/tau/domain/maturity.py`, `py/tau/domain/spine_gate.py`, `py/tau/domain/system_model.py` | 0 | `maturity`, `spine`, `gate`, `Gate run` | `doc_store`, `schema_engine` | 10 | 1 | [doc](../docs/models/0011-maturity-and-spine-gate.md) · [qnt](maturity_spine_gate/maturity_spine_gate.qnt) |
+| `0011` | Component Maturity and Spine Enforcement Gate | `verified` | `schemas/maturity.cue`, `schemas/policy_algebra.cue`, `schemas/system_model_defs.cue`, `schemas/system_model.cue` | `py/tau/domain/cue_errors.py`, `py/tau/domain/maturity.py`, `py/tau/domain/spine_gate.py`, `py/tau/domain/system_model.py` | 0 | `maturity`, `spine`, `gate`, `Gate run` | `doc_store`, `schema_engine` | 10 | 1 | [doc](../docs/models/0011-maturity-and-spine-gate.md) · [qnt](maturity_spine_gate/maturity_spine_gate.qnt) |
 | `0012` | Hosts as Desired State (TEP-8) | `verified` | `schemas/host-role.cue` | `py/tau/domain/host.py` | 0 | `Host`, `host`, `Overlay`, `state` | `git`, `process` | 7 | 0 | [doc](../docs/models/0012-hosts-as-desired-state.md) · [qnt](hosts_desired_state/hosts_desired_state.qnt) |
 | `0013` | Live Dashboard | `verified` | `schemas/dashboard.cue`, `schemas/deck.cue` | `ex/lib/tau/domain/dashboard.ex`, `py/tau/domain/deck.py` | 0 | `deck`, `Stack`, `Question bundle`, `Observer` | `bus` | 7 | 0 | [doc](../docs/models/0013-live-dashboard.md) · [qnt](live_dashboard/live_dashboard.qnt) |
 | `0014` | Self-Review Classifier Ladder and Declarative Classifier | `verified` | `schemas/classification.cue`, `schemas/classification_telemetry.cue` | `py/tau/domain/classification.py`, `py/tau/domain/classification_telemetry.py`, `py/tau/domain/ladder.py` | 0 | `classify`, `ladder`, `Abstain`, `Calibration`, `Classification verdict` | `classification_telemetry` | 7 | 0 | [doc](../docs/models/0014-classifier-ladder.md) · [qnt](classifier_ladder/classifier_ladder.qnt) |

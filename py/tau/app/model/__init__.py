@@ -9,6 +9,7 @@ from typing import Any
 from tau.contracts.system_model import ReflexionDriftReport, SystemModel, SystemModelPort
 from tau.domain.system_model import (
     audit_claims,
+    build_model_slice,
     compute_reflexion_drift,
     query_assumptions,
     query_impact,
@@ -64,19 +65,23 @@ def status(
     }
 
 
-def get(
+def get(  # noqa: PLR0913
     element_id: str | None = None,
     *,
     where: str | None = None,
     owner: str | None = None,
     impact: str | None = None,
+    slice_target: str | None = None,
+    budget: int = 2000,
     repo_root: Path | None = None,
     system_model: SystemModelPort,
 ) -> dict[str, Any]:
-    """Query a spine element, path binding (`where`), store `owner`, or `impact`."""
+    """Query a spine element, path binding (`where`), store `owner`, `impact`, or `--slice`."""
     model = system_model.load_model(repo_root=repo_root)
-    if where is not None:
-        result: dict[str, Any] = {"where": where, "matches": [*query_where(model, where)]}
+    if slice_target is not None:
+        result: dict[str, Any] = build_model_slice(model, slice_target, token_budget=budget)
+    elif where is not None:
+        result = {"where": where, "matches": [*query_where(model, where)]}
     elif owner is not None:
         spec = query_owner(model, owner)
         result = {"owner": owner, "store": asdict(spec) if spec is not None else None}
@@ -91,7 +96,7 @@ def get(
     elif element_id is not None:
         result = query_view(model, element_id, depth=1)
     else:
-        result = {"error": "specify an element_id, --where, --owner, or --impact"}
+        result = {"error": "specify an element_id, --where, --owner, --impact, or --slice"}
     return result
 
 

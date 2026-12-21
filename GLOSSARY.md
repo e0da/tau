@@ -223,7 +223,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Seeded defect** | Deliberately broken model action in `*_defects.qnt` paired with one or more invariants to prove each invariant is non-vacuous and catches that failure mode. |
 | **Progress witness** | Negated-goal invariant in a Quint model whose violation proves a guarded or mitigated system still reaches useful completed states rather than satisfying safety by deadlocking. |
 | **Fault-containment proof** | Three-part Quint verification proving an anticipated fault breaks an invariant unguarded, the same fault with a routing guard preserves the invariant, and a progress witness remains reachable. |
-| **Compute modality** | Execution mechanism assigned to a step or port (`#ComputeModality`: `deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck. |
+| **Compute modality** | Execution mechanism assigned to a step or port (`deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck. |
 | **Capability request** | Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`. Distinct from an OCAP `Capability` grant. |
 | **Overlay pin** | Exact lockfile commit of the repository beneath an overlay in the overlay chain (optionally named by a release tag), governing which capabilities and CI workflows that overlay has adopted. |
 | **Approval** | A review whose verdict is `APPROVED`, by someone other than the pull request's author, kept current while its change kind to the head is not `REWORK`. |
@@ -453,7 +453,6 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | tau.testing.contracts | Conformance suite |
 | testing/contracts | Conformance suite |
 | tau_lint | tau_dev |
-| archetype | Package kind |
 | config layer | Config level |
 | config tier | Config level |
 | take once | At-most-once processing |

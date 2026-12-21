@@ -14,6 +14,7 @@ jobs:
   release:
     name: Build, Attest & Publish Release
     runs-on: ubuntu-latest
+    environment: homebrew-publish
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,15 +45,38 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: gh release create "$TAG" dist/* --title "$TAG" --notes-file release-notes.md
 
+      - name: Check GitHub App credentials for Homebrew tap
+        id: tap-app-check
+        env:
+          APP_ID: ${{ secrets.RELEASE_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+        shell: sh
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint Homebrew tap token via GitHub App
+        id: tap-app-token
+        if: steps.tap-app-check.outputs.configured == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: e0da
+          repositories: homebrew-tap
+
       - name: Publish Homebrew formula to e0da/homebrew-tap
         env:
-          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_TOKEN: ${{ steps.tap-app-token.outputs.token || secrets.HOMEBREW_TAP_TOKEN }}
           TAG: ${{ github.ref_name }}
         shell: sh
         run: |
           set -eu
           if [ -z "$TAP_TOKEN" ]; then
-            echo "HOMEBREW_TAP_TOKEN secret is required to publish to e0da/homebrew-tap" >&2
+            echo "RELEASE_APP_ID/RELEASE_APP_PRIVATE_KEY or HOMEBREW_TAP_TOKEN secret is required to publish to e0da/homebrew-tap" >&2
             exit 1
           fi
           CLI="${TAG%%/v*}"

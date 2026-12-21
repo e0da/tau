@@ -1,0 +1,238 @@
+package schemas
+
+import "list"
+
+// Type definitions for the federated whole-system Model Room spine & GSN Assurance Case Registry (#648, #649, #680).
+// Data instances live in schemas/system_model.cue.
+
+#SpineId: =~"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+
+#ProcessWorkspace: "py" | "ex" | "external"
+#ProcessKind:      "invocation" | "daemon" | "service"
+
+#StoreRole:   "owner" | "mirror" | "cache" | "outbox"
+#StoreScope:  "process" | "machine" | "fleet"
+#IntentOwner: "maintainer" | "agent"
+
+#AssumptionStatus: "verified" | "monitored" | "unverified"
+
+#PropertyClass:
+	"structural" |
+	"algebraic" |
+	"safety" |
+	"liveness" |
+	"statistical" |
+	"hyperproperty"
+
+#EvidenceLevel:
+	"types" |
+	"db_constraint" |
+	"pbt" |
+	"mutation" |
+	"simulated" |
+	"model_checked" |
+	"bounded_symbolic" |
+	"inductive" |
+	"lean_proved" |
+	"runtime_monitor"
+
+#Process: {
+	workspace:            #ProcessWorkspace
+	kind:                 #ProcessKind
+	bound_to:             [...(string & !="")]
+	supervised_children?: [...(string & !="")]
+}
+
+#BackingService: {
+	kind:        string & !=""
+	description: string & !=""
+}
+
+#Store: {
+	#PolicySubject
+	role:          #StoreRole
+	scope:         #StoreScope
+	hosted_by:     #SpineId
+	owner_process: #SpineId
+	bound_to:      [...(string & !="")]
+	intent_owner:  #IntentOwner
+
+	// Structural placement invariant (#649): a fleet-scoped owner store
+	// MUST NOT be hosted on machine-local filesystem.
+	if scope == "fleet" && role == "owner" {
+		hosted_by: !="backing.local_fs"
+	}
+}
+
+#Surface: {
+	kind:     string & !=""
+	bound_to: [...(string & !="")]
+}
+
+#Assumption: {
+	statement:     string & !=""
+	monitored_by?: string & !=""
+	status:        #AssumptionStatus
+	owner:         #IntentOwner
+}
+
+#Claim: {
+	goal:               string & !=""
+	property_class:     #PropertyClass
+	subjects:           [#SpineId, ...#SpineId]
+	required_evidence:  #EvidenceLevel
+	observed_evidence:  #EvidenceLevel
+	conformance_bridge: string & !=""
+	assumptions:        [...#SpineId]
+	open_defeaters:     [...(string & !="")]
+}
+
+#AuthorityProfile: "three_principal" | "advisory"
+
+#TrustBoundary: {
+	description:       string & !=""
+	allowed_harnesses: [string & !="", ...(string & !="")]
+	authority_profile: #AuthorityProfile
+}
+
+#CapabilityName:
+	"open_pr" |
+	"push_branch" |
+	"approve_pr" |
+	"post_review_check" |
+	"arm_auto_merge" |
+	"cut_release_tag" |
+	"bypass_protect_main" |
+	"read_repo"
+
+#PrincipalKind: "human_sovereign" | "github_app"
+
+#Principal: {
+	kind:           #PrincipalKind
+	trust_boundary: #SpineId
+	capabilities:   [...#CapabilityName]
+	description:    string & !=""
+
+	// Human sovereignty invariant (#665): GitHub App principals MUST NOT
+	// hold approve_pr or bypass_protect_main.
+	if kind == "github_app" {
+		capabilities: [...(!="approve_pr" & !="bypass_protect_main")]
+	}
+}
+
+#RepoAuthorityBinding: {
+	trust_boundary:      #SpineId
+	author_principal?:   #SpineId
+	review_principal?:   #SpineId
+	approver_principal?: #SpineId
+	authority_profile:   #AuthorityProfile
+}
+
+#SystemModel: {
+	traits: [#TraitId]: #Trait
+	archetypes: [#ArchetypeId]: #Archetype & {
+		traits: [or([for k, _ in traits {k}])]: true
+	}
+
+	processes: [#SpineId]:        #Process
+	backing_services: [#SpineId]: #BackingService
+	stores: [#SpineId]: #Store & {
+		hosted_by:     or([for k, _ in backing_services {k}])
+		owner_process: or([for k, _ in processes {k}])
+		archetype?:    or([for k, _ in archetypes {k}])
+		extra_traits?: {[#TraitId]: true}
+		exemptions?: [...#Exemption]
+
+		_declared_traits: {
+			if archetype != _|_ {
+				for tid, _ in archetypes[archetype].traits {
+					(tid): true
+				}
+			}
+			if extra_traits != _|_ {
+				for tid, _ in extra_traits {
+					(tid): true
+				}
+			}
+		}
+
+		_exempt_ids: [
+			if exemptions != _|_ {
+				for e in exemptions {e.trait}
+			},
+		]
+
+		_exemption_checks: {
+			if exemptions != _|_ {
+				for i, e in exemptions {
+					"\(i)": {
+						declared:   _declared_traits[e.trait] & true
+						exemptable: traits[e.trait].guaranteed & false
+					}
+				}
+			}
+		}
+
+		for tid, _ in _declared_traits {
+			if !list.Contains(_exempt_ids, tid) {
+				traits[tid].#constraint
+			}
+		}
+	}
+	surfaces: [#SpineId]:    #Surface
+	assumptions: [#SpineId]: #Assumption
+
+	trust_boundaries: [#SpineId]: #TrustBoundary
+	principals: [#SpineId]: #Principal & {
+		trust_boundary: or([for k, _ in trust_boundaries {k}])
+	}
+	repo_authority_bindings: [#SpineId]: #RepoAuthorityBinding & {
+		trust_boundary:      or([for k, _ in trust_boundaries {k}])
+		authority_profile:   trust_boundaries[trust_boundary].authority_profile
+		approver_principal?: or([for k, _ in principals {k}])
+		author_principal?:   or([for k, _ in principals {k}])
+		review_principal?:   or([for k, _ in principals {k}])
+
+		// Zero cross-boundary GitHub writes invariant (#665):
+		// Every bound principal must belong to the repo's trust_boundary.
+		if approver_principal != _|_ {
+			_approver_tb: principals[approver_principal].trust_boundary
+			_approver_tb: trust_boundary
+		}
+		if author_principal != _|_ {
+			_author_tb: principals[author_principal].trust_boundary
+			_author_tb: trust_boundary
+		}
+		if review_principal != _|_ {
+			_review_tb: principals[review_principal].trust_boundary
+			_review_tb: trust_boundary
+		}
+		if authority_profile == "three_principal" {
+			approver_principal!: #SpineId
+			_approver_kind:      principals[approver_principal].kind
+			_approver_kind:      "human_sovereign"
+			if author_principal != _|_ && review_principal != _|_ {
+				_distinct_author_reviewer: true & (author_principal != review_principal)
+			}
+		}
+	}
+
+	_all_subjects: {
+		for k, _ in processes {(k): true}
+		for k, _ in backing_services {(k): true}
+		for k, _ in stores {(k): true}
+		for k, _ in surfaces {(k): true}
+		for k, _ in assumptions {(k): true}
+		for k, _ in trust_boundaries {(k): true}
+		for k, _ in principals {(k): true}
+		for k, _ in repo_authority_bindings {(k): true}
+	}
+	_assumption_ids: {
+		for k, _ in assumptions {(k): true}
+	}
+
+	claims: [#SpineId]: #Claim & {
+		subjects:    [...or([for k, _ in _all_subjects {k}])]
+		assumptions: [...or([for k, _ in _assumption_ids {k}])]
+	}
+}

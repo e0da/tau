@@ -168,7 +168,15 @@ def test_cue_vet_rejects_authority_and_placement_violations(
     overlay_path = tmp_path / f"{case_name}.cue"
     overlay_path.write_text(overlay_cue, encoding="utf-8")
     result = subprocess.run(
-        ["cue", "vet", "-c", str(SYSTEM_MODEL_CUE), str(overlay_path)],
+        [
+            "cue",
+            "vet",
+            "-c",
+            str(REPO_ROOT / "schemas" / "policy_algebra.cue"),
+            str(REPO_ROOT / "schemas" / "system_model_defs.cue"),
+            str(SYSTEM_MODEL_CUE),
+            str(overlay_path),
+        ],
         capture_output=True,
         text=True,
         check=False,

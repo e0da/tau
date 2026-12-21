@@ -113,8 +113,14 @@ architecture: #Architecture & {
 		git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
 		peel_git: {drivers: cli: {uses: ["process"]}, default: *"cli" | _}
 		quota_source: {drivers: local: {}, default: *"local" | _}
-		usage_store: {drivers: jsonl: {owns: ["fcntl"]}, default: *"jsonl" | _}
-		mail_store: {drivers: fs: {}, default: *"fs" | _}
+		usage_store: {
+			drivers: {jsonl: {owns: ["fcntl"]}, journal: {}}
+			default: *"jsonl" | _
+		}
+		mail_store: {
+			drivers: {fs: {}, journal: {}}
+			default: *"fs" | _
+		}
 		harness: {
 			drivers: {claude: {}, antigravity: {}}
 			default: *"claude" | _
@@ -125,7 +131,7 @@ architecture: #Architecture & {
 		source_tree: {drivers: fs: {}, default: *"fs" | _}
 		import_graph: {drivers: grimp: {owns: ["grimp"]}, default: *"grimp" | _}
 		classification_telemetry: {
-			drivers: fs: {uses: ["process"]}
+			drivers: {fs: {uses: ["process"]}, journal: {}}
 			default: *"fs" | _
 		}
 		stack: {drivers: gh_stack: {uses: ["process"]}, default: *"gh_stack" | _}

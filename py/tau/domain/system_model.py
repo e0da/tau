@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+from typing import Any
+
 from tau.contracts.system_model import (
     AssumptionSpec,
     ClaimAudit,
@@ -289,3 +293,110 @@ def query_impact(model: SystemModel, element_id: str) -> dict[str, tuple[str, ..
         "claims": impacted_claims,
         "processes": impacted_processes,
     }
+
+
+def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | None:
+    for collection in (
+        model.processes,
+        model.backing_services,
+        model.stores,
+        model.surfaces,
+        model.assumptions,
+        model.claims,
+        model.trust_boundaries,
+        model.principals,
+        model.repo_authority_bindings,
+    ):
+        if element_id in collection:
+            return asdict(collection[element_id])
+    return None
+
+
+def _all_model_ids(model: SystemModel) -> set[str]:
+    return (
+        set(model.processes)
+        | set(model.backing_services)
+        | set(model.stores)
+        | set(model.surfaces)
+        | set(model.assumptions)
+        | set(model.claims)
+        | set(model.trust_boundaries)
+        | set(model.principals)
+        | set(model.repo_authority_bindings)
+    )
+
+
+def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related = _neighbors(model, element_id)
+    if element_id in model.principals:
+        related.add(model.principals[element_id].trust_boundary)
+    for principal in model.principals.values():
+        if principal.trust_boundary == element_id:
+            related.add(principal.id)
+    if element_id in model.repo_authority_bindings:
+        binding = model.repo_authority_bindings[element_id]
+        related.add(binding.trust_boundary)
+        for pid in (
+            binding.author_principal,
+            binding.review_principal,
+            binding.approver_principal,
+        ):
+            if pid is not None:
+                related.add(pid)
+    return related
+
+
+def _estimate_tokens(payload: dict[str, Any]) -> int:
+    return len(json.dumps(payload, sort_keys=True)) // 4
+
+
+def build_model_slice(
+    model: SystemModel,
+    target: str,
+    *,
+    token_budget: int = 2000,
+) -> dict[str, Any]:
+    """Return a compact, token-budgeted neighborhood slice for a file path or spine ID."""
+    all_ids = _all_model_ids(model)
+    seeds = [target] if target in all_ids else [*query_where(model, target)]
+
+    neighbor_ids: set[str] = set()
+    for seed in seeds:
+        neighbor_ids.update(_slice_neighbors(model, seed))
+    ordered_ids = [*seeds, *sorted(neighbor_ids - set(seeds))]
+
+    elements: dict[str, dict[str, Any]] = {}
+    included_ids: list[str] = []
+    truncated = False
+    budget = max(token_budget, 1)
+
+    for eid in ordered_ids:
+        item = _element_payload(model, eid)
+        if item is None:
+            continue
+        candidate_elements = {**elements, eid: item}
+        candidate_included = [*included_ids, eid]
+        candidate_payload: dict[str, Any] = {
+            "target": target,
+            "token_budget": budget,
+            "estimated_tokens": 0,
+            "truncated": truncated,
+            "included_ids": candidate_included,
+            "elements": candidate_elements,
+        }
+        if _estimate_tokens(candidate_payload) > budget and included_ids:
+            truncated = True
+            break
+        elements = candidate_elements
+        included_ids = candidate_included
+
+    result: dict[str, Any] = {
+        "target": target,
+        "token_budget": budget,
+        "estimated_tokens": 0,
+        "truncated": truncated,
+        "included_ids": included_ids,
+        "elements": elements,
+    }
+    result["estimated_tokens"] = _estimate_tokens(result)
+    return result
