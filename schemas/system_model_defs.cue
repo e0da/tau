@@ -24,6 +24,8 @@ import "list"
 	"statistical" |
 	"hyperproperty"
 
+// Evidence strength within the applicable verification tier. Acceptance and
+// replay artifacts are recorded separately from the ranked proof obligations.
 #EvidenceLevel:
 	"types" |
 	"db_constraint" |

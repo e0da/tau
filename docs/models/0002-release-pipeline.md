@@ -16,7 +16,7 @@ evidence:
 
 # Formal Model: Release Pipeline & Tag Invariants
 
-Verified by executable Z3 proofs in `py/tests/test_release_model.py` (`mise run model:check`).
+Executable Quint evidence lives in `models/release_pipeline/release_pipeline.qnt` and runs through `mise run model:check`.
 
 ## State Space
 

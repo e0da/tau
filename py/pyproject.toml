@@ -187,5 +187,4 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.17.6",
-    "z3-solver>=5.5.0.0",
 ]

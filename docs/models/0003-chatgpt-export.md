@@ -13,7 +13,7 @@ evidence:
 
 # Formal Model: ChatGPT Export DAG & Atomic Bundle Invariants
 
-Verified by executable Z3 proofs in `py/tests/test_chatgpt_model.py` (`mise run model:check`).
+Executable Quint evidence lives in `models/chatgpt_export/chatgpt_export.qnt` and runs through `mise run model:check`.
 
 ## Invariants
 

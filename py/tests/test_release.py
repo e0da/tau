@@ -42,9 +42,9 @@ def test_parse_commit_variants() -> None:
 
 
 @given(
-    major=st.integers(min_value=0, max_value=20),
-    minor=st.integers(min_value=0, max_value=20),
-    patch=st.integers(min_value=0, max_value=20),
+    major=st.integers(min_value=0),
+    minor=st.integers(min_value=0),
+    patch=st.integers(min_value=0),
 )
 def test_compute_next_version_monotonic(major: int, minor: int, patch: int) -> None:
     cur = SemVer(major, minor, patch)

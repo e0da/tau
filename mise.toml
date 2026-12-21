@@ -61,7 +61,10 @@ run = "uv --directory py run tau docs render"
 
 [tasks."docs:check"]
 description = "Validate governed doc front matter and causal links; fail on stale docs/INDEX.md, GLOSSARY.md, or README.md"
-run = "uv --directory py run tau docs check"
+run = [
+  "uv --directory py run tau docs check",
+  "uv --directory py run python -m tau_dev.models_coverage --check",
+]
 
 [tasks."ci:lint"]
 description = "Check GitHub Actions workflows and Python test harness policy"
@@ -170,7 +173,7 @@ description = "Check TEP-4's contract and layout counts; fails on any, unless --
 run = "uv --directory py run tau architecture check"
 
 [tasks."model:check"]
-description = "Run executable Z3 and Quint formal model checks"
+description = "Run executable formal model checks"
 run = "uv --directory py run pytest -k model"
 
 [tasks."models:coverage"]

@@ -32,11 +32,22 @@ When modeling or inspecting system constraints, do **not** load all of `schemas/
 ## Stages
 
 1. **Grill & Classify:** Confirm public vs. private visibility, reuse of existing `tau` modules, package kind (`script`/`tool`/`service`), runtime rationale, and **Ideal → Balanced** trade-offs. Update `GLOSSARY.md` if new terms appear.
-2. **Model (right-sized to risk):**
-   - **Level 1 (default):** Strict domain types + algebraic invariants in the spec → Hypothesis/Proptest property tests.
-   - **Level 2 (stateful systems, channels, CI/release pipelines, concurrency):** Executable formal model (**Z3** SMT solver or **Quint**) verified via `mise run model:check` *before* freezing the spec; counterexamples become regression tests.
-   - **Level 3 (critical Rust kernels):** `kani` / `miri` + fuzzing.
+2. **Model (right-sized to risk).** Choose evidence by property class and check behavioral models before freezing the spec. Turn counterexamples into regression tests.
 3. **ADR & Spec:** File consequential decisions as canonical ADR issues (`tau issue create owner/repo --kind adr ...`, see `docs/guides/git-and-github.md#issue-filing`) and record behavioral contracts in `docs/specs/` with `depends_on` links to the driving model.
 4. **Red-Green Build (`gh stack`):** Slice work into small linear stacked branches (≤200–300 lines of logic). Observe failing tests first (`red-green`), test at deep module seams, and satisfy `mise run check` (≥90% `domain/` branch coverage).
 5. **Independent Two-Axis Review & Maintainer Merge:** Run a cold independent review (`docs/guides/pr-review.md`), get its approving GitHub review on the PR, and hand off to the maintainer to set auto-merge on the merge point (agents never merge or set auto-merge).
 6. **Corrective-Action Retro (Closed-Loop):** Convert any bug or agent miss into the strongest practical durable gate (`type/schema → executable gate/lint → test → doc rule`). A retro is never complete in chat alone: persist misses, landed gates, and queued follow-ups to `docs/retros/NNNN-<slug>.md` (and run `mise run docs:index`) before closing or handing off a session. A retro takes its number when its PR opens, so a gap in `docs/retros/` is a retro still in review: 0008 is in [#171](https://github.com/e0da/tau/pull/171).
+
+## Verification tiers by property class
+
+| Evidence kinds | Canonical tools | Property class | Bridge |
+|---|---|---|---|
+| Structural and policy contracts | CUE, static types and boundary checks, database constraints and PostgreSQL RLS | Schema, placement and tenant isolation | JSON Schema exports, snapshots and CUE–Quint type parity |
+| Behavioral state machines and fault containment | Quint with the Rust evaluator and Apalache | Safety, liveness, concurrency and seeded defects | Replay ITF traces against Python and Elixir implementations |
+| Unbounded inductive and algebraic proofs | Targeted Lean 4 proofs | Universal properties such as lattice laws, SemVer monotonicity and inductive protocol safety | Record `lean_proved` in the system model |
+| Design-to-code acceptance | BDD `.feature` specifications and characterization tests | User-visible contracts and preserved behavior | Exercise application entrypoints and retain counterexamples as regressions |
+| Code-level falsification and drift | Property-based testing, mutation testing and `tau model drift` | Implementation faithfulness, test non-vacuity and model-code convergence | Supply evidence for assurance claims and defeaters |
+
+The system model records evidence kinds in `#EvidenceLevel`. Rust simulation provides bounded samples. Apalache checks bounded symbolic obligations, and Lean 4 can discharge unbounded obligations.
+
+SMT remains available through Apalache, `lean-smt` and policy-equivalence analysis. The standalone Python `z3-solver` dependency is retired.

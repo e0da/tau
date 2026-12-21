@@ -4,26 +4,26 @@
 
 ## Summary
 
-- **Total models:** 26
-- **Verified:** 11
+- **Total models:** 27
+- **Verified:** 17
 - **Simulated:** 4
-- **Prose-only:** 11
-- **Total invariants:** 103
+- **Prose-only:** 6
+- **Total invariants:** 128
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 13
-- **Bound implementation files:** 32
+- **Bound implementation files:** 33
 - **Registered ITF drivers:** 4
-- **Legacy unmodeled burn-down:** 22 Python domain, 1 Elixir domain, 1 domain schemas
+- **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
 ## Models
 
 | ID | Title | Status | Bound Schemas | Implementations | ITF Drivers | Bound Terms | Bound Ports | Invariants | Parity | Artifacts |
 | :--- | :--- | :--- | :--- | :--- | ---: | :--- | :--- | ---: | ---: | :--- |
-| `0001` | Software Channel Inheritance & Context Precedence | `prose-only` | `schemas/channels.cue` | `py/tau/domain/channels.py` | 0 | `Channel`, `Scope`, `Config` | `config`, `env` | 0 | 0 | [doc](../docs/models/0001-software-channels.md) |
-| `0002` | Release Pipeline & Tag Invariants | `prose-only` | — | `py/tau/domain/release.py`, `py/tau/domain/overlay_pin.py` | 0 | `release`, `formula`, `Provenance / Attestation` | `build`, `git`, `forge` | 0 | 0 | [doc](../docs/models/0002-release-pipeline.md) |
-| `0003` | ChatGPT Export DAG & Atomic Bundle Invariants | `prose-only` | — | `py/tau/domain/chatgpt.py` | 0 | `chatgpt`, `bundle`, `conversation` | `chatgpt`, `browser`, `archive` | 0 | 0 | [doc](../docs/models/0003-chatgpt-export.md) |
-| `0004` | Semantic Config Precedence & Context Isolation | `prose-only` | — | `py/tau/domain/config.py` | 0 | `Config`, `Config level`, `Scope`, `Env` | `config`, `env` | 0 | 0 | [doc](../docs/models/0004-config-precedence.md) |
-| `0005` | Causal Graph & Pinned Provenance | `prose-only` | `schemas/doc-frontmatter.cue` | `py/tau/domain/docs.py` | 0 | `Governed doc`, `docs`, `index` | `doc_store` | 0 | 0 | [doc](../docs/models/0005-causal-graph.md) |
+| `0001` | Software Channel Inheritance & Context Precedence | `verified` | `schemas/channels.cue` | `py/tau/domain/channels.py` | 0 | `Channel`, `Scope`, `Config` | `config`, `env` | 3 | 0 | [doc](../docs/models/0001-software-channels.md) · [qnt](software_channels/software_channels.qnt) |
+| `0002` | Release Pipeline & Tag Invariants | `verified` | — | `py/tau/domain/release.py`, `py/tau/domain/overlay_pin.py` | 0 | `release`, `formula`, `Provenance / Attestation` | `build`, `git`, `forge` | 3 | 0 | [doc](../docs/models/0002-release-pipeline.md) · [qnt](release_pipeline/release_pipeline.qnt) |
+| `0003` | ChatGPT Export DAG & Atomic Bundle Invariants | `verified` | — | `py/tau/domain/chatgpt.py` | 0 | `chatgpt`, `bundle`, `conversation` | `chatgpt`, `browser`, `archive` | 4 | 0 | [doc](../docs/models/0003-chatgpt-export.md) · [qnt](chatgpt_export/chatgpt_export.qnt) |
+| `0004` | Semantic Config Precedence & Context Isolation | `verified` | — | `py/tau/domain/config.py` | 0 | `Config`, `Config level`, `Scope`, `Env` | `config`, `env` | 4 | 0 | [doc](../docs/models/0004-config-precedence.md) · [qnt](config_precedence/config_precedence.qnt) |
+| `0005` | Causal Graph & Pinned Provenance | `verified` | `schemas/doc-frontmatter.cue` | `py/tau/domain/docs.py` | 0 | `Governed doc`, `docs`, `index` | `doc_store` | 5 | 0 | [doc](../docs/models/0005-causal-graph.md) · [qnt](causal_graph/causal_graph.qnt) |
 | `0006` | Agent Mail | `prose-only` | — | `py/tau/domain/mail.py` | 0 | `Mailbox`, `Inbox`, `Message`, `mail` | `mail_store` | 0 | 0 | [doc](../docs/models/0006-agent-mail.md) |
 | `0007` | The Bus | `prose-only` | — | `py/tau/domain/bus.py` | 0 | `bus`, `Topic`, `Subscription`, `Durable consumer`, `At-most-once processing` | `bus`, `bus_server` | 0 | 0 | [doc](../docs/models/0007-bus.md) |
 | `0008-usage` | Plan Usage Window Model | `prose-only` | — | `py/tau/domain/usage.py` | 0 | `usage`, `Telemetry` | `quota_source`, `usage_store` | 0 | 0 | [doc](../docs/models/0008-usage.md) |
@@ -43,6 +43,7 @@
 | `0021` | Capability Lifecycle and Fault Containment | `simulated` | — | — | 0 | `bus`, `overlay`, `pr`, `release`, `review`, `session`, `subscription` | `bus`, `forge`, `git` | 5 | 0 | [doc](../docs/models/0021-capability-lifecycle.md) · [qnt](capability_lifecycle/capability_lifecycle.qnt) |
 | `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
 | `0023` | Three-Principal GitHub Authority & Auto-Merge Pointer | `simulated` | `schemas/system_model.cue`, `schemas/system_model_defs.cue` | `ex/lib/tau/domain/principal_authority.ex`, `py/tau/domain/git_credential.py`, `py/tau/domain/ruleset.py` | 0 | `Trust boundary`, `Principal`, `Capability`, `Auto-merge pointer` | — | 6 | 0 | [doc](../docs/models/0023-principal-authority.md) · [qnt](principal_authority/principal_authority.qnt) |
+| `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
 

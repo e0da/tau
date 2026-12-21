@@ -23,7 +23,7 @@ Canonical vocabulary for tau and its overlays. Use one exact term per concept ac
 | **run** | One execution of a named unit of work, always named by its unit: trigger run, gate run. | GitHub Actions workflow run |
 | **check** | A read-only validation that ends in pass or fail, with a report. | tau verb check |
 | **gate** | A check that blocks a transition (commit, push, ready, merge) until it passes. | Quality gate |
-| **tier** | When a gate runs, one of `T1` to `T5` (TEP-1), each with a budget. | CI presubmit, postsubmit, nightly and release stages; TEP-1 |
+| **tier** | A class with defined criteria. CI tiers classify gate timing and budget (TEP-1), and verification tiers classify properties. | CI presubmit, postsubmit, nightly and release stages; TEP-1 |
 | **owner** | The one party accountable for a named thing, always written with that thing: guarantee owner, namespace owner. | RACI accountable |
 | **miss** | An escaped defect: a defect a later check or a person caught that an earlier gate should have. Its fix is a corrective action. | QA escaped defect; ISO 9001 §10.2 |
 | **resource** | A singular domain noun with its own lifecycle (`conversation`, `subscription`, `state`), registered once across tau and every overlay. One module per resource in `app/`. | Google AIP-121; Google AIP-122 |
@@ -196,7 +196,9 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 
 | Term | Meaning |
 | :--- | :--- |
-| **Behavioral model** | Executable state-machine or temporal model verified before freezing a spec (Quint, Apalache, Z3, explicit-state search). |
+| **Verification tiers** | Property classes that determine which evidence kinds apply: structural and policy contracts, behavioral state machines, unbounded proofs, acceptance, and code-level falsification. |
+| **Evidence kinds** | Forms of verification recorded for an obligation, such as an ITF replay, a Lean 4 proof, a characterization test, or a drift check. |
+| **Behavioral model** | Executable state-machine or temporal model verified before freezing a spec (Quint with the Rust evaluator or Apalache). |
 | **Structural model** | Checked representation of layers, ports, drivers, boundaries, and programs (such as `schemas/architecture.cue`). |
 | **Data model** | Checked representation of domain types, records, schemas, and invariants (such as `schemas/*.cue`). |
 | **UI model** | Checked representation of UI objects, concepts, design tokens, and layout primitives (such as `schemas/ui.cue` and `schemas/design_tokens.cue`). |
@@ -477,6 +479,7 @@ A retired word fails the glossary lint anywhere outside a Markdown blockquote. A
 | `\b(complexity\|package) tiers?\b` | package kind |
 | `\bhuman owner\b` | maintainer |
 | `(?i)\b(LLM\|foundation) models?\b` | LLM |
+| `(?i)\b(hand-written\|standalone) Z3 (proofs?\|models?\|tests?)\b` | Quint models or targeted Lean proofs |
 | `\bconfig layers?\b` | config level |
 | `\bmax_layer_lines\b` | max_pr_lines |
 | `\b(bus\|member'?s?) mailbox(es)?\b` | address (a member's reserved topics) |

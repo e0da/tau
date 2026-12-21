@@ -13,7 +13,7 @@ evidence:
 
 # Formal Model: Semantic Config Precedence & Context Isolation
 
-Verified by executable Z3 proofs (`UNSAT` invariants + seeded-bug `SAT` counterexamples) in `py/tests/test_config_model.py` (`mise run model:check`).
+Executable Quint evidence lives in `models/config_precedence/config_precedence.qnt` and runs through `mise run model:check`.
 
 ## State Space
 

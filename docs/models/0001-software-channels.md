@@ -13,7 +13,7 @@ evidence:
 
 # Model 0001: Software Channel Inheritance & Context Precedence
 
-Before implementing `tau-core`'s Software Channels primitive (Phase 5), we prove three invariants with the Z3 SMT solver (`mise run model:check`).
+Executable Quint evidence lives in `models/software_channels/software_channels.qnt` and runs through `mise run model:check`.
 
 ## Domain
 
@@ -25,5 +25,5 @@ Before implementing `tau-core`'s Software Channels primitive (Phase 5), we prove
 ## Proven Invariants
 
 1. **Totality:** For every channel $c \in C$ and flag $f \in F$, resolution always yields a defined boolean (`true` or `false`)—never undefined.
-2. **Strict Precedence:** Resolution obeys `Context override > Channel override > Parent channel > Stable base` for all possible boolean assignments (proven `UNSAT` to violate).
-3. **Acyclicity & Counterexample Detection:** A valid inheritance DAG (`alpha → beta → stable`) admits a strict topological rank ordering (`SAT`), while any cyclic inheritance graph is proven `UNSAT` (no topological ordering exists); seeded precedence bugs are caught as `SAT` counterexamples.
+2. **Strict Precedence:** Resolution obeys `Context override > Channel override > Parent channel > Stable base` for every combination of available overrides.
+3. **Acyclicity & Counterexample Detection:** No channel can transitively reach itself. A seeded Stable-to-Alpha edge closes a cycle, and a seeded resolver that prioritizes Alpha over Context violates precedence when both supply overrides.

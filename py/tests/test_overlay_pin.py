@@ -187,6 +187,13 @@ def test_parse_ls_remote_tag_sha_prefers_peeled_annotated_tag() -> None:
     lightweight_out = f"{SHA_A}\trefs/tags/tau/v0.1.0\n"
     assert parse_ls_remote_tag_sha(lightweight_out, "tau/v0.1.0") == SHA_A
     assert parse_ls_remote_tag_sha("", "tau/v0.1.0") is None
+    mixed_output = (
+        f"{lightweight_out}\n"
+        "malformed\n"
+        "invalid-sha\trefs/tags/tau/v0.1.0^{}\n"
+        f"{SHA_B}\trefs/tags/tau/v0.2.0\n"
+    )
+    assert parse_ls_remote_tag_sha(mixed_output, "tau/v0.1.0") == SHA_A
 
 
 def test_app_overlay_pin_check_and_sync(tmp_path: Path) -> None:

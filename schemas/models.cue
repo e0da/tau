@@ -72,52 +72,68 @@ models: #ModelsRegistry & {
 	"0001": {
 		title:           "Software Channel Inheritance & Context Precedence"
 		doc:             "docs/models/0001-software-channels.md"
-		status:          "prose-only"
+		status:          "verified"
+		qnt:             "models/software_channels/software_channels.qnt"
 		schemas:         ["schemas/channels.cue"]
 		implementations: ["py/tau/domain/channels.py"]
 		terms:           ["Channel", "Scope", "Config"]
 		ports:           ["config", "env"]
-		invariants:      []
+		invariants:      ["inv_precedence", "inv_acyclic", "inv_all"]
 	}
 	"0002": {
 		title:           "Release Pipeline & Tag Invariants"
 		doc:             "docs/models/0002-release-pipeline.md"
-		status:          "prose-only"
+		status:          "verified"
+		qnt:             "models/release_pipeline/release_pipeline.qnt"
 		schemas:         []
 		implementations: ["py/tau/domain/release.py", "py/tau/domain/overlay_pin.py"]
 		terms:           ["release", "formula", "Provenance / Attestation"]
 		ports:           ["build", "git", "forge"]
-		invariants:      []
+		invariants:      ["inv_monotonic", "inv_digest", "inv_all"]
 	}
 	"0003": {
 		title:           "ChatGPT Export DAG & Atomic Bundle Invariants"
 		doc:             "docs/models/0003-chatgpt-export.md"
-		status:          "prose-only"
+		status:          "verified"
+		qnt:             "models/chatgpt_export/chatgpt_export.qnt"
 		schemas:         []
 		implementations: ["py/tau/domain/chatgpt.py"]
 		terms:           ["chatgpt", "bundle", "conversation"]
 		ports:           ["chatgpt", "browser", "archive"]
-		invariants:      []
+		invariants:      ["inv_accounting", "inv_atomic", "inv_acyclic", "inv_all"]
 	}
 	"0004": {
 		title:           "Semantic Config Precedence & Context Isolation"
 		doc:             "docs/models/0004-config-precedence.md"
-		status:          "prose-only"
+		status:          "verified"
+		qnt:             "models/config_precedence/config_precedence.qnt"
 		schemas:         []
 		implementations: ["py/tau/domain/config.py"]
 		terms:           ["Config", "Config level", "Scope", "Env"]
 		ports:           ["config", "env"]
-		invariants:      []
+		invariants:      ["inv_precedence", "inv_coherence", "inv_isolation", "inv_all"]
 	}
 	"0005": {
 		title:           "Causal Graph & Pinned Provenance"
 		doc:             "docs/models/0005-causal-graph.md"
-		status:          "prose-only"
+		status:          "verified"
+		qnt:             "models/causal_graph/causal_graph.qnt"
 		schemas:         ["schemas/doc-frontmatter.cue"]
 		implementations: ["py/tau/domain/docs.py"]
 		terms:           ["Governed doc", "docs", "index"]
 		ports:           ["doc_store"]
-		invariants:      []
+		invariants:      ["inv_propagation", "inv_acyclic", "inv_unique_anchor", "inv_verdict_binding", "inv_all"]
+	}
+	git_peel: {
+		title:           "Spike-Trunk Peel"
+		doc:             "docs/guides/stacks.md"
+		status:          "verified"
+		qnt:             "models/git_peel/git_peel.qnt"
+		schemas:         []
+		implementations: ["py/tau/domain/git_peel.py"]
+		terms:           []
+		ports:           ["git"]
+		invariants:      ["inv_trunk_preserved", "inv_containment", "inv_progress", "inv_fix", "inv_sync", "inv_all"]
 	}
 	"0006": {
 		title:           "Agent Mail"
