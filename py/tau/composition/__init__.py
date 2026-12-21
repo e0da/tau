@@ -39,7 +39,7 @@ from tau.adapters.classifier.cue_loader import (
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_journal import JournalDeckStore
-from tau.adapters.gh_app import app_token
+from tau.adapters.gh_app import app_token as app_token
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.gh_pr_review import GhPrReviews
 from tau.adapters.git.cli import CliGit
@@ -91,6 +91,7 @@ from tau.contracts.peel_git import GitPeelPort
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
+from tau.contracts.ruleset import Rulesets
 from tau.contracts.source_tree import SourceTree
 from tau.contracts.system_model import SystemModelPort
 from tau.contracts.terminal import Terminal
@@ -334,9 +335,23 @@ def lane_control(
     )
 
 
-def pr_review_ports() -> ReviewPorts:
-    """Wire production review-App token and GitHub review poster ports."""
-    return ReviewPorts(reviews=GhPrReviews(), token=app_token)
+def pr_review_ports(*, repo: str | None = None) -> ReviewPorts:
+    """Wire production review-App token, GitHub review poster, and check-run ports."""
+    from tau.adapters.gh_app import review_token
+    from tau.adapters.gh_check_run import GhCheckRuns
+
+    return ReviewPorts(
+        reviews=GhPrReviews(),
+        token=lambda: review_token(repo),
+        checks=GhCheckRuns(),
+    )
+
+
+def pr_authority_mode() -> str:
+    """Return configured PR authority mode (`legacy` or `three_principal`)."""
+    from tau.adapters.config import config
+
+    return str(config.get("pr.authority_mode") or "legacy").strip() or "legacy"
 
 
 def peel_git() -> GitPeelPort:
@@ -350,6 +365,13 @@ def credential_broker() -> CredentialBrokerPort:
     from tau.adapters.config import journal_token, journal_url
 
     return HttpCredentialBroker(base_url=journal_url(), bearer_token=journal_token())
+
+
+def rulesets() -> Rulesets:
+    """Wire the GitHub CLI repository rulesets adapter."""
+    from tau.adapters.gh_ruleset import GhRulesets
+
+    return GhRulesets()
 
 
 def host_driver() -> HostDriver:

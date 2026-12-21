@@ -13,6 +13,8 @@ from tau.domain.pr_state import latest_runs
 
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
+REVIEW_CHECK_NAME = "tau / review"
+VALID_AUTHORITY_MODES = frozenset({"legacy", "three_principal"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
 _USER_STORY_RE = re.compile(
@@ -313,6 +315,39 @@ def merge_state_error(pr: PullRequest, *, allow_draft_state: bool = False) -> st
     return None
 
 
+def check_review_authority(
+    *,
+    event: str,
+    authority_mode: str,
+    as_check_run: bool = False,
+) -> str | None:
+    """Enforce Model 0023 `inv_human_sovereignty` for automated PR reviews."""
+    if authority_mode not in VALID_AUTHORITY_MODES:
+        return (
+            f"Invalid authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_AUTHORITY_MODES)}."
+        )
+    if authority_mode == "three_principal" and event == "APPROVE" and not as_check_run:
+        return (
+            "Model 0023 (inv_human_sovereignty): github_app review principals cannot post "
+            f"APPROVE reviews in three_principal mode; post the {REVIEW_CHECK_NAME!r} "
+            "Check Run with --check-run instead."
+        )
+    return None
+
+
+def _has_review_check_pass(pr: PullRequest) -> bool:
+    for check in latest_runs(list(pr.status_check_rollup)):
+        if _check_key(check)[1] != REVIEW_CHECK_NAME:
+            continue
+        if "state" in check and "status" not in check:
+            return str(check.get("state") or "").upper() == "SUCCESS"
+        status = str(check.get("status") or "").upper()
+        conclusion = str(check.get("conclusion") or "").upper()
+        return status == "COMPLETED" and conclusion == "SUCCESS"
+    return False
+
+
 def evaluate_pr(
     pr: PullRequest,
     *,
@@ -320,6 +355,7 @@ def evaluate_pr(
     same_change: frozenset[str] = frozenset(),
     ladder_report: LadderReport | None = None,
     changed_files: Sequence[str] | None = None,
+    authority_mode: str = "legacy",
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -338,6 +374,8 @@ def evaluate_pr(
     approved = decision == "APPROVED" or (
         stacked and not decision and _approved_at_head(pr, head, same_change)
     )
+    if authority_mode == "three_principal" and not approved:
+        approved = _has_review_check_pass(pr)
     if not approved:
         errors.append(
             f"Review decision is {decision or 'NONE'}; the PR needs a current approval "

@@ -127,3 +127,25 @@ def plan_after_merge(
         push=False,
         reason="GitHub retargets upstack PRs automatically; local sync only (never push).",
     )
+
+
+def plan_auto_merge_pointer(
+    *,
+    pr_number: int,
+    base_branch: str,
+    armed_prs: tuple[int, ...] = (),
+) -> str | None:
+    """Enforce Model 0023 auto-merge pointer invariants (`inv_auto_merge_pointer_base_only`,
+    `inv_no_premature_stack_merge`)."""
+    if base_branch != PROTECTED_BASE:
+        return (
+            f"Model 0023 (inv_auto_merge_pointer_base_only): PR #{pr_number} targets "
+            f"{base_branch!r}, not {PROTECTED_BASE!r}; refusing to arm auto-merge."
+        )
+    if armed_prs and armed_prs != (pr_number,):
+        armed_list = ", ".join(f"#{n}" for n in armed_prs)
+        return (
+            f"Model 0023 (inv_no_premature_stack_merge): cannot arm auto-merge on PR #{pr_number} "
+            f"while {armed_list} is already armed."
+        )
+    return None

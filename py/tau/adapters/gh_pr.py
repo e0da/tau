@@ -160,11 +160,21 @@ class SubprocessGh:
         repo: str | None = None,
         sleep: Callable[[float], None] = time.sleep,
         max_merge_polls: int = _MERGE_MAX_POLLS,
+        token_provider: Callable[[], str | None] | None = None,
     ) -> None:
         self._run = run
         self._repo = repo
         self._sleep = sleep
         self._max_merge_polls = max_merge_polls
+        self._token_provider = token_provider
+
+    def _env(self) -> dict[str, str]:
+        overrides: dict[str, str] = {"NO_COLOR": "1", "GH_FORCE_TTY": "false"}
+        if self._token_provider is not None:
+            token = self._token_provider()
+            if token:
+                overrides["GH_TOKEN"] = token
+        return subprocess_env(overrides)
 
     def _repo_args(self) -> list[str]:
         return ["-R", self._repo] if self._repo else []
@@ -373,7 +383,35 @@ class SubprocessGh:
         return res.returncode
 
     def mark_ready(self, pr_number: int) -> int:
-        res = subprocess.run(["gh", "pr", "ready", str(pr_number)], env=_gh_env(), check=False)
+        res = self._run(
+            ["gh", "pr", "ready", str(pr_number), *self._repo_args()],
+            env=self._env(),
+            check=False,
+        )
+        return res.returncode
+
+    def request_reviewer(self, pr_number: int, reviewer: str) -> int:
+        res = self._run(
+            ["gh", "pr", "edit", str(pr_number), *self._repo_args(), "--add-reviewer", reviewer],
+            env=self._env(),
+            check=False,
+        )
+        return res.returncode
+
+    def enable_auto_merge(self, pr_number: int, *, merge_method: str = "squash") -> int:
+        res = self._run(
+            [
+                "gh",
+                "pr",
+                "merge",
+                str(pr_number),
+                *self._repo_args(),
+                "--auto",
+                f"--{merge_method}",
+            ],
+            env=self._env(),
+            check=False,
+        )
         return res.returncode
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:

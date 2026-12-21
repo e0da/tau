@@ -6,6 +6,7 @@ import json
 import sys
 
 from tau.adapters.gh_pr import SubprocessGh
+from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.git import Git, GitError
 from tau.contracts.pr import Forge, NewPR, PRCreator, PullRequest, Pulls, Review, WipCapError
 from tau.domain.pr_gate import (
@@ -20,7 +21,7 @@ from tau.domain.pr_gate import (
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
-from tau.domain.stack import check_single_stack
+from tau.domain.stack import check_single_stack, plan_auto_merge_pointer
 
 FAILED = 1
 """`pr sync` could not decide a layer: git or GitHub failed. Nothing about that layer is known."""
@@ -183,16 +184,16 @@ def check(
     return 0
 
 
-def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
-    """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
-    port = gh or SubprocessGh()
-    try:
-        prs = port.stack_prs(pr_number)
-    except (RuntimeError, json.JSONDecodeError) as err:
-        _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
-        return 1
-    _carry(pr_number, port, git)
-    target = port.view_pr(pr_number)
+def _ready_errors(  # noqa: PLR0913
+    pr_number: int,
+    *,
+    prs: list[int],
+    target: PullRequest,
+    port: Forge,
+    git: Git,
+    arm_auto_merge: bool,
+    armed_prs: tuple[int, ...],
+) -> list[str]:
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
         print(f"WARNING: PR #{pr_number}: {gate_c.warning}", file=sys.stderr)
@@ -204,10 +205,94 @@ def ready(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     for num in prs[: prs.index(pr_number)]:
         if (err := merge_state_error(port.view_pr(num))) is not None:
             errors.append(f"Downstack PR #{num}: {err}")
+    if arm_auto_merge:
+        pointer_err = plan_auto_merge_pointer(
+            pr_number=pr_number,
+            base_branch=target.base_ref_name,
+            armed_prs=armed_prs,
+        )
+        if pointer_err is not None:
+            errors.append(pointer_err)
+    return errors
+
+
+def _apply_ready_post_actions(  # noqa: PLR0911
+    pr_number: int,
+    *,
+    port: Forge,
+    request_reviewer: str | None,
+    arm_auto_merge: bool,
+) -> int:
+    if request_reviewer:
+        req_fn = getattr(port, "request_reviewer", None)
+        if req_fn is None:
+            _report(pr_number, ["forge port does not support request_reviewer."])
+            return 1
+        rc = int(req_fn(pr_number, request_reviewer))
+        if rc != 0:
+            return rc
+    if arm_auto_merge:
+        arm_fn = getattr(port, "enable_auto_merge", None)
+        if arm_fn is None:
+            _report(pr_number, ["forge port does not support enable_auto_merge."])
+            return 1
+        return int(arm_fn(pr_number))
+    return 0
+
+
+def ready(  # noqa: PLR0911, PLR0913
+    pr_number: int,
+    *,
+    gh: Forge | None = None,
+    git: Git,
+    request_reviewer: str | None = None,
+    arm_auto_merge: bool = False,
+    armed_prs: tuple[int, ...] = (),
+    repo: str | None = None,
+    principal: str = "principal.integrator_app",
+    auto_merge_checker: AutoMergeChecker | None = None,
+) -> int:
+    """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
+    port = gh or SubprocessGh()
+    try:
+        prs = port.stack_prs(pr_number)
+    except (RuntimeError, json.JSONDecodeError) as err:
+        _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
+        return 1
+    _carry(pr_number, port, git)
+    target = port.view_pr(pr_number)
+    errors = _ready_errors(
+        pr_number,
+        prs=prs,
+        target=target,
+        port=port,
+        git=git,
+        arm_auto_merge=arm_auto_merge,
+        armed_prs=armed_prs,
+    )
     if errors:
         _report(pr_number, errors)
         return 1
-    return port.mark_ready(pr_number)
+    if arm_auto_merge and auto_merge_checker is not None:
+        check_result = auto_merge_checker.check_auto_merge(
+            principal=principal,
+            repo=repo or "",
+            pr_number=pr_number,
+            base_branch=target.base_ref_name,
+            armed_prs=armed_prs,
+        )
+        if not check_result.allowed:
+            _report(pr_number, [f"broker denied auto-merge: {check_result.reason}"])
+            return 1
+    rc = port.mark_ready(pr_number)
+    if rc != 0:
+        return rc
+    return _apply_ready_post_actions(
+        pr_number,
+        port=port,
+        request_reviewer=request_reviewer,
+        arm_auto_merge=arm_auto_merge,
+    )
 
 
 def create(

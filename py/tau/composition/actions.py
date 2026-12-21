@@ -83,6 +83,7 @@ from tau.app.lane import ObserveReport
 from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
 from tau.app.pr.review import ReviewPorts
+from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.broker import CredentialBrokerPort
 from tau.contracts.bus import Envelope
 from tau.contracts.bus_server import ServerSettings
@@ -148,6 +149,7 @@ from tau.contracts.pr import PRCreator
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import Thread
+from tau.contracts.ruleset import Rulesets
 from tau.contracts.stack import StackPlan
 from tau.contracts.stack import StackStatus
 from tau.contracts.stack import StackTool
@@ -172,6 +174,7 @@ from tau.domain.pr_provenance import PRProvenanceRecord
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
 from tau.domain.release import ReleasePlan
+from tau.domain.ruleset import DEFAULT_REQUIRED_CHECKS
 from tau.domain.spine_gate import StageSubstanceResult
 from tau.domain.vocabulary import RenameManifest
 from typing import Any
@@ -586,8 +589,8 @@ def pr_merge(pr_number: int, *, gh: Forge | None = None) -> int:
     return pr.merge(pr_number, gh=gh, git=composition.git())
 
 
-def pr_ready(pr_number: int, *, gh: Forge | None = None) -> int:
-    return pr.ready(pr_number, gh=gh, git=composition.git())
+def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] = (), repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None) -> int:
+    return pr.ready(pr_number, gh=gh, request_reviewer=request_reviewer, arm_auto_merge=arm_auto_merge, armed_prs=armed_prs, repo=repo, principal=principal, auto_merge_checker=auto_merge_checker, git=composition.git())
 
 
 def pr_sync(pr_number: int, *, gh: Forge | None = None) -> int:
@@ -626,8 +629,8 @@ def pr_provenance_report(*, repo: str, journal_client: JournalClient | None = No
     return pr_provenance.report(repo=repo, journal_client=journal_client)
 
 
-def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', ports: ReviewPorts) -> int:
-    return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, ports=ports)
+def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', as_check_run: bool = False, authority_mode: str = 'legacy', ports: ReviewPorts) -> int:
+    return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, as_check_run=as_check_run, authority_mode=authority_mode, ports=ports)
 
 
 def pr_wip_check(*, pulls: Pulls, cap: int = DEFAULT_WIP_CAP) -> WipStatus:
@@ -656,6 +659,10 @@ def release_formula_render(root: Path, package: str, *, tag: str, sdist: str, re
 
 def repo_get(start: Path | None = None) -> Path:
     return repo.get(start)
+
+
+def repo_sync(repository: str, *, review_app_id: int, required_checks: tuple[str, ...] = DEFAULT_REQUIRED_CHECKS, name: str = 'protect-main', strict_status_checks: bool = False, apply: bool = False, rulesets: Rulesets) -> dict[str, Any]:
+    return repo.sync(repository, review_app_id=review_app_id, required_checks=required_checks, name=name, strict_status_checks=strict_status_checks, apply=apply, rulesets=rulesets)
 
 
 def repo_git_hook_run(name: str, argv: Sequence[str], *, command: CommandPort | None = None, site: SitePort | None = None) -> GitHookRun:

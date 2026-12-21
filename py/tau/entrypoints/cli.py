@@ -100,6 +100,37 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
     sync.add_argument("repository", help="Owning GitHub repository in owner/name form")
     sync.add_argument("--check", action="store_true", help="Report drift without writing")
 
+    repo_sync = repo_sub.add_parser(
+        "sync", help="Plan or apply declarative branch ruleset protection (dry-run by default)"
+    )
+    repo_sync.add_argument("--repo", required=True, help="GitHub repository in owner/name form")
+    repo_sync.add_argument(
+        "--review-app-id",
+        type=int,
+        required=True,
+        help="GitHub App integration_id for `tau / review`",
+    )
+    repo_sync.add_argument(
+        "--check",
+        dest="checks",
+        action="append",
+        default=None,
+        help="Additional required status check context (repeatable)",
+    )
+    repo_sync.add_argument(
+        "--apply",
+        action="store_true",
+        default=False,
+        help="Apply changes to GitHub (defaults to dry-run)",
+    )
+    repo_sync.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit structured JSON output",
+    )
+
 
 def _add_host_parser(parser: argparse.ArgumentParser) -> None:
     sub = parser.add_subparsers(dest="host_action", required=True)
@@ -778,6 +809,8 @@ def _cmd_issue(args: argparse.Namespace) -> int:
 def _cmd_repo(args: argparse.Namespace) -> int:
     if args.repo_resource == "git-hook":
         return _cmd_git_hook_run(args)
+    if args.repo_resource == "sync":
+        return _cmd_repo_sync(args)
     checking = args.issue_label_action == "sync" and args.check
     try:
         declared = issue_label_declarations()
@@ -792,6 +825,30 @@ def _cmd_repo(args: argparse.Namespace) -> int:
         return 1
     print(json.dumps(asdict(result), indent=2))
     return 1 if checking and (result.create or result.update) else 0
+
+
+def _cmd_repo_sync(args: argparse.Namespace) -> int:
+    from tau import composition
+    from tau.domain.ruleset import DEFAULT_REQUIRED_CHECKS
+
+    checks = tuple(args.checks) if args.checks else DEFAULT_REQUIRED_CHECKS
+    result = actions.repo_sync(
+        str(args.repo),
+        review_app_id=int(args.review_app_id),
+        required_checks=checks,
+        apply=bool(args.apply),
+        rulesets=composition.rulesets(),
+    )
+    if args.as_json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        mode = "applied" if result["applied"] else "dry-run"
+        changed = ", ".join(result["changed_keys"]) or "none"
+        print(
+            f"repo sync ({mode}): {result['repo']} ruleset={result['name']} "
+            f"action={result['action']} changed=[{changed}]"
+        )
+    return 0
 
 
 def _cmd_git_hook_run(args: argparse.Namespace) -> int:
@@ -1957,8 +2014,16 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     check_parser.add_argument("--body-file", type=Path, default=None)
     check_parser.add_argument("--fix-claim-file", type=Path, default=None)
     check_parser.add_argument("--commit", default=None)
-    pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green").add_argument(
-        "pr_number", type=int
+    ready_p = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
+    ready_p.add_argument("pr_number", type=int)
+    ready_p.add_argument(
+        "--request-reviewer", default=None, help="GitHub login to request review from"
+    )
+    ready_p.add_argument(
+        "--arm-auto-merge",
+        action="store_true",
+        default=False,
+        help="Arm GitHub auto-merge (base=main only, enforced by Model 0023)",
     )
     pr_sub.add_parser(
         "sync", help="Carry the review App's approval to every layer a restack left unchanged"
@@ -1997,6 +2062,18 @@ def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
     create.add_argument("--event", choices=("APPROVE", "REQUEST_CHANGES", "COMMENT"), required=True)
     create.add_argument("--body", default="")
     create.add_argument("--body-file", type=Path, default=None)
+    create.add_argument(
+        "--check-run",
+        action="store_true",
+        default=False,
+        help="Post the `tau / review` Check Run (required for APPROVE in three_principal mode)",
+    )
+    create.add_argument(
+        "--authority-mode",
+        choices=("legacy", "three_principal"),
+        default=None,
+        help="Override pr.authority_mode (legacy or three_principal)",
+    )
 
 
 def _add_bookkeeping_parser(parser: argparse.ArgumentParser) -> None:
@@ -2311,12 +2388,20 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
     body = (
         args.body_file.read_text(encoding="utf-8") if args.body_file is not None else str(args.body)
     )
+    authority_mode = (
+        str(args.authority_mode)
+        if args.authority_mode is not None
+        else composition.pr_authority_mode()
+    )
+    repo_slug = str(args.repo)
     return actions.pr_review_create(
-        repo=str(args.repo),
+        repo=repo_slug,
         pr_number=int(args.pr_number),
         commit_id=str(args.commit_id),
         event=str(args.event),
         body=body,
+        as_check_run=bool(args.check_run),
+        authority_mode=authority_mode,
         ports=composition.pr_review_ports(),
     )
 
@@ -2360,7 +2445,11 @@ def _cmd_pr(args: argparse.Namespace) -> int:
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "check": _cmd_pr_check,
         "merge": lambda a: actions.pr_merge(int(a.pr_number)),
-        "ready": lambda a: actions.pr_ready(int(a.pr_number)),
+        "ready": lambda a: actions.pr_ready(
+            int(a.pr_number),
+            request_reviewer=a.request_reviewer,
+            arm_auto_merge=bool(a.arm_auto_merge),
+        ),
         "sync": lambda a: actions.pr_sync(int(a.pr_number)),
         "context": _cmd_pr_context,
         "create": _cmd_pr_create,
