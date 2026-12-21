@@ -139,3 +139,41 @@ def test_pbt_rc_roundtrip_and_precedence(
         assert v_rc1 > v_rc2
     else:
         assert v_rc1 == v_rc2
+
+
+def test_compute_release_plan_for_existing_rc_tag_in_history() -> None:
+    """release:build calls plan(..., for_tag=tag) after the RC tag already exists."""
+    plan = compute_release_plan(
+        "tau",
+        tags=["tau/v0.1.0-rc.1"],
+        commits=[
+            CommitEntry(
+                commit_type="feat",
+                scope="release",
+                summary="add rolling draft",
+                breaking=False,
+            )
+        ],
+        for_tag="tau/v0.1.0-rc.1",
+    )
+    assert plan.tag == "tau/v0.1.0-rc.1"
+    assert plan.current_version is None
+
+
+def test_compute_release_plan_bumps_normally_after_stable_with_older_rc_tags() -> None:
+    """Once stable tau/v0.1.0 exists, older -rc tags never confuse next SemVer bump."""
+    plan = compute_release_plan(
+        "tau",
+        tags=["tau/v0.1.0-rc.1", "tau/v0.1.0-rc.2", "tau/v0.1.0"],
+        commits=[
+            CommitEntry(
+                commit_type="fix",
+                scope="cli",
+                summary="tighten flag parsing",
+                breaking=False,
+            )
+        ],
+    )
+    assert plan.current_version == SemVer(0, 1, 0)
+    assert plan.tag == "tau/v0.1.1"
+    assert plan.bump == "patch"

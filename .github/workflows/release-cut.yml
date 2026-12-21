@@ -197,7 +197,7 @@ jobs:
             echo "ERROR: Invalid package output: '$PACKAGE'." >&2
             exit 1
           fi
-          if [[ ! "$NEXT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$NEXT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?$ ]]; then
             echo "ERROR: Invalid next_version output: '$NEXT_VERSION'." >&2
             exit 1
           fi
@@ -268,7 +268,20 @@ jobs:
             -f ref="refs/tags/${TAG}" \
             -f sha="$TAG_OBJ_SHA" >/dev/null
 
-          echo "Created GitHub-verified tag ${TAG} at ${HEAD_SHA} (tag object ${TAG_OBJ_SHA})."
+          IS_PRERELEASE="false"
+          case "$TAG" in
+            *-rc.*) IS_PRERELEASE="true" ;;
+          esac
+          gh api \
+            --method POST \
+            "repos/${REPO}/releases" \
+            -f tag_name="$TAG" \
+            -f name="$TAG" \
+            -F draft=false \
+            -F prerelease="$IS_PRERELEASE" \
+            -F generate_release_notes=true >/dev/null
+
+          echo "Created GitHub-verified tag ${TAG} at ${HEAD_SHA} (tag object ${TAG_OBJ_SHA}) and published GitHub Release."
           echo "Release workflow: ${SERVER_URL}/${REPO}/actions/workflows/release.yml"
           {
             echo "## Release Tag Created: \`${TAG}\`"
