@@ -233,24 +233,25 @@ def author_login(item: dict[str, object]) -> str:
     )
 
 
-def _approved_at_head(pr: PullRequest, head: str, same_change: frozenset[str]) -> bool:
-    """GitHub's decision, recomputed for a layer whose base isn't protected.
-
-    Each reviewer other than the author counts by their latest approve or change request.
-    The PR passes when one of them approved the head, or a commit whose change equals the
-    head's (`same_change`, Gerrit's TRIVIAL_REBASE), and none still requests changes.
-    """
+def _latest_decisive_reviews(pr: PullRequest) -> dict[str, dict[str, object]]:
     latest: dict[str, dict[str, object]] = {}
-    for item in sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or "")):
+    for item in pr.reviews:
         login = author_login(item)
-        if (
-            login
-            and login != pr.author_login
-            and item.get("state") in ("APPROVED", "CHANGES_REQUESTED")
-        ):
+        if login and item.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
             latest[login] = item
+    return latest
+
+
+def _approved_at_head(
+    latest: dict[str, dict[str, object]],
+    author: str,
+    head: str,
+    same_change: frozenset[str],
+) -> bool:
     states = [
-        (r.get("state"), cast(dict[str, object], r.get("commit") or {})) for r in latest.values()
+        (r.get("state"), cast(dict[str, object], r.get("commit") or {}))
+        for login, r in latest.items()
+        if login != author
     ]
     return all(state == "APPROVED" for state, _ in states) and any(
         commit.get("oid") == head or commit.get("oid") in same_change for _, commit in states
@@ -373,14 +374,17 @@ def _review_gate_errors(
     authority_mode: str,
 ) -> list[str]:
     decision = pr.review_decision.upper()
-    if decision == "CHANGES_REQUESTED":
+    latest = _latest_decisive_reviews(pr)
+    if decision == "CHANGES_REQUESTED" or any(
+        review.get("state") == "CHANGES_REQUESTED" for review in latest.values()
+    ):
         return [
             "Review decision is CHANGES_REQUESTED; the PR needs a current approval "
             "(GitHub can report NONE while a review thread is unresolved)."
         ]
     stacked = pr.base_ref_name != PROTECTED_BASE
     human_approved = decision == "APPROVED" or (
-        stacked and not decision and _approved_at_head(pr, head, same_change)
+        stacked and not decision and _approved_at_head(latest, pr.author_login, head, same_change)
     )
     if authority_mode != "three_principal":
         if not human_approved:
@@ -415,10 +419,15 @@ def evaluate_pr(
 
     GitHub's `reviewDecision` already applies the ruleset: it is APPROVED only when a current
     approval exists, stale approvals are dismissed and no reviewer still requests changes. It is
-    null for a stacked layer, whose base isn't protected, so only there the reviews are read
-    instead; the ruleset still judges each layer when it merges into main. Unresolved review
-    threads block on any base, so "ready" means ready for a human.
+    null for a stacked layer, whose base isn't protected, so approvals there are read from
+    the reviews. A reviewer's latest change request and unresolved review threads block on
+    any base.
     """
+    if authority_mode not in VALID_AUTHORITY_MODES:
+        return [
+            f"Unsupported authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        ]
     head = pr.head_ref_oid.strip()
     if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -11,7 +12,7 @@ DEFAULT_REQUIRED_CHECKS: tuple[str, ...] = ("ci / tau CI",)
 _FORBIDDEN_BYPASS_ACTOR_TYPES = frozenset(
     {"integration", "github_app", "app", "deploykey", "deploy_key"}
 )
-_EXCLUDED_PROTECTED_REFS = frozenset({"~DEFAULT_BRANCH", "refs/heads/main"})
+_EXCLUDED_PROTECTED_REFS = frozenset({"~DEFAULT_BRANCH", "~ALL", "refs/heads/main", "refs/heads/*"})
 _SERVER_ONLY_PARAM_KEYS = frozenset(
     {
         "do_not_enforce_on_create",
@@ -182,9 +183,16 @@ def _check_status_checks_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
         else []
     )
     review_entries = [c for c in check_entries if c.get("context") == REVIEW_CHECK_NAME]
+    contexts = Counter(
+        context for entry in check_entries if isinstance(context := entry.get("context"), str)
+    )
+    errors = [
+        f"Ruleset required_status_checks contains duplicate context {context!r}."
+        for context, count in contexts.items()
+        if count > 1
+    ]
     if not review_entries:
-        return [f"Ruleset required_status_checks must include {REVIEW_CHECK_NAME!r}."]
-    errors: list[str] = []
+        errors.append(f"Ruleset required_status_checks must include {REVIEW_CHECK_NAME!r}.")
     for entry in review_entries:
         integration_id = entry.get("integration_id")
         if not _is_positive_int(integration_id):

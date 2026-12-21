@@ -29,6 +29,12 @@ NEEDS_REVIEW = 2
 """`pr sync` found a layer whose own change differs from what was approved: review its head."""
 
 
+def _forge_for_authority(gh: Forge | None, authority_mode: str) -> Forge:
+    if gh is None and authority_mode == "three_principal":
+        raise RuntimeError("The integrator forge is required in three_principal mode.")
+    return gh or SubprocessGh()
+
+
 def _report(pr_number: int, errors: list[str]) -> None:
     for err in errors:
         print(f"ERROR: PR #{pr_number}: {err}", file=sys.stderr)
@@ -290,8 +296,8 @@ def ready(  # noqa: PLR0911, PLR0913
     authority_mode: str = "legacy",
 ) -> int:
     """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
-    port = gh or SubprocessGh()
     try:
+        port = _forge_for_authority(gh, authority_mode)
         prs = port.stack_prs(pr_number)
     except (RuntimeError, json.JSONDecodeError) as err:
         _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
@@ -377,8 +383,8 @@ def merge(
 
     GitHub re-checks the ruleset at each merge, and `--match-head-commit` refuses a moved head.
     """
-    port = gh or SubprocessGh()
     try:
+        port = _forge_for_authority(gh, authority_mode)
         prs = port.stack_prs(pr_number)
     except (RuntimeError, json.JSONDecodeError) as err:
         _report(pr_number, [f"stack lookup failed ({err}); refusing merge."])

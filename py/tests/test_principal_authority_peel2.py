@@ -330,6 +330,7 @@ def test_broker_check_auto_merge_blocks_redirects_and_malformed_json() -> None:
             return
 
         def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -570,10 +571,18 @@ def test_subprocess_gh_injects_token_provider_env() -> None:
         seen_env.append(dict(kwargs.get("env") or {}))
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
-    gh = SubprocessGh(run=fake_run, repo="e0da/tau", token_provider=lambda: "minted-tok")
+    mint_calls = 0
+
+    def mint() -> str:
+        nonlocal mint_calls
+        mint_calls += 1
+        return "minted-tok"
+
+    gh = SubprocessGh(run=fake_run, repo="e0da/tau", token_provider=mint)
     assert gh.request_reviewer(9, "e0da") == 0
     assert gh.enable_auto_merge(9) == 0
     assert len(seen_env) == 2
+    assert mint_calls == 1
     assert seen_env[0]["GH_TOKEN"] == "minted-tok"  # noqa: S105
     assert seen_env[1]["GH_TOKEN"] == "minted-tok"  # noqa: S105
 
@@ -745,13 +754,18 @@ def test_broker_http_rejects_contradictory_403_allowed_true() -> None:
 def test_gh_app_review_token_fails_closed_on_broker_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tau.adapters import gh_app
+    from tau.adapters import env, gh_app
+
+    hits = 0
 
     class DeniedHandler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: object) -> None:
             return
 
         def do_POST(self) -> None:
+            nonlocal hits
+            self.rfile.read(int(self.headers["Content-Length"]))
+            hits += 1
             self.send_response(403)
             self.end_headers()
 
@@ -764,10 +778,15 @@ def test_gh_app_review_token_fails_closed_on_broker_error(
 
     with _fake_broker_server(DeniedHandler) as base_url:
         monkeypatch.setenv("TAU_BROKER_URL", base_url)
-        monkeypatch.setenv("TAU_BROKER_BEARER_TOKEN", "secret")
+        monkeypatch.setenv("TAU_BROKER_TOKEN", "secret")
+        monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
+        monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
         monkeypatch.setenv("TAU_PR_REVIEW_TOKEN_COMMAND", "echo fallback")
-        assert gh_app.review_token("e0da/tau", run=fake_run) is None
+        with env.scope({"TAU_BROKER_URL": base_url, "TAU_BROKER_TOKEN": "secret"}):
+            monkeypatch.setattr(gh_app, "config", load_config())
+            assert gh_app.review_token("e0da/tau", run=fake_run) is None
         assert app_token_called is False
+        assert hits == 1
 
 
 def test_cli_pr_review_create_passes_repo_slug_to_composition(
@@ -873,3 +892,196 @@ def test_cli_repo_sync_dry_run_and_apply(
     out2 = json.loads(capsys.readouterr().out)
     assert out2["applied"] is True
     assert len(fake.created) == 1
+
+
+def test_unknown_pr_authority_mode() -> None:
+    from tau import composition
+    from tau.adapters.config import config
+
+    with (
+        config.scope({"pr": {"authority_mode": "three-principal"}}),
+        pytest.raises(ValueError, match="three-principal"),
+    ):
+        composition.pr_authority_mode()
+    assert any(
+        "Unsupported authority_mode" in error
+        for error in evaluate_pr(PullRequest(), allow_draft=True, authority_mode="three-principal")
+    )
+
+
+@pytest.mark.parametrize("mode", ["legacy", "three_principal"])
+def test_stacked_ready_respects_latest_review_verdict(mode: str) -> None:
+    from dataclasses import replace
+
+    reviewer = {"login": "reviewer"}
+    approval: dict[str, object] = {
+        "author": reviewer,
+        "state": "APPROVED",
+        "commit": {"oid": "abc1234"},
+    }
+    change_request: dict[str, object] = {"author": reviewer, "state": "CHANGES_REQUESTED"}
+    comment: dict[str, object] = {"author": reviewer, "state": "COMMENTED"}
+    pr = PullRequest(
+        base_ref_name="feature/base",
+        head_ref_oid="abc1234",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        status_check_rollup=(
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ),
+        reviews=(approval, change_request, comment),
+    )
+    assert any(
+        "CHANGES_REQUESTED" in error
+        for error in evaluate_pr(pr, allow_draft=True, authority_mode=mode)
+    )
+    amended = replace(pr, reviews=(change_request, approval, comment))
+    assert evaluate_pr(amended, allow_draft=True, authority_mode=mode) == []
+
+
+@pytest.mark.parametrize("context", [REVIEW_CHECK_NAME, "ci / tau CI"])
+def test_ruleset_rejects_duplicate_context(context: str) -> None:
+    ruleset = build_protect_main_ruleset(review_app_id=42, required_checks=("ci / tau CI",))
+    checks = ruleset["rules"][1]["parameters"]["required_status_checks"]
+    checks.append({"context": context, "integration_id": 42})
+    assert any(f"duplicate context {context!r}" in e for e in validate_ruleset_invariants(ruleset))
+
+
+@pytest.mark.parametrize("ref", ["~ALL", "refs/heads/*"])
+def test_ruleset_rejects_excluding_all_refs(ref: str) -> None:
+    ruleset = build_protect_main_ruleset(review_app_id=42)
+    ruleset["conditions"]["ref_name"]["exclude"] = [ref]
+    assert any(ref in error for error in validate_ruleset_invariants(ruleset))
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "git@github.com:e0da/tau.git",
+        "https://github.com/e0da/tau.git",
+        "ssh://git@github.com/e0da/tau",
+    ],
+)
+def test_pr_forge_resolves_origin_without_ambient_gh(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tau import composition
+    from tau.adapters import gh_pr
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert argv == ["git", "remote", "get-url", "origin"]
+        return subprocess.CompletedProcess(argv, 0, stdout=url + "\n")
+
+    monkeypatch.setattr(gh_pr.subprocess, "run", run)
+    assert composition.pr_forge(authority_mode="three_principal").repo_slug() == "e0da/tau"
+
+
+def test_three_principal_requires_github_origin_or_explicit_repo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau import composition
+
+    monkeypatch.setattr(composition, "origin_repo_slug", lambda: None)
+    with pytest.raises(ValueError, match="Cannot resolve GitHub repository"):
+        composition.pr_forge(authority_mode="three_principal")
+
+
+@pytest.mark.parametrize("deny", [False, True])
+def test_cli_pr_ready_wires_three_principal(
+    deny: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tau import composition
+    from tau.composition import actions
+    from tau.entrypoints.cli import main as cli_main
+
+    calls: list[tuple[str, object]] = []
+    forge, checker = object(), object()
+    principal = "principal.integrator_app"
+
+    def make_forge(**kwargs: object) -> object:
+        calls.append(("forge", kwargs))
+        if deny:
+            raise BrokerHttpError("broker returned HTTP 403")
+        return forge
+
+    def ready(number: int, **kwargs: object) -> int:
+        calls.append(("ready", (number, kwargs)))
+        return 0
+
+    monkeypatch.setattr(composition, "pr_authority_mode", lambda: "three_principal")
+    monkeypatch.setattr(composition, "pr_forge", make_forge)
+    monkeypatch.setattr(composition, "auto_merge_checker", lambda: checker)
+    monkeypatch.setattr(composition, "pr_integrator_principal", lambda: principal)
+    monkeypatch.setattr(actions, "pr_ready", ready)
+    with pytest.raises(SystemExit) as exc:
+        cli_main(["pr", "ready", "10", "--repo", "e0da/tau", "--arm-auto-merge"])
+    assert calls[0] == ("forge", {"repo": "e0da/tau", "authority_mode": "three_principal"})
+    if deny:
+        assert exc.value.code == 1
+        assert "broker returned HTTP 403" in capsys.readouterr().err
+        assert len(calls) == 1
+    else:
+        assert exc.value.code == 0
+        assert calls[1:] == [
+            (
+                "ready",
+                (
+                    10,
+                    {
+                        "gh": forge,
+                        "repo": "e0da/tau",
+                        "request_reviewer": None,
+                        "arm_auto_merge": True,
+                        "principal": principal,
+                        "auto_merge_checker": checker,
+                        "authority_mode": "three_principal",
+                    },
+                ),
+            ),
+        ]
+
+
+def test_three_principal_actions_never_carry_approval(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tau.app.pr import merge, sync
+    from tau.domain.pr_gate import REVIEW_APP
+
+    pr = PullRequest(
+        base_ref_name="main",
+        head_ref_oid="abc1234",
+        base_ref_oid="base",
+        commit_count=1,
+        merge_state_status="CLEAN",
+        review_decision="APPROVED",
+        body=_VALID_PR_BODY,
+        status_check_rollup=(
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ),
+    )
+    forge = _FakeReadyForge(pr)
+
+    def reviews(_number: int) -> list[Review]:
+        return [Review(1, "review", REVIEW_APP, "APPROVED", "old", "", "none")]
+
+    def approve(_number: int, *, head_sha: str, body: str) -> int:
+        pytest.fail("three_principal actions must never approve")
+
+    monkeypatch.setattr(forge, "reviews", reviews)
+    monkeypatch.setattr(forge, "approve", approve)
+    for action in (pr_ready, merge, sync):
+        assert action(10, gh=forge, git=_FakeGit(), authority_mode="three_principal") == 0
+
+
+def test_auto_merge_checker_fails_closed_without_bearer() -> None:
+    from tau import composition
+    from tau.adapters.config import config
+
+    with config.scope({"broker": {"url": "http://127.0.0.1", "bearer_token": ""}}):
+        checker = composition.auto_merge_checker()
+    assert checker is not None
+    with pytest.raises(BrokerHttpError, match="bearer token is not configured"):
+        checker.check_auto_merge(
+            principal="principal.integrator_app",
+            repo="e0da/tau",
+            pr_number=10,
+            base_branch="main",
+        )

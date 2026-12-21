@@ -24,8 +24,6 @@ def _read_forbidden_json(exc: urllib.error.HTTPError) -> dict[str, Any] | None:
         decoded: object = json.loads(raw_err.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, OSError):
         return None
-    finally:
-        fp.close()
     return cast(dict[str, Any], decoded) if isinstance(decoded, dict) else None
 
 
@@ -98,9 +96,12 @@ class HttpCredentialBroker:
                     raise BrokerHttpError("broker response exceeded size limit")
                 decoded: object = json.loads(raw_bytes.decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            if allow_403_json and (err_body := _read_forbidden_json(exc)) is not None:
-                return _HTTP_FORBIDDEN, err_body
-            raise BrokerHttpError(f"broker returned HTTP {exc.code}") from exc
+            try:
+                if allow_403_json and (err_body := _read_forbidden_json(exc)) is not None:
+                    return _HTTP_FORBIDDEN, err_body
+                raise BrokerHttpError(f"broker returned HTTP {exc.code}") from exc
+            finally:
+                exc.close()
         except (
             urllib.error.URLError,
             TimeoutError,

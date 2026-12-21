@@ -149,6 +149,22 @@ def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> P
     )
 
 
+def parse_github_repo_slug(remote_url: str) -> str | None:
+    match = re.fullmatch(
+        r"(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)"
+        r"([A-Za-z0-9-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?",
+        remote_url.strip(),
+    )
+    return match[1] if match else None
+
+
+def origin_repo_slug() -> str | None:
+    result = subprocess.run(
+        ["git", "remote", "get-url", "origin"], capture_output=True, text=True, check=False
+    )
+    return parse_github_repo_slug(result.stdout) if result.returncode == 0 else None
+
+
 class SubprocessGh:
     """Default Forge backed by the `gh` CLI."""
 
@@ -167,18 +183,22 @@ class SubprocessGh:
         self._sleep = sleep
         self._max_merge_polls = max_merge_polls
         self._token_provider = token_provider
+        self._token: str | None = None
         self._require_token = require_token
 
     def _env(self) -> dict[str, str]:
         overrides: dict[str, str] = {"NO_COLOR": "1", "GH_FORCE_TTY": "false"}
-        token = self._token_provider() if self._token_provider is not None else None
-        if self._require_token and not token:
+        if self._repo:
+            overrides["GH_REPO"] = self._repo
+        if self._token is None and self._token_provider is not None:
+            self._token = self._token_provider()
+        if self._require_token and not self._token:
             raise RuntimeError(
                 "control-plane broker token is required in three_principal mode; "
                 "refusing to fall back to ambient gh credentials."
             )
-        if token:
-            overrides["GH_TOKEN"] = token
+        if self._token:
+            overrides["GH_TOKEN"] = self._token
         return subprocess_env(overrides)
 
     def _repo_args(self) -> list[str]:

@@ -2016,6 +2016,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     check_parser.add_argument("--commit", default=None)
     ready_p = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
     ready_p.add_argument("pr_number", type=int)
+    ready_p.add_argument("--repo", help="GitHub repository as owner/repo")
     ready_p.add_argument(
         "--request-reviewer", default=None, help="GitHub login to request review from"
     )
@@ -2445,11 +2446,12 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
     from tau import composition
 
     mode = composition.pr_authority_mode()
-    gh_port = composition.pr_forge(authority_mode=mode)
+    gh_port = composition.pr_forge(repo=args.repo, authority_mode=mode)
     checker = composition.auto_merge_checker() if args.arm_auto_merge else None
     return actions.pr_ready(
         int(args.pr_number),
         gh=gh_port,
+        repo=args.repo,
         request_reviewer=args.request_reviewer,
         arm_auto_merge=bool(args.arm_auto_merge),
         principal=composition.pr_integrator_principal(),
@@ -2458,14 +2460,20 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_pr_merge(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    mode = composition.pr_authority_mode()
+    forge = composition.pr_forge(authority_mode=mode) if mode == "three_principal" else None
+    return actions.pr_merge(int(args.pr_number), gh=forge, authority_mode=mode)
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     from tau import composition
 
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "check": _cmd_pr_check,
-        "merge": lambda a: actions.pr_merge(
-            int(a.pr_number), authority_mode=composition.pr_authority_mode()
-        ),
+        "merge": _cmd_pr_merge,
         "ready": _cmd_pr_ready,
         "sync": lambda a: actions.pr_sync(
             int(a.pr_number), authority_mode=composition.pr_authority_mode()
@@ -2476,7 +2484,11 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         "bookkeeping": _cmd_bookkeeping,
         "review": _cmd_pr_review,
     }
-    return handlers[str(args.pr_action)](args)
+    try:
+        return handlers[str(args.pr_action)](args)
+    except (RuntimeError, ValueError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
 
 
 def _usage_fields(reading: Reading) -> dict[str, object]:

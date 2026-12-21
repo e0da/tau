@@ -40,7 +40,7 @@ from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_journal import JournalDeckStore
 from tau.adapters.gh_app import app_token as app_token
-from tau.adapters.gh_pr import SubprocessGh
+from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
 from tau.adapters.gh_pr_review import GhPrReviews
 from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
@@ -97,6 +97,7 @@ from tau.contracts.system_model import SystemModelPort
 from tau.contracts.terminal import Terminal
 from tau.contracts.usage_store import UsageStore
 from tau.domain.bus import validate_retention
+from tau.domain.pr_gate import VALID_AUTHORITY_MODES
 
 
 def bus_settings() -> BusSettings:
@@ -351,7 +352,12 @@ def pr_authority_mode() -> str:
     """Return configured PR authority mode (`legacy` or `three_principal`)."""
     from tau.adapters.config import config
 
-    return str(config.get("pr.authority_mode") or "legacy").strip() or "legacy"
+    mode = str(config.get("pr.authority_mode")).strip()
+    if mode not in VALID_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        )
+    return mode
 
 
 def pr_integrator_principal() -> str:
@@ -366,15 +372,21 @@ def pr_integrator_principal() -> str:
 
 def pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> SubprocessGh:
     """Wire `SubprocessGh` with fail-closed broker auth in `three_principal` mode."""
-    mode = authority_mode or pr_authority_mode()
-    if mode != "three_principal":
-        return SubprocessGh(repo=repo)
+    mode = pr_authority_mode() if authority_mode is None else authority_mode
+    if mode not in VALID_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        )
+    resolved_repo = repo or origin_repo_slug()
+    if mode == "legacy":
+        return SubprocessGh(repo=resolved_repo)
+    if not resolved_repo:
+        raise ValueError("Cannot resolve GitHub repository from origin. Use a GitHub checkout.")
     from tau.adapters.gh_app import broker_token
 
-    resolved_repo = repo or SubprocessGh().repo_slug()
     principal = pr_integrator_principal()
     return SubprocessGh(
-        repo=resolved_repo or None,
+        repo=resolved_repo,
         token_provider=lambda: broker_token(principal, resolved_repo),
         require_token=True,
     )
@@ -406,11 +418,11 @@ def credential_broker() -> CredentialBrokerPort:
 
 
 def auto_merge_checker() -> AutoMergeChecker | None:
-    """Return the control-plane auto-merge checker when broker URL/token are configured."""
+    """Return the control-plane auto-merge checker when the broker URL is configured."""
     from tau.adapters.broker_http import HttpCredentialBroker
 
     url, bearer = _broker_url_and_token()
-    if not url or not bearer:
+    if not url:
         return None
     return HttpCredentialBroker(base_url=url, bearer_token=bearer)
 
