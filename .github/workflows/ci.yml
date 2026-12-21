@@ -64,6 +64,7 @@ jobs:
       !github.event.pull_request.draft
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       checks: read
       contents: read
       pull-requests: read
