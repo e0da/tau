@@ -21,6 +21,14 @@ Every non-trivial feature, package, or infrastructure change follows this causal
 Grill -> Model -> ADR / Spec -> Red-Green Build -> Independent Review -> Guarded Merge -> Corrective-Action Retro
 ```
 
+## Policy Algebra & Context-Budgeted Model Slicing
+
+When modeling or inspecting system constraints, do **not** load all of `schemas/` into context at once:
+
+- **Policy algebra (`schemas/policy_algebra.cue`):** Defines composable traits, archetypes, `guaranteed: true` invariants, and closed `#Exemption` schemas.
+- **Definitions vs. instances:** Reusable CUE definitions live in `schemas/system_model_defs.cue`; concrete repository/system instances live in `schemas/system_model.cue`.
+- **Slice before reading:** Use `tau model get --slice <target> --budget <N>` to extract only the relevant subgraph within a token/line budget before editing or verifying.
+
 ## Stages
 
 1. **Grill & Classify:** Confirm public vs. private visibility, reuse of existing `tau` modules, package kind (`script`/`tool`/`service`), runtime rationale, and **Ideal → Balanced** trade-offs. Update `GLOSSARY.md` if new terms appear.
