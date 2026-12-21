@@ -39,8 +39,8 @@ from tau.adapters.classifier.cue_loader import (
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_journal import JournalDeckStore
-from tau.adapters.gh_app import app_token
-from tau.adapters.gh_pr import SubprocessGh
+from tau.adapters.gh_app import app_token as app_token
+from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
 from tau.adapters.gh_pr_review import GhPrReviews
 from tau.adapters.git.cli import CliGit
 from tau.adapters.git.workspace import CliGitWorkspace
@@ -72,7 +72,7 @@ from tau.app.lane import recycle as lane_recycle_action
 from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
-from tau.contracts.broker import CredentialBrokerPort
+from tau.contracts.broker import AutoMergeChecker, CredentialBrokerPort
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.classification import BundleClassifierPort, ContentHashCachePort, TaskSpec
@@ -91,11 +91,13 @@ from tau.contracts.peel_git import GitPeelPort
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
+from tau.contracts.ruleset import Rulesets
 from tau.contracts.source_tree import SourceTree
 from tau.contracts.system_model import SystemModelPort
 from tau.contracts.terminal import Terminal
 from tau.contracts.usage_store import UsageStore
 from tau.domain.bus import validate_retention
+from tau.domain.pr_gate import VALID_AUTHORITY_MODES
 
 
 def bus_settings() -> BusSettings:
@@ -334,9 +336,60 @@ def lane_control(
     )
 
 
-def pr_review_ports() -> ReviewPorts:
-    """Wire production review-App token and GitHub review poster ports."""
-    return ReviewPorts(reviews=GhPrReviews(), token=app_token)
+def pr_review_ports(*, repo: str | None = None) -> ReviewPorts:
+    """Wire production review-App token, GitHub review poster, and check-run ports."""
+    from tau.adapters.gh_app import review_token
+    from tau.adapters.gh_check_run import GhCheckRuns
+
+    return ReviewPorts(
+        reviews=GhPrReviews(),
+        token=lambda: review_token(repo),
+        checks=GhCheckRuns(),
+    )
+
+
+def pr_authority_mode() -> str:
+    """Return configured PR authority mode (`legacy` or `three_principal`)."""
+    from tau.adapters.config import config
+
+    mode = str(config.get("pr.authority_mode")).strip()
+    if mode not in VALID_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        )
+    return mode
+
+
+def pr_integrator_principal() -> str:
+    """Return configured PR integrator principal."""
+    from tau.adapters.config import config
+
+    return (
+        str(config.get("pr.integrator_principal") or "principal.integrator_app").strip()
+        or "principal.integrator_app"
+    )
+
+
+def pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> SubprocessGh:
+    """Wire `SubprocessGh` with fail-closed broker auth in `three_principal` mode."""
+    mode = pr_authority_mode() if authority_mode is None else authority_mode
+    if mode not in VALID_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        )
+    resolved_repo = repo or origin_repo_slug()
+    if mode == "legacy":
+        return SubprocessGh(repo=resolved_repo)
+    if not resolved_repo:
+        raise ValueError("Cannot resolve GitHub repository from origin. Use a GitHub checkout.")
+    from tau.adapters.gh_app import broker_token
+
+    principal = pr_integrator_principal()
+    return SubprocessGh(
+        repo=resolved_repo,
+        token_provider=lambda: broker_token(principal, resolved_repo),
+        require_token=True,
+    )
 
 
 def peel_git() -> GitPeelPort:
@@ -344,12 +397,41 @@ def peel_git() -> GitPeelPort:
     return CliGitPeel(process(), Path.cwd())
 
 
+def _broker_url_and_token() -> tuple[str | None, str | None]:
+    from tau.adapters.config import config, journal_token, journal_url
+
+    url = str(config.get("broker.url") or "").strip() or (journal_url() or "").strip() or None
+    bearer = (
+        str(config.get("broker.bearer_token") or "").strip()
+        or (journal_token() or "").strip()
+        or None
+    )
+    return url, bearer
+
+
 def credential_broker() -> CredentialBrokerPort:
     """Wire the control-plane HTTP Git credential broker."""
     from tau.adapters.broker_http import HttpCredentialBroker
-    from tau.adapters.config import journal_token, journal_url
 
-    return HttpCredentialBroker(base_url=journal_url(), bearer_token=journal_token())
+    url, bearer = _broker_url_and_token()
+    return HttpCredentialBroker(base_url=url, bearer_token=bearer)
+
+
+def auto_merge_checker() -> AutoMergeChecker | None:
+    """Return the control-plane auto-merge checker when the broker URL is configured."""
+    from tau.adapters.broker_http import HttpCredentialBroker
+
+    url, bearer = _broker_url_and_token()
+    if not url:
+        return None
+    return HttpCredentialBroker(base_url=url, bearer_token=bearer)
+
+
+def rulesets() -> Rulesets:
+    """Wire the GitHub CLI repository rulesets adapter."""
+    from tau.adapters.gh_ruleset import GhRulesets
+
+    return GhRulesets()
 
 
 def host_driver() -> HostDriver:

@@ -18,6 +18,8 @@ from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, I
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
 
 NOT_IN_STACK_EXIT = 2
+_ALLOWED_MERGE_METHODS = frozenset({"squash", "merge", "rebase"})
+_REVIEWER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:/[A-Za-z0-9_.-]+)?$")
 _MERGE_POLL_INTERVAL = 1.0
 _MERGE_MAX_POLLS = 60
 _ISSUES = "repos/{owner}/{repo}/issues"
@@ -87,10 +89,6 @@ def _async_merge_terminal(pr_number: int, data: dict[str, object]) -> int | None
     return None
 
 
-def _gh_env() -> dict[str, str]:
-    return subprocess_env({"NO_COLOR": "1", "GH_FORCE_TTY": "false"})
-
-
 def _issue_label_names(value: object) -> tuple[str, ...]:
     if not isinstance(value, list):
         raise IssueLabelError("GitHub did not return issue labels.")
@@ -147,7 +145,24 @@ def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> P
         files=_dict_tuple(raw.get("files")),
         status_check_rollup=_dict_tuple(raw.get("statusCheckRollup")),
         body=str(raw.get("body") or ""),
+        auto_merge_enabled=bool(raw.get("autoMergeRequest")),
     )
+
+
+def parse_github_repo_slug(remote_url: str) -> str | None:
+    match = re.fullmatch(
+        r"(?:git@github\.com:|https://github\.com/|ssh://git@github\.com/)"
+        r"([A-Za-z0-9-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?",
+        remote_url.strip(),
+    )
+    return match[1] if match else None
+
+
+def origin_repo_slug() -> str | None:
+    result = subprocess.run(
+        ["git", "remote", "get-url", "origin"], capture_output=True, text=True, check=False
+    )
+    return parse_github_repo_slug(result.stdout) if result.returncode == 0 else None
 
 
 class SubprocessGh:
@@ -160,11 +175,31 @@ class SubprocessGh:
         repo: str | None = None,
         sleep: Callable[[float], None] = time.sleep,
         max_merge_polls: int = _MERGE_MAX_POLLS,
+        token_provider: Callable[[], str | None] | None = None,
+        require_token: bool = False,
     ) -> None:
         self._run = run
         self._repo = repo
         self._sleep = sleep
         self._max_merge_polls = max_merge_polls
+        self._token_provider = token_provider
+        self._token: str | None = None
+        self._require_token = require_token
+
+    def _env(self) -> dict[str, str]:
+        overrides: dict[str, str] = {"NO_COLOR": "1", "GH_FORCE_TTY": "false"}
+        if self._repo:
+            overrides["GH_REPO"] = self._repo
+        if self._token is None and self._token_provider is not None:
+            self._token = self._token_provider()
+        if self._require_token and not self._token:
+            raise RuntimeError(
+                "control-plane broker token is required in three_principal mode; "
+                "refusing to fall back to ambient gh credentials."
+            )
+        if self._token:
+            overrides["GH_TOKEN"] = self._token
+        return subprocess_env(overrides)
 
     def _repo_args(self) -> list[str]:
         return ["-R", self._repo] if self._repo else []
@@ -172,16 +207,31 @@ class SubprocessGh:
     def _repo_slug(self) -> str:
         return self._repo or "{owner}/{repo}"
 
+    def repo_slug(self) -> str:
+        """Resolve the GitHub `owner/repo` slug for this adapter."""
+        if self._repo:
+            return self._repo
+        res = self._run(
+            ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=False,
+        )
+        slug = res.stdout.strip() if res.returncode == 0 else ""
+        return slug if "/" in slug else ""
+
     def view_pr(self, pr_number: int) -> PullRequest:
         fields = (
-            "author,baseRefName,baseRefOid,body,commits,files,headRefName,headRefOid,isDraft,"
-            "mergeStateStatus,mergeable,reviewDecision,reviews,state,statusCheckRollup"
+            "author,autoMergeRequest,baseRefName,baseRefOid,body,commits,files,headRefName,"
+            "headRefOid,isDraft,mergeStateStatus,mergeable,reviewDecision,reviews,state,"
+            "statusCheckRollup"
         )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
         raw = cast(dict[str, object], json.loads(result.stdout))
@@ -206,7 +256,7 @@ class SubprocessGh:
                 + [arg for c in cursor for arg in ("-f", f"cursor={c}")],
                 text=True,
                 capture_output=True,
-                env=_gh_env(),
+                env=self._env(),
                 check=True,
             )
             page = json.loads(result.stdout)["data"]["repository"]["pullRequest"]["reviewThreads"]
@@ -241,7 +291,7 @@ class SubprocessGh:
             ["gh", "api", "--paginate", path, "--jq", ".[] | tojson"],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
@@ -291,7 +341,7 @@ class SubprocessGh:
                 ],
                 text=True,
                 capture_output=True,
-                env=_gh_env(),
+                env=self._env(),
                 check=True,
             )
         except subprocess.CalledProcessError as err:
@@ -304,7 +354,7 @@ class SubprocessGh:
         data = json.dumps(payload)
         try:
             result = self._run(
-                args, input=data, text=True, capture_output=True, env=_gh_env(), check=True
+                args, input=data, text=True, capture_output=True, env=self._env(), check=True
             )
             return json.loads(result.stdout)
         except subprocess.CalledProcessError as err:
@@ -373,7 +423,42 @@ class SubprocessGh:
         return res.returncode
 
     def mark_ready(self, pr_number: int) -> int:
-        res = subprocess.run(["gh", "pr", "ready", str(pr_number)], env=_gh_env(), check=False)
+        res = self._run(
+            ["gh", "pr", "ready", str(pr_number), *self._repo_args()],
+            env=self._env(),
+            check=False,
+        )
+        return res.returncode
+
+    def request_reviewer(self, pr_number: int, reviewer: str) -> int:
+        if ".." in reviewer or not _REVIEWER_RE.fullmatch(reviewer):
+            raise ValueError(f"Invalid GitHub reviewer login or team slug: {reviewer!r}")
+        res = self._run(
+            ["gh", "pr", "edit", str(pr_number), *self._repo_args(), "--add-reviewer", reviewer],
+            env=self._env(),
+            check=False,
+        )
+        return res.returncode
+
+    def enable_auto_merge(self, pr_number: int, *, merge_method: str = "squash") -> int:
+        if merge_method not in _ALLOWED_MERGE_METHODS:
+            raise ValueError(
+                f"Invalid merge_method {merge_method!r}; "
+                f"expected one of {sorted(_ALLOWED_MERGE_METHODS)}."
+            )
+        res = self._run(
+            [
+                "gh",
+                "pr",
+                "merge",
+                str(pr_number),
+                *self._repo_args(),
+                "--auto",
+                f"--{merge_method}",
+            ],
+            env=self._env(),
+            check=False,
+        )
         return res.returncode
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
@@ -392,7 +477,7 @@ class SubprocessGh:
             ],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=False,
         )
         if res.returncode != 0:
@@ -414,7 +499,7 @@ class SubprocessGh:
                 ["gh", "api", poll_path],
                 text=True,
                 capture_output=True,
-                env=_gh_env(),
+                env=self._env(),
                 check=False,
             )
             if res.returncode != 0:
@@ -442,7 +527,7 @@ class SubprocessGh:
             ],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
         pages = cast(list[list[dict[str, object]]], json.loads(result.stdout))
@@ -453,7 +538,7 @@ class SubprocessGh:
             ["gh", "api", f"{_ISSUES}/{pr_number}/comments", "-f", f"body={body}"],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
 
@@ -462,7 +547,7 @@ class SubprocessGh:
             ["gh", "api", "-X", "PATCH", f"{_ISSUES}/comments/{comment_id}", "-f", f"body={body}"],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
 
@@ -472,11 +557,11 @@ class SubprocessGh:
                 *_LIST_OPEN,
                 *self._repo_args(),
                 "--json",
-                "number,baseRefName,headRefName,isCrossRepository,isDraft",
+                "number,baseRefName,headRefName,isCrossRepository,isDraft,autoMergeRequest",
             ],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
         rows = cast(list[dict[str, object]], json.loads(result.stdout))
@@ -486,6 +571,7 @@ class SubprocessGh:
                 str(r["baseRefName"]),
                 str(r["headRefName"]),
                 draft=bool(r.get("isDraft")),
+                auto_merge_enabled=bool(r.get("autoMergeRequest")),
             )
             for r in rows
             if not r.get("isCrossRepository")
@@ -509,7 +595,7 @@ class SubprocessGh:
             ],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=True,
         )
         return cast(dict[str, object], json.loads(result.stdout))
@@ -519,7 +605,7 @@ class SubprocessGh:
             ["gh", "pr", "checks", str(pr_number), "-R", repo, "--json", "name,bucket,link"],
             text=True,
             capture_output=True,
-            env=_gh_env(),
+            env=self._env(),
             check=False,
         )
         if not result.stdout.strip():
@@ -533,4 +619,4 @@ class SubprocessGh:
             argv.extend(["--base", base])
         if draft:
             argv.append("--draft")
-        return self._run(argv, env=_gh_env(), check=False).returncode
+        return self._run(argv, env=self._env(), check=False).returncode

@@ -13,6 +13,27 @@ class MintedGitCredential:
     expires_at: str
 
 
+@dataclass(frozen=True)
+class AutoMergeCheckResult:
+    allowed: bool
+    reason: str
+    audit_id: str | None = None
+
+
+class AutoMergeChecker(Protocol):
+    """Port for checking auto-merge pointer eligibility with the control-plane broker."""
+
+    def check_auto_merge(
+        self,
+        *,
+        principal: str,
+        repo: str,
+        pr_number: int,
+        base_branch: str,
+        armed_prs: tuple[int, ...] = (),
+    ) -> AutoMergeCheckResult: ...
+
+
 class CredentialBrokerPort(Protocol):
     """Port for requesting short-lived single-repo Git credentials from the control plane."""
 

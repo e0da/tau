@@ -597,6 +597,7 @@ models: #ModelsRegistry & {
 		implementations: [
 			"ex/lib/tau/domain/principal_authority.ex",
 			"py/tau/domain/git_credential.py",
+			"py/tau/domain/ruleset.py",
 		]
 		itf_drivers: []
 		terms:       ["Trust boundary", "Principal", "Capability", "Auto-merge pointer"]

@@ -34,10 +34,17 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("max_msgs", "TAU_BUS_MAX_MSGS"),
 )
 
+_BROKER_ENV_KEYS: tuple[tuple[str, str], ...] = (
+    ("url", "TAU_BROKER_URL"),
+    ("bearer_token", "TAU_BROKER_TOKEN"),
+)
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
 _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("review_token_command", "TAU_PR_REVIEW_TOKEN_COMMAND"),
     ("wip_cap", "TAU_PR_WIP_CAP"),
+    ("authority_mode", "TAU_PR_AUTHORITY_MODE"),
+    ("integrator_principal", "TAU_PR_INTEGRATOR_PRINCIPAL"),
+    ("review_principal", "TAU_PR_REVIEW_PRINCIPAL"),
 )
 _DECK_ENV_KEYS: tuple[tuple[str, str], ...] = (("file", "TAU_DECK_FILE"),)
 
@@ -47,6 +54,7 @@ MANAGED_ENV_KEYS: tuple[str, ...] = (
     "CHATGPT_EXPORT_OUT",
     *(env_key for _, env_key in _CI_ENV_KEYS),
     *(env_key for _, env_key in _BUS_ENV_KEYS),
+    *(env_key for _, env_key in _BROKER_ENV_KEYS),
     *(env_key for _, env_key in _REX_ENV_KEYS),
     *(env_key for _, env_key in _PR_ENV_KEYS),
     *(env_key for _, env_key in _DECK_ENV_KEYS),
@@ -88,6 +96,7 @@ def _env_layer() -> ConfigMap:
 
     for section, keys in (
         ("bus", _BUS_ENV_KEYS),
+        ("broker", _BROKER_ENV_KEYS),
         ("rex", _REX_ENV_KEYS),
         ("pr", _PR_ENV_KEYS),
         ("deck", _DECK_ENV_KEYS),
@@ -159,8 +168,15 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "max_bytes": 64 * 1024 * 1024,
             "max_msgs": 100_000,
         },
+        "broker": {"url": "", "bearer_token": ""},
         "rex": {"block": ""},
-        "pr": {"review_token_command": "", "wip_cap": 4},
+        "pr": {
+            "review_token_command": "",
+            "wip_cap": 4,
+            "authority_mode": "legacy",
+            "integrator_principal": "principal.integrator_app",
+            "review_principal": "principal.review_app",
+        },
         "deck": {"file": ""},
     }
 
