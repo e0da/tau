@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
@@ -54,6 +55,44 @@ jobs:
             --stack-membership \
             --base-branch "$PR_BASE" \
             --default-branch "$DEFAULT_BRANCH" \
+            --repo "$PR_REPO"
+
+  pr-ready-guard:
+    name: pr-ready-guard
+    if: >-
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Check non-draft PR readiness guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPO: ${{ github.repository }}
+        run: |
+          mise exec -- uv --directory py run tau pr check "$PR_NUMBER" \
+            --ready-guard \
             --repo "$PR_REPO"
 
   coverage:

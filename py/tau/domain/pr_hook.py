@@ -78,8 +78,21 @@ def _explicit_gh_repo_owner(args: tuple[str, ...]) -> str | None:
     return None
 
 
+_TRUTHY_DRAFT_VALUES = frozenset({"true", "1", "yes"})
+
+
 def _has_draft_flag(args: tuple[str, ...]) -> bool:
-    return any(arg in ("--draft", "-d") or arg.startswith("--draft=") for arg in args)
+    draft = False
+    for arg in args:
+        if arg == "--":
+            break
+        if arg in ("--draft", "-d"):
+            draft = True
+        elif arg.startswith("--draft="):
+            draft = arg.removeprefix("--draft=").strip().lower() in _TRUTHY_DRAFT_VALUES
+        elif arg.startswith("-d="):
+            draft = arg.removeprefix("-d=").strip().lower() in _TRUTHY_DRAFT_VALUES
+    return draft
 
 
 def _gh_pr_reason(args: tuple[str, ...], *, remote_owner: str | None) -> str | None:

@@ -455,3 +455,72 @@ def evaluate_pr(
         if ladder_err is not None:
             errors.append(ladder_err)
     return errors
+
+
+def require_draft_pr(draft: bool) -> str | None:
+    """Refuse opening a non-draft PR; PRs must start as drafts until CI and review pass (#594)."""
+    if draft:
+        return None
+    return (
+        "Pull requests must be opened as drafts (`--draft`); "
+        "use `tau pr ready <pr>` after CI and review pass."
+    )
+
+
+def _failed_check_errors(pr: PullRequest) -> list[str]:
+    """Return errors for completed CI checks that failed on head (ignoring in-progress runs)."""
+    errors: list[str] = []
+    for check in latest_runs(list(pr.status_check_rollup)):
+        name = _check_key(check)[1]
+        if "state" in check and "status" not in check:
+            state = str(check.get("state") or "").upper()
+            if state in {"FAILURE", "ERROR"}:
+                errors.append(f"CI check {name!r} is {state}.")
+            continue
+        status = str(check.get("status") or "").upper()
+        conclusion = str(check.get("conclusion") or "").upper()
+        if status == "COMPLETED" and conclusion not in _OK_CONCLUSIONS:
+            errors.append(f"CI check {name!r} finished with {conclusion or 'UNKNOWN'}.")
+    return errors
+
+
+def evaluate_ready_guard(
+    pr: PullRequest,
+    *,
+    same_change: frozenset[str] = frozenset(),
+    authority_mode: str = "legacy",
+) -> list[str]:
+    """Fail closed when a non-draft PR lacks required review approval or has failing CI (#594).
+
+    Draft PRs pass immediately. Non-draft PRs must have a current review approval (or passing
+    `tau / review` Check Run in `three_principal` mode), zero unresolved threads, and no
+    completed failing CI checks. In-progress checks are ignored so the CI job never deadlocks
+    on itself or sibling jobs.
+    """
+    if authority_mode not in VALID_AUTHORITY_MODES:
+        return [
+            f"Unsupported authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        ]
+    if pr.is_draft:
+        return []
+    head = pr.head_ref_oid.strip()
+    if not head:
+        return ["PR payload has no head SHA; cannot verify non-draft PR readiness."]
+    errors = _review_gate_errors(
+        pr,
+        head=head,
+        same_change=same_change,
+        allow_draft=True,
+        authority_mode=authority_mode,
+    )
+    threads = pr.unresolved_threads
+    if not isinstance(threads, int) or threads:
+        errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
+    errors.extend(_failed_check_errors(pr))
+    if errors:
+        errors.append(
+            "Non-draft PR is not ready for review; convert back to draft "
+            "(`gh pr ready --undo`) until CI and review pass, then run `tau pr ready <pr>`."
+        )
+    return errors
