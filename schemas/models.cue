@@ -682,7 +682,10 @@ models: #ModelsRegistry & {
 		qnt:             "models/0025_durable_resolver/spec.qnt"
 		defects_qnt:     "models/0025_durable_resolver/spec_defects.qnt"
 		schemas:         []
-		implementations: ["py/tau/domain/durable_resolver.py"]
+		implementations: [
+			"py/tau/domain/durable_resolver.py",
+			"py/tau/domain/compute_strategy.py",
+		]
 		itf_drivers:     []
 		terms:           ["journal", "at_most_once_processing", "control_plane"]
 		ports:           ["recorder", "bus"]
