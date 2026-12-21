@@ -32,23 +32,23 @@ _vocab_names: {
 }
 
 #ModelEntry: {
-	id:               string & !=""
-	title:            string & !=""
-	doc:              string & !=""
-	status:           #ModelStatus
-	qnt?:             string & !=""
-	defects_qnt?:     string & !=""
-	modules?:         [...(string & !="")]
-	schemas:          [...(string & !="")]
-	implementations?: [...(string & !="")]
-	itf_drivers?:     [...(string & !="")]
-	terms:            [...or([for k, _ in _vocab_names {k}])]
-	ports:            [...or([for p, _ in architecture.ports {p}])]
+	id:                  string & !=""
+	title:               string & !=""
+	doc:                 string & !=""
+	status:              #ModelStatus
+	qnt?:                string & !=""
+	defects_qnt?:        string & !=""
+	modules?:            [...(string & !="")]
+	schemas:             [...(string & !="")]
+	implementations?:    [...(string & !="")]
+	itf_drivers?:        [...(string & !="")]
+	terms:               [...or([for k, _ in _vocab_names {k}])]
+	ports:               [...or([for p, _ in architecture.ports {p}])]
 	invariants:          [...(string & !="")]
 	conformance_bridge?: string & !=""
 	exploratory?:        bool
 	parity?:             [...#ParityBinding]
-	failure_modes?:   [...#FailureMode]
+	failure_modes?:      [...#FailureMode]
 
 	if status == "prose-only" {
 		invariants: []
@@ -609,7 +609,11 @@ models: #ModelsRegistry & {
 		status:      "simulated"
 		qnt:         "models/principal_authority/principal_authority.qnt"
 		defects_qnt: "models/principal_authority/principal_authority_defects.qnt"
-		schemas:     ["schemas/system_model.cue", "schemas/system_model_defs.cue"]
+		schemas: [
+			"schemas/security_model.cue",
+			"schemas/system_model.cue",
+			"schemas/system_model_defs.cue",
+		]
 		implementations: [
 			"ex/lib/tau/domain/principal_authority.ex",
 			"py/tau/domain/git_credential.py",
