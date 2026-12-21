@@ -12,6 +12,7 @@ from tau.contracts.process import Process
 from tau.contracts.system_model import (
     AssumptionSpec,
     BackingServiceSpec,
+    BehaviorSpec,
     ClaimSpec,
     ExtractedFact,
     PrincipalSpec,
@@ -66,6 +67,7 @@ class RepoSystemModelExtractor:
         facts: list[ExtractedFact] = []
         facts.extend(_extract_local_store_writes(model, root))
         facts.extend(_extract_elixir_supervision_facts(root))
+        facts.extend(_extract_behavior_paths(model, root))
         return tuple(facts)
 
 
@@ -118,6 +120,20 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         )
         for aid, spec in raw.get("assumptions", {}).items()
     }
+    behaviors = {
+        bid: BehaviorSpec(
+            id=bid,
+            summary=spec["summary"],
+            implemented_by=tuple(spec.get("implemented_by", ())),
+            surfaces=tuple(spec.get("surfaces", ())),
+            inputs=tuple(spec.get("inputs", ())),
+            outputs=tuple(spec.get("outputs", ())),
+            multi_impl_rationale=spec.get("multi_impl_rationale"),
+            conformance_suite=spec.get("conformance_suite"),
+            claims=tuple(spec.get("claims", ())),
+        )
+        for bid, spec in raw.get("behaviors", {}).items()
+    }
     claims = {
         cid: ClaimSpec(
             id=cid,
@@ -168,6 +184,7 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         stores=stores,
         surfaces=surfaces,
         assumptions=assumptions,
+        behaviors=behaviors,
         claims=claims,
         trust_boundaries=trust_boundaries,
         principals=principals,
@@ -304,3 +321,35 @@ def _extract_supervised_children(root: Path) -> list[ExtractedFact]:
 
 def _extract_elixir_supervision_facts(root: Path) -> list[ExtractedFact]:
     return [*_extract_otp_modules(root), *_extract_supervised_children(root)]
+
+
+def _confined_repo_path_exists(root: Path, rel_path: str) -> bool:
+    if not rel_path.strip() or Path(rel_path).is_absolute():
+        return False
+    resolved_root = root.resolve()
+    candidate = (resolved_root / rel_path).resolve()
+    return (
+        candidate.is_relative_to(resolved_root)
+        and candidate != resolved_root
+        and candidate.exists()
+    )
+
+
+def _extract_behavior_paths(model: SystemModel, root: Path) -> list[ExtractedFact]:
+    facts: list[ExtractedFact] = []
+    for behavior_id in sorted(model.behaviors):
+        behavior = model.behaviors[behavior_id]
+        paths: list[str] = [*behavior.implemented_by]
+        if behavior.conformance_suite and behavior.conformance_suite.strip():
+            paths.append(behavior.conformance_suite)
+        for rel_path in paths:
+            if _confined_repo_path_exists(root, rel_path):
+                facts.append(
+                    ExtractedFact(
+                        kind="bound_path_exists",
+                        subject_id=behavior_id,
+                        source_path=rel_path,
+                        detail="exists",
+                    )
+                )
+    return facts

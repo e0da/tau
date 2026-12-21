@@ -34,6 +34,7 @@ from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import NewPR, PRContextError, WipCapError
 from tau.contracts.stack import SingleStackViolation, StackError
+from tau.contracts.system_model import SystemModelPort, TraceReport
 from tau.contracts.usage import Harness, Reading
 from tau.domain.ci_stats import render_summary_table
 from tau.domain.decision_graph import PrFileChange
@@ -2729,6 +2730,12 @@ def _add_model_parser(parser: argparse.ArgumentParser) -> None:
         help="Return a compact token-budgeted neighborhood slice for a file path or spine ID",
     )
     get_p.add_argument(
+        "--trace",
+        dest="trace_target",
+        default=None,
+        help="Return Blast-Radius & Blind-Spots trace for a repo path or spine ID",
+    )
+    get_p.add_argument(
         "--budget",
         type=int,
         default=2000,
@@ -2740,43 +2747,55 @@ def _add_model_parser(parser: argparse.ArgumentParser) -> None:
     list_p.add_argument("--assumptions", action="store_true", help="List explicit assumptions")
     list_p.add_argument("--claims", action="store_true", help="List audited GSN claims")
     list_p.add_argument("--json", action="store_true", help="Emit JSON output")
+    explain_p = sub.add_parser(
+        "explain",
+        help="Show Blast-Radius & Blind-Spots trace for a repo path or spine ID",
+    )
+    explain_p.add_argument("target", help="Repository path or spine element ID to trace")
+    explain_p.add_argument("--json", action="store_true", help="Emit JSON output")
 
 
-def _cmd_model(args: argparse.Namespace) -> int:
-    from dataclasses import asdict
+def _print_model_trace(report: TraceReport, *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(asdict(report), indent=2))
+        return
+    print(f"Target: {report.target}")
+    print(f"Blind Spots ({len(report.blind_spots)}):")
+    if report.blind_spots:
+        for spot in report.blind_spots:
+            print(f"  - {spot}")
+    else:
+        print("  none")
+    print("Blast Radius:")
+    for label, items in (
+        ("behaviors", report.behaviors),
+        ("processes", report.processes),
+        ("stores", report.stores),
+        ("surfaces", report.surfaces),
+        ("claims", report.claims),
+    ):
+        joined = ", ".join(items) if items else "none"
+        print(f"  {label}: {joined}")
 
-    from tau.composition import system_model as build_system_model
 
-    port = build_system_model()
-    sub = str(args.model_cmd)
-    if sub in ("check", "drift"):
-        report = (actions.model_check if sub == "check" else actions.model_drift)(system_model=port)
-        if args.json:
-            print(json.dumps(asdict(report), indent=2))
-        else:
-            print(
-                f"convergences={len(report.convergences)} "
-                f"divergences={len(report.divergences)} "
-                f"absences={len(report.absences)} "
-                f"open_defeaters={report.open_defeater_count}"
-            )
-            for finding in (*report.divergences, *report.absences):
-                print(
-                    f"[{finding.kind}] {finding.category} {finding.subject_id}: {finding.message}"
-                )
-        return 1 if sub == "check" and report.drift_count > 0 else 0
-    if sub == "status":
-        summary = actions.model_status(system_model=port)
+def _cmd_model_check_or_drift(args: argparse.Namespace, *, port: SystemModelPort, sub: str) -> int:
+    report = (actions.model_check if sub == "check" else actions.model_drift)(system_model=port)
+    if args.json:
+        print(json.dumps(asdict(report), indent=2))
+    else:
         print(
-            json.dumps(summary, indent=2)
-            if args.json
-            else (
-                f"processes={summary['processes']} stores={summary['stores']} "
-                f"claims={summary['claims']} drift={summary['drift_count']} "
-                f"open_defeaters={summary['open_defeater_count']}"
-            )
+            f"convergences={len(report.convergences)} "
+            f"divergences={len(report.divergences)} "
+            f"absences={len(report.absences)} "
+            f"open_defeaters={report.open_defeater_count}"
         )
-        return 0
+        for finding in (*report.divergences, *report.absences):
+            print(f"[{finding.kind}] {finding.category} {finding.subject_id}: {finding.message}")
+    return 1 if sub == "check" and report.drift_count > 0 else 0
+
+
+def _cmd_model_query(args: argparse.Namespace, *, port: SystemModelPort, sub: str) -> int:
+    rc = 2
     if sub == "get":
         try:
             payload = actions.model_get(
@@ -2785,6 +2804,7 @@ def _cmd_model(args: argparse.Namespace) -> int:
                 owner=args.owner,
                 impact=args.impact,
                 slice_target=args.slice_target,
+                trace_target_id=args.trace_target,
                 budget=args.budget,
                 system_model=port,
             )
@@ -2801,9 +2821,33 @@ def _cmd_model(args: argparse.Namespace) -> int:
         )
         print(json.dumps(payload, indent=2))
         rc = 0
-    else:
-        rc = 2
+    elif sub == "explain":
+        report = actions.model_explain(str(args.target), system_model=port)
+        _print_model_trace(report, as_json=bool(args.json))
+        rc = 0
     return rc
+
+
+def _cmd_model(args: argparse.Namespace) -> int:
+    from tau.composition import system_model as build_system_model
+
+    port = build_system_model()
+    sub = str(args.model_cmd)
+    if sub in ("check", "drift"):
+        return _cmd_model_check_or_drift(args, port=port, sub=sub)
+    if sub == "status":
+        summary = actions.model_status(system_model=port)
+        print(
+            json.dumps(summary, indent=2)
+            if args.json
+            else (
+                f"processes={summary['processes']} stores={summary['stores']} "
+                f"claims={summary['claims']} drift={summary['drift_count']} "
+                f"open_defeaters={summary['open_defeater_count']}"
+            )
+        )
+        return 0
+    return _cmd_model_query(args, port=port, sub=sub)
 
 
 def main(argv: list[str] | None = None) -> None:

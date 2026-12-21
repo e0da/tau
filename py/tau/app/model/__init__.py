@@ -6,7 +6,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-from tau.contracts.system_model import ReflexionDriftReport, SystemModel, SystemModelPort
+from tau.contracts.system_model import (
+    ReflexionDriftReport,
+    SystemModel,
+    SystemModelPort,
+    TraceReport,
+)
 from tau.domain.system_model import (
     audit_claims,
     build_model_slice,
@@ -16,6 +21,7 @@ from tau.domain.system_model import (
     query_owner,
     query_view,
     query_where,
+    trace_target,
 )
 
 
@@ -56,6 +62,7 @@ def status(
         "stores": len(model.stores),
         "surfaces": len(model.surfaces),
         "assumptions": len(model.assumptions),
+        "behaviors": len(model.behaviors),
         "claims": len(model.claims),
         "convergences": len(report.convergences),
         "divergences": len(report.divergences),
@@ -72,14 +79,17 @@ def get(  # noqa: PLR0913
     owner: str | None = None,
     impact: str | None = None,
     slice_target: str | None = None,
+    trace_target_id: str | None = None,
     budget: int = 2000,
     repo_root: Path | None = None,
     system_model: SystemModelPort,
 ) -> dict[str, Any]:
-    """Query a spine element, path binding (`where`), store `owner`, `impact`, or `--slice`."""
+    """Query a spine element, path binding, store owner, impact, `--slice`, or `--trace`."""
     model = system_model.load_model(repo_root=repo_root)
-    if slice_target is not None:
-        result: dict[str, Any] = build_model_slice(model, slice_target, token_budget=budget)
+    if trace_target_id is not None:
+        result: dict[str, Any] = asdict(trace_target(model, trace_target_id))
+    elif slice_target is not None:
+        result = build_model_slice(model, slice_target, token_budget=budget)
     elif where is not None:
         result = {"where": where, "matches": [*query_where(model, where)]}
     elif owner is not None:
@@ -119,5 +129,17 @@ def list(
         "stores": sorted(model.stores),
         "surfaces": sorted(model.surfaces),
         "assumptions": sorted(model.assumptions),
+        "behaviors": sorted(model.behaviors),
         "claims": sorted(model.claims),
     }
+
+
+def explain(
+    target: str,
+    *,
+    repo_root: Path | None = None,
+    system_model: SystemModelPort,
+) -> TraceReport:
+    """Return a Blast-Radius & Blind-Spots trace for a repo path or spine ID (#672)."""
+    model = system_model.load_model(repo_root=repo_root)
+    return trace_target(model, target)

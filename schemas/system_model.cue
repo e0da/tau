@@ -328,6 +328,51 @@ system_model: #SystemModel & {
 		}
 	}
 
+	behaviors: {
+		"behavior.reflexion_drift_check": {
+			summary:        "Compute Reflexion convergences, divergences, absences, and claim audits against the system model."
+			inputs:         ["SystemModel", "ExtractedFact"]
+			outputs:        ["DriftReport"]
+			surfaces:       ["surface.cli"]
+			implemented_by: ["py/tau/domain/system_model.py"]
+			claims:         ["claim.single_owner_placement"]
+		}
+		"behavior.single_active_stack_guard": {
+			summary:        "Enforce that at most one active PR stack targets main at a time unless exempted."
+			inputs:         ["open_prs", "exemptions"]
+			outputs:        ["stack_guard_decision"]
+			surfaces:       ["surface.cli"]
+			implemented_by: ["py/tau/domain/stack.py"]
+			claims:         ["claim.single_active_stack"]
+		}
+		"behavior.pr_gate_evaluation": {
+			summary:        "Evaluate PR merge readiness, review checks, and human sovereignty requirements before merge."
+			inputs:         ["pull_request_state", "review_checks"]
+			outputs:        ["merge_gate_verdict"]
+			surfaces:       ["surface.cli"]
+			implemented_by: ["py/tau/domain/pr_gate.py"]
+			claims:         ["claim.three_principal_sovereignty"]
+		}
+		"behavior.journal_outbox_delivery": {
+			summary:              "Append journal records durably via local outbox and Elixir Postgres repo without silent drop."
+			inputs:               ["journal_record"]
+			outputs:              ["persisted_journal_entry"]
+			surfaces:             ["surface.journal_http", "surface.cli"]
+			implemented_by:       ["py/tau/adapters/journal_outbox.py", "ex/lib/tau/adapters/journal/postgres.ex"]
+			multi_impl_rationale: "CLI clients stage offline writes in a local machine outbox while tau_server owns canonical PostgreSQL ingestion."
+			conformance_suite:    "ex/test/tau/contracts/journal_conformance_test.exs"
+			claims:               ["claim.journal_outbox_once"]
+		}
+		"behavior.dashboard_projection": {
+			summary:        "Project live fleet journal and control-plane state to the web dashboard."
+			inputs:         ["journal_records", "visibility_scope"]
+			outputs:        ["dashboard_view"]
+			surfaces:       ["surface.dashboard_web"]
+			implemented_by: ["ex/lib/tau/domain/dashboard.ex"]
+			claims:         ["claim.rls_tenant_isolation"]
+		}
+	}
+
 	claims: {
 		"claim.k3_combinator_laws": {
 			goal:               "Decision graph K3 combinators satisfy order invariance, short-circuit, fail dominance, and monotonicity."
