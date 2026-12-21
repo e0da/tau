@@ -108,6 +108,7 @@ def test_validate_graph_refuses_a_kind_outside_its_directory(kind: str, path: st
 @pytest.mark.parametrize(
     ("kind", "path"),
     [
+        ("architecture", "docs/architecture/a.md"),
         ("guide", "docs/guides/g.md"),
         ("standard", "docs/standards/s.md"),
         ("principle", "docs/principles/p.md"),

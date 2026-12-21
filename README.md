@@ -91,6 +91,10 @@ mise run docs:generate
 <summary>Governed Documentation Links (generated from front matter)</summary>
 
 <!-- BEGIN GENERATED: docs-links -->
+### Architecture
+
+- [Governed Joint Cognitive Systems Synthesis (North Star)](docs/architecture/joint-cognitive-systems.md) (`architecture-joint-cognitive-systems`)
+
 ### Guides
 
 - [Running a Team of Agents](docs/guides/agent-operations.md) (`guide-agent-operations`)
