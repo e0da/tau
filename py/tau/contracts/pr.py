@@ -131,3 +131,9 @@ class ReviewContext(Protocol):
 
     def pr_context_graphql(self, repo: str, pr_number: int) -> dict[str, object]: ...
     def pr_checks(self, repo: str, pr_number: int) -> list[PRCheck]: ...
+
+
+class StackMembership(Protocol):
+    """Port for checking whether a pull request belongs to a real GitHub Stack (#690)."""
+
+    def pr_stack_id(self, pr_number: int, *, repo: str | None = None) -> str | None: ...

@@ -148,6 +148,7 @@ from tau.contracts.pr import PRCheck
 from tau.contracts.pr import PRCreator
 from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
+from tau.contracts.pr import StackMembership
 from tau.contracts.pr import Thread
 from tau.contracts.ruleset import Rulesets
 from tau.contracts.stack import StackPlan
@@ -169,6 +170,7 @@ from tau.domain.journal import DEFAULT_REPO
 from tau.domain.maturity import ComponentMaturity
 from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
+from tau.domain.pr_gate import PROTECTED_BASE
 from tau.domain.pr_provenance import FlowReport
 from tau.domain.pr_provenance import PRProvenanceRecord
 from tau.domain.pr_state import DEFAULT_WIP_CAP
@@ -577,8 +579,8 @@ def overlay_pin_sync(*, sha: str | None = None, tag: str | None = None, root: Pa
     return overlay_pin.sync(sha=sha, tag=tag, root=root, dry_run=dry_run, process=composition.process())
 
 
-def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, gh: Forge | None = None) -> int:
-    return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, gh=gh, git=composition.git())
+def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None) -> int:
+    return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, stack_membership=stack_membership, base_branch=base_branch, default_branch=default_branch, repo=repo, gh=gh, stack_checker=stack_checker, git=composition.git())
 
 
 def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, allow_parallel_reason: str | None = None, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:

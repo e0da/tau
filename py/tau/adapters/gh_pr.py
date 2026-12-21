@@ -269,6 +269,64 @@ class SubprocessGh:
                 return total
             cursor = [str(page["pageInfo"]["endCursor"])]
 
+    def pr_stack_id(self, pr_number: int, *, repo: str | None = None) -> str | None:
+        """Return the GitHub PullRequestStack node ID for `pr_number`, or None if unstacked."""
+        query = (
+            "query($owner:String!,$repo:String!,$n:Int!){"
+            "repository(owner:$owner,name:$repo){pullRequest(number:$n){"
+            "stack{id}}}}"
+        )
+        target_repo = repo if repo is not None else self._repo
+        if target_repo is not None:
+            if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", target_repo) is None:
+                raise ValueError(
+                    f"Invalid GitHub repository {target_repo!r}; expected 'owner/name'."
+                )
+            owner_val, repo_val = target_repo.split("/", 1)
+            owner_flag, repo_flag = "-f", "-f"
+        else:
+            owner_val, repo_val = "{owner}", "{repo}"
+            owner_flag, repo_flag = "-F", "-F"
+        result = self._run(
+            [
+                "gh",
+                "api",
+                "graphql",
+                "-f",
+                f"query={query}",
+                owner_flag,
+                f"owner={owner_val}",
+                repo_flag,
+                f"repo={repo_val}",
+                "-F",
+                f"n={pr_number}",
+            ],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=True,
+        )
+        payload = cast(dict[str, object], json.loads(result.stdout))
+        errors = payload.get("errors")
+        if isinstance(errors, list) and errors:
+            raise RuntimeError(f"GitHub GraphQL error querying stack for PR #{pr_number}: {errors}")
+        data = payload.get("data")
+        repository = (
+            cast(dict[str, object], data).get("repository") if isinstance(data, dict) else None
+        )
+        pr = (
+            cast(dict[str, object], repository).get("pullRequest")
+            if isinstance(repository, dict)
+            else None
+        )
+        if not isinstance(pr, dict):
+            raise RuntimeError(f"PR #{pr_number} not found in GitHub GraphQL response.")
+        stack = cast(dict[str, object], pr).get("stack")
+        if not isinstance(stack, dict):
+            return None
+        stack_id = cast(dict[str, object], stack).get("id")
+        return str(stack_id) if isinstance(stack_id, str) and stack_id.strip() else None
+
     def stack_prs(self, pr_number: int) -> list[int]:
         raw = self._api_lines("repos/{owner}/{repo}/pulls?state=open&per_page=100")
         by_num: dict[int, tuple[tuple[str, str], tuple[str, str]]] = {}
