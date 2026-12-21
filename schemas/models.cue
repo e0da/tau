@@ -614,12 +614,14 @@ models: #ModelsRegistry & {
 		qnt:         "models/principal_authority/principal_authority.qnt"
 		defects_qnt: "models/principal_authority/principal_authority_defects.qnt"
 		schemas: [
+			"schemas/capability_ladder.cue",
 			"schemas/security_model.cue",
 			"schemas/system_model.cue",
 			"schemas/system_model_defs.cue",
 		]
 		implementations: [
 			"ex/lib/tau/domain/principal_authority.ex",
+			"py/tau/domain/capability_ladder.py",
 			"py/tau/domain/git_credential.py",
 			"py/tau/domain/ruleset.py",
 		]
