@@ -127,10 +127,10 @@ def mock_systemone_server(
                     for qid, qspec in body.get("questions", {}).items()
                     if qid != omit_question
                 }
-                self._send_json(200, {"model": "OneJev1.6-4B", "answers": answers})
             finally:
                 with lock:
                     state["in_flight"] -= 1
+            self._send_json(200, {"model": "OneJev1.6-4B", "answers": answers})
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     port = server.server_address[1]
