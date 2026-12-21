@@ -103,6 +103,7 @@ mise run docs:generate
 
 ### Standards
 
+- [Adversarial Red-Team Review (Axis 3) and Balance-Trunk Peel-Down Stack Model](docs/standards/adversarial-review-and-stack.md) (`standard-adversarial-review-and-stack`)
 - [Resource-Oriented APIs and Declarative Entrypoints](docs/standards/api-and-entrypoints.md) (`standard-api-and-entrypoints`)
 - [Defensive Code Standard and Anti-Patterns](docs/standards/defensive-code.md) (`standard-defensive-code`)
 - [Canonical Formats and Schema Pipeline](docs/standards/formats.md) (`standard-formats`)

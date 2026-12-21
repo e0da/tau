@@ -71,6 +71,7 @@
 | `spec-multimodal-parallel-ladder` | `spec` | `active` | [Multimodal Parallel Classifier Ladder and Stage-Substance Gate Specification](specs/multimodal-parallel-ladder.md) | `tep-2`, `tep-4`, `model-0015-multimodal-parallel-ladder` |
 | `spec-release-build` | `spec` | `active` | [Release Build CLI and Workflow Specification](specs/release-build.md) | `adr-0003`, `model-0002-release-pipeline`, `guide-releases-and-deprecation` |
 | `spec-usage` | `spec` | `active` | [Local Plan Utilization](specs/usage.md) | `standard-api-and-entrypoints`, `tep-4`, `model-0008-usage` |
+| `standard-adversarial-review-and-stack` | `standard` | `active` | [Adversarial Red-Team Review (Axis 3) and Balance-Trunk Peel-Down Stack Model](standards/adversarial-review-and-stack.md) | `guide-pr-review`, `guide-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
 | `standard-api-and-entrypoints` | `standard` | `active` | [Resource-Oriented APIs and Declarative Entrypoints](standards/api-and-entrypoints.md) | `adr-0003`, `principle-engineering` |
 | `standard-defensive-code` | `standard` | `active` | [Defensive Code Standard and Anti-Patterns](standards/defensive-code.md) | `adr-0003` |
 | `standard-formats` | `standard` | `active` | [Canonical Formats and Schema Pipeline](standards/formats.md) | `adr-0002` |

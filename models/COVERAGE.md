@@ -11,7 +11,7 @@
 - **Total invariants:** 132
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 13
-- **Bound implementation files:** 35
+- **Bound implementation files:** 36
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -35,7 +35,7 @@
 | `0013` | Live Dashboard | `verified` | `schemas/dashboard.cue`, `schemas/deck.cue` | `ex/lib/tau/domain/dashboard.ex`, `py/tau/domain/deck.py` | 0 | `deck`, `Stack`, `Question bundle`, `Observer` | `bus` | 7 | 0 | [doc](../docs/models/0013-live-dashboard.md) · [qnt](live_dashboard/live_dashboard.qnt) |
 | `0014` | Self-Review Classifier Ladder and Declarative Classifier | `verified` | `schemas/classification.cue`, `schemas/classification_telemetry.cue` | `py/tau/domain/classification.py`, `py/tau/domain/classification_telemetry.py`, `py/tau/domain/ladder.py` | 0 | `classify`, `ladder`, `Abstain`, `Calibration`, `Classification verdict` | `classification_telemetry` | 7 | 0 | [doc](../docs/models/0014-classifier-ladder.md) · [qnt](classifier_ladder/classifier_ladder.qnt) |
 | `0015` | Multimodal Parallel Classifier Ladder and Stage-Substance Gate | `verified` | `schemas/classification.cue`, `schemas/classification_telemetry.cue` | `py/tau/domain/classification.py`, `py/tau/domain/classification_telemetry.py`, `py/tau/domain/ladder.py` | 0 | `classify`, `classify_telemetry`, `ladder`, `Score`, `Outcome` | `classification_telemetry` | 10 | 1 | [doc](../docs/models/0015-multimodal-parallel-ladder.md) · [qnt](multimodal_parallel_ladder/multimodal_parallel_ladder.qnt) |
-| `0016` | Decision Graph Composition Algebra | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/decision_graph.py` | 1 | `Decision graph`, `Decision node`, `Decision leaf`, `Decision combinator`, `Decision edge` | — | 12 | 1 | [doc](../docs/models/0016-decision-graph.md) · [qnt](decision_graph/algebra.qnt) |
+| `0016` | Decision Graph Composition Algebra | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/attack_lenses.py`, `py/tau/domain/decision_graph.py` | 1 | `Decision graph`, `Decision node`, `Decision leaf`, `Decision combinator`, `Decision edge` | — | 12 | 1 | [doc](../docs/models/0016-decision-graph.md) · [qnt](decision_graph/algebra.qnt) |
 | `0017` | Decision Graph Execution Semantics | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/decision_graph.py`, `py/tau/domain/decision_graph_sim.py` | 0 | `Decision graph`, `Trace`, `Abstain` | — | 7 | 1 | [doc](../docs/models/0017-decision-graph-execution.md) · [qnt](decision_graph/execution.qnt) |
 | `0018` | Advanced Decision Graph Topologies | `verified` | `schemas/decision_graph.cue` | `py/tau/domain/decision_graph_topologies_sim.py` | 0 | `Decision graph`, `Decision combinator`, `Review` | — | 5 | 1 | [doc](../docs/models/0018-decision-graph-topologies.md) · [qnt](decision_graph/topologies.qnt) |
 | `0019` | GitHub Rework Outcome Harvesting | `verified` | `schemas/classification_telemetry.cue` | `py/tau/domain/classification_telemetry.py` | 0 | `Outcome`, `outcome`, `pr`, `Review` | `forge`, `classification_telemetry` | 7 | 1 | [doc](../docs/models/0019-rework-outcome-harvesting.md) · [qnt](rework_outcome_harvesting/rework_outcome_harvesting.qnt) |
