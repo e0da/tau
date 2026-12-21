@@ -4,14 +4,14 @@
 
 ## Summary
 
-- **Total models:** 25
+- **Total models:** 26
 - **Verified:** 11
-- **Simulated:** 3
+- **Simulated:** 4
 - **Prose-only:** 11
-- **Total invariants:** 97
+- **Total invariants:** 103
 - **Total parity bindings:** 6
-- **Failure-mode containment proofs:** 10
-- **Bound implementation files:** 28
+- **Failure-mode containment proofs:** 13
+- **Bound implementation files:** 30
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 22 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -42,6 +42,7 @@
 | `0020` | PR Provenance and Durable PR Record Retention | `simulated` | — | — | 0 | `pr`, `Review`, `PR record` | `forge` | 5 | 0 | [doc](../docs/models/0020-pr-provenance.md) · [qnt](pr_provenance/pr_provenance.qnt) |
 | `0021` | Capability Lifecycle and Fault Containment | `simulated` | — | — | 0 | `bus`, `overlay`, `pr`, `release`, `review`, `session`, `subscription` | `bus`, `forge`, `git` | 5 | 0 | [doc](../docs/models/0021-capability-lifecycle.md) · [qnt](capability_lifecycle/capability_lifecycle.qnt) |
 | `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
+| `0023` | Three-Principal GitHub Authority & Auto-Merge Pointer | `simulated` | `schemas/system_model.cue` | `ex/lib/tau/domain/principal_authority.ex`, `py/tau/domain/git_credential.py` | 0 | `Trust boundary`, `Principal`, `Capability`, `Auto-merge pointer` | — | 6 | 0 | [doc](../docs/models/0023-principal-authority.md) · [qnt](principal_authority/principal_authority.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
 
@@ -59,3 +60,6 @@
 | `0022` | `builder_direct_push` | Builder pushes directly to a shared stack branch | `inv_only_integrator_pushes_shared` | Builder-local commits only; single integrator owns shared pushes | `step_defect_builder_direct_push` / `step_mitigated_builder_direct_push` / `inv_progress_builder_direct_push` |
 | `0022` | `premature_push_after_merge` | Force-pushing upstack branch after downstack merge | `inv_no_push_after_downstack_merge` | Local-only sync after GitHub retargets upstack PR | `step_defect_premature_push_after_merge` / `step_mitigated_premature_push_after_merge` / `inv_progress_premature_push_after_merge` |
 | `0022` | `stale_merge_point` | Selecting an upstack PR across an unapproved middle PR | `inv_merge_point_sound` | Full-downstack shippability check for merge-point selection | `step_defect_stale_merge_point` / `step_mitigated_stale_merge_point` / `inv_progress_stale_merge_point` |
+| `0023` | `review_bot_approves` | Reviewer bot posts APPROVED review satisfying human approval slot | `inv_human_sovereignty` | Reviewer bot restricted to post_review_check; merge requires human_approved | `step_defect_review_bot_approves` / `step_mitigated_review_bot_approves` / `inv_progress_human_sovereignty` |
+| `0023` | `arm_auto_merge_non_main` | Arming auto-merge on a stacked PR whose base != main | `inv_auto_merge_pointer_base_only` | Auto-merge pointer guard requires base == main and at most one armed PR per repo | `step_defect_arm_auto_merge_non_main` / `step_mitigated_arm_auto_merge_non_main` / `inv_progress_auto_merge_pointer` |
+| `0023` | `cross_boundary_review` | Foreign principal in boundary_b posts a review on repo_a (boundary_a) | `inv_trust_boundary_isolation` | Principal authority check requires principal_boundary(actor) == repo_boundary(repo) | `step_defect_cross_boundary_review` / `step_mitigated_cross_boundary_review` / `inv_progress_trust_boundary_isolation` |

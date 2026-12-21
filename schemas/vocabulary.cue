@@ -332,11 +332,13 @@ vocabulary: #Vocabulary & {
 			group:      "Architecture (hexagonal)"
 		}
 		trust_boundary: {
-			pref_label: "Trust boundary"
-			definition: "Edge where untrusted input enters a system (CLI args, harness hook payloads, HTTP/socket payloads, external APIs, config files, env vars) and is parsed once into strict domain types."
-			source:     ["standard-defensive-code"]
-			head:       "domain"
-			group:      "Architecture (hexagonal)"
+			pref_label:   "Trust boundary"
+			alt_labels:   ["Authority domain"]
+			definition:   "A credential, write-authority, harness-policy, and RLS tenant isolation boundary — and the edge where untrusted input enters a system and is parsed once into strict domain types. Distinct from `Ring` (overlay inheritance tier); zero cross-boundary GitHub writes are permitted, including code reviews."
+			source:       ["standard-defensive-code", "e0da/tau#665"]
+			history_note: ["Expanded in v2.1 (#665) to include credential, write-authority, harness-policy, and RLS tenant isolation, distinct from overlay Ring tiers."]
+			head:         "domain"
+			group:        "Architecture (hexagonal)"
 		}
 		context: {
 			pref_label:   "Scope"
@@ -873,12 +875,36 @@ vocabulary: #Vocabulary & {
 		}
 		tau_overlays: {
 			pref_label:    "tau + overlays"
-			definition:    "tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use  to name a single repository without overlay resolution."
+			definition:    "tau as resolved from where you stand, walking up overlays bottom-up (in tau itself, it is just tau). Use `repo` to name a single repository without overlay resolution."
 			source:        ["tep-0", "tep-2"]
 			hidden_labels: ["effective tau"]
 			never:         [{pattern: "\beffective tau\b", use: "tau + overlays (rejected alternative)"}]
 			head:          "domain"
 			group:         "Repository and delivery"
+		}
+		principal: {
+			pref_label:   "Principal"
+			definition:   "An authenticated actor (human sovereign, integrator app, reviewer app, or release app) holding explicit scoped capabilities inside a trust boundary, distinct from `identity`."
+			source:       ["e0da/tau#665"]
+			history_note: ["Added in v2.1 (#665) for three-principal GitHub authority."]
+			head:         "owner"
+			group:        "Repository and delivery"
+		}
+		capability: {
+			pref_label:   "Capability"
+			definition:   "A Miller OCAP authority grant binding a principal to specific permitted actions on a target resource."
+			source:       ["Miller OCAP", "e0da/tau#665"]
+			history_note: ["Added in v2.1 (#665) to distinguish OCAP authority grants from async capability requests."]
+			head:         "gate"
+			group:        "Repository and delivery"
+		}
+		auto_merge_pointer: {
+			pref_label:   "Auto-merge pointer"
+			definition:   "The unique open PR in a repo stack whose `base == main` and that may have GitHub `auto-merge` armed."
+			source:       ["e0da/tau#665"]
+			history_note: ["Added in v2.1 (#665) for single-pointer auto-merge safety."]
+			head:         "pin"
+			group:        "Repository and delivery"
 		}
 		schema: {
 			pref_label:    "Schema"
@@ -1244,11 +1270,12 @@ vocabulary: #Vocabulary & {
 			group:      "Process, modeling and verification"
 		}
 		capability_request: {
-			pref_label: "Capability request"
-			definition: "Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`."
-			source:     ["docs/models/0021-capability-lifecycle.md", "e0da/tau#645"]
-			head:       "domain"
-			group:      "Process, modeling and verification"
+			pref_label:   "Capability request"
+			definition:   "Async, low-friction request filed by a session for a missing workspace affordance, triaged and clustered before entering the full-fidelity build, review, and release pipeline with milestone notifications on `tau bus`. Distinct from an OCAP `Capability` grant."
+			source:       ["docs/models/0021-capability-lifecycle.md", "e0da/tau#645", "e0da/tau#665"]
+			history_note: ["Disambiguated in v2.1 (#665) from Miller OCAP `Capability` grants."]
+			head:         "domain"
+			group:        "Process, modeling and verification"
 		}
 		overlay_pin: {
 			pref_label: "Overlay pin"
@@ -1517,7 +1544,7 @@ vocabulary: #Vocabulary & {
 		onto: {kind: "registered", semantics: "Plan or rebase a stack branch onto a new target base after checking preconditions."}
 		after_merge: {kind: "registered", semantics: "Plan or run local-only retarget sync for upstack branches after a downstack PR merges."}
 		merge_point: {kind: "registered", semantics: "Select the highest PR in a stack whose entire downstack is green, approved, and shippable."}
-		link: {kind: "registered", semantics: "Register or display parent-child branch linkage within a stack."}
+		link:   {kind: "registered", semantics: "Register or display parent-child branch linkage within a stack."}
 		submit: {kind: "registered", semantics: "Submit a stack branch as a PR through the single-stack guard."}
 	}
 	resources: {
@@ -1553,6 +1580,7 @@ vocabulary: #Vocabulary & {
 		repo:               {}
 		git:                {}
 		peel:               {parent: "git"}
+		credential:         {parent: "git"}
 		git_hook:           {parent: "repo"}
 		issue_label:        {parent: "repo"}
 		journal:            {}

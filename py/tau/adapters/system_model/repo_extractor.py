@@ -14,10 +14,13 @@ from tau.contracts.system_model import (
     BackingServiceSpec,
     ClaimSpec,
     ExtractedFact,
+    PrincipalSpec,
     ProcessSpec,
+    RepoAuthorityBindingSpec,
     StoreSpec,
     SurfaceSpec,
     SystemModel,
+    TrustBoundarySpec,
 )
 
 _WRITE_MODE_CHARS = frozenset({"w", "a", "x", "+"})
@@ -126,6 +129,36 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         )
         for cid, spec in raw.get("claims", {}).items()
     }
+    trust_boundaries = {
+        tbid: TrustBoundarySpec(
+            id=tbid,
+            description=spec["description"],
+            allowed_harnesses=tuple(spec.get("allowed_harnesses", ())),
+            authority_profile=spec["authority_profile"],
+        )
+        for tbid, spec in raw.get("trust_boundaries", {}).items()
+    }
+    principals = {
+        pid: PrincipalSpec(
+            id=pid,
+            kind=spec["kind"],
+            trust_boundary=spec["trust_boundary"],
+            capabilities=tuple(spec.get("capabilities", ())),
+            description=spec["description"],
+        )
+        for pid, spec in raw.get("principals", {}).items()
+    }
+    repo_authority_bindings = {
+        rbid: RepoAuthorityBindingSpec(
+            id=rbid,
+            trust_boundary=spec["trust_boundary"],
+            authority_profile=spec["authority_profile"],
+            approver_principal=spec.get("approver_principal"),
+            author_principal=spec.get("author_principal"),
+            review_principal=spec.get("review_principal"),
+        )
+        for rbid, spec in raw.get("repo_authority_bindings", {}).items()
+    }
     return SystemModel(
         processes=processes,
         backing_services=backing_services,
@@ -133,6 +166,9 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         surfaces=surfaces,
         assumptions=assumptions,
         claims=claims,
+        trust_boundaries=trust_boundaries,
+        principals=principals,
+        repo_authority_bindings=repo_authority_bindings,
     )
 
 

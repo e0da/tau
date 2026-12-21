@@ -85,6 +85,47 @@ package schemas
 	open_defeaters:     [...(string & !="")]
 }
 
+#AuthorityProfile: "three_principal" | "advisory"
+
+#TrustBoundary: {
+	description:       string & !=""
+	allowed_harnesses: [string & !="", ...(string & !="")]
+	authority_profile: #AuthorityProfile
+}
+
+#CapabilityName:
+	"open_pr" |
+	"push_branch" |
+	"approve_pr" |
+	"post_review_check" |
+	"arm_auto_merge" |
+	"cut_release_tag" |
+	"bypass_protect_main" |
+	"read_repo"
+
+#PrincipalKind: "human_sovereign" | "github_app"
+
+#Principal: {
+	kind:           #PrincipalKind
+	trust_boundary: #SpineId
+	capabilities:   [...#CapabilityName]
+	description:    string & !=""
+
+	// Human sovereignty invariant (#665): GitHub App principals MUST NOT
+	// hold approve_pr or bypass_protect_main.
+	if kind == "github_app" {
+		capabilities: [...(!="approve_pr" & !="bypass_protect_main")]
+	}
+}
+
+#RepoAuthorityBinding: {
+	trust_boundary:      #SpineId
+	author_principal?:   #SpineId
+	review_principal?:   #SpineId
+	approver_principal?: #SpineId
+	authority_profile:   #AuthorityProfile
+}
+
 #SystemModel: {
 	processes: [#SpineId]:        #Process
 	backing_services: [#SpineId]: #BackingService
@@ -95,12 +136,50 @@ package schemas
 	surfaces: [#SpineId]:    #Surface
 	assumptions: [#SpineId]: #Assumption
 
+	trust_boundaries: [#SpineId]: #TrustBoundary
+	principals: [#SpineId]: #Principal & {
+		trust_boundary: or([for k, _ in trust_boundaries {k}])
+	}
+	repo_authority_bindings: [#SpineId]: #RepoAuthorityBinding & {
+		trust_boundary:      or([for k, _ in trust_boundaries {k}])
+		authority_profile:   trust_boundaries[trust_boundary].authority_profile
+		approver_principal?: or([for k, _ in principals {k}])
+		author_principal?:   or([for k, _ in principals {k}])
+		review_principal?:   or([for k, _ in principals {k}])
+
+		// Zero cross-boundary GitHub writes invariant (#665):
+		// Every bound principal must belong to the repo's trust_boundary.
+		if approver_principal != _|_ {
+			_approver_tb: principals[approver_principal].trust_boundary
+			_approver_tb: trust_boundary
+		}
+		if author_principal != _|_ {
+			_author_tb: principals[author_principal].trust_boundary
+			_author_tb: trust_boundary
+		}
+		if review_principal != _|_ {
+			_review_tb: principals[review_principal].trust_boundary
+			_review_tb: trust_boundary
+		}
+		if authority_profile == "three_principal" {
+			approver_principal!: #SpineId
+			_approver_kind:      principals[approver_principal].kind
+			_approver_kind:      "human_sovereign"
+			if author_principal != _|_ && review_principal != _|_ {
+				_distinct_author_reviewer: true & (author_principal != review_principal)
+			}
+		}
+	}
+
 	_all_subjects: {
 		for k, _ in processes {(k): true}
 		for k, _ in backing_services {(k): true}
 		for k, _ in stores {(k): true}
 		for k, _ in surfaces {(k): true}
 		for k, _ in assumptions {(k): true}
+		for k, _ in trust_boundaries {(k): true}
+		for k, _ in principals {(k): true}
+		for k, _ in repo_authority_bindings {(k): true}
 	}
 	_assumption_ids: {
 		for k, _ in assumptions {(k): true}
@@ -177,6 +256,10 @@ system_model: #SystemModel & {
 		"backing.local_fs": {
 			kind:        "filesystem"
 			description: "Host-local filesystem permitted only for process/machine caches, outboxes, and local logs."
+		}
+		"backing.host_vault": {
+			kind:        "secret_vault"
+			description: "Control-plane secret vault hosted exclusively on process.tau_server for GitHub App private keys."
 		}
 	}
 
@@ -261,6 +344,14 @@ system_model: #SystemModel & {
 			bound_to:      ["py/tau/adapters/mail_claude.py", "py/tau/adapters/mail_antigravity.py"]
 			intent_owner:  "maintainer"
 		}
+		"store.github_app_vault": {
+			role:          "owner"
+			scope:         "fleet"
+			hosted_by:     "backing.host_vault"
+			owner_process: "process.tau_server"
+			bound_to:      ["ex/lib/tau/adapters/github_app/vault.ex"]
+			intent_owner:  "maintainer"
+		}
 	}
 
 	surfaces: {
@@ -310,6 +401,66 @@ system_model: #SystemModel & {
 			monitored_by: "models/rework_outcome_harvesting/rework_outcome_harvesting.qnt"
 			status:       "unverified"
 			owner:        "maintainer"
+		}
+	}
+
+	trust_boundaries: {
+		"boundary.primary": {
+			description:       "Primary three-principal GitHub authority boundary for managed repositories."
+			allowed_harnesses: ["claude", "codex", "antigravity"]
+			authority_profile: "three_principal"
+		}
+		"boundary.external_advisory": {
+			description:       "External read-only advisory boundary with zero cross-boundary GitHub write authority."
+			allowed_harnesses: ["claude", "codex"]
+			authority_profile: "advisory"
+		}
+	}
+
+	principals: {
+		"principal.human_sovereign": {
+			kind:           "human_sovereign"
+			trust_boundary: "boundary.primary"
+			capabilities:   ["open_pr", "push_branch", "approve_pr", "arm_auto_merge", "cut_release_tag", "bypass_protect_main", "read_repo"]
+			description:    "Human maintainer holding sole PR approval and branch-protection bypass sovereignty."
+		}
+		"principal.integrator_app": {
+			kind:           "github_app"
+			trust_boundary: "boundary.primary"
+			capabilities:   ["open_pr", "push_branch", "arm_auto_merge", "read_repo"]
+			description:    "Integrator GitHub App authoring branches, opening PRs, and arming the base=main auto-merge pointer."
+		}
+		"principal.reviewer_app": {
+			kind:           "github_app"
+			trust_boundary: "boundary.primary"
+			capabilities:   ["post_review_check", "read_repo"]
+			description:    "Reviewer GitHub App posting required review check runs without human approval authority."
+		}
+		"principal.release_app": {
+			kind:           "github_app"
+			trust_boundary: "boundary.primary"
+			capabilities:   ["cut_release_tag", "read_repo"]
+			description:    "Release GitHub App cutting signed release tags and artifacts."
+		}
+		"principal.external_advisory_agent": {
+			kind:           "github_app"
+			trust_boundary: "boundary.external_advisory"
+			capabilities:   ["read_repo"]
+			description:    "External advisory principal restricted to read-only access within its own trust boundary."
+		}
+	}
+
+	repo_authority_bindings: {
+		"repo_binding.primary_managed": {
+			trust_boundary:     "boundary.primary"
+			author_principal:   "principal.integrator_app"
+			review_principal:   "principal.reviewer_app"
+			approver_principal: "principal.human_sovereign"
+			authority_profile:  "three_principal"
+		}
+		"repo_binding.external_advisory": {
+			trust_boundary:    "boundary.external_advisory"
+			authority_profile: "advisory"
 		}
 	}
 
@@ -392,6 +543,36 @@ system_model: #SystemModel & {
 			conformance_bridge: "models/rework_outcome_harvesting/rework_outcome_harvesting.qnt"
 			assumptions:        ["assumption.calibration_labels_unbiased"]
 			open_defeaters:     ["Enforcing graduation requires n >= n_min_positive_prs matured ground-truth positives"]
+		}
+		"claim.three_principal_sovereignty": {
+			goal:               "Every merged PR requires human sovereign approval and reviewer check passage; no GitHub App holds approve_pr or bypass_protect_main."
+			property_class:     "safety"
+			subjects:           ["principal.human_sovereign", "principal.integrator_app", "principal.reviewer_app", "store.github_app_vault"]
+			required_evidence:  "simulated"
+			observed_evidence:  "simulated"
+			conformance_bridge: "models/principal_authority/principal_authority.qnt"
+			assumptions:        ["assumption.cue_single_source_of_truth"]
+			open_defeaters:     []
+		}
+		"claim.trust_boundary_isolation": {
+			goal:               "Every GitHub write action (including code reviews and check runs) is performed only by a principal in the target repository's trust boundary."
+			property_class:     "safety"
+			subjects:           ["boundary.primary", "boundary.external_advisory", "repo_binding.primary_managed", "repo_binding.external_advisory"]
+			required_evidence:  "simulated"
+			observed_evidence:  "simulated"
+			conformance_bridge: "models/principal_authority/principal_authority.qnt"
+			assumptions:        ["assumption.cue_single_source_of_truth"]
+			open_defeaters:     []
+		}
+		"claim.auto_merge_pointer_safety": {
+			goal:               "At most one open PR per repository has GitHub auto-merge armed, and its base branch is always main."
+			property_class:     "safety"
+			subjects:           ["principal.integrator_app", "backing.github", "process.tau_server"]
+			required_evidence:  "simulated"
+			observed_evidence:  "simulated"
+			conformance_bridge: "models/principal_authority/principal_authority.qnt"
+			assumptions:        ["assumption.github_linear_stack_retarget"]
+			open_defeaters:     []
 		}
 	}
 }

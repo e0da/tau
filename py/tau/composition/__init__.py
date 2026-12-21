@@ -72,6 +72,7 @@ from tau.app.lane import recycle as lane_recycle_action
 from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
+from tau.contracts.broker import CredentialBrokerPort
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.classification import BundleClassifierPort, ContentHashCachePort, TaskSpec
@@ -341,6 +342,14 @@ def pr_review_ports() -> ReviewPorts:
 def peel_git() -> GitPeelPort:
     """Wire the spike-trunk peel git adapter for the current working directory."""
     return CliGitPeel(process(), Path.cwd())
+
+
+def credential_broker() -> CredentialBrokerPort:
+    """Wire the control-plane HTTP Git credential broker."""
+    from tau.adapters.broker_http import HttpCredentialBroker
+    from tau.adapters.config import journal_token, journal_url
+
+    return HttpCredentialBroker(base_url=journal_url(), bearer_token=journal_token())
 
 
 def host_driver() -> HostDriver:

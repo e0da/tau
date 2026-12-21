@@ -12,6 +12,18 @@ StoreRole = Literal["owner", "mirror", "cache", "outbox"]
 StoreScope = Literal["process", "machine", "fleet"]
 IntentOwner = Literal["maintainer", "agent"]
 AssumptionStatus = Literal["verified", "monitored", "unverified"]
+AuthorityProfile = Literal["three_principal", "advisory"]
+PrincipalKind = Literal["human_sovereign", "github_app"]
+CapabilityName = Literal[
+    "open_pr",
+    "push_branch",
+    "approve_pr",
+    "post_review_check",
+    "arm_auto_merge",
+    "cut_release_tag",
+    "bypass_protect_main",
+    "read_repo",
+]
 PropertyClass = Literal[
     "structural",
     "algebraic",
@@ -98,6 +110,33 @@ class ClaimSpec:
 
 
 @dataclass(frozen=True)
+class TrustBoundarySpec:
+    id: str
+    description: str
+    allowed_harnesses: tuple[str, ...]
+    authority_profile: AuthorityProfile
+
+
+@dataclass(frozen=True)
+class PrincipalSpec:
+    id: str
+    kind: PrincipalKind
+    trust_boundary: str
+    capabilities: tuple[CapabilityName, ...]
+    description: str
+
+
+@dataclass(frozen=True)
+class RepoAuthorityBindingSpec:
+    id: str
+    trust_boundary: str
+    authority_profile: AuthorityProfile
+    approver_principal: str | None = None
+    author_principal: str | None = None
+    review_principal: str | None = None
+
+
+@dataclass(frozen=True)
 class SystemModel:
     processes: dict[str, ProcessSpec] = field(default_factory=dict)
     backing_services: dict[str, BackingServiceSpec] = field(default_factory=dict)
@@ -105,6 +144,9 @@ class SystemModel:
     surfaces: dict[str, SurfaceSpec] = field(default_factory=dict)
     assumptions: dict[str, AssumptionSpec] = field(default_factory=dict)
     claims: dict[str, ClaimSpec] = field(default_factory=dict)
+    trust_boundaries: dict[str, TrustBoundarySpec] = field(default_factory=dict)
+    principals: dict[str, PrincipalSpec] = field(default_factory=dict)
+    repo_authority_bindings: dict[str, RepoAuthorityBindingSpec] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

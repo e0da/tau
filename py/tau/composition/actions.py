@@ -30,6 +30,7 @@ import tau.app.docs.migration as docs_migration
 import tau.app.docs.prose as docs_prose
 import tau.app.gate as gate
 import tau.app.gate.ladder as gate_ladder
+import tau.app.git.credential as git_credential
 import tau.app.git.peel as git_peel
 import tau.app.harness_hook as harness_hook
 import tau.app.host as host
@@ -73,6 +74,7 @@ from tau.app.docs import DocsResult
 from tau.app.docs.migration import MigrationReport
 from tau.app.docs.prose import NoProseResult
 from tau.app.gate.ladder import LadderRunConfig
+from tau.app.git.credential import DEFAULT_PRINCIPAL
 from tau.app.host import HostRunOptions
 from tau.app.lane import ControlRequest
 from tau.app.lane import LifecycleReport
@@ -81,6 +83,7 @@ from tau.app.lane import ObserveReport
 from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
 from tau.app.pr.review import ReviewPorts
+from tau.contracts.broker import CredentialBrokerPort
 from tau.contracts.bus import Envelope
 from tau.contracts.bus_server import ServerSettings
 from tau.contracts.chatgpt import ConversationSummary
@@ -172,6 +175,7 @@ from tau.domain.release import ReleasePlan
 from tau.domain.spine_gate import StageSubstanceResult
 from tau.domain.vocabulary import RenameManifest
 from typing import Any
+from typing import TextIO
 
 
 def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | None = None) -> Check | None:
@@ -420,6 +424,14 @@ def gate_ladder_run(head_sha: str, diff_text: str, *, config: LadderRunConfig | 
 
 def gate_ladder_status(status_path: Path | None = None, *, repo: str = DEFAULT_REPO, head_sha: str | None = None, journal_client: JournalClient | None = None) -> LadderReport | None:
     return gate_ladder.status(status_path, repo=repo, head_sha=head_sha, journal_client=journal_client)
+
+
+def git_credential_get(raw_stdin: str, *, broker: CredentialBrokerPort, principal: str = DEFAULT_PRINCIPAL, out_stream: TextIO | None = None) -> str:
+    return git_credential.get(raw_stdin, broker=broker, principal=principal, out_stream=out_stream)
+
+
+def git_credential_run(operation: str, raw_stdin: str, *, broker: CredentialBrokerPort, principal: str = DEFAULT_PRINCIPAL, out_stream: TextIO | None = None) -> str | None:
+    return git_credential.run(operation, raw_stdin, broker=broker, principal=principal, out_stream=out_stream)
 
 
 def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None) -> PeelFixResult:
