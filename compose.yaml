@@ -13,9 +13,9 @@ services:
       POSTGRES_PASSWORD: ${TAU_CI_PG_PASSWORD:-tau_ci_ephemeral}
       POSTGRES_DB: ${TAU_CI_PG_DB:-tau_test}
     ports:
-      - "${TAU_CI_PG_PORT:-5432}:5432"
+      - "127.0.0.1:${TAU_CI_PG_PORT:-5432}:5432"
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -31,10 +31,10 @@ services:
       - dev-services
     command: ["-js", "-m", "8222"]
     ports:
-      - "${TAU_CI_NATS_PORT:-4222}:4222"
-      - "${TAU_CI_NATS_MONITOR_PORT:-8222}:8222"
+      - "127.0.0.1:${TAU_CI_NATS_PORT:-4222}:4222"
+      - "127.0.0.1:${TAU_CI_NATS_MONITOR_PORT:-8222}:8222"
     healthcheck:
-      test: ["CMD", "nats-server", "--version"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
       interval: 5s
       timeout: 3s
       retries: 10

@@ -1,9 +1,9 @@
 variable "CACHE_FROM" {
-  default = []
+  default = ""
 }
 
 variable "CACHE_TO" {
-  default = []
+  default = ""
 }
 
 variable "IMAGE_TAG" {
@@ -25,8 +25,8 @@ group "ship" {
 target "_ex_common" {
   context    = "ex"
   dockerfile = "Dockerfile"
-  cache-from = CACHE_FROM
-  cache-to   = CACHE_TO
+  cache-from = CACHE_FROM != "" ? [CACHE_FROM] : []
+  cache-to   = CACHE_TO != "" ? [CACHE_TO] : []
 }
 
 target "ex-deps" {
