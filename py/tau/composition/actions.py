@@ -66,6 +66,7 @@ from pathlib import Path
 from tau import composition
 from tau.adapters.ci_stage import run_stage
 from tau.app.architecture import Check
+from tau.app.assurance import AssuranceStatus
 from tau.app.bus.state import MAX_RETRIES
 from tau.app.chatgpt.conversation import MatchSelector
 from tau.app.ci.check_run import Ports
@@ -83,6 +84,7 @@ from tau.app.lane import ObserveReport
 from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
 from tau.app.pr.review import ReviewPorts
+from tau.contracts.assurance import AssuranceLedger
 from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.broker import CredentialBrokerPort
 from tau.contracts.bus import Envelope
@@ -159,6 +161,7 @@ from tau.contracts.system_model import SystemModelPort
 from tau.contracts.system_model import TraceReport
 from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
+from tau.domain.assurance_loop import DEFAULT_MIN_POSITIVE_SAMPLES
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.decision_graph import AssuranceExplanation
@@ -190,6 +193,10 @@ def architecture_check(root: Path, package: str, *, base: tuple[Path, str] | Non
 
 def assurance_explain(pr_id: str, files: Sequence[PrFileChange] = (), *, base: str | None = None, head: str = 'HEAD', cwd: Path | None = None, config_hash: str | None = None, audit_pass_rate: float = 0.1, mode: str = 'advisory', n_min_positive_prs: int = DEFAULT_N_MIN_POSITIVE_PRS) -> AssuranceExplanation:
     return assurance.explain(pr_id, files, base=base, head=head, cwd=cwd, config_hash=config_hash, audit_pass_rate=audit_pass_rate, mode=mode, n_min_positive_prs=n_min_positive_prs, process=composition.process())
+
+
+def assurance_status(*, ledger: AssuranceLedger, config_hash: str = '', out_of_time_verified: bool = False, min_positive_samples: int = DEFAULT_MIN_POSITIVE_SAMPLES, max_false_negative_rate: float = 0.1, max_abstain_rate: float = 0.2, min_precision: float = 0.5, require_out_of_time: bool = True) -> AssuranceStatus:
+    return assurance.status(ledger=ledger, config_hash=config_hash, out_of_time_verified=out_of_time_verified, min_positive_samples=min_positive_samples, max_false_negative_rate=max_false_negative_rate, max_abstain_rate=max_abstain_rate, min_precision=min_precision, require_out_of_time=require_out_of_time)
 
 
 def bus_inbox_drain(member: str, *, wait_s: float = 0.5, on_messages: Callable[[tuple[Envelope, ...]], None] | None = None) -> tuple[Envelope, ...]:

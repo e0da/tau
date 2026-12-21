@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
+from tau.adapters.assurance_ledger_jsonl import JsonlAssuranceLedger
 from tau.adapters.bus.nats import BusSettings, connect
 from tau.adapters.bus_server.nats import NatsBusServer
 from tau.adapters.cache.content_hash_fs import FsContentHashCache
@@ -72,6 +73,7 @@ from tau.app.lane import recycle as lane_recycle_action
 from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
+from tau.contracts.assurance import AssuranceLedger
 from tau.contracts.broker import AutoMergeChecker, CredentialBrokerPort
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
@@ -486,6 +488,16 @@ def load_telemetry_config(
 def telemetry(state_dir: Path | None = None) -> ClassificationTelemetryPort:
     """Wire the cache_scope-isolated append-only JSONL classification telemetry store."""
     return JournalClassificationTelemetry(state_dir=state_dir)
+
+
+def default_assurance_ledger_path() -> Path:
+    """Resolve default assurance ledger path under the user's local tau state directory."""
+    return Path.home() / ".local" / "state" / "tau" / "assurance_ledger.jsonl"
+
+
+def assurance_ledger(path: Path | None = None) -> AssuranceLedger:
+    """Wire the crash-safe append-only JSONL assurance ledger."""
+    return JsonlAssuranceLedger(path if path is not None else default_assurance_ledger_path())
 
 
 def default_deck_path() -> Path:

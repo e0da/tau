@@ -17,6 +17,7 @@ from tau.app.lane import LifecycleReport, ObserveReport, ProvisionRequest, TidyR
 from tau.app.mail import CODECS
 from tau.composition import (
     actions,
+    assurance_ledger,
     deck_store,
     default_deck_path,
     host_driver,
@@ -28,6 +29,7 @@ from tau.composition import (
 from tau.composition import (
     harness as resolve_harness,
 )
+from tau.contracts.assurance import AssuranceLedgerError
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError, ListStateFilter
 from tau.contracts.forge import IssueLabelError
@@ -2719,6 +2721,92 @@ def _add_assurance_parser(parser: argparse.ArgumentParser) -> None:
     )
     explain.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
 
+    status = sub.add_parser(
+        "status",
+        help="Report calibration metrics and graduation status from the assurance ledger",
+    )
+    status.add_argument(
+        "--ledger",
+        type=Path,
+        default=None,
+        help="Path to assurance JSONL ledger (default: ~/.local/state/tau/assurance_ledger.jsonl)",
+    )
+    status.add_argument(
+        "--config-hash",
+        default="",
+        help="Pre-registered config SHA-256 hash for graduation evaluation",
+    )
+    status.add_argument(
+        "--out-of-time-verified",
+        action="store_true",
+        default=False,
+        help="Mark out-of-time holdout verification as completed",
+    )
+    status.add_argument(
+        "--min-positive-samples",
+        type=int,
+        default=25,
+        help="Minimum positive sample floor for graduation (default: 25, min: 9)",
+    )
+    status.add_argument(
+        "--max-false-negative-rate",
+        type=float,
+        default=0.10,
+        help="Maximum allowed false negative rate (default: 0.10)",
+    )
+    status.add_argument(
+        "--max-abstain-rate",
+        type=float,
+        default=0.20,
+        help="Maximum allowed abstain rate (default: 0.20)",
+    )
+    status.add_argument(
+        "--min-precision",
+        type=float,
+        default=0.50,
+        help="Minimum required precision (default: 0.50)",
+    )
+    status.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
+
+def _cmd_assurance_status(args: argparse.Namespace) -> int:
+    try:
+        report = actions.assurance_status(
+            ledger=assurance_ledger(args.ledger),
+            config_hash=str(args.config_hash),
+            out_of_time_verified=bool(args.out_of_time_verified),
+            min_positive_samples=int(args.min_positive_samples),
+            max_false_negative_rate=float(args.max_false_negative_rate),
+            max_abstain_rate=float(args.max_abstain_rate),
+            min_precision=float(args.min_precision),
+        )
+    except (AssuranceLedgerError, ValueError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    if args.as_json:
+        print(json.dumps(asdict(report), indent=2))
+    else:
+        metrics = report.metrics
+        decision = report.decision
+        kinds = ", ".join(report.truth_label_kinds) or "none"
+        reasons = ", ".join(decision.blocking_reasons) or "none"
+        print(f"mode={decision.recommended_mode.value} graduated={str(decision.graduated).lower()}")
+        print(
+            f"truth_labels={report.truth_label_count} "
+            f"(raw={report.raw_truth_label_count}, "
+            f"duplicates={report.duplicate_truth_label_count}, kinds={kinds})"
+        )
+        print(
+            f"evaluations={report.evaluation_count} "
+            f"positives={metrics.positive_count} "
+            f"fnr={metrics.false_negative_rate:.4f} "
+            f"abstain_rate={metrics.abstain_rate:.4f} "
+            f"precision={metrics.precision:.4f} "
+            f"recall={metrics.recall:.4f}"
+        )
+        print(f"blocking_reasons={reasons}")
+    return 0
+
 
 def _cmd_assurance(args: argparse.Namespace) -> int:
     if args.assurance_action == "explain":
@@ -2743,6 +2831,8 @@ def _cmd_assurance(args: argparse.Namespace) -> int:
             print(result.review_brief)
             print(f"n_min_positive_prs: {result.n_min_positive_prs} (default: 25)")
         return 1 if result.verdict == "fail" and result.mode == "enforcing" else 0
+    if args.assurance_action == "status":
+        return _cmd_assurance_status(args)
     return 2
 
 
