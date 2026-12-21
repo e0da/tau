@@ -2014,6 +2014,15 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     check_parser.add_argument("--body-file", type=Path, default=None)
     check_parser.add_argument("--fix-claim-file", type=Path, default=None)
     check_parser.add_argument("--commit", default=None)
+    check_parser.add_argument(
+        "--stack-membership",
+        action="store_true",
+        default=False,
+        help="Verify non-default-branch PRs belong to a real GitHub Stack",
+    )
+    check_parser.add_argument("--base-branch", default=None)
+    check_parser.add_argument("--default-branch", default="main")
+    check_parser.add_argument("--repo", default=None)
     ready_p = pr_sub.add_parser("ready", help="Mark a PR ready once it is approved and green")
     ready_p.add_argument("pr_number", type=int)
     ready_p.add_argument("--repo", help="GitHub repository as owner/repo")
@@ -2418,9 +2427,28 @@ def _cmd_pr_check_fix_claim(args: argparse.Namespace) -> int:
     return actions.pr_check(fix_claim=claim_text, commit=str(args.commit))
 
 
-def _cmd_pr_check(args: argparse.Namespace) -> int:
-    if args.fix_claim_file is not None:
-        return _cmd_pr_check_fix_claim(args)
+def _cmd_pr_check_stack_membership(args: argparse.Namespace) -> int:
+    pr_number = int(args.pr_number) if args.pr_number is not None else None
+    base_branch = str(args.base_branch) if args.base_branch is not None else None
+    default_branch = str(args.default_branch)
+    effective_base = (base_branch or "").strip()
+    effective_default = default_branch.strip() or "main"
+    if pr_number is None and (not effective_base or effective_base != effective_default):
+        print(
+            "error: PR_NUMBER is required with --stack-membership for non-default base branches",
+            file=sys.stderr,
+        )
+        return 2
+    return actions.pr_check(
+        pr_number,
+        stack_membership=True,
+        base_branch=base_branch,
+        default_branch=default_branch,
+        repo=args.repo,
+    )
+
+
+def _cmd_pr_check_body(args: argparse.Namespace) -> int:
     sources = sum(1 for item in (args.pr_number, args.body, args.body_file) if item is not None)
     if sources != 1:
         print(
@@ -2440,6 +2468,14 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
     )
     pr_number = int(args.pr_number) if args.pr_number is not None else None
     return actions.pr_check(pr_number, body=body)
+
+
+def _cmd_pr_check(args: argparse.Namespace) -> int:
+    if args.fix_claim_file is not None:
+        return _cmd_pr_check_fix_claim(args)
+    if args.stack_membership:
+        return _cmd_pr_check_stack_membership(args)
+    return _cmd_pr_check_body(args)
 
 
 def _cmd_pr_ready(args: argparse.Namespace) -> int:

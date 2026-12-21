@@ -154,3 +154,31 @@ def plan_auto_merge_pointer(
             f"while {armed_list} is already armed."
         )
     return None
+
+
+def pr_stack_membership_error(
+    *,
+    base_branch: str,
+    in_stack: bool,
+    default_branch: str = PROTECTED_BASE,
+    pr_number: int | None = None,
+) -> str | None:
+    """Enforce that non-default-branch PRs belong to a real GitHub Stack (#690)."""
+    effective_default = default_branch.strip() or PROTECTED_BASE
+    effective_base = base_branch.strip()
+    pr_label = f"PR #{pr_number}" if pr_number is not None else "PR"
+    if not effective_base:
+        return (
+            f"{pr_label} has an empty base branch; cannot verify GitHub Stack membership. "
+            f"Pass a non-empty base branch or retarget onto {effective_default!r}."
+        )
+    if effective_base == effective_default:
+        return None
+    if in_stack:
+        return None
+    return (
+        f"{pr_label} targets non-default base branch {effective_base!r} "
+        f"(default: {effective_default!r}) without real GitHub Stack membership. "
+        "Link the stack on GitHub with `gh stack link <pr1> <pr2> ...` "
+        f"or retarget onto {effective_default!r}."
+    )
