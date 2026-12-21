@@ -1,23 +1,42 @@
 module software_channels {
-  pure def resolve(present: Set[int], contextFirst: bool): int =
-    if (contextFirst and present.contains(3)) 3 else if (present.contains(2)) 2
-    else if (present.contains(3)) 3
-    else if (present.contains(1)) 1 else 0
+  pure val channels = Set("alpha", "beta", "stable")
+  pure val inheritance = Set(("alpha", "beta"), ("beta", "stable"))
+  pure val priority = Map("context" -> 3, "alpha" -> 2, "beta" -> 1, "stable" -> 0)
 
-  var overrides: Set[int]
-  action init = overrides' = Set()
+  var edges: Set[(str, str)]
+  var present: Set[str]
+  var source: str
+
+  pure def reachable(graph: Set[(str, str)]): Set[(str, str)] =
+    channels.fold(graph, (paths, via) => paths.union(tuples(channels, channels).filter(pair =>
+      paths.contains((pair._1, via)) and paths.contains((via, pair._2)))))
+
+  pure def resolve(available: Set[str]): str =
+    if (available.contains("context")) "context"
+    else if (available.contains("alpha")) "alpha"
+    else if (available.contains("beta")) "beta"
+    else "stable"
+
+  action update(graph: Set[(str, str)], available: Set[str], winner: str): bool = all {
+    edges' = graph, present' = available, source' = winner,
+  }
+
+  action init = update(inheritance, Set("stable"), "stable")
   action step = {
-    nondet selected = Set(1, 2, 3).powerset().oneOf()
-    overrides' = selected
+    nondet overrides = Set("context", "alpha", "beta").powerset().oneOf()
+    nondet graph = inheritance.powerset().oneOf()
+    val candidates = reachable(graph).filter(edge => edge._1 == "alpha").map(edge => edge._2)
+      .union(Set("alpha", "context"))
+    val available = overrides.intersect(candidates).union(Set("stable"))
+    update(graph, available, resolve(available))
   }
 
-  val inv_precedence = {
-    val source = resolve(overrides, true)
-    val available = overrides.union(Set(0))
-    available.contains(source) and available.forall(rank => rank <= source)
-  }
-  pure val inheritance = Set((3, 2), (2, 1), (1, 0))
-  val inv_acyclic = inheritance.forall(edge => edge._1 > edge._2)
-  val inv_defect_witnesses = resolve(Set(2, 3), false) != 3
-  val inv_all = inv_precedence and inv_acyclic and inv_defect_witnesses
+  action step_defect_cycle = update(edges.union(Set(("stable", "alpha"))), present, source)
+  action step_defect_alpha_before_context =
+    update(inheritance, Set("context", "alpha", "stable"), "alpha")
+
+  val inv_acyclic = reachable(edges).forall(pair => pair._1 != pair._2)
+  val inv_precedence = present.contains(source) and
+    present.forall(candidate => priority.get(candidate) <= priority.get(source))
+  val inv_all = inv_precedence and inv_acyclic
 }

@@ -21,4 +21,4 @@ labels: enhancement
 ## Design Notes
 
 - **Ideal → Balanced trade-offs:**
-- **Formal model needed?** (`Level 1` types/properties vs `Level 2` Quint/Z3 state machine)
+- **Formal model needed?** (Structural types/CUE vs Behavioral Quint state machine)

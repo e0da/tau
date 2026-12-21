@@ -26,4 +26,4 @@ Executable Quint evidence lives in `models/software_channels/software_channels.q
 
 1. **Totality:** For every channel $c \in C$ and flag $f \in F$, resolution always yields a defined boolean (`true` or `false`)—never undefined.
 2. **Strict Precedence:** Resolution obeys `Context override > Channel override > Parent channel > Stable base` for every combination of available overrides.
-3. **Acyclicity & Counterexample Detection:** Every inheritance edge descends in rank. A seeded resolver that prioritizes Alpha over Context violates precedence when both supply overrides.
+3. **Acyclicity & Counterexample Detection:** No channel can transitively reach itself. A seeded Stable-to-Alpha edge closes a cycle, and a seeded resolver that prioritizes Alpha over Context violates precedence when both supply overrides.

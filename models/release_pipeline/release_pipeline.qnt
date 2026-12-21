@@ -9,29 +9,26 @@ module release_pipeline {
     else if (bump == "minor") (v._1, v._2 + 1, 0)
     else (v._1, v._2, v._3 + 1)
 
-  pure def pinArtifact(current: int, previous: int, stale: bool): int =
-    if (stale) previous else current
-
   var version: Version
+  var previousVersion: Version
   var built: int
   var pinned: int
 
-  action init = all { version' = (0, 0, 0), built' = 0, pinned' = 0 }
-  action step = {
-    nondet bump = Set("major", "minor", "patch").oneOf()
-    all {
-      version' = bumpVersion(version, bump),
-      built' = built + 1,
-      pinned' = pinArtifact(built + 1, built, false),
-    }
+  action init = all { version' = (0, 0, 0), previousVersion' = (0, 0, 0), built' = 0, pinned' = 0 }
+
+  action publish(tag: Version, artifact: int): bool = all {
+    version' = tag, previousVersion' = version, built' = built + 1, pinned' = artifact,
   }
 
-  val inv_monotonic = {
-    val rollback = bumpVersion(version, "patch")
-    val nextMinor = bumpVersion(version, "minor")
-    gt(rollback, version) and gt(nextMinor, rollback) and gt(bumpVersion(version, "major"), nextMinor)
+  action step = {
+    nondet bump = Set("major", "minor", "patch").oneOf()
+    publish(bumpVersion(version, bump), built + 1)
   }
+
+  action step_defect_duplicate_tag = publish(version, built + 1)
+  action step_defect_stale_pin = publish(bumpVersion(version, "patch"), built)
+
+  val inv_monotonic = built == 0 or gt(version, previousVersion)
   val inv_digest = pinned == built
-  val inv_defect_witnesses = pinArtifact(built + 1, built, true) != built + 1
-  val inv_all = inv_monotonic and inv_digest and inv_defect_witnesses
+  val inv_all = inv_monotonic and inv_digest
 }

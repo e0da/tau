@@ -165,7 +165,7 @@ async function handleRequest(req) {
       if (req.invariant !== undefined && req.invariant !== null) {
         args.invariant = [req.invariant];
       }
-      if (req.seed !== undefined && req.seed !== null) args.seed = Number(req.seed);
+      if (req.seed !== undefined && req.seed !== null) args.seed = BigInt(req.seed);
       if (req.backend !== undefined && req.backend !== null) args.backend = req.backend;
 
       const stage = { ...tc.stage, args };
@@ -203,7 +203,7 @@ async function handleRequest(req) {
       };
       if (req.main !== undefined && req.main !== null) args.main = req.main;
       if (req.match !== undefined && req.match !== null) args.match = req.match;
-      if (req.seed !== undefined && req.seed !== null) args.seed = Number(req.seed);
+      if (req.seed !== undefined && req.seed !== null) args.seed = BigInt(req.seed);
       if (req.backend !== undefined && req.backend !== null) args.backend = req.backend;
 
       const stage = { ...tc.stage, args };

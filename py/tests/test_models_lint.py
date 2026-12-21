@@ -78,7 +78,9 @@ def test_check_vendored_spell_duplicates_flags_copy(tmp_path: Path) -> None:
 def test_standalone_solver_stays_retired() -> None:
     project = tomllib.loads((REPO_ROOT / "py/pyproject.toml").read_text(encoding="utf-8"))
     assert not re.search(r"\bz3[-_.]+solver\b", repr(project), re.IGNORECASE)
-    sources = chain((REPO_ROOT / "py/tau").rglob("*.py"), (REPO_ROOT / "py/tests").rglob("*.py"))
+    sources = chain.from_iterable(
+        (REPO_ROOT / "py" / name).rglob("*.py") for name in ("tau", "tau_dev", "tests")
+    )
     for path in sources:
         for node in ast.walk(ast.parse(path.read_bytes())):
             if isinstance(node, ast.Import):

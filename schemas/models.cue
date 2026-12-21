@@ -133,7 +133,7 @@ models: #ModelsRegistry & {
 		implementations: ["py/tau/domain/git_peel.py"]
 		terms:           []
 		ports:           ["git"]
-		invariants:      ["inv_tree", "inv_containment", "inv_progress", "inv_fix", "inv_sync", "inv_all"]
+		invariants:      ["inv_trunk_preserved", "inv_containment", "inv_progress", "inv_fix", "inv_sync", "inv_all"]
 	}
 	"0006": {
 		title:           "Agent Mail"
