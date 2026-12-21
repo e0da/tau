@@ -344,7 +344,10 @@ models: #ModelsRegistry & {
 		defects_qnt:     "models/decision_graph/algebra_defects.qnt"
 		modules:         ["models/decision_graph/types.qnt"]
 		schemas:         ["schemas/decision_graph.cue"]
-		implementations: ["py/tau/domain/decision_graph.py"]
+		implementations: [
+			"py/tau/domain/attack_lenses.py",
+			"py/tau/domain/decision_graph.py",
+		]
 		itf_drivers:     ["py/tests/test_decision_graph_itf_replay.py"]
 		terms:           ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
 		ports:           []
