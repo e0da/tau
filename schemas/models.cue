@@ -345,6 +345,7 @@ models: #ModelsRegistry & {
 		modules:         ["models/decision_graph/types.qnt"]
 		schemas:         ["schemas/decision_graph.cue"]
 		implementations: [
+			"py/tau/domain/assurance_loop.py",
 			"py/tau/domain/attack_lenses.py",
 			"py/tau/domain/decision_graph.py",
 		]
