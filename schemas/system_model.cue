@@ -5,6 +5,14 @@ package schemas
 
 system_model: #SystemModel & {
 	traits: {
+		"trait.no_wall_clock_sleep_in_unit": {
+			guaranteed:  true
+			description: "Reserve timed waits for integration and conformance tests. Scheduler yields do not wait on wall time."
+		}
+		"trait.no_raw_flag_interpolation": {
+			guaranteed:  true
+			description: "Use literal CLI option names and pass untrusted values as separate arguments."
+		}
 		"trait.fleet_owner_no_local_fs": {
 			guaranteed:  true
 			description: "Fleet-scoped owner stores must not be hosted on machine-local filesystem."

@@ -14,7 +14,7 @@ from pathlib import Path
 import nats
 import pytest
 from nats.aio.client import Client as NatsClient
-from nats.errors import NoRespondersError
+from nats.errors import NoRespondersError, NoServersError
 from nats.errors import TimeoutError as NatsTimeoutError
 from nats.js.errors import ServiceUnavailableError
 
@@ -156,20 +156,21 @@ nats_starts: dict[str, int] = {"starts": 0}
 
 
 async def wait_for_leaf_ready(url: str, timeout_s: float = 5.0) -> None:
-    nc = await nats.connect(url, connect_timeout=0.2, max_reconnect_attempts=0)
-    try:
-        hub = nc.jetstream(domain="hub", timeout=0.025)
-        delay = 0.005
-        deadline = time.monotonic() + timeout_s
-        while time.monotonic() < deadline:
+    delay = 0.005
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        try:
+            nc = await nats.connect(
+                url, connect_timeout=1.0, max_reconnect_attempts=1, reconnect_time_wait=0.025
+            )
             try:
-                await hub.account_info()
+                await nc.jetstream(domain="hub", timeout=0.5).account_info()
                 return
-            except (NatsTimeoutError, NoRespondersError, ServiceUnavailableError):
-                await asyncio.sleep(delay)
-                delay = min(2 * delay, 0.025)
-    finally:
-        await nc.close()
+            finally:
+                await nc.close()
+        except (NoServersError, NatsTimeoutError, NoRespondersError, ServiceUnavailableError):
+            await asyncio.sleep(delay)
+            delay = min(2 * delay, 0.025)
     raise RuntimeError(f"NATS leaf link on {url} did not become ready")
 
 

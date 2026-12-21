@@ -92,7 +92,17 @@ class _LocalNatsCluster:
         self._hub = serve(self._hub_conf)
         self.hub_up = True
 
-        asyncio.run(wait_for_leaf_ready(self.url, timeout_s=20))
+        async def wait_for_hub() -> None:
+            await wait_for_leaf_ready(self.url, timeout_s=20)
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                async with connect(self.settings) as nb:
+                    if nb._hub_ensured:  # pyright: ignore[reportPrivateUsage]
+                        return
+                await asyncio.sleep(0.025)
+            raise RuntimeError("NATS hub stream and KV did not become ready")
+
+        asyncio.run(wait_for_hub())
 
     def close(self) -> None:
         self._leaf.terminate()
@@ -761,16 +771,18 @@ def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
 
 async def _publish_with_retry(
     bus: NatsBus, message: Envelope, ready: asyncio.Event, drained: asyncio.Event
-) -> None:
+) -> int:
     deadline = time.monotonic() + 20
     delay = 0.005
+    retries = 0
     while True:
         try:
             await bus.publish(message)
-            return
+            return retries
         except BusError:
             if time.monotonic() >= deadline:
                 raise
+        retries += 1
         drained.clear()
         ready.set()
         with contextlib.suppress(TimeoutError):
@@ -778,18 +790,18 @@ async def _publish_with_retry(
         delay = min(2 * delay, 0.025)
 
 
-async def _drain_burst(
-    bus: NatsBus, member: str, ready: asyncio.Event, window: asyncio.Semaphore
-) -> AsyncIterator[list[str]]:
+async def _drain_burst(bus: NatsBus, member: str, ready: asyncio.Event) -> AsyncIterator[list[str]]:
+    # Let the publisher saturate the streams before the first fetch.
+    await ready.wait()
     while True:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(ready.wait(), timeout=0.025)
         ready.clear()
-        batch = await bus.fetch(member, timeout=0.025)
+        batch = await bus.fetch(member, timeout=0.1)
         if batch:
-            for _ in batch:
-                window.release()
             yield [e.body for e in batch]
+        else:
+            # The leaf source may make more messages visible after an empty fetch.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(ready.wait(), timeout=0.025)
 
 
 def test_three_hundred_message_burst_delivers_all() -> None:
@@ -808,26 +820,25 @@ def test_three_hundred_message_burst_delivers_all() -> None:
     topic = "ret.burst"
     expected = tuple(f"b-{i}" for i in range(300))
 
-    async def scenario() -> list[str]:
+    async def scenario() -> tuple[list[str], int]:
         ready = asyncio.Event()
         drained = asyncio.Event()
-        window = asyncio.Semaphore(cfg.max_msgs)
         async with connect(cfg) as nb_pub, connect(cfg) as nb_sub:
             await nb_sub.subscribe(member, topic)
 
-            async def publisher() -> None:
-                for index, body in enumerate(expected, 1):
-                    await window.acquire()
+            async def publisher() -> int:
+                retries = 0
+                for body in expected:
                     env_item = Envelope(
                         new_message_id(), topic, member, datetime.now(tz=UTC), 0, body
                     )
-                    await _publish_with_retry(nb_pub, env_item, ready, drained)
-                    if index % (cfg.max_msgs // 2) == 0:
-                        ready.set()
+                    retries += await _publish_with_retry(nb_pub, env_item, ready, drained)
+                ready.set()
+                return retries
 
             async def drainer() -> list[str]:
                 got: list[str] = []
-                async for batch in _drain_burst(nb_sub, member, ready, window):
+                async for batch in _drain_burst(nb_sub, member, ready):
                     got.extend(batch)
                     drained.set()
                     if len(got) >= len(expected):
@@ -835,15 +846,16 @@ def test_three_hundred_message_burst_delivers_all() -> None:
                 return got
 
             async with asyncio.timeout(60), asyncio.TaskGroup() as tasks:
-                tasks.create_task(publisher())
+                publication = tasks.create_task(publisher())
                 delivery = tasks.create_task(drainer())
-        return delivery.result()
+        return delivery.result(), publication.result()
 
     try:
         with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
-            delivered = asyncio.run(scenario())
+            delivered, retries = asyncio.run(scenario())
     finally:
         cluster.close()
+    assert retries > 0
     assert Counter(delivered) == Counter(expected)
 
 

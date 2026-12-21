@@ -64,9 +64,5 @@ package schemas
 	...
 }
 
-// trait.no_wall_clock_sleep_in_unit reserves timed waits for integration and
-// conformance. Scheduler yields do not wait on wall time.
-// trait.no_raw_flag_interpolation requires literal CLI option names. Pass
-// untrusted values as individual arguments to those options.
 // Exercise CLI wiring in process at the composition boundary. Spawn an
 // executable when the process boundary itself is part of the contract.
