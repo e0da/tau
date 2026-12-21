@@ -60,6 +60,24 @@ def status(
         "processes": len(model.processes),
         "backing_services": len(model.backing_services),
         "stores": len(model.stores),
+        "transitional_store_adapters": len(model.transitional_store_adapters),
+        "migration_in_flight_adapters": [
+            {
+                "id": adapter.id,
+                "path": adapter.path,
+                "store": adapter.store,
+                "tracking_issue": adapter.tracking_issue,
+                "sunset_trigger": adapter.sunset_trigger,
+            }
+            for adapter in sorted(
+                (
+                    a
+                    for a in model.transitional_store_adapters.values()
+                    if a.reason_kind == "migration_in_flight"
+                ),
+                key=lambda a: a.id,
+            )
+        ],
         "surfaces": len(model.surfaces),
         "assumptions": len(model.assumptions),
         "behaviors": len(model.behaviors),
@@ -127,6 +145,7 @@ def list(
         "processes": sorted(model.processes),
         "backing_services": sorted(model.backing_services),
         "stores": sorted(model.stores),
+        "transitional_store_adapters": sorted(model.transitional_store_adapters),
         "surfaces": sorted(model.surfaces),
         "assumptions": sorted(model.assumptions),
         "behaviors": sorted(model.behaviors),

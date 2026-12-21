@@ -21,6 +21,7 @@ from tau.contracts.system_model import (
     StoreSpec,
     SurfaceSpec,
     SystemModel,
+    TransitionalStoreAdapterSpec,
     TrustBoundarySpec,
 )
 from tau.domain.cue_errors import format_cue_error
@@ -102,6 +103,17 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         )
         for sid, spec in raw.get("stores", {}).items()
     }
+    transitional_store_adapters = {
+        tid: TransitionalStoreAdapterSpec(
+            id=tid,
+            path=spec["path"],
+            reason_kind=spec["reason_kind"],
+            tracking_issue=spec["tracking_issue"],
+            sunset_trigger=spec["sunset_trigger"],
+            store=spec.get("store"),
+        )
+        for tid, spec in raw.get("transitional_store_adapters", {}).items()
+    }
     surfaces = {
         sfid: SurfaceSpec(
             id=sfid,
@@ -182,6 +194,7 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         processes=processes,
         backing_services=backing_services,
         stores=stores,
+        transitional_store_adapters=transitional_store_adapters,
         surfaces=surfaces,
         assumptions=assumptions,
         behaviors=behaviors,

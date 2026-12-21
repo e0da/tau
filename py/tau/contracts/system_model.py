@@ -51,6 +51,7 @@ FactKind = Literal[
     "bound_path_exists",
 ]
 DriftKind = Literal["convergence", "divergence", "absence"]
+TransitionalAdapterReasonKind = Literal["migration_in_flight"]
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,16 @@ class StoreSpec:
     owner_process: str
     bound_to: tuple[str, ...]
     intent_owner: IntentOwner
+
+
+@dataclass(frozen=True)
+class TransitionalStoreAdapterSpec:
+    id: str
+    path: str
+    reason_kind: TransitionalAdapterReasonKind
+    tracking_issue: str
+    sunset_trigger: str
+    store: str | None = None
 
 
 @dataclass(frozen=True)
@@ -154,6 +165,9 @@ class SystemModel:
     processes: dict[str, ProcessSpec] = field(default_factory=dict)
     backing_services: dict[str, BackingServiceSpec] = field(default_factory=dict)
     stores: dict[str, StoreSpec] = field(default_factory=dict)
+    transitional_store_adapters: dict[str, TransitionalStoreAdapterSpec] = field(
+        default_factory=dict
+    )
     surfaces: dict[str, SurfaceSpec] = field(default_factory=dict)
     assumptions: dict[str, AssumptionSpec] = field(default_factory=dict)
     behaviors: dict[str, BehaviorSpec] = field(default_factory=dict)

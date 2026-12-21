@@ -218,6 +218,49 @@ system_model: #SystemModel & {
 		}
 	}
 
+	transitional_store_adapters: {
+		"adapter.durable_resolver_jsonl": {
+			path:           "py/tau/adapters/durable_resolver_jsonl.py"
+			reason_kind:    "migration_in_flight"
+			tracking_issue: "#675"
+			sunset_trigger: "Swap JsonlResolverJournal to central PostgreSQL/NATS control-plane adapter and retire local JSONL file locking."
+		}
+		"adapter.capability_seat_jsonl": {
+			path:           "py/tau/adapters/capability_seat_jsonl.py"
+			reason_kind:    "migration_in_flight"
+			tracking_issue: "#667"
+			sunset_trigger: "Swap JsonlSeatPoolStore to central PostgreSQL/NATS seat pool adapter and retire local JSONL file locking."
+		}
+		"adapter.assurance_ledger_jsonl": {
+			path:           "py/tau/adapters/assurance_ledger_jsonl.py"
+			store:          "store.gate_ladder"
+			reason_kind:    "migration_in_flight"
+			tracking_issue: "#633"
+			sunset_trigger: "Swap JsonlAssuranceLedger to central PostgreSQL/NATS assurance ledger adapter and retire local JSONL file locking."
+		}
+		"adapter.usage_store_jsonl": {
+			path:           "py/tau/adapters/usage_store/jsonl.py"
+			store:          "store.usage_metrics"
+			reason_kind:    "migration_in_flight"
+			tracking_issue: "#368"
+			sunset_trigger: "Retire JsonlUsageStore once all usage persistence and conformance suites run exclusively against store.usage_metrics in PostgreSQL."
+		}
+		"adapter.classification_telemetry_fs": {
+			path:           "py/tau/adapters/classification_telemetry/fs.py"
+			store:          "store.classification_telemetry"
+			reason_kind:    "migration_in_flight"
+			tracking_issue: "#715"
+			sunset_trigger: "Retire FsClassificationTelemetryStore once all classification telemetry writes and tests run exclusively against store.classification_telemetry in PostgreSQL."
+		}
+		"adapter.deck_fs": {
+			path:           "py/tau/adapters/deck_fs.py"
+			store:          "store.deck_state"
+			reason_kind:    "migration_in_flight"
+			tracking_issue: "#715"
+			sunset_trigger: "Retire DeckFsStore once all deck state and ledger persistence runs exclusively against store.deck_state in PostgreSQL."
+		}
+	}
+
 	surfaces: {
 		"surface.cli": {
 			kind:     "cli"
@@ -405,8 +448,8 @@ system_model: #SystemModel & {
 			open_defeaters:     []
 		}
 		"claim.single_owner_placement": {
-			goal:               "Every fleet-scoped owner store is hosted by backing.postgres under process.tau_server with zero local-disk shadow owners."
-			property_class:     "structural"
+			goal:           "Every fleet-scoped owner store is hosted by backing.postgres under process.tau_server with zero local-disk shadow owners."
+			property_class: "structural"
 			subjects: [
 				"store.journal_records",
 				"store.pr_records",
