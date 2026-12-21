@@ -18,25 +18,25 @@ import "list"
 
 #PropertyClass:
 	"structural" |
-	"algebraic" |
-	"safety" |
-	"liveness" |
-	"statistical" |
-	"hyperproperty"
+		"algebraic" |
+		"safety" |
+		"liveness" |
+		"statistical" |
+		"hyperproperty"
 
 // Evidence strength within the applicable verification tier. Acceptance and
 // replay artifacts are recorded separately from the ranked proof obligations.
 #EvidenceLevel:
 	"types" |
-	"db_constraint" |
-	"pbt" |
-	"mutation" |
-	"simulated" |
-	"model_checked" |
-	"bounded_symbolic" |
-	"inductive" |
-	"lean_proved" |
-	"runtime_monitor"
+		"db_constraint" |
+		"pbt" |
+		"mutation" |
+		"simulated" |
+		"model_checked" |
+		"bounded_symbolic" |
+		"inductive" |
+		"lean_proved" |
+		"runtime_monitor"
 
 #Process: {
 	workspace:            #ProcessWorkspace
@@ -53,7 +53,7 @@ import "list"
 #Store: {
 	archetype?:    #ArchetypeId
 	extra_traits?: {[#TraitId]: true}
-	exemptions?: [...#Exemption]
+	exemptions?:   [...#Exemption]
 	role:          #StoreRole
 	scope:         #StoreScope
 	hosted_by:     #SpineId
@@ -78,6 +78,16 @@ import "list"
 	monitored_by?: string & !=""
 	status:        #AssumptionStatus
 	owner:         #IntentOwner
+}
+
+#TransitionalAdapterReasonKind: "migration_in_flight"
+
+#TransitionalStoreAdapter: {
+	path:           string & =~"^py/tau/adapters/.+\\.py$"
+	store?:         #SpineId
+	reason_kind:    #TransitionalAdapterReasonKind
+	tracking_issue: string & =~"\\S"
+	sunset_trigger: string & =~"\\S"
 }
 
 #Behavior: {
@@ -120,13 +130,13 @@ import "list"
 
 #CapabilityName:
 	"open_pr" |
-	"push_branch" |
-	"approve_pr" |
-	"post_review_check" |
-	"arm_auto_merge" |
-	"cut_release_tag" |
-	"bypass_protect_main" |
-	"read_repo"
+		"push_branch" |
+		"approve_pr" |
+		"post_review_check" |
+		"arm_auto_merge" |
+		"cut_release_tag" |
+		"bypass_protect_main" |
+		"read_repo"
 
 #PrincipalKind: "human_sovereign" | "github_app"
 
@@ -253,6 +263,13 @@ import "list"
 	_claim_ids: {
 		for k, _ in claims {(k): true}
 	}
+	transitional_store_adapters?: [#SpineId]: #TransitionalStoreAdapter & {
+		store?: or([for k, _ in stores {k}])
+	}
+	if transitional_store_adapters != _|_ {
+		_transitional_adapter_paths: [for _, a in transitional_store_adapters {a.path}] & list.UniqueItems()
+	}
+
 	behaviors?: [#SpineId]: #Behavior & {
 		surfaces?: [...or([for k, _ in _surface_ids {k}])]
 		claims?:   [...or([for k, _ in _claim_ids {k}])]
@@ -267,6 +284,9 @@ import "list"
 		for k, _ in trust_boundaries {(k): true}
 		for k, _ in principals {(k): true}
 		for k, _ in repo_authority_bindings {(k): true}
+		if transitional_store_adapters != _|_ {
+			for k, _ in transitional_store_adapters {(k): true}
+		}
 		if behaviors != _|_ {
 			for k, _ in behaviors {(k): true}
 		}
