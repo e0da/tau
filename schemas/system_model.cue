@@ -1,197 +1,44 @@
 package schemas
 
-// Federated whole-system Model Room spine & GSN Assurance Case Registry (#648, #649).
-// Joins processes, backing services, durable stores (with OntoClean roles),
-// control surfaces, explicit assumptions, and GSN assurance claims via stable dotted IDs.
+// Federated whole-system Model Room spine & GSN Assurance Case Registry data (#648, #649, #680).
+// Type definitions live in schemas/system_model_defs.cue and schemas/policy_algebra.cue.
 
-#SpineId: =~"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
-
-#ProcessWorkspace: "py" | "ex" | "external"
-#ProcessKind:      "invocation" | "daemon" | "service"
-
-#StoreRole:   "owner" | "mirror" | "cache" | "outbox"
-#StoreScope:  "process" | "machine" | "fleet"
-#IntentOwner: "maintainer" | "agent"
-
-#AssumptionStatus: "verified" | "monitored" | "unverified"
-
-#PropertyClass:
-	"structural" |
-	"algebraic" |
-	"safety" |
-	"liveness" |
-	"statistical" |
-	"hyperproperty"
-
-#EvidenceLevel:
-	"types" |
-	"db_constraint" |
-	"pbt" |
-	"mutation" |
-	"simulated" |
-	"model_checked" |
-	"bounded_symbolic" |
-	"inductive" |
-	"lean_proved" |
-	"runtime_monitor"
-
-#Process: {
-	workspace:            #ProcessWorkspace
-	kind:                 #ProcessKind
-	bound_to:             [...(string & !="")]
-	supervised_children?: [...(string & !="")]
-}
-
-#BackingService: {
-	kind:        string & !=""
-	description: string & !=""
-}
-
-#Store: {
-	role:          #StoreRole
-	scope:         #StoreScope
-	hosted_by:     #SpineId
-	owner_process: #SpineId
-	bound_to:      [...(string & !="")]
-	intent_owner:  #IntentOwner
-
-	// Structural placement invariant (#649): a fleet-scoped owner store
-	// MUST NOT be hosted on machine-local filesystem.
-	if scope == "fleet" && role == "owner" {
-		hosted_by: !="backing.local_fs"
-	}
-}
-
-#Surface: {
-	kind:     string & !=""
-	bound_to: [...(string & !="")]
-}
-
-#Assumption: {
-	statement:     string & !=""
-	monitored_by?: string & !=""
-	status:        #AssumptionStatus
-	owner:         #IntentOwner
-}
-
-#Claim: {
-	goal:               string & !=""
-	property_class:     #PropertyClass
-	subjects:           [#SpineId, ...#SpineId]
-	required_evidence:  #EvidenceLevel
-	observed_evidence:  #EvidenceLevel
-	conformance_bridge: string & !=""
-	assumptions:        [...#SpineId]
-	open_defeaters:     [...(string & !="")]
-}
-
-#AuthorityProfile: "three_principal" | "advisory"
-
-#TrustBoundary: {
-	description:       string & !=""
-	allowed_harnesses: [string & !="", ...(string & !="")]
-	authority_profile: #AuthorityProfile
-}
-
-#CapabilityName:
-	"open_pr" |
-	"push_branch" |
-	"approve_pr" |
-	"post_review_check" |
-	"arm_auto_merge" |
-	"cut_release_tag" |
-	"bypass_protect_main" |
-	"read_repo"
-
-#PrincipalKind: "human_sovereign" | "github_app"
-
-#Principal: {
-	kind:           #PrincipalKind
-	trust_boundary: #SpineId
-	capabilities:   [...#CapabilityName]
-	description:    string & !=""
-
-	// Human sovereignty invariant (#665): GitHub App principals MUST NOT
-	// hold approve_pr or bypass_protect_main.
-	if kind == "github_app" {
-		capabilities: [...(!="approve_pr" & !="bypass_protect_main")]
-	}
-}
-
-#RepoAuthorityBinding: {
-	trust_boundary:      #SpineId
-	author_principal?:   #SpineId
-	review_principal?:   #SpineId
-	approver_principal?: #SpineId
-	authority_profile:   #AuthorityProfile
-}
-
-#SystemModel: {
-	processes: [#SpineId]:        #Process
-	backing_services: [#SpineId]: #BackingService
-	stores: [#SpineId]: #Store & {
-		hosted_by:     or([for k, _ in backing_services {k}])
-		owner_process: or([for k, _ in processes {k}])
-	}
-	surfaces: [#SpineId]:    #Surface
-	assumptions: [#SpineId]: #Assumption
-
-	trust_boundaries: [#SpineId]: #TrustBoundary
-	principals: [#SpineId]: #Principal & {
-		trust_boundary: or([for k, _ in trust_boundaries {k}])
-	}
-	repo_authority_bindings: [#SpineId]: #RepoAuthorityBinding & {
-		trust_boundary:      or([for k, _ in trust_boundaries {k}])
-		authority_profile:   trust_boundaries[trust_boundary].authority_profile
-		approver_principal?: or([for k, _ in principals {k}])
-		author_principal?:   or([for k, _ in principals {k}])
-		review_principal?:   or([for k, _ in principals {k}])
-
-		// Zero cross-boundary GitHub writes invariant (#665):
-		// Every bound principal must belong to the repo's trust_boundary.
-		if approver_principal != _|_ {
-			_approver_tb: principals[approver_principal].trust_boundary
-			_approver_tb: trust_boundary
+system_model: #SystemModel & {
+	traits: {
+		"trait.fleet_owner_no_local_fs": {
+			guaranteed:  true
+			description: "Fleet-scoped owner stores must not be hosted on machine-local filesystem."
+			#constraint: {
+				hosted_by!: !="backing.local_fs"
+				...
+			}
 		}
-		if author_principal != _|_ {
-			_author_tb: principals[author_principal].trust_boundary
-			_author_tb: trust_boundary
-		}
-		if review_principal != _|_ {
-			_review_tb: principals[review_principal].trust_boundary
-			_review_tb: trust_boundary
-		}
-		if authority_profile == "three_principal" {
-			approver_principal!: #SpineId
-			_approver_kind:      principals[approver_principal].kind
-			_approver_kind:      "human_sovereign"
-			if author_principal != _|_ && review_principal != _|_ {
-				_distinct_author_reviewer: true & (author_principal != review_principal)
+		"trait.host_vault_custody": {
+			guaranteed:  true
+			description: "Secret vaults holding control-plane keys must be hosted in backing.host_vault."
+			#constraint: {
+				hosted_by!: "backing.host_vault"
+				...
 			}
 		}
 	}
 
-	_all_subjects: {
-		for k, _ in processes {(k): true}
-		for k, _ in backing_services {(k): true}
-		for k, _ in stores {(k): true}
-		for k, _ in surfaces {(k): true}
-		for k, _ in assumptions {(k): true}
-		for k, _ in trust_boundaries {(k): true}
-		for k, _ in principals {(k): true}
-		for k, _ in repo_authority_bindings {(k): true}
-	}
-	_assumption_ids: {
-		for k, _ in assumptions {(k): true}
+	archetypes: {
+		"archetype.fleet_owner_store": {
+			description: "Durable fleet-scoped owner store governed by tau_server."
+			traits: {
+				"trait.fleet_owner_no_local_fs": true
+			}
+		}
+		"archetype.fleet_secret_vault": {
+			description: "Control-plane secret vault store under host_vault custody."
+			traits: {
+				"trait.fleet_owner_no_local_fs": true
+				"trait.host_vault_custody":      true
+			}
+		}
 	}
 
-	claims: [#SpineId]: #Claim & {
-		subjects:    [...or([for k, _ in _all_subjects {k}])]
-		assumptions: [...or([for k, _ in _assumption_ids {k}])]
-	}
-}
-
-system_model: #SystemModel & {
 	processes: {
 		"process.tau_cli": {
 			workspace: "py"
@@ -265,6 +112,7 @@ system_model: #SystemModel & {
 
 	stores: {
 		"store.journal_records": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -273,6 +121,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.pr_records": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -281,6 +130,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.deck_state": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -289,6 +139,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.classification_telemetry": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -297,6 +148,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.gate_ladder": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -305,6 +157,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.usage_metrics": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -313,6 +166,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.ci_telemetry": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -321,6 +175,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.agent_mail": {
+			archetype:     "archetype.fleet_owner_store"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
@@ -345,6 +200,7 @@ system_model: #SystemModel & {
 			intent_owner:  "maintainer"
 		}
 		"store.github_app_vault": {
+			archetype:     "archetype.fleet_secret_vault"
 			role:          "owner"
 			scope:         "fleet"
 			hosted_by:     "backing.host_vault"

@@ -2566,6 +2566,18 @@ def _add_model_parser(parser: argparse.ArgumentParser) -> None:
     get_p.add_argument(
         "--impact", default=None, help="Show downstream stores, claims, and processes"
     )
+    get_p.add_argument(
+        "--slice",
+        dest="slice_target",
+        default=None,
+        help="Return a compact token-budgeted neighborhood slice for a file path or spine ID",
+    )
+    get_p.add_argument(
+        "--budget",
+        type=int,
+        default=2000,
+        help="Maximum estimated token budget for --slice output",
+    )
     get_p.add_argument("--depth", type=int, default=1, help="Neighborhood depth for element view")
     get_p.add_argument("--json", action="store_true", help="Emit JSON output")
     list_p = sub.add_parser("list", help="List spine elements, assumptions, or GSN claims")
@@ -2610,23 +2622,32 @@ def _cmd_model(args: argparse.Namespace) -> int:
         )
         return 0
     if sub == "get":
-        payload = actions.model_get(
-            args.element_id,
-            where=args.where,
-            owner=args.owner,
-            impact=args.impact,
-            system_model=port,
-        )
+        try:
+            payload = actions.model_get(
+                args.element_id,
+                where=args.where,
+                owner=args.owner,
+                impact=args.impact,
+                slice_target=args.slice_target,
+                budget=args.budget,
+                system_model=port,
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(payload, indent=2))
+        rc = 0
     elif sub == "list":
         payload = actions.model_list(
             assumptions=args.assumptions,
             claims=args.claims,
             system_model=port,
         )
+        print(json.dumps(payload, indent=2))
+        rc = 0
     else:
-        return 2
-    print(json.dumps(payload, indent=2))
-    return 0
+        rc = 2
+    return rc
 
 
 def main(argv: list[str] | None = None) -> None:

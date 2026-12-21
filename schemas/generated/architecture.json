@@ -275,6 +275,11 @@
                     ],
                     "data": [],
                     "uses": []
+                },
+                "journal": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
                 }
             },
             "default": "jsonl"
@@ -283,6 +288,11 @@
             "ambient": false,
             "drivers": {
                 "fs": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
+                },
+                "journal": {
                     "owns": [],
                     "data": [],
                     "uses": []
@@ -386,6 +396,11 @@
                     "uses": [
                         "process"
                     ]
+                },
+                "journal": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
                 }
             },
             "default": "fs"

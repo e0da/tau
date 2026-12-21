@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
+from typing import Any
+
 from tau.contracts.system_model import (
     AssumptionSpec,
     ClaimAudit,
@@ -186,6 +190,8 @@ def compute_reflexion_drift(
 def query_where(model: SystemModel, path: str) -> tuple[str, ...]:
     """Return all spine element IDs bound to a given repository path (exact or prefix)."""
     normalized = path.strip().lstrip("./")
+    if not normalized:
+        return ()
     matches: list[str] = []
     for proc in model.processes.values():
         if any(
@@ -289,3 +295,140 @@ def query_impact(model: SystemModel, element_id: str) -> dict[str, tuple[str, ..
         "claims": impacted_claims,
         "processes": impacted_processes,
     }
+
+
+def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | None:
+    for collection in (
+        model.processes,
+        model.backing_services,
+        model.stores,
+        model.surfaces,
+        model.assumptions,
+        model.claims,
+        model.trust_boundaries,
+        model.principals,
+        model.repo_authority_bindings,
+    ):
+        if element_id in collection:
+            return asdict(collection[element_id])
+    return None
+
+
+def _all_model_ids(model: SystemModel) -> set[str]:
+    return (
+        set(model.processes)
+        | set(model.backing_services)
+        | set(model.stores)
+        | set(model.surfaces)
+        | set(model.assumptions)
+        | set(model.claims)
+        | set(model.trust_boundaries)
+        | set(model.principals)
+        | set(model.repo_authority_bindings)
+    )
+
+
+def _binding_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.repo_authority_bindings:
+        binding = model.repo_authority_bindings[element_id]
+        related.add(binding.trust_boundary)
+        related.update(
+            pid
+            for pid in (
+                binding.author_principal,
+                binding.review_principal,
+                binding.approver_principal,
+            )
+            if pid is not None
+        )
+    for binding in model.repo_authority_bindings.values():
+        if element_id in (
+            binding.trust_boundary,
+            binding.author_principal,
+            binding.review_principal,
+            binding.approver_principal,
+        ):
+            related.add(binding.id)
+    return related
+
+
+def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related = _neighbors(model, element_id)
+    if element_id in model.principals:
+        related.add(model.principals[element_id].trust_boundary)
+    for principal in model.principals.values():
+        if principal.trust_boundary == element_id:
+            related.add(principal.id)
+    related.update(_binding_neighbors(model, element_id))
+    return related
+
+
+def _estimate_tokens(payload: dict[str, Any]) -> int:
+    return len(json.dumps(payload, sort_keys=True)) // 4
+
+
+def _finalize_slice_payload(
+    target: str,
+    budget: int,
+    included_ids: list[str],
+    elements: dict[str, dict[str, Any]],
+    *,
+    truncated: bool,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "target": target,
+        "token_budget": budget,
+        "estimated_tokens": 0,
+        "truncated": truncated,
+        "included_ids": included_ids,
+        "elements": elements,
+    }
+    payload["estimated_tokens"] = _estimate_tokens(payload)
+    payload["estimated_tokens"] = _estimate_tokens(payload)
+    return payload
+
+
+def build_model_slice(
+    model: SystemModel,
+    target: str,
+    *,
+    token_budget: int = 2000,
+) -> dict[str, Any]:
+    """Return a compact, token-budgeted neighborhood slice for a file path or spine ID."""
+    if token_budget <= 0:
+        raise ValueError("budget must be positive")
+
+    all_ids = _all_model_ids(model)
+    seeds = [target] if target in all_ids else [*query_where(model, target)]
+
+    neighbor_ids: set[str] = set()
+    for seed in seeds:
+        neighbor_ids.update(_slice_neighbors(model, seed))
+    ordered_ids = [*seeds, *sorted(neighbor_ids - set(seeds))]
+
+    elements: dict[str, dict[str, Any]] = {}
+    included_ids: list[str] = []
+    truncated = False
+
+    for eid in ordered_ids:
+        item = _element_payload(model, eid)
+        if item is None:
+            continue
+        candidate_elements = {**elements, eid: item}
+        candidate_included = [*included_ids, eid]
+        candidate = _finalize_slice_payload(
+            target, token_budget, candidate_included, candidate_elements, truncated=False
+        )
+        if candidate["estimated_tokens"] > token_budget:
+            if not included_ids:
+                elements = candidate_elements
+                included_ids = candidate_included
+            truncated = True
+            break
+        elements = candidate_elements
+        included_ids = candidate_included
+
+    return _finalize_slice_payload(
+        target, token_budget, included_ids, elements, truncated=truncated
+    )

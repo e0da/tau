@@ -47,10 +47,10 @@ package schemas
 	n_min_positive_prs: *25 | (int & >=9)
 	maturity_days:      *2 | (int & >=1)
 
-	evidence_producers?: [string]: #EvidenceProducer
-	truth_label_sources?: [...#TruthLabelKind]
-	diagnostic_label_sources?: [...#DiagnosticLabelKind]
-	observe_only_controllers?: [...(string & !="")]
+	evidence_producers:       *{} | {[string]: #EvidenceProducer}
+	truth_label_sources:      *[] | [...#TruthLabelKind]
+	diagnostic_label_sources: *[] | [...#DiagnosticLabelKind]
+	observe_only_controllers: *[] | [...(string & !="")]
 	graduation?: #GraduationRecord & {
 		positives: int & >=n_min_positive_prs
 	}
@@ -65,16 +65,4 @@ package schemas
 	}
 }
 
-assurance: #AssurancePolicy & {
-	mode:                 "advisory"
-	costs:                #CostWeights
-	max_human_queue_rate: 0.20
-	audit_pass_rate:      0.10
-	audit_human_rate:     0.0
-	n_min_positive_prs:   25
-	maturity_days:        2
-	evidence_producers: {}
-	truth_label_sources: []
-	diagnostic_label_sources: []
-	observe_only_controllers: []
-}
+assurance: #AssurancePolicy & {}

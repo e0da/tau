@@ -183,8 +183,14 @@ models: #ModelsRegistry & {
 		status:      "verified"
 		qnt:         "models/maturity_spine_gate/maturity_spine_gate.qnt"
 		defects_qnt: "models/maturity_spine_gate/maturity_spine_gate_defects.qnt"
-		schemas: ["schemas/maturity.cue", "schemas/system_model.cue"]
+		schemas: [
+			"schemas/maturity.cue",
+			"schemas/policy_algebra.cue",
+			"schemas/system_model_defs.cue",
+			"schemas/system_model.cue",
+		]
 		implementations: [
+			"py/tau/domain/cue_errors.py",
 			"py/tau/domain/maturity.py",
 			"py/tau/domain/spine_gate.py",
 			"py/tau/domain/system_model.py",
@@ -587,7 +593,7 @@ models: #ModelsRegistry & {
 		status:      "simulated"
 		qnt:         "models/principal_authority/principal_authority.qnt"
 		defects_qnt: "models/principal_authority/principal_authority_defects.qnt"
-		schemas:     ["schemas/system_model.cue"]
+		schemas:     ["schemas/system_model.cue", "schemas/system_model_defs.cue"]
 		implementations: [
 			"ex/lib/tau/domain/principal_authority.ex",
 			"py/tau/domain/git_credential.py",

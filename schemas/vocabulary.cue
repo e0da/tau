@@ -426,12 +426,12 @@ vocabulary: #Vocabulary & {
 			group:      "Vocabulary"
 		}
 		package_kind: {
-			pref_label:    "Package kind"
-			definition:    "A package's shape: `script` (flat POSIX or single file), `tool` (library and CLI) or `service` (long-running app with control plane, telemetry and channels)."
-			source:        ["tep-3"]
-			hidden_labels: ["archetype"]
-			head:          "domain"
-			group:         "Operating environment"
+			pref_label:   "Package kind"
+			definition:   "A package's shape: `script` (flat POSIX or single file), `tool` (library and CLI) or `service` (long-running app with control plane, telemetry and channels)."
+			source:       ["tep-3"]
+			history_note: ["Bare `archetype` was retired for package kinds; order-free CUE policy archetypes (`schemas/policy_algebra.cue`) and ordered state archetypes are distinct qualified concepts."]
+			head:         "domain"
+			group:        "Operating environment"
 		}
 		process: {
 			pref_label:   "Process"
@@ -1264,8 +1264,8 @@ vocabulary: #Vocabulary & {
 		}
 		compute_modality: {
 			pref_label: "Compute modality"
-			definition: "Execution mechanism assigned to a step or port (`#ComputeModality`: `deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck."
-			source:     ["schemas/architecture.cue", "e0da/tau#637"]
+			definition: "Execution mechanism assigned to a step or port (`deterministic`, `formal`, `stochastic`, `perceptual_s1`, `generative_s2`, `specialized_api`, `human`), tracked on `miss` issues when routing to the wrong modality creates a bottleneck."
+			source:     ["e0da/tau#637"]
 			head:       "domain"
 			group:      "Process, modeling and verification"
 		}

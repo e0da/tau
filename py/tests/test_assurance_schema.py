@@ -138,6 +138,99 @@ def test_no_new_files_under_docs_teps() -> None:
     )
 
 
+def test_assurance_default_export_emits_advisory_and_empty_lists() -> None:
+    import json
+
+    result = subprocess.run(
+        ["cue", "export", "-e", "assurance", str(ASSURANCE_SCHEMA)],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    exported = json.loads(result.stdout)
+    assert exported["mode"] == "advisory"
+    assert exported["truth_label_sources"] == []
+    assert exported["diagnostic_label_sources"] == []
+    assert exported["observe_only_controllers"] == []
+    assert exported["evidence_producers"] == {}
+
+
+def test_overlay_unification_enforcing_passes(tmp_path: Path) -> None:
+    snippet = """
+    assurance: {
+        mode: "enforcing"
+        truth_label_sources: ["revert", "prod_bug"]
+        graduation: {
+            config_hash: "sha256:abc123"
+            eval_report: "eval.json"
+            positives: 25
+        }
+    }
+    """
+    result = _vet_assurance_candidate(tmp_path, snippet)
+    assert result.returncode == 0, f"expected enforcing overlay to pass:\n{result.stderr}"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "snippet"),
+    [
+        (
+            "overlay_enforcing_without_truth_label_sources",
+            """
+            assurance: {
+                mode: "enforcing"
+                graduation: {
+                    config_hash: "sha256:abc123"
+                    eval_report: "eval.json"
+                    positives: 25
+                }
+            }
+            """,
+        ),
+        (
+            "overlay_enforcing_without_graduation",
+            """
+            assurance: {
+                mode: "enforcing"
+                truth_label_sources: ["revert", "prod_bug"]
+            }
+            """,
+        ),
+        (
+            "overlay_unknown_garbage_key",
+            """
+            assurance: {
+                bogus_key: true
+            }
+            """,
+        ),
+    ],
+)
+def test_overlay_unification_invalid_enforcing_fails(
+    tmp_path: Path, case_id: str, snippet: str
+) -> None:
+    result = _vet_assurance_candidate(tmp_path, snippet)
+    assert result.returncode != 0, (
+        f"cue vet unexpectedly accepted invalid enforcing overlay {case_id!r}"
+    )
+
+
+def test_overlay_unification_evidence_producers_passes(tmp_path: Path) -> None:
+    snippet = """
+    assurance: {
+        evidence_producers: {
+            "pytest_unit": {
+                command:       "uv --directory py run pytest"
+                freshness_key: "py/uv.lock"
+            }
+        }
+    }
+    """
+    result = _vet_assurance_candidate(tmp_path, snippet)
+    assert result.returncode == 0, f"expected evidence_producers overlay to pass:\n{result.stderr}"
+
+
 def test_assurance_schema_text_matches_repo_schema() -> None:
     expected = ASSURANCE_SCHEMA.read_text(encoding="utf-8")
     actual = assurance_schema_text()
