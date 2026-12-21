@@ -63,3 +63,6 @@ package schemas
 	exemptions?: [...#Exemption]
 	...
 }
+
+// Exercise CLI wiring in process at the composition boundary. Spawn an
+// executable when the process boundary itself is part of the contract.

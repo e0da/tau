@@ -45,6 +45,8 @@ from tau.entrypoints.cli import main as cli_main
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PR_REVIEW_BUNDLE_PATH = _REPO_ROOT / "config" / "classifiers" / "pr_file_review.cue"
 
+pytestmark = pytest.mark.integration
+
 
 def _load_pr_review_tasks():
     return load_task_bundle(_PR_REVIEW_BUNDLE_PATH, process=process())

@@ -26,6 +26,9 @@ from tau.composition import actions
 from tau.contracts.bus import BusError, Envelope, Subscription
 from tau.testing.fakes.terminal import FakeTerminal
 
+pytestmark = pytest.mark.integration
+
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 scenarios(str(REPO_ROOT / "docs" / "specs" / "bus.feature"))
 

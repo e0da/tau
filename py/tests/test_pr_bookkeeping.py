@@ -573,6 +573,7 @@ def test_mutation_run_runs_primary_tests_first_and_skips_secondary_on_kill(
 
 def test_mutation_run_invokes_real_pytest_with_zero_exit_on_passing_test(
     tmp_path: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
@@ -598,6 +599,8 @@ def test_mutation_run_invokes_real_pytest_with_zero_exit_on_passing_test(
     diff = root / "pr.diff"
     diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
 
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--noconftest")
     exit_codes: list[int] = []
 
     class RealSubprocess:

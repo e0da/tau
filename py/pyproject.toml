@@ -161,9 +161,20 @@ modules = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = "-q --strict-markers"
 markers = [
-    "live: real-system tests requiring TAU_LIVE_SYSTEMONE_URL",
+    "REQ-1: BDD requirement 1",
+    "REQ-2: BDD requirement 2",
+    "REQ-3: BDD requirement 3",
+    "REQ-4: BDD requirement 4",
+    "REQ-5: BDD requirement 5",
+    "REQ-6: BDD requirement 6",
+    "unit: isolated logic",
+    "contract: boundary and schema validation",
+    "model: executable model or property test",
+    "integration: local service or process integration",
+    "conformance: real adapter and recovery behavior",
+    "live: real-system tests requiring explicit service configuration",
 ]
 
 [dependency-groups]

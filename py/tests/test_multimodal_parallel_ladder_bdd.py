@@ -19,6 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PR_REVIEW_BUNDLE = REPO_ROOT / "config" / "classifiers" / "pr_file_review.cue"
 FEATURE_FILE = str(REPO_ROOT / "docs" / "specs" / "multimodal-parallel-ladder.feature")
 
+pytestmark = pytest.mark.integration
+
 
 @scenario(FEATURE_FILE, "Evaluate noul, choice, and score questions over /v1/systemone")
 def test_bdd_evaluate_primitives() -> None:
