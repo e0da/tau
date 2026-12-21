@@ -7,7 +7,7 @@ defmodule Tau.Contracts.Journal do
   @sha256_re ~r/^[0-9a-f]{64}$/
   @subject_kinds ~w(
     issue pr comment ci_run ci_job ci_step verdict
-    pr_record deck_state ci_telemetry classification_telemetry gate_ladder usage_metric agent_mail
+    pr_record deck_state ci_telemetry classification_telemetry gate_ladder usage_metric agent_mail github_event
   )
   @subject_keys MapSet.new(~w(visibility repo kind external_id))
   @record_keys MapSet.new(

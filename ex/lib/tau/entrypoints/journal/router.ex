@@ -2,7 +2,7 @@ defmodule Tau.Entrypoints.Journal.Router do
   @moduledoc """
   HTTP ingress and visibility-scoped query router for the `tau` durable journal (`#403`).
 
-  Every request (except `GET /healthz`) is authenticated via the configured `auth_fn`
+  Journal requests are authenticated via the configured `auth_fn`
   returning `{:ok, allowed_visibilities}` or `:error`, and every read/write is strictly
   bounded to those visibilities.
   """
@@ -22,6 +22,7 @@ defmodule Tau.Entrypoints.Journal.Router do
       auth_fn: Keyword.fetch!(opts, :auth_fn),
       broker_auth_fn: Keyword.get(opts, :broker_auth_fn),
       broker_fn: Keyword.get(opts, :broker_fn),
+      github_webhook_verifier: Keyword.get(opts, :github_webhook_verifier),
       authority_policy: Keyword.get(opts, :authority_policy)
     }
   end
@@ -32,6 +33,7 @@ defmodule Tau.Entrypoints.Journal.Router do
         auth_fn: auth_fn,
         broker_auth_fn: broker_auth_fn,
         broker_fn: broker_fn,
+        github_webhook_verifier: github_webhook_verifier,
         authority_policy: authority_policy
       }) do
     conn
@@ -40,6 +42,7 @@ defmodule Tau.Entrypoints.Journal.Router do
     |> Plug.Conn.put_private(:tau_broker_auth_fn, broker_auth_fn)
     |> Plug.Conn.put_private(:tau_broker_fn, broker_fn)
     |> Plug.Conn.put_private(:tau_authority_policy, authority_policy)
+    |> Plug.Conn.put_private(:tau_github_webhook_verifier, github_webhook_verifier)
     |> super([])
   end
 
@@ -48,6 +51,18 @@ defmodule Tau.Entrypoints.Journal.Router do
   end
 
   @max_body_bytes 1_048_576
+  @github_chunk_bytes 65_536
+
+  @github_parsers Plug.Parsers.init(
+                    parsers: [:json],
+                    json_decoder: JSON,
+                    body_reader: {__MODULE__, :read_github_body, []},
+                    length: @max_body_bytes
+                  )
+
+  post "/v1/webhooks/github" do
+    github_webhook(conn)
+  end
 
   post "/v1/journal/records" do
     with {:ok, allowed} <- authenticate(conn),
@@ -184,6 +199,90 @@ defmodule Tau.Entrypoints.Journal.Router do
     send_json(conn, 404, %{"error" => "not_found"})
   end
 
+  defp github_webhook(conn) do
+    with verifier when is_function(verifier, 2) <- conn.private.tau_github_webhook_verifier,
+         [signature] <- Plug.Conn.get_req_header(conn, "x-hub-signature-256"),
+         {:headers, [id], [type]} when type != "" <-
+           {:headers, Plug.Conn.get_req_header(conn, "x-github-delivery"),
+            Plug.Conn.get_req_header(conn, "x-github-event")},
+         true <- Journal.valid_github_delivery?(id) do
+      conn = Plug.Conn.put_private(conn, :tau_github_signature, signature)
+      parse_github_webhook(conn, id, type)
+    else
+      nil ->
+        send_json(conn, 503, %{"error" => "webhook_unconfigured"})
+
+      [] ->
+        send_json(conn, 401, %{"error" => "invalid_signature"})
+
+      [_ | _] ->
+        send_json(conn, 401, %{"error" => "invalid_signature"})
+
+      _ ->
+        send_json(conn, 422, %{"error" => "invalid_delivery"})
+    end
+  end
+
+  defp parse_github_webhook(conn, id, type) do
+    parsed = Plug.Parsers.call(conn, @github_parsers)
+
+    if parsed.private[:tau_github_verified] do
+      github_capture(parsed, id, type)
+    else
+      send_json(parsed, 401, %{"error" => "invalid_signature"})
+    end
+  rescue
+    _ in Plug.Parsers.RequestTooLargeError ->
+      send_json(conn, 413, %{"error" => "payload_too_large"})
+
+    _ in [
+      Plug.Parsers.ParseError,
+      Plug.Parsers.UnsupportedMediaTypeError,
+      Plug.BadRequestError
+    ] ->
+      send_json(conn, 422, %{"error" => "invalid_payload"})
+  end
+
+  @doc false
+  def read_github_body(conn, opts) do
+    with {:ok, raw, conn} <- collect_github_body(conn, opts, [], @max_body_bytes) do
+      verified =
+        conn.private.tau_github_webhook_verifier.(raw, conn.private.tau_github_signature)
+
+      {:ok, if(verified, do: raw, else: ""),
+       Plug.Conn.put_private(conn, :tau_github_verified, verified)}
+    end
+  end
+
+  defp collect_github_body(conn, opts, chunks, remaining) do
+    case Plug.Conn.read_body(
+           conn,
+           Keyword.put(opts, :length, min(@github_chunk_bytes, remaining + 1))
+         ) do
+      {status, chunk, _conn} when status in [:ok, :more] and byte_size(chunk) > remaining ->
+        raise Plug.Parsers.RequestTooLargeError
+
+      {:more, chunk, conn} ->
+        collect_github_body(conn, opts, [chunk | chunks], remaining - byte_size(chunk))
+
+      {:ok, chunk, conn} ->
+        {:ok, IO.iodata_to_binary(Enum.reverse(chunks, [chunk])), conn}
+
+      {:error, _reason} = error ->
+        error
+    end
+  end
+
+  defp github_capture(conn, id, type) do
+    now = DateTime.utc_now() |> DateTime.to_iso8601()
+
+    case Journal.github_record(id, type, conn.body_params, conn.private.tau_authority_policy, now) do
+      {:ok, record} -> handle_capture(conn, record)
+      :ignored -> send_json(conn, 202, %{"status" => "ignored"})
+      {:error, :invalid_payload} -> send_json(conn, 422, %{"error" => "invalid_payload"})
+    end
+  end
+
   defp handle_capture(conn, record) do
     case Journal.capture(conn.private.tau_db, record) do
       {:ok, :captured, seq} ->
@@ -242,6 +341,9 @@ defmodule Tau.Entrypoints.Journal.Router do
         :bad_json
     end
   end
+
+  defp authorize_record_visibility(%{"subject" => %{"kind" => "github_event"}}, _allowed),
+    do: :forbidden
 
   defp authorize_record_visibility(%{"subject" => %{"visibility" => vis}}, allowed)
        when is_binary(vis) do

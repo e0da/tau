@@ -3,6 +3,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
   import Plug.Test
 
+  alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Release
   alias Tau.Entrypoints.Journal.Runtime
   alias Tau.Test.PgCluster
@@ -67,6 +68,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       Runtime.children_from_env(%{
         "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
         "JOURNAL_BEARER_TOKEN" => "secret",
+        "GITHUB_WEBHOOK_SECRET" => "runtime-webhook-test",
         "PORT" => "4090",
         "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:ops",
         "JOURNAL_OUTBOX_SWEEP_MS" => "2500",
@@ -86,12 +88,12 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     assert ids == [
              Tau.Journal.Repo,
              Phoenix.PubSub,
-             Tau.Adapters.Journal.OutboxRelay,
+             Tau.Entrypoints.Journal.Supervisor,
              Tau.Composition.Dashboard,
              Bandit
            ]
 
-    {Tau.Adapters.Journal.OutboxRelay, relay_opts} = Enum.at(children, 2)
+    {Tau.Entrypoints.Journal.Supervisor, relay_opts} = Enum.at(children, 2)
     assert relay_opts[:conn] == Tau.Journal.Repo
     assert relay_opts[:sweep_interval_ms] == 2500
     assert is_function(relay_opts[:publish_fn], 1)
@@ -100,6 +102,16 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     assert dash_opts[:ledger_path] == "/tmp/test_ledger.jsonl"
     assert dash_opts[:config_path] == "config/dashboard/default.cue"
     assert dash_opts[:pubsub] == Tau.PubSub
+
+    {Bandit, bandit_opts} = List.last(children)
+    {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+    verifier = Keyword.fetch!(plug_opts, :github_webhook_verifier)
+    raw = "{}"
+    signature = :crypto.mac(:hmac, :sha256, "runtime-webhook-test", raw)
+    signature = "sha256=" <> Base.encode16(signature, case: :lower)
+    assert verifier.(raw, signature)
+    refute verifier.("[]", signature)
+    refute inspect(bandit_opts) =~ "runtime-webhook-test"
 
     for spec <- children do
       normalized = Supervisor.child_spec(spec, [])
@@ -137,7 +149,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
           "TAU_DASHBOARD_ENABLED" => "false"
         })
 
-      {Tau.Adapters.Journal.OutboxRelay, opts} = Enum.at(c, 2)
+      {Tau.Entrypoints.Journal.Supervisor, opts} = Enum.at(c, 2)
       assert opts[:sweep_interval_ms] == 5_000
     end
   end
@@ -157,7 +169,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
     # Boot PubSub and OutboxRelay with unique test names and live Postgres connection
     {Phoenix.PubSub, _} = Enum.at(children, 1)
-    {Tau.Adapters.Journal.OutboxRelay, relay_opts} = Enum.at(children, 2)
+    {Tau.Entrypoints.Journal.Supervisor, relay_opts} = Enum.at(children, 2)
 
     test_pubsub = :"tau_runtime_test_pubsub_#{System.unique_integer([:positive])}"
     test_relay = :"tau_runtime_test_relay_#{System.unique_integer([:positive])}"
@@ -166,8 +178,12 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       Supervisor.start_link(
         [
           {Phoenix.PubSub, name: test_pubsub},
-          {Tau.Adapters.Journal.OutboxRelay,
-           Keyword.merge(relay_opts, name: test_relay, conn: cluster.conn)}
+          {Tau.Entrypoints.Journal.Supervisor,
+           Keyword.merge(relay_opts,
+             relay_name: test_relay,
+             conn: cluster.conn,
+             publish_fn: Journal.outbox_publisher(cluster.conn, test_pubsub)
+           )}
         ],
         strategy: :one_for_one
       )
