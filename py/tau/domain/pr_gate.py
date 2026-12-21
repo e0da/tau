@@ -235,7 +235,7 @@ def author_login(item: dict[str, object]) -> str:
 
 def _latest_decisive_reviews(pr: PullRequest) -> dict[str, dict[str, object]]:
     latest: dict[str, dict[str, object]] = {}
-    for item in pr.reviews:
+    for item in sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or "")):
         login = author_login(item)
         if login and item.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
             latest[login] = item

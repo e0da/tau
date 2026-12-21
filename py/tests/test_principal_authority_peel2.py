@@ -1071,10 +1071,13 @@ def test_three_principal_actions_never_carry_approval(monkeypatch: pytest.Monkey
         assert action(10, gh=forge, git=_FakeGit(), authority_mode="three_principal") == 0
 
 
-def test_auto_merge_checker_fails_closed_without_bearer() -> None:
+def test_auto_merge_checker_fails_closed_without_bearer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from tau import composition
     from tau.adapters.config import config
 
+    monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
     with config.scope({"broker": {"url": "http://127.0.0.1", "bearer_token": ""}}):
         checker = composition.auto_merge_checker()
     assert checker is not None
@@ -1085,3 +1088,32 @@ def test_auto_merge_checker_fails_closed_without_bearer() -> None:
             pr_number=10,
             base_branch="main",
         )
+
+
+def test_stacked_ready_sorts_reviews_by_submitted_at_for_out_of_order_changes_requested() -> None:
+    """Out-of-order GraphQL reviews must sort by submittedAt so later CHANGES_REQUESTED wins."""
+    pr = PullRequest(
+        base_ref_name="feature/base",
+        head_ref_oid="abc1234",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        status_check_rollup=(
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ),
+        reviews=(
+            {
+                "author": {"login": "reviewer"},
+                "state": "CHANGES_REQUESTED",
+                "submittedAt": "2026-12-20T02:00:00Z",
+                "commit": {"oid": "abc1234"},
+            },
+            {
+                "author": {"login": "reviewer"},
+                "state": "APPROVED",
+                "submittedAt": "2026-12-20T01:00:00Z",
+                "commit": {"oid": "abc1234"},
+            },
+        ),
+    )
+    errors = evaluate_pr(pr, allow_draft=True, authority_mode="three_principal")
+    assert any("CHANGES_REQUESTED" in err for err in errors), errors
