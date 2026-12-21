@@ -47,7 +47,6 @@ from nats.js.errors import (
     BucketNotFoundError,
     KeyNotFoundError,
     KeyWrongLastSequenceError,
-    NoKeysError,
     NotFoundError,
     ServiceUnavailableError,
 )
@@ -748,22 +747,39 @@ class NatsBus:
     async def claim_label(self, label: str, member: str) -> str | None:
         """Claim a label; return the member already holding it, if any."""
         labels = await self._bucket("bus_labels")
-        try:
-            await labels.create(label, member.encode())
-        except KeyWrongLastSequenceError:
-            holder = (await labels.get(label)).value or b""
-            return None if holder.decode() == member else holder.decode()
-        return None
+        for _ in range(_MAX_ENSURE_RETRIES):
+            try:
+                await labels.create(label, member.encode())
+            except KeyWrongLastSequenceError:
+                try:
+                    holder = (await labels.get(label)).value or b""
+                except KeyNotFoundError:
+                    continue
+                return None if holder.decode() == member else holder.decode()
+            return None
+        raise BusError(f"failed to claim label {label!r} after CAS retries")
 
     async def release_labels(self, member: str) -> None:
         labels = await self._bucket("bus_labels")
+        # List keys via a synchronous JetStream stream_info subjects query rather than
+        # `labels.keys()`, whose ephemeral ordered push watcher can see `num_pending == 0`
+        # before leaf-forwarded messages arrive and spuriously raise `NoKeysError`.
         try:
-            keys = await labels.keys()
-        except (NoKeysError, NotFoundError):
+            info = await self._hub.stream_info("KV_bus_labels", subjects_filter="$KV.bus_labels.>")
+        except NotFoundError:
             return
-        for key in keys:
-            if (await labels.get(key)).value == member.encode():
-                await labels.purge(key)
+        prefix = "$KV.bus_labels."
+        for subject in info.state.subjects or ():
+            if not subject.startswith(prefix):
+                continue
+            key = subject.removeprefix(prefix)
+            try:
+                entry = await labels.get(key)
+            except KeyNotFoundError:
+                continue
+            if entry.value == member.encode():
+                with suppress(KeyNotFoundError, KeyWrongLastSequenceError, BadRequestError):
+                    await labels.delete(key, last=entry.revision)
 
     async def state_get(self, key: str) -> tuple[bytes | None, int]:
         state = await self._bucket("bus_state", history=16)
