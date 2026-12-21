@@ -26,6 +26,7 @@ _PLANS: dict[RepoKind, tuple[Stage, ...]] = {
     RepoKind.TAU: (Stage("repo checks", ("mise", "run", "check")),),
     RepoKind.OVERLAY: (
         Stage("lockfile is current", ("uv", "lock", "--check")),
+        Stage("overlay pins match", ("tau", "overlay", "pin", "check")),
         Stage("config contribution merges", ("tau", "overlay", "sync", "--validate")),
         Stage("repo checks", ("mise", "run", "check")),
     ),

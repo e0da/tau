@@ -1528,6 +1528,7 @@ vocabulary: #Vocabulary & {
 		index:              {parent: "docs", plural: "indexes"}
 		glossary:           {parent: "docs", plural: "glossaries"}
 		overlay:            {plural: "overlays"}
+		pin:                {parent: "overlay"}
 		maturity:           {plural: "maturity"}
 		classify:           {plural: "classify"}
 		classify_telemetry: {parent: "classify", plural: "classify_telemetry"}

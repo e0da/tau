@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
 from tau.adapters.release_build import build_python_release
@@ -12,31 +13,39 @@ from tau.domain.homebrew import FormulaSpec as FormulaSpec
 from tau.domain.homebrew import collect_lock_resources as collect_lock_resources
 from tau.domain.homebrew import render_python_formula as render_python_formula
 from tau.domain.release import (
-    SemVer,
-    compute_next_version,
+    ReleasePlan,
+    check_tag_monotonic,
+    compute_release_plan,
     latest_tag,
     parse_commit,
     parse_release_tag,
-    render_release_notes,
+    validate_release_target,
 )
 
 
-def plan(package: str, *, path: str = ".", for_tag: str | None = None, git: Git) -> str:
-    """Compute next SemVer and render release notes."""
-    latest = latest_tag(git.tags(f"{package}/v*"), package, exclude=for_tag)
-    since_tag, current_ver = (latest[0], latest[1]) if latest else (None, None)
+def get(package: str, *, path: str = ".", for_tag: str | None = None, git: Git) -> ReleasePlan:
+    """Compute structured next SemVer, tag, bump, and release notes."""
+    tags = git.tags(f"{package}/v*")
+    latest = latest_tag(tags, package, exclude=for_tag)
+    since_tag = latest[0] if latest else None
     commits = [
         entry
         for commit in git.log(path, since=since_tag)
         if (entry := parse_commit(commit.subject, commit.body))
     ]
-    if for_tag is not None:
-        ver_str = for_tag.removeprefix(f"{package}/")
-        next_ver = SemVer.parse(ver_str)
-        _, bump = compute_next_version(current_ver, commits)
-    else:
-        next_ver, bump = compute_next_version(current_ver, commits)
-    return render_release_notes(package, next_ver, bump, commits)
+    return compute_release_plan(package, tags, commits, for_tag=for_tag)
+
+
+def plan(package: str, *, path: str = ".", for_tag: str | None = None, git: Git) -> str:
+    """Compute next SemVer and render release notes."""
+    return get(package, path=path, for_tag=for_tag, git=git).notes
+
+
+def check(root: Path, package: str, tag: str, existing_tags: Iterable[str]) -> None:
+    """Validate that `package` is an exposed CLI script and `tag` is strictly monotonic."""
+    _, scripts = load_pyproject_scripts(root)
+    validate_release_target(package, scripts.keys())
+    check_tag_monotonic(tag, existing_tags)
 
 
 def build(

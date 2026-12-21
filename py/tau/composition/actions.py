@@ -41,6 +41,7 @@ import tau.app.mail.hook as mail_hook
 import tau.app.maturity as maturity
 import tau.app.model as model
 import tau.app.overlay as overlay
+import tau.app.overlay.pin as overlay_pin
 import tau.app.pr as pr
 import tau.app.pr.bookkeeping as pr_bookkeeping
 import tau.app.pr.context as pr_context
@@ -56,6 +57,7 @@ import tau.app.spine as spine
 import tau.app.stack as stack
 import tau.app.usage as usage
 from collections.abc import Callable
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
@@ -166,6 +168,7 @@ from tau.domain.pr_provenance import FlowReport
 from tau.domain.pr_provenance import PRProvenanceRecord
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
+from tau.domain.release import ReleasePlan
 from tau.domain.spine_gate import StageSubstanceResult
 from tau.domain.vocabulary import RenameManifest
 from typing import Any
@@ -551,6 +554,14 @@ def overlay_sync(*, check: bool = False, validate: bool = False, store: OverlayP
     return overlay.sync(check=check, validate=validate, store=store)
 
 
+def overlay_pin_check(*, root: Path | None = None) -> int:
+    return overlay_pin.check(root=root)
+
+
+def overlay_pin_sync(*, sha: str | None = None, tag: str | None = None, root: Path | None = None, dry_run: bool = False) -> int:
+    return overlay_pin.sync(sha=sha, tag=tag, root=root, dry_run=dry_run, process=composition.process())
+
+
 def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, gh: Forge | None = None) -> int:
     return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, gh=gh, git=composition.git())
 
@@ -613,6 +624,14 @@ def pr_wip_check(*, pulls: Pulls, cap: int = DEFAULT_WIP_CAP) -> WipStatus:
 
 def release_build(root: Path, *, tag: str, out_dir: Path, notes_out: Path, repo: str = 'e0da/tau') -> tuple[Path, Path]:
     return release.build(root, tag=tag, out_dir=out_dir, notes_out=notes_out, repo=repo, git=composition.git())
+
+
+def release_check(root: Path, package: str, tag: str, existing_tags: Iterable[str]) -> None:
+    return release.check(root, package, tag, existing_tags)
+
+
+def release_get(package: str, *, path: str = '.', for_tag: str | None = None) -> ReleasePlan:
+    return release.get(package, path=path, for_tag=for_tag, git=composition.git())
 
 
 def release_plan(package: str, *, path: str = '.', for_tag: str | None = None) -> str:

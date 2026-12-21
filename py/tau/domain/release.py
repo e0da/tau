@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 _SEMVER_RE = re.compile(r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)$")
+_CLI_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _CC_RE = re.compile(
     r"^(?P<type>feat|fix|refactor|perf|test|docs|ci|build|chore)"
     r"(?:\((?P<scope>[a-z0-9._/-]+)\))?(?P<bang>!)?:\s+(?P<summary>.+)$"
@@ -36,13 +37,17 @@ class SemVer:
 
 def parse_release_tag(tag: str) -> tuple[str, SemVer]:
     """Parse a release tag formatted as '<cli>/vX.Y.Z' into (cli, SemVer)."""
-    cli, sep, ver_part = tag.strip().partition("/v")
-    if not sep or not cli:
+    if tag != tag.strip() or any(not ch.isprintable() for ch in tag):
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
+    cli, sep, ver_part = tag.partition("/v")
+    if not sep or not _CLI_NAME_RE.match(cli):
         raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
     try:
         version = SemVer.parse(f"v{ver_part}")
     except ValueError as err:
         raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}") from err
+    if tag != f"{cli}/{version.format()}":
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
     return cli, version
 
 
@@ -111,6 +116,82 @@ def render_release_notes(
     if bump == "major" and since_major:
         lines.extend(_render_section("Rollup since last major", since_major))
     return "\n".join(lines).rstrip() + "\n"
+
+
+@dataclass(frozen=True)
+class ReleasePlan:
+    """Structured release plan for a single CLI package."""
+
+    package: str
+    current_version: SemVer | None
+    next_version: SemVer
+    tag: str
+    bump: str
+    notes: str
+    commit_count: int
+    has_changes: bool
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "package": self.package,
+            "current_version": self.current_version.format() if self.current_version else None,
+            "next_version": self.next_version.format(),
+            "tag": self.tag,
+            "bump": self.bump,
+            "has_changes": self.has_changes,
+            "commit_count": self.commit_count,
+            "notes": self.notes,
+        }
+
+
+def compute_release_plan(
+    package: str,
+    tags: Iterable[str],
+    commits: list[CommitEntry],
+    *,
+    for_tag: str | None = None,
+) -> ReleasePlan:
+    """Compute a structured ReleasePlan from existing tags and conventional commits."""
+    latest = latest_tag(tags, package, exclude=for_tag)
+    current_ver = latest[1] if latest else None
+    if for_tag is not None:
+        tag_pkg, next_ver = parse_release_tag(for_tag)
+        if tag_pkg != package:
+            raise ValueError(f"Tag {for_tag!r} targets package {tag_pkg!r}, expected {package!r}")
+        _, bump = compute_next_version(current_ver, commits)
+    else:
+        next_ver, bump = compute_next_version(current_ver, commits)
+    tag = f"{package}/{next_ver.format()}"
+    notes = render_release_notes(package, next_ver, bump, commits)
+    return ReleasePlan(
+        package=package,
+        current_version=current_ver,
+        next_version=next_ver,
+        tag=tag,
+        bump=bump,
+        notes=notes,
+        commit_count=len(commits),
+        has_changes=bool(commits),
+    )
+
+
+def validate_release_target(package: str, valid_packages: Iterable[str]) -> None:
+    """Reject unknown CLI release targets before any build or GitHub API call."""
+    allowed = sorted(set(valid_packages))
+    if package not in allowed:
+        raise ValueError(f"Unknown CLI target: {package!r} (expected one of {allowed})")
+
+
+def check_tag_monotonic(tag: str, existing_tags: Iterable[str]) -> tuple[str, SemVer]:
+    """Verify `tag` is valid, not a duplicate, and strictly greater than the latest tag."""
+    package, version = parse_release_tag(tag)
+    existing = tuple(existing_tags)
+    if tag.strip() in existing:
+        raise ValueError(f"Release tag already exists: {tag!r}")
+    latest = latest_tag(existing, package, exclude=None)
+    if latest is not None and version <= latest[1]:
+        raise ValueError(f"Release tag {tag!r} is not strictly greater than latest {latest[0]!r}")
+    return package, version
 
 
 def _render_section(heading: str, commits: list[CommitEntry]) -> list[str]:
