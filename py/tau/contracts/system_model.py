@@ -130,8 +130,8 @@ class PrincipalSpec:
 class RepoAuthorityBindingSpec:
     id: str
     trust_boundary: str
-    approver_principal: str
     authority_profile: AuthorityProfile
+    approver_principal: str | None = None
     author_principal: str | None = None
     review_principal: str | None = None
 

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
 
 from tau.adapters.broker_http import BrokerHttpError, HttpCredentialBroker
-from tau.app.git.credential import erase, get, store
+from tau.app.git.credential import get
 from tau.contracts.broker import MintedGitCredential
 from tau.domain.git_credential import (
     GitCredentialError,
@@ -37,6 +39,21 @@ def test_parse_valid_github_https_request_without_dot_git() -> None:
     assert req.repo == "example/repo"
 
 
+def test_parse_allows_git_2_40_multi_valued_array_attributes() -> None:
+    raw = (
+        "capability[]=authtype\n"
+        "capability[]=state\n"
+        "wwwauth[]=Basic realm=github\n"
+        "state[]=opaque-state\n"
+        "protocol=https\r\n"
+        "host=github.com\r\n"
+        "path=example/repo.git\r\n"
+        "\n"
+    )
+    req = parse_git_credential_request(raw)
+    assert req == GitCredentialRequest(protocol="https", host="github.com", repo="example/repo")
+
+
 @pytest.mark.parametrize(
     "raw",
     [
@@ -50,6 +67,11 @@ def test_parse_valid_github_https_request_without_dot_git() -> None:
         "protocol=https\nhost=github.com\npath=example/repo\nprotocol=https\n",
         "malformed-line\n",
         "protocol=https\nhost=github.com\npath=example/re\x00po\n",
+        "protocol=https\x85host=github.com\npath=example/repo.git\n",
+        "protocol=https\u2028host=github.com\npath=example/repo.git\n",
+        "protocol=https\u2029host=github.com\npath=example/repo.git\n",
+        "protocol=https\x0bhost=github.com\npath=example/repo.git\n",
+        "protocol=https\x0chost=github.com\npath=example/repo.git\n",
     ],
 )
 def test_parse_rejects_hostile_or_non_github_requests(raw: str) -> None:
@@ -69,23 +91,25 @@ def test_format_git_credential_rejects_control_chars_and_empty() -> None:
         format_git_credential("user\r\n", "test-token-abc")
 
 
-def test_app_get_store_erase_credential() -> None:
-    broker = _FakeBroker(
-        MintedGitCredential(
-            username="x-access-token",
-            password="test-ephemeral-token",  # noqa: S106
-            expires_at="2026-12-20T18:00:00Z",
-        )
+def test_app_get_credential_writes_stream_and_hides_token_in_repr() -> None:
+    minted = MintedGitCredential(
+        username="x-access-token",
+        token="test-ephemeral-token",  # noqa: S106
+        expires_at="2026-12-20T18:00:00Z",
     )
+    assert "test-ephemeral-token" not in repr(minted)
+    broker = _FakeBroker(minted)
+    stream = io.StringIO()
     out = get(
         "protocol=https\nhost=github.com\npath=example/repo.git\n\n",
         broker=broker,
         principal="principal.integrator_app",
+        out_stream=stream,
     )
-    assert out == "username=x-access-token\npassword=test-ephemeral-token\n"
+    expected = "username=x-access-token\npassword=test-ephemeral-token\n"
+    assert out == expected
+    assert stream.getvalue() == expected
     assert broker.calls == [("principal.integrator_app", "example/repo")]
-    store()
-    erase()
 
 
 def test_http_broker_fails_closed_when_unconfigured() -> None:

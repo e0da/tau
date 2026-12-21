@@ -18,7 +18,7 @@ defmodule Tau.MixProject do
   def application do
     [
       mod: {Tau.Entrypoints.Application, []},
-      extra_applications: [:logger]
+      extra_applications: [:logger, :inets, :ssl, :public_key]
     ]
   end
 

@@ -119,11 +119,11 @@ package schemas
 }
 
 #RepoAuthorityBinding: {
-	trust_boundary:     #SpineId
-	author_principal?:  #SpineId
-	review_principal?:  #SpineId
-	approver_principal: #SpineId
-	authority_profile:  #AuthorityProfile
+	trust_boundary:      #SpineId
+	author_principal?:   #SpineId
+	review_principal?:   #SpineId
+	approver_principal?: #SpineId
+	authority_profile:   #AuthorityProfile
 }
 
 #SystemModel: {
@@ -141,15 +141,18 @@ package schemas
 		trust_boundary: or([for k, _ in trust_boundaries {k}])
 	}
 	repo_authority_bindings: [#SpineId]: #RepoAuthorityBinding & {
-		trust_boundary:     or([for k, _ in trust_boundaries {k}])
-		approver_principal: or([for k, _ in principals {k}])
-		author_principal?:  or([for k, _ in principals {k}])
-		review_principal?:  or([for k, _ in principals {k}])
+		trust_boundary:      or([for k, _ in trust_boundaries {k}])
+		authority_profile:   trust_boundaries[trust_boundary].authority_profile
+		approver_principal?: or([for k, _ in principals {k}])
+		author_principal?:   or([for k, _ in principals {k}])
+		review_principal?:   or([for k, _ in principals {k}])
 
 		// Zero cross-boundary GitHub writes invariant (#665):
 		// Every bound principal must belong to the repo's trust_boundary.
-		_approver_tb: principals[approver_principal].trust_boundary
-		_approver_tb: trust_boundary
+		if approver_principal != _|_ {
+			_approver_tb: principals[approver_principal].trust_boundary
+			_approver_tb: trust_boundary
+		}
 		if author_principal != _|_ {
 			_author_tb: principals[author_principal].trust_boundary
 			_author_tb: trust_boundary
@@ -157,6 +160,14 @@ package schemas
 		if review_principal != _|_ {
 			_review_tb: principals[review_principal].trust_boundary
 			_review_tb: trust_boundary
+		}
+		if authority_profile == "three_principal" {
+			approver_principal!: #SpineId
+			_approver_kind:      principals[approver_principal].kind
+			_approver_kind:      "human_sovereign"
+			if author_principal != _|_ && review_principal != _|_ {
+				_distinct_author_reviewer: true & (author_principal != review_principal)
+			}
 		}
 	}
 
@@ -448,9 +459,8 @@ system_model: #SystemModel & {
 			authority_profile:  "three_principal"
 		}
 		"repo_binding.external_advisory": {
-			trust_boundary:     "boundary.external_advisory"
-			approver_principal: "principal.external_advisory_agent"
-			authority_profile:  "advisory"
+			trust_boundary:    "boundary.external_advisory"
+			authority_profile: "advisory"
 		}
 	}
 

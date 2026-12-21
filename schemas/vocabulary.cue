@@ -887,7 +887,7 @@ vocabulary: #Vocabulary & {
 			definition:   "An authenticated actor (human sovereign, integrator app, reviewer app, or release app) holding explicit scoped capabilities inside a trust boundary, distinct from `identity`."
 			source:       ["e0da/tau#665"]
 			history_note: ["Added in v2.1 (#665) for three-principal GitHub authority."]
-			head:         "domain"
+			head:         "owner"
 			group:        "Repository and delivery"
 		}
 		capability: {
@@ -895,7 +895,7 @@ vocabulary: #Vocabulary & {
 			definition:   "A Miller OCAP authority grant binding a principal to specific permitted actions on a target resource."
 			source:       ["Miller OCAP", "e0da/tau#665"]
 			history_note: ["Added in v2.1 (#665) to distinguish OCAP authority grants from async capability requests."]
-			head:         "domain"
+			head:         "gate"
 			group:        "Repository and delivery"
 		}
 		auto_merge_pointer: {
@@ -903,34 +903,8 @@ vocabulary: #Vocabulary & {
 			definition:   "The unique open PR in a repo stack whose `base == main` and that may have GitHub `auto-merge` armed."
 			source:       ["e0da/tau#665"]
 			history_note: ["Added in v2.1 (#665) for single-pointer auto-merge safety."]
-			head:         "domain"
+			head:         "pin"
 			group:        "Repository and delivery"
-		}
-		fulfillment_strategy: {
-			pref_label:   "Fulfillment strategy"
-			alt_labels:   ["Execution tier"]
-			definition:   "An ordered mechanism (`api`, `scripted_browser`, `agent_browser`, `human_escalation`) fulfilling an intent, distinct from `driver` (hexagonal code adapter)."
-			source:       ["e0da/tau#665"]
-			history_note: ["Added in v2.1 (#665) to separate execution fulfillment mechanisms from hexagonal drivers."]
-			head:         "domain"
-			group:        "Operating environment"
-		}
-		browser_seat: {
-			pref_label:   "Browser seat"
-			definition:   "A managed, mutually-exclusive browser session/profile resource, distinct from a `Metapackage` seat."
-			source:       ["e0da/tau#665"]
-			history_note: ["Added in v2.1 (#665) to disambiguate browser session resources from metapackage seats."]
-			head:         "domain"
-			group:        "Operating environment"
-		}
-		event_feed: {
-			pref_label:   "Event feed"
-			alt_labels:   ["Webhook wake"]
-			definition:   "An external wake or reconciliation trigger feeding the control-plane event loop."
-			source:       ["e0da/tau#665"]
-			history_note: ["Added in v2.1 (#665) for control-plane wake triggers."]
-			head:         "domain"
-			group:        "Operating environment"
 		}
 		schema: {
 			pref_label:    "Schema"
@@ -1572,8 +1546,6 @@ vocabulary: #Vocabulary & {
 		merge_point: {kind: "registered", semantics: "Select the highest PR in a stack whose entire downstack is green, approved, and shippable."}
 		link:   {kind: "registered", semantics: "Register or display parent-child branch linkage within a stack."}
 		submit: {kind: "registered", semantics: "Submit a stack branch as a PR through the single-stack guard."}
-		store:  {kind: "registered", semantics: "Git credential helper store hook (no-op for ephemeral broker tokens)."}
-		erase:  {kind: "registered", semantics: "Git credential helper erase hook (no-op for ephemeral broker tokens)."}
 	}
 	resources: {
 		bus:                {plural: "buses"}

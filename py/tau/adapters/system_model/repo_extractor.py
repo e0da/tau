@@ -152,8 +152,8 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         rbid: RepoAuthorityBindingSpec(
             id=rbid,
             trust_boundary=spec["trust_boundary"],
-            approver_principal=spec["approver_principal"],
             authority_profile=spec["authority_profile"],
+            approver_principal=spec.get("approver_principal"),
             author_principal=spec.get("author_principal"),
             review_principal=spec.get("review_principal"),
         )

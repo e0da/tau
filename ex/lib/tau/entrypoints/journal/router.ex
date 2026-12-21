@@ -20,6 +20,7 @@ defmodule Tau.Entrypoints.Journal.Router do
     %{
       conn: Keyword.fetch!(opts, :conn),
       auth_fn: Keyword.fetch!(opts, :auth_fn),
+      broker_auth_fn: Keyword.get(opts, :broker_auth_fn),
       broker_fn: Keyword.get(opts, :broker_fn),
       authority_policy: Keyword.get(opts, :authority_policy)
     }
@@ -29,12 +30,14 @@ defmodule Tau.Entrypoints.Journal.Router do
   def call(conn, %{
         conn: db,
         auth_fn: auth_fn,
+        broker_auth_fn: broker_auth_fn,
         broker_fn: broker_fn,
         authority_policy: authority_policy
       }) do
     conn
     |> Plug.Conn.put_private(:tau_db, db)
     |> Plug.Conn.put_private(:tau_auth_fn, auth_fn)
+    |> Plug.Conn.put_private(:tau_broker_auth_fn, broker_auth_fn)
     |> Plug.Conn.put_private(:tau_broker_fn, broker_fn)
     |> Plug.Conn.put_private(:tau_authority_policy, authority_policy)
     |> super([])
@@ -84,27 +87,27 @@ defmodule Tau.Entrypoints.Journal.Router do
   end
 
   post "/v1/broker/git-credential" do
-    with {:ok, allowed} <- authenticate(conn),
+    with {:ok, allowed, caller_principal} <- authenticate_broker(conn),
          {:ok, body, conn} <- read_json_body(conn),
-         {:ok, principal, repo} <- parse_git_credential_request(body),
+         {:ok, principal, repo} <- parse_git_credential_request(body, caller_principal),
          {:ok, policy} <- fetch_authority_policy(conn),
+         :ok <- require_github_app_principal(policy, principal),
+         {:ok, repo_visibility} <- authorize_repo_visibility(policy, repo, allowed),
          :ok <-
            PrincipalAuthority.authorize_write(policy, %{
              principal: principal,
              repo: repo,
              capability: :push_branch
            }),
-         {:ok, minted} <- invoke_broker(conn, principal, repo) do
-      audit_visibility = List.first(allowed) || "public"
-
-      record_broker_audit(
-        conn.private.tau_db,
-        audit_visibility,
-        principal,
-        repo,
-        minted.expires_at
-      )
-
+         {:ok, minted} <- invoke_broker(conn, principal, repo),
+         :ok <-
+           record_broker_audit(
+             conn.private.tau_db,
+             repo_visibility,
+             principal,
+             repo,
+             minted.expires_at
+           ) do
       send_json(conn, 200, %{
         "username" => "x-access-token",
         "password" => minted.token,
@@ -129,16 +132,20 @@ defmodule Tau.Entrypoints.Journal.Router do
       {:error, {:broker_failed, _}} ->
         send_json(conn, 503, %{"error" => "broker_unavailable"})
 
+      {:error, :audit_capture_failed} ->
+        send_json(conn, 503, %{"error" => "audit_capture_failed"})
+
       {:error, reason} ->
         send_json(conn, 403, %{"error" => Atom.to_string(reason)})
     end
   end
 
   post "/v1/broker/auto-merge/check" do
-    with {:ok, _allowed} <- authenticate(conn),
+    with {:ok, allowed, caller_principal} <- authenticate_broker(conn),
          {:ok, body, conn} <- read_json_body(conn),
-         {:ok, req} <- parse_auto_merge_check_request(body),
+         {:ok, req} <- parse_auto_merge_check_request(body, caller_principal),
          {:ok, policy} <- fetch_authority_policy(conn),
+         {:ok, _repo_visibility} <- authorize_repo_visibility(policy, req.repo, allowed),
          :ok <-
            PrincipalAuthority.authorize_write(policy, %{
              principal: req.principal,
@@ -196,7 +203,27 @@ defmodule Tau.Entrypoints.Journal.Router do
   defp authenticate(conn) do
     case conn.private.tau_auth_fn.(conn) do
       {:ok, allowed} when is_list(allowed) -> {:ok, allowed}
+      {:ok, %{visibilities: allowed}} when is_list(allowed) -> {:ok, allowed}
       _ -> :unauthorized
+    end
+  end
+
+  defp authenticate_broker(conn) do
+    auth_fn = conn.private.tau_broker_auth_fn || conn.private.tau_auth_fn
+
+    case auth_fn.(conn) do
+      {:ok, %{visibilities: allowed, principal: principal}}
+      when is_list(allowed) and is_binary(principal) and principal != "" ->
+        {:ok, allowed, principal}
+
+      {:ok, allowed} when is_list(allowed) ->
+        {:error, :forbidden_principal}
+
+      {:ok, %{visibilities: allowed}} when is_list(allowed) ->
+        {:error, :forbidden_principal}
+
+      _ ->
+        :unauthorized
     end
   end
 
@@ -282,39 +309,86 @@ defmodule Tau.Entrypoints.Journal.Router do
     |> Plug.Conn.send_resp(status, JSON.encode!(payload))
   end
 
-  defp parse_git_credential_request(%{"repo" => repo, "principal" => principal})
-       when is_binary(repo) and repo != "" and is_binary(principal) and principal != "" do
-    {:ok, principal, repo}
+  defp parse_git_credential_request(%{"repo" => repo} = body, caller_principal)
+       when is_binary(repo) and repo != "" do
+    with {:ok, principal} <- resolve_requested_principal(body, caller_principal) do
+      {:ok, principal, repo}
+    end
   end
 
-  defp parse_git_credential_request(_), do: {:error, :invalid_request}
+  defp parse_git_credential_request(_, _), do: {:error, :invalid_request}
 
-  defp parse_auto_merge_check_request(%{
-         "repo" => repo,
-         "principal" => principal,
-         "base_ref" => base_ref,
-         "armed_prs" => armed_prs,
-         "pr_number" => pr_number
-       }) do
-    valid_strings? = Enum.all?([repo, principal, base_ref], &(is_binary(&1) and &1 != ""))
+  defp parse_auto_merge_check_request(
+         %{
+           "repo" => repo,
+           "base_ref" => base_ref,
+           "armed_prs" => armed_prs,
+           "pr_number" => pr_number
+         } = body,
+         caller_principal
+       ) do
+    valid_strings? = Enum.all?([repo, base_ref], &(is_binary(&1) and &1 != ""))
     valid_pr? = is_integer(pr_number) and pr_number > 0
     valid_armed? = is_list(armed_prs) and Enum.all?(armed_prs, &(is_integer(&1) and &1 > 0))
 
     if valid_strings? and valid_pr? and valid_armed? do
-      {:ok,
-       %{
-         repo: repo,
-         principal: principal,
-         base_ref: base_ref,
-         armed_prs: armed_prs,
-         pr_number: pr_number
-       }}
+      with {:ok, principal} <- resolve_requested_principal(body, caller_principal) do
+        {:ok,
+         %{
+           repo: repo,
+           principal: principal,
+           base_ref: base_ref,
+           armed_prs: armed_prs,
+           pr_number: pr_number
+         }}
+      end
     else
       {:error, :invalid_request}
     end
   end
 
-  defp parse_auto_merge_check_request(_), do: {:error, :invalid_request}
+  defp parse_auto_merge_check_request(_, _), do: {:error, :invalid_request}
+
+  defp resolve_requested_principal(%{"principal" => requested}, caller_principal) do
+    cond do
+      not is_binary(requested) or requested == "" ->
+        {:error, :invalid_request}
+
+      requested != caller_principal ->
+        {:error, :forbidden_principal}
+
+      true ->
+        {:ok, caller_principal}
+    end
+  end
+
+  defp resolve_requested_principal(_body, caller_principal), do: {:ok, caller_principal}
+
+  defp require_github_app_principal(%{principals: principals}, principal_id)
+       when is_map(principals) do
+    case Map.fetch(principals, principal_id) do
+      {:ok, %{kind: :github_app}} -> :ok
+      {:ok, _} -> {:error, :non_app_principal}
+      :error -> {:error, :unknown_principal}
+    end
+  end
+
+  defp require_github_app_principal(_, _), do: {:error, :invalid_request}
+
+  defp authorize_repo_visibility(%{repos: repos}, repo_id, allowed) when is_map(repos) do
+    case Map.fetch(repos, repo_id) do
+      {:ok, %{visibility: vis}} when is_binary(vis) and vis != "" ->
+        if vis in allowed, do: {:ok, vis}, else: {:error, :forbidden_visibility}
+
+      {:ok, _} ->
+        {:error, :forbidden_visibility}
+
+      :error ->
+        {:error, :unknown_repo}
+    end
+  end
+
+  defp authorize_repo_visibility(_, _, _), do: {:error, :invalid_request}
 
   defp fetch_authority_policy(conn) do
     case conn.private.tau_authority_policy do
@@ -345,7 +419,7 @@ defmodule Tau.Entrypoints.Journal.Router do
 
   defp record_broker_audit(db, visibility, principal, repo, expires_at) do
     now_iso = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
-    audit_id = "broker_cred_" <> Integer.to_string(System.unique_integer([:positive, :monotonic]))
+    audit_id = "broker_cred_" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
 
     payload = %{
       "event" => "broker.git_credential.minted",
@@ -374,7 +448,13 @@ defmodule Tau.Entrypoints.Journal.Router do
       "payload" => payload
     }
 
-    _ = Journal.capture(db, record)
-    :ok
+    case Journal.capture(db, record) do
+      {:ok, :captured, _seq} -> :ok
+      _ -> {:error, :audit_capture_failed}
+    end
+  rescue
+    _ -> {:error, :audit_capture_failed}
+  catch
+    :exit, _ -> {:error, :audit_capture_failed}
   end
 end

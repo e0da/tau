@@ -109,6 +109,53 @@ defmodule Tau.Domain.PrincipalAuthorityTest do
                })
 
       assert {:error, :invalid_request} == PrincipalAuthority.authorize_write(%{}, %{})
+
+      assert {:error, :invalid_request} ==
+               PrincipalAuthority.authorize_write(%{principals: :bad, repos: %{}}, %{
+                 principal: "p",
+                 repo: "r",
+                 capability: :push_branch
+               })
+
+      assert {:error, :invalid_request} ==
+               PrincipalAuthority.authorize_write(
+                 %{principals: %{"p" => %{kind: :github_app}}, repos: :bad},
+                 %{principal: "p", repo: "r", capability: :push_branch}
+               )
+
+      malformed_policy = %{
+        principals: %{
+          "p.string_kind" => %{
+            kind: "human_sovereign",
+            trust_boundary: "boundary.primary",
+            capabilities: [:approve_pr]
+          },
+          "p.empty_tb" => %{
+            kind: :github_app,
+            trust_boundary: "",
+            capabilities: [:push_branch]
+          }
+        },
+        repos: %{
+          "example/repo" => %{trust_boundary: "boundary.primary"},
+          "empty/repo" => %{trust_boundary: ""}
+        }
+      }
+
+      assert {:error, :human_sovereignty_violation} ==
+               PrincipalAuthority.authorize_write(malformed_policy, %{
+                 principal: "p.string_kind",
+                 repo: "example/repo",
+                 capability: :approve_pr
+               })
+
+      assert {:error, :cross_boundary_write_denied} ==
+               PrincipalAuthority.authorize_write(malformed_policy, %{
+                 principal: "p.empty_tb",
+                 repo: "empty/repo",
+                 capability: :push_branch
+               })
+
       assert {:error, :non_main_base} == PrincipalAuthority.check_auto_merge_pointer(%{})
     end
   end

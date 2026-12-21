@@ -90,6 +90,8 @@ defmodule Tau.Domain.PrincipalAuthority do
     end
   end
 
+  defp fetch_principal(_, _), do: {:error, :invalid_request}
+
   defp fetch_repo(repos, repo_id) when is_map(repos) do
     case Map.fetch(repos, repo_id) do
       {:ok, spec} -> {:ok, spec}
@@ -97,7 +99,14 @@ defmodule Tau.Domain.PrincipalAuthority do
     end
   end
 
-  defp check_human_sovereignty(%{kind: :github_app}, capability)
+  defp fetch_repo(_, _), do: {:error, :invalid_request}
+
+  defp check_human_sovereignty(%{kind: :human_sovereign}, capability)
+       when capability in @forbidden_app_capabilities do
+    :ok
+  end
+
+  defp check_human_sovereignty(_, capability)
        when capability in @forbidden_app_capabilities do
     {:error, :human_sovereignty_violation}
   end
@@ -105,7 +114,7 @@ defmodule Tau.Domain.PrincipalAuthority do
   defp check_human_sovereignty(_, _), do: :ok
 
   defp check_trust_boundary(%{trust_boundary: p_tb}, %{trust_boundary: r_tb})
-       when is_binary(p_tb) and p_tb == r_tb do
+       when is_binary(p_tb) and p_tb != "" and p_tb == r_tb do
     :ok
   end
 

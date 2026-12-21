@@ -82,8 +82,8 @@ def test_no_never_pattern_forbids_a_registered_term_or_its_own_replacement() -> 
     assert hits == []
 
 
-MAX_VERBS = 55
-MAX_DOMAIN_HEAD_TERMS = 146
+MAX_VERBS = 53
+MAX_DOMAIN_HEAD_TERMS = 140
 
 
 def _export_vocabulary() -> dict[str, Any]:

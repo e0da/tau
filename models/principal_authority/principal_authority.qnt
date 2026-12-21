@@ -196,6 +196,7 @@ module principal_authority {
 
   action step = {
     nondet pr = oneOf(PRS)
+    nondet r = oneOf(REPOS)
     any {
       integrator_open_pr(pr),
       reviewer_post_check_run(pr),
@@ -203,6 +204,7 @@ module principal_authority {
       human_approve_pr(pr),
       arm_auto_merge_pointer(pr),
       execute_auto_merge(pr),
+      all { prs' = prs, write_action("foreign_bot", r, "review") },
       all { prs' = prs, writes' = writes }
     }
   }

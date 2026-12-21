@@ -48,7 +48,7 @@ def test_system_model_loads_principal_authority_entities() -> None:
 
 
 @pytest.mark.parametrize(
-    ("case_name", "overlay_cue"),
+    ("case_name", "overlay_cue", "expected_stderr"),
     [
         (
             "github_app_approve_pr",
@@ -61,6 +61,7 @@ system_model: principals: "principal.bad_reviewer": {
     description: "Invalid app holding approve_pr"
 }
 """,
+            "approve_pr",
         ),
         (
             "github_app_bypass_protect_main",
@@ -73,6 +74,7 @@ system_model: principals: "principal.bad_bypass": {
     description: "Invalid app holding bypass_protect_main"
 }
 """,
+            "bypass_protect_main",
         ),
         (
             "cross_boundary_review_principal",
@@ -86,6 +88,7 @@ system_model: repo_authority_bindings: "repo_binding.cross_review": {
     authority_profile: "three_principal"
 }
 """,
+            "conflicting values",
         ),
         (
             "cross_boundary_author_principal",
@@ -98,6 +101,46 @@ system_model: repo_authority_bindings: "repo_binding.cross_author": {
     authority_profile: "three_principal"
 }
 """,
+            "conflicting values",
+        ),
+        (
+            "github_app_as_approver_in_three_principal",
+            """
+package schemas
+system_model: repo_authority_bindings: "repo_binding.bad_approver": {
+    trust_boundary: "boundary.primary"
+    author_principal: "principal.integrator_app"
+    review_principal: "principal.reviewer_app"
+    approver_principal: "principal.reviewer_app"
+    authority_profile: "three_principal"
+}
+""",
+            "human_sovereign",
+        ),
+        (
+            "author_equals_review_principal",
+            """
+package schemas
+system_model: repo_authority_bindings: "repo_binding.same_author_review": {
+    trust_boundary: "boundary.primary"
+    author_principal: "principal.integrator_app"
+    review_principal: "principal.integrator_app"
+    approver_principal: "principal.human_sovereign"
+    authority_profile: "three_principal"
+}
+""",
+            "_distinct_author_reviewer",
+        ),
+        (
+            "authority_profile_mismatch_with_trust_boundary",
+            """
+package schemas
+system_model: repo_authority_bindings: "repo_binding.profile_mismatch": {
+    trust_boundary: "boundary.primary"
+    authority_profile: "advisory"
+}
+""",
+            "conflicting values",
         ),
         (
             "vault_on_local_fs",
@@ -112,6 +155,7 @@ system_model: stores: "store.bad_github_app_vault": {
     intent_owner: "maintainer"
 }
 """,
+            "backing.local_fs",
         ),
     ],
 )
@@ -119,13 +163,17 @@ def test_cue_vet_rejects_authority_and_placement_violations(
     tmp_path: Path,
     case_name: str,
     overlay_cue: str,
+    expected_stderr: str,
 ) -> None:
     overlay_path = tmp_path / f"{case_name}.cue"
     overlay_path.write_text(overlay_cue, encoding="utf-8")
     result = subprocess.run(
-        ["cue", "vet", str(SYSTEM_MODEL_CUE), str(overlay_path)],
+        ["cue", "vet", "-c", str(SYSTEM_MODEL_CUE), str(overlay_path)],
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode != 0, f"expected CUE vet failure for {case_name}"
+    assert expected_stderr in result.stderr, (
+        f"expected {expected_stderr!r} in stderr for {case_name}, got:\n{result.stderr}"
+    )

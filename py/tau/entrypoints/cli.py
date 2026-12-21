@@ -1184,8 +1184,20 @@ def _add_git_parser(git_parser: argparse.ArgumentParser) -> None:
         default="principal.integrator_app",
         help="Principal ID requesting push_branch authority",
     )
-    cred_sub.add_parser("store", help="No-op (broker tokens are ephemeral)")
-    cred_sub.add_parser("erase", help="No-op (broker tokens are ephemeral)")
+    cred_run = cred_sub.add_parser(
+        "run", help="Git credential helper entrypoint (dispatches get/store/erase)"
+    )
+    cred_run.add_argument(
+        "operation",
+        choices=("get", "store", "erase"),
+        metavar="OPERATION",
+        help="Git credential helper operation (get, store, or erase)",
+    )
+    cred_run.add_argument(
+        "--principal",
+        default="principal.integrator_app",
+        help="Principal ID requesting push_branch authority",
+    )
 
 
 def _render_peel_status(status: PeelStatus, *, as_json: bool) -> None:
@@ -1235,20 +1247,23 @@ def _run_git_peel(args: argparse.Namespace) -> None:
 
 
 def _run_git_credential(args: argparse.Namespace) -> None:
-    if args.credential_action == "store":
-        actions.git_credential_store()
-        return
-    if args.credential_action == "erase":
-        actions.git_credential_erase()
-        return
     from tau.composition import credential_broker
 
-    out = actions.git_credential_get(
+    if args.credential_action == "run":
+        actions.git_credential_run(
+            str(args.operation),
+            sys.stdin.read() if args.operation == "get" else "",
+            broker=credential_broker(),
+            principal=str(args.principal),
+            out_stream=sys.stdout,
+        )
+        return
+    actions.git_credential_get(
         sys.stdin.read(),
         broker=credential_broker(),
         principal=str(args.principal),
+        out_stream=sys.stdout,
     )
-    sys.stdout.write(out)
 
 
 def _cmd_git(args: argparse.Namespace) -> int:

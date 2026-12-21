@@ -51,14 +51,16 @@ defmodule Tau.Adapters.GitHubApp.Vault do
           keyword()
         ) :: {:ok, Tau.Contracts.GitHubAppBroker.minted_token()} | {:error, term()}
   def mint_installation_token(app_id, pem, installation_id, repo, permissions, opts)
-      when is_binary(installation_id) and installation_id != "" and is_binary(repo) and
-             is_map(permissions) do
+      when is_binary(installation_id) and is_binary(repo) and
+             is_map(permissions) and map_size(permissions) > 0 do
     now_unix = Keyword.get(opts, :now_unix, System.system_time(:second))
     http_fn = Keyword.get(opts, :http_fn, &default_http_post/3)
+    api_base = Keyword.get(opts, :api_base, @github_api_base)
 
-    with {:ok, repo_name} <- extract_repo_name(repo),
+    with :ok <- validate_installation_id(installation_id),
+         {:ok, repo_name} <- extract_repo_name(repo),
          {:ok, jwt} <- sign_app_jwt(app_id, pem, now_unix) do
-      url = "#{@github_api_base}/app/installations/#{installation_id}/access_tokens"
+      url = "#{api_base}/app/installations/#{installation_id}/access_tokens"
 
       headers = [
         {"authorization", "Bearer #{jwt}"},
@@ -82,7 +84,10 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   defp decode_private_key(pem) do
     case :public_key.pem_decode(pem) do
       [entry | _] ->
-        {:ok, :public_key.pem_entry_decode(entry)}
+        case :public_key.pem_entry_decode(entry) do
+          {:RSAPrivateKey, _, _, _, _, _, _, _, _, _, _} = key -> {:ok, key}
+          _ -> {:error, :invalid_pem}
+        end
 
       [] ->
         {:error, :invalid_pem}
@@ -91,14 +96,34 @@ defmodule Tau.Adapters.GitHubApp.Vault do
     _ -> {:error, :invalid_pem}
   end
 
-  defp extract_repo_name(repo) do
-    case String.split(repo, "/") do
-      [owner, name] when owner != "" and name != "" -> {:ok, name}
-      _ -> {:error, :invalid_repo}
+  defp validate_installation_id(installation_id) do
+    if Regex.match?(~r/^\d+$/, installation_id) do
+      :ok
+    else
+      {:error, :invalid_installation_id}
     end
   end
 
-  defp parse_token_response({:ok, status, resp_body}) when status in [200, 201] do
+  defp extract_repo_name(repo) do
+    case String.split(repo, "/") do
+      [owner, name] ->
+        if valid_repo_segment?(owner) and valid_repo_segment?(name) do
+          {:ok, name}
+        else
+          {:error, :invalid_repo}
+        end
+
+      _ ->
+        {:error, :invalid_repo}
+    end
+  end
+
+  defp valid_repo_segment?(segment) do
+    segment not in ["", ".", ".."] and Regex.match?(~r/^[A-Za-z0-9_.-]+$/, segment)
+  end
+
+  defp parse_token_response({:ok, status, resp_body})
+       when status in [200, 201] and is_binary(resp_body) do
     case JSON.decode(resp_body) do
       {:ok, %{"token" => token, "expires_at" => expires_at}}
       when is_binary(token) and token != "" and is_binary(expires_at) ->
@@ -107,6 +132,10 @@ defmodule Tau.Adapters.GitHubApp.Vault do
       _ ->
         {:error, :invalid_broker_response}
     end
+  end
+
+  defp parse_token_response({:ok, status, _resp_body}) when status in [200, 201] do
+    {:error, :invalid_broker_response}
   end
 
   defp parse_token_response({:ok, status, _resp_body}), do: {:error, {:github_http_error, status}}
@@ -118,12 +147,34 @@ defmodule Tau.Adapters.GitHubApp.Vault do
 
     req = {String.to_charlist(url), char_headers, ~c"application/json", body}
 
-    case :httpc.request(:post, req, [{:timeout, 10_000}], [{:body_format, :binary}]) do
-      {:ok, {{_, status, _}, _resp_headers, resp_body}} ->
-        {:ok, status, resp_body}
+    http_opts = [
+      autoredirect: false,
+      connect_timeout: 5_000,
+      timeout: 10_000,
+      ssl: [
+        verify: :verify_peer,
+        cacerts: :public_key.cacerts_get(),
+        customize_hostname_check: [
+          match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
+        ]
+      ]
+    ]
 
-      {:error, reason} ->
-        {:error, reason}
+    try do
+      case :httpc.request(:post, req, http_opts, [{:body_format, :binary}]) do
+        {:ok, {{_, status, _}, _resp_headers, resp_body}} ->
+          {:ok, status, resp_body}
+
+        {:error, reason} when is_atom(reason) ->
+          {:error, reason}
+
+        {:error, _reason} ->
+          {:error, :http_request_failed}
+      end
+    rescue
+      _ -> {:error, :http_request_failed}
+    catch
+      _, _ -> {:error, :http_request_failed}
     end
   end
 end

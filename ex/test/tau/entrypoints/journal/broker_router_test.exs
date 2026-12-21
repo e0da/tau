@@ -10,10 +10,20 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
   @policy %{
     principals: %{
+      "principal.human_sovereign" => %{
+        kind: :human_sovereign,
+        trust_boundary: "boundary.primary",
+        capabilities: [:open_pr, :push_branch, :approve_pr, :arm_auto_merge, :bypass_protect_main]
+      },
       "principal.integrator_app" => %{
         kind: :github_app,
         trust_boundary: "boundary.primary",
         capabilities: [:open_pr, :push_branch, :arm_auto_merge, :read_repo]
+      },
+      "principal.external_advisory_agent" => %{
+        kind: :github_app,
+        trust_boundary: "boundary.primary",
+        capabilities: [:read_repo]
       },
       "principal.foreign_app" => %{
         kind: :github_app,
@@ -22,7 +32,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       }
     },
     repos: %{
-      "example/repo" => %{trust_boundary: "boundary.primary"}
+      "example/repo" => %{trust_boundary: "boundary.primary", visibility: "public"},
+      "private/repo" => %{trust_boundary: "boundary.primary", visibility: "private:org"}
     }
   }
 
@@ -36,8 +47,28 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
         conn: cluster.conn,
         auth_fn: fn conn ->
           case get_req_header(conn, "authorization") do
-            ["Bearer good-token"] -> {:ok, ["public"]}
-            _ -> :error
+            ["Bearer good-token"] ->
+              {:ok,
+               %{visibilities: ["public", "private:org"], principal: "principal.integrator_app"}}
+
+            ["Bearer public-only-integrator"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+
+            ["Bearer readonly-public"] ->
+              {:ok, ["public"]}
+
+            ["Bearer advisory-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.external_advisory_agent"}}
+
+            ["Bearer human-token"] ->
+              {:ok,
+               %{visibilities: ["public", "private:org"], principal: "principal.human_sovereign"}}
+
+            ["Bearer foreign-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.foreign_app"}}
+
+            _ ->
+              :error
           end
         end,
         authority_policy: @policy,
@@ -92,18 +123,88 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
         "/v1/broker/git-credential",
         ~s({"principal":"principal.foreign_app","repo":"example/repo"})
       )
-      |> put_req_header("authorization", "Bearer good-token")
+      |> put_req_header("authorization", "Bearer foreign-token")
       |> Router.call(opts)
 
     assert cross.status == 403
     assert JSON.decode!(cross.resp_body)["error"] == "cross_boundary_write_denied"
 
     bad =
-      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo"}))
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":""}))
       |> put_req_header("authorization", "Bearer good-token")
       |> Router.call(opts)
 
     assert bad.status == 422
+  end
+
+  test "POST /v1/broker/git-credential enforces caller principal, app kind, and repo visibility",
+       %{
+         db: db,
+         opts: opts
+       } do
+    # (a) Read-only ["public"] token cannot mint by asserting principal
+    readonly =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer readonly-public")
+      |> Router.call(opts)
+
+    assert readonly.status == 403
+    assert JSON.decode!(readonly.resp_body)["error"] == "forbidden_principal"
+
+    # (b) Advisory agent token cannot impersonate integrator_app
+    impersonate =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer advisory-token")
+      |> Router.call(opts)
+
+    assert impersonate.status == 403
+    assert JSON.decode!(impersonate.resp_body)["error"] == "forbidden_principal"
+
+    # (c) human_sovereign token is rejected on GitHub App credential broker
+    human =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.human_sovereign","repo":"example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer human-token")
+      |> Router.call(opts)
+
+    assert human.status == 403
+    assert JSON.decode!(human.resp_body)["error"] == "non_app_principal"
+
+    # Visibility check: public-only integrator cannot mint for private:org repo
+    vis_denied =
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"private/repo"}))
+      |> put_req_header("authorization", "Bearer public-only-integrator")
+      |> Router.call(opts)
+
+    assert vis_denied.status == 403
+    assert JSON.decode!(vis_denied.resp_body)["error"] == "forbidden_visibility"
+
+    # (d) Private repo audit record is written to "private:org", NEVER "public"
+    public_before = Journal.query(db, ["public"], %{kind: "verdict"})
+
+    priv_conn =
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"private/repo"}))
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(opts)
+
+    assert priv_conn.status == 200
+    public_after = Journal.query(db, ["public"], %{kind: "verdict"})
+    assert length(public_after) == length(public_before)
+
+    priv_records = Journal.query(db, ["private:org"], %{kind: "verdict"})
+    assert Enum.any?(priv_records, &(&1["subject"]["repo"] == "private/repo"))
+    refute Enum.any?(public_after, &(&1["subject"]["repo"] == "private/repo"))
   end
 
   test "POST /v1/broker/auto-merge/check enforces base==main and single armed pointer", %{
@@ -159,13 +260,58 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       |> Router.call(opts)
 
     assert bad_json_cred.status == 400
+
+    # auto-merge/check enforces caller principal and repo visibility
+    am_impersonate =
+      conn(:post, "/v1/broker/auto-merge/check", ok_body)
+      |> put_req_header("authorization", "Bearer advisory-token")
+      |> Router.call(opts)
+
+    assert am_impersonate.status == 403
+    assert JSON.decode!(am_impersonate.resp_body)["error"] == "forbidden_principal"
+
+    am_vis_denied =
+      conn(
+        :post,
+        "/v1/broker/auto-merge/check",
+        JSON.encode!(%{
+          "repo" => "private/repo",
+          "base_ref" => "main",
+          "armed_prs" => [],
+          "pr_number" => 12
+        })
+      )
+      |> put_req_header("authorization", "Bearer public-only-integrator")
+      |> Router.call(opts)
+
+    assert am_vis_denied.status == 403
+    assert JSON.decode!(am_vis_denied.resp_body)["error"] == "forbidden_visibility"
+
+    am_unknown_repo =
+      conn(
+        :post,
+        "/v1/broker/auto-merge/check",
+        JSON.encode!(%{
+          "repo" => "unknown/repo",
+          "base_ref" => "main",
+          "armed_prs" => [],
+          "pr_number" => 12
+        })
+      )
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(opts)
+
+    assert am_unknown_repo.status == 403
+    assert JSON.decode!(am_unknown_repo.resp_body)["error"] == "unknown_repo"
   end
 
-  test "returns 503 when broker or policy is unconfigured", %{db: db} do
+  test "returns 503 when broker, policy, or audit capture fails", %{db: db} do
     unconfigured_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ -> {:ok, ["public"]} end
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+        end
       )
 
     res =
@@ -182,7 +328,9 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     failing_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ -> {:ok, ["public"]} end,
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+        end,
         authority_policy: @policy,
         broker_fn: fn _, _ -> {:error, :upstream_down} end
       )
@@ -197,5 +345,28 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
     assert res2.status == 503
     assert JSON.decode!(res2.resp_body)["error"] == "broker_unavailable"
+
+    audit_fail_opts =
+      Router.init(
+        conn: :broken_db_conn,
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+        end,
+        authority_policy: @policy,
+        broker_fn: fn _, _ ->
+          {:ok, %{token: "test-secret-never-log-me", expires_at: "2026-12-20T18:00:00Z"}}
+        end
+      )
+
+    res3 =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> Router.call(audit_fail_opts)
+
+    assert res3.status == 503
+    assert JSON.decode!(res3.resp_body)["error"] == "audit_capture_failed"
   end
 end

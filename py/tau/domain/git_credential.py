@@ -21,6 +21,25 @@ class GitCredentialRequest:
     repo: str
 
 
+def _parse_credential_fields(raw: str) -> dict[str, str]:
+    fields: dict[str, str] = {}
+    for raw_line in raw.split("\n"):
+        line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
+        if line == "":
+            break
+        if "\x00" in line or "=" not in line:
+            raise GitCredentialError("malformed credential line")
+        key, value = line.split("=", 1)
+        if not key:
+            raise GitCredentialError(f"invalid credential key: {key!r}")
+        if key.endswith("[]"):
+            continue
+        if key in fields:
+            raise GitCredentialError(f"duplicate credential key: {key!r}")
+        fields[key] = value
+    return fields
+
+
 def parse_git_credential_request(raw: str) -> GitCredentialRequest:
     """Parse Git credential helper stdin into a validated GitHub HTTPS request.
 
@@ -28,16 +47,7 @@ def parse_git_credential_request(raw: str) -> GitCredentialRequest:
     clean ``owner/repo`` (optional ``.git`` suffix) path with no traversal or
     control-character injection.
     """
-    fields: dict[str, str] = {}
-    for line in raw.splitlines():
-        if line == "":
-            break
-        if "\x00" in line or "=" not in line:
-            raise GitCredentialError("malformed credential line")
-        key, value = line.split("=", 1)
-        if not key or key in fields:
-            raise GitCredentialError(f"invalid or duplicate credential key: {key!r}")
-        fields[key] = value
+    fields = _parse_credential_fields(raw)
 
     protocol = fields.get("protocol", "")
     host = fields.get("host", "")
@@ -70,10 +80,10 @@ def _normalize_repo_path(path: str) -> str:
     return f"{owner}/{name}"
 
 
-def format_git_credential(username: str, password: str) -> str:
+def format_git_credential(username: str, token: str) -> str:
     """Format a Git credential helper stdout payload, rejecting control characters."""
-    if not username or not password:
-        raise GitCredentialError("username and password must be non-empty")
-    if _CONTROL_CHARS_RE.search(username) or _CONTROL_CHARS_RE.search(password):
+    if not username or not token:
+        raise GitCredentialError("username and token must be non-empty")
+    if _CONTROL_CHARS_RE.search(username) or _CONTROL_CHARS_RE.search(token):
         raise GitCredentialError("credential fields must not contain control characters")
-    return f"username={username}\npassword={password}\n"
+    return f"username={username}\npassword={token}\n"

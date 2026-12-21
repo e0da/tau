@@ -94,9 +94,6 @@ Create only the layer directories a package actually uses (a pure library omits 
 | **Control socket** | Default local Unix-domain-socket adapter implementing a `service` control plane, exposing the same action names as the CLI. |
 | **Backing service** | External stateful resource (SQLite/Postgres, NATS, object store, NAS, external API) accessed strictly through a Config-addressed adapter in `adapters/`. |
 | **Telemetry** | Structured operational and CI signals: OpenTelemetry (OTel) traces/metrics and JSONL event logs. |
-| **Fulfillment strategy** | An ordered mechanism (`api`, `scripted_browser`, `agent_browser`, `human_escalation`) fulfilling an intent, distinct from `driver` (hexagonal code adapter). |
-| **Browser seat** | A managed, mutually-exclusive browser session/profile resource, distinct from a `Metapackage` seat. |
-| **Event feed** | An external wake or reconciliation trigger feeding the control-plane event loop. |
 
 ## Bus participants
 
@@ -412,8 +409,6 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `merge_point` | Registered | Select the highest PR in a stack whose entire downstack is green, approved, and shippable. |
 | `link` | Registered | Register or display parent-child branch linkage within a stack. |
 | `submit` | Registered | Submit a stack branch as a PR through the single-stack guard. |
-| `store` | Registered | Git credential helper store hook (no-op for ephemeral broker tokens). |
-| `erase` | Registered | Git credential helper erase hook (no-op for ephemeral broker tokens). |
 
 ## Event words
 

@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
 @dataclass(frozen=True)
 class MintedGitCredential:
     username: str
-    password: str
+    token: str = field(repr=False)
     expires_at: str
 
 
