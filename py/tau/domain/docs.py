@@ -12,6 +12,7 @@ README_DOCS_MARKER = "docs-links"
 
 KIND_BY_DIR = {
     "adrs": "adr",
+    "architecture": "architecture",
     "guides": "guide",
     "models": "model",
     "principles": "principle",
@@ -136,6 +137,7 @@ def _natural_id_key(doc_id: str) -> tuple[tuple[int, int | str], ...]:
 
 def render_readme_docs_section(docs: Sequence[GovernedDoc]) -> str:
     sections = (
+        ("Architecture", "architecture"),
         ("Guides", "guide"),
         ("Standards", "standard"),
         ("TEPs", "tep"),

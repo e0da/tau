@@ -109,6 +109,7 @@
                             "description": "Document category in the causal graph.",
                             "enum": [
                                 "adr",
+                                "architecture",
                                 "spec",
                                 "model",
                                 "standard",
@@ -247,6 +248,7 @@
                     "description": "Document category in the causal graph.",
                     "enum": [
                         "adr",
+                        "architecture",
                         "spec",
                         "model",
                         "standard",
