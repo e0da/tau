@@ -672,6 +672,73 @@ models: #ModelsRegistry & {
 		ports:           []
 		invariants:      ["inv_idempotent_delivery", "inv_boundary_scoped_dispatch", "inv_pointer_advances_safely", "inv_all"]
 	}
+	"0025": {
+		title:           "Outside-In Durable Resolver & Signal-Join Core"
+		doc:             "docs/models/0025-durable-resolver.md"
+		status:          "simulated"
+		qnt:             "models/0025_durable_resolver/spec.qnt"
+		defects_qnt:     "models/0025_durable_resolver/spec_defects.qnt"
+		schemas:         []
+		implementations: ["py/tau/domain/durable_resolver.py"]
+		itf_drivers:     []
+		terms:           ["journal", "at_most_once_processing", "control_plane"]
+		ports:           ["recorder", "bus"]
+		invariants: [
+			"inv_bounded_recurrence",
+			"inv_join_soundness",
+			"inv_journal_before_resolved",
+			"inv_lazy_demand_only",
+			"inv_replay_idempotency",
+			"inv_all",
+		]
+		failure_modes: [
+			{
+				id:               "unbounded_recurrence"
+				fault:            "Rework loop fires after reaching MAX_RECURRENCE"
+				defect_action:    "step_defect_unbounded_recurrence"
+				broken_invariant: "inv_bounded_recurrence"
+				routing_guard:    "Recurrence guard caps rework at MAX_RECURRENCE and fails cleanly when exhausted"
+				mitigated_action: "step_mitigated_unbounded_recurrence"
+				progress_witness: "inv_progress_bounded_recurrence"
+			},
+			{
+				id:               "premature_join_fire"
+				fault:            "Join promotes root to Ready before all dependencies are durably resolved"
+				defect_action:    "step_defect_premature_join_fire"
+				broken_invariant: "inv_join_soundness"
+				routing_guard:    "Join predicate requires all_deps_resolved(nodes, journal, n)"
+				mitigated_action: "step_mitigated_premature_join_fire"
+				progress_witness: "inv_progress_join_soundness"
+			},
+			{
+				id:               "ephemeral_resolve_without_journal"
+				fault:            "Node marked Resolved without persisting durable signal to journal"
+				defect_action:    "step_defect_ephemeral_resolve"
+				broken_invariant: "inv_journal_before_resolved"
+				routing_guard:    "Resolution appends durable journal entry before state commit"
+				mitigated_action: "step_mitigated_ephemeral_resolve"
+				progress_witness: "inv_progress_journal_before_resolved"
+			},
+			{
+				id:               "lazy_unrequested_work"
+				fault:            "Undemanded node activated in lazy mode"
+				defect_action:    "step_defect_lazy_unrequested_work"
+				broken_invariant: "inv_lazy_demand_only"
+				routing_guard:    "Eager activation guarded by mode == eager"
+				mitigated_action: "step_mitigated_lazy_unrequested_work"
+				progress_witness: "inv_progress_lazy_demand_only"
+			},
+			{
+				id:               "duplicate_replay_effect"
+				fault:            "Replaying an already-journaled signal emits a duplicate side effect"
+				defect_action:    "step_defect_duplicate_replay_effect"
+				broken_invariant: "inv_replay_idempotency"
+				routing_guard:    "Idempotent replay filter skips already-journaled signal keys"
+				mitigated_action: "step_mitigated_duplicate_replay_effect"
+				progress_witness: "inv_progress_replay_idempotency"
+			},
+		]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

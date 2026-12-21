@@ -4,14 +4,14 @@
 
 ## Summary
 
-- **Total models:** 28
+- **Total models:** 29
 - **Verified:** 17
-- **Simulated:** 5
+- **Simulated:** 6
 - **Prose-only:** 6
-- **Total invariants:** 132
+- **Total invariants:** 138
 - **Total parity bindings:** 6
-- **Failure-mode containment proofs:** 13
-- **Bound implementation files:** 35
+- **Failure-mode containment proofs:** 18
+- **Bound implementation files:** 36
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -44,6 +44,7 @@
 | `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
 | `0023` | Three-Principal GitHub Authority & Auto-Merge Pointer | `simulated` | `schemas/security_model.cue`, `schemas/system_model.cue`, `schemas/system_model_defs.cue` | `ex/lib/tau/domain/principal_authority.ex`, `py/tau/domain/git_credential.py`, `py/tau/domain/ruleset.py` | 0 | `Trust boundary`, `Principal`, `Capability`, `Auto-merge pointer` | — | 6 | 0 | [doc](../docs/models/0023-principal-authority.md) · [qnt](principal_authority/principal_authority.qnt) |
 | `0024` | Formal Model of the GitHub Event Loop | `simulated` | `schemas/journal.cue` | `ex/lib/tau/domain/github_event.ex`, `ex/lib/tau/adapters/journal/outbox_relay.ex` | 0 | `journal`, `Trust boundary`, `Auto-merge pointer` | — | 4 | 0 | [doc](../docs/models/0024-github-event-loop.md) · [qnt](github_event_loop/github_event_loop.qnt) |
+| `0025` | Outside-In Durable Resolver & Signal-Join Core | `simulated` | — | `py/tau/domain/durable_resolver.py` | 0 | `journal`, `at_most_once_processing`, `control_plane` | `recorder`, `bus` | 6 | 0 | [doc](../docs/models/0025-durable-resolver.md) · [qnt](0025_durable_resolver/spec.qnt) |
 | `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
@@ -65,3 +66,8 @@
 | `0023` | `review_bot_approves` | Reviewer bot posts APPROVED review satisfying human approval slot | `inv_human_sovereignty` | Reviewer bot restricted to post_review_check; merge requires human_approved | `step_defect_review_bot_approves` / `step_mitigated_review_bot_approves` / `inv_progress_human_sovereignty` |
 | `0023` | `arm_auto_merge_non_main` | Arming auto-merge on a stacked PR whose base != main | `inv_auto_merge_pointer_base_only` | Auto-merge pointer guard requires base == main and at most one armed PR per repo | `step_defect_arm_auto_merge_non_main` / `step_mitigated_arm_auto_merge_non_main` / `inv_progress_auto_merge_pointer` |
 | `0023` | `cross_boundary_review` | Foreign principal in boundary_b posts a review on repo_a (boundary_a) | `inv_trust_boundary_isolation` | Principal authority check requires principal_boundary(actor) == repo_boundary(repo) | `step_defect_cross_boundary_review` / `step_mitigated_cross_boundary_review` / `inv_progress_trust_boundary_isolation` |
+| `0025` | `unbounded_recurrence` | Rework loop fires after reaching MAX_RECURRENCE | `inv_bounded_recurrence` | Recurrence guard caps rework at MAX_RECURRENCE and fails cleanly when exhausted | `step_defect_unbounded_recurrence` / `step_mitigated_unbounded_recurrence` / `inv_progress_bounded_recurrence` |
+| `0025` | `premature_join_fire` | Join promotes root to Ready before all dependencies are durably resolved | `inv_join_soundness` | Join predicate requires all_deps_resolved(nodes, journal, n) | `step_defect_premature_join_fire` / `step_mitigated_premature_join_fire` / `inv_progress_join_soundness` |
+| `0025` | `ephemeral_resolve_without_journal` | Node marked Resolved without persisting durable signal to journal | `inv_journal_before_resolved` | Resolution appends durable journal entry before state commit | `step_defect_ephemeral_resolve` / `step_mitigated_ephemeral_resolve` / `inv_progress_journal_before_resolved` |
+| `0025` | `lazy_unrequested_work` | Undemanded node activated in lazy mode | `inv_lazy_demand_only` | Eager activation guarded by mode == eager | `step_defect_lazy_unrequested_work` / `step_mitigated_lazy_unrequested_work` / `inv_progress_lazy_demand_only` |
+| `0025` | `duplicate_replay_effect` | Replaying an already-journaled signal emits a duplicate side effect | `inv_replay_idempotency` | Idempotent replay filter skips already-journaled signal keys | `step_defect_duplicate_replay_effect` / `step_mitigated_duplicate_replay_effect` / `inv_progress_replay_idempotency` |
