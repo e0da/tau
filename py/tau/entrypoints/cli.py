@@ -32,7 +32,7 @@ from tau.contracts.bus import BusError, Envelope
 from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError, ListStateFilter
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
-from tau.contracts.pr import NewPR, PRContextError, WipCapError
+from tau.contracts.pr import DraftRequiredError, NewPR, PRContextError, WipCapError
 from tau.contracts.stack import SingleStackViolation, StackError
 from tau.contracts.system_model import SystemModelPort, TraceReport
 from tau.contracts.usage import Harness, Reading
@@ -2021,6 +2021,18 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         default=False,
         help="Verify non-default-branch PRs belong to a real GitHub Stack",
     )
+    check_parser.add_argument(
+        "--ready-guard",
+        action="store_true",
+        default=False,
+        help="Fail closed if a non-draft PR lacks review approval or has failing CI (#594)",
+    )
+    check_parser.add_argument(
+        "--authority-mode",
+        choices=("legacy", "three_principal"),
+        default=None,
+        help="Override pr.authority_mode for --ready-guard",
+    )
     check_parser.add_argument("--base-branch", default=None)
     check_parser.add_argument("--default-branch", default="main")
     check_parser.add_argument("--repo", default=None)
@@ -2039,11 +2051,16 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     pr_sub.add_parser(
         "sync", help="Carry the review App's approval to every layer a restack left unchanged"
     ).add_argument("pr_number", type=int)
-    create_p = pr_sub.add_parser("create", help="Open a PR if open WIP units are below cap")
+    create_p = pr_sub.add_parser("create", help="Open a draft PR if open WIP units are below cap")
     create_p.add_argument("--title", required=True)
     create_p.add_argument("--body", default="")
     create_p.add_argument("--base", default="")
-    create_p.add_argument("--draft", action="store_true")
+    create_p.add_argument(
+        "--draft",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Open as draft (required; --no-draft is refused by #594)",
+    )
     create_p.add_argument("--repo", default=None)
     create_p.add_argument(
         "--allow-parallel-reason",
@@ -2285,7 +2302,12 @@ def _add_stack_parser(stack_parser: argparse.ArgumentParser) -> None:
     submit_p.add_argument("--body", default="")
     submit_p.add_argument("--base", default="main")
     submit_p.add_argument("--branch", default=None)
-    submit_p.add_argument("--draft", action="store_true")
+    submit_p.add_argument(
+        "--draft",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Open as draft (required; --no-draft is refused by #594)",
+    )
     submit_p.add_argument("--allow-parallel-reason", default=None)
 
 
@@ -2367,7 +2389,7 @@ def _cmd_stack(args: argparse.Namespace) -> int:
     }
     try:
         return handlers[action](args)
-    except StackError as err:
+    except (StackError, DraftRequiredError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
@@ -2388,7 +2410,7 @@ def _cmd_pr_create(args: argparse.Namespace) -> int:
             pulls=composition.pulls(repo=args.repo),
             creator=composition.pr_creator(repo=args.repo),
         )
-    except (WipCapError, SingleStackViolation) as err:
+    except (WipCapError, SingleStackViolation, DraftRequiredError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
@@ -2471,11 +2493,32 @@ def _cmd_pr_check_body(args: argparse.Namespace) -> int:
     return actions.pr_check(pr_number, body=body)
 
 
+def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    if args.pr_number is None:
+        print("error: PR_NUMBER is required with --ready-guard", file=sys.stderr)
+        return 2
+    authority_mode = (
+        str(args.authority_mode)
+        if args.authority_mode is not None
+        else composition.pr_authority_mode()
+    )
+    return actions.pr_check(
+        int(args.pr_number),
+        ready_guard=True,
+        authority_mode=authority_mode,
+        repo=args.repo,
+    )
+
+
 def _cmd_pr_check(args: argparse.Namespace) -> int:
     if args.fix_claim_file is not None:
         return _cmd_pr_check_fix_claim(args)
     if args.stack_membership:
         return _cmd_pr_check_stack_membership(args)
+    if args.ready_guard:
+        return _cmd_pr_check_ready_guard(args)
     return _cmd_pr_check_body(args)
 
 

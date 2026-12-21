@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from tau.contracts.pr import NewPR
+from tau.contracts.pr import DraftRequiredError, NewPR
 from tau.contracts.stack import StackPlan, StackStatus, StackTool
-from tau.domain.pr_gate import PROTECTED_BASE
+from tau.domain.pr_gate import PROTECTED_BASE, require_draft_pr
 from tau.domain.stack import (
     active_stack_top,
     check_single_stack,
@@ -87,7 +87,9 @@ def submit(
     allow_parallel_reason: str | None = None,
     tool: StackTool,
 ) -> int:
-    """Submit a stack branch as a PR through the single-stack guard (#654)."""
+    """Submit a stack branch as a draft PR through the single-stack guard (#594, #654)."""
+    if (draft_err := require_draft_pr(spec.draft)) is not None:
+        raise DraftRequiredError(draft_err)
     target_branch = branch or tool.current_branch()
     effective_base = spec.base.strip() or PROTECTED_BASE
     check_single_stack(

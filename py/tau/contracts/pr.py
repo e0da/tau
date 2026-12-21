@@ -44,6 +44,10 @@ class WipCapError(Exception):
     """Refused because open PR units waiting on human review reached the configured WIP cap."""
 
 
+class DraftRequiredError(Exception):
+    """Refused because pull requests must be opened as drafts until CI and review pass (#594)."""
+
+
 @dataclass(frozen=True, slots=True)
 class Comment:
     """One conversation comment on a pull request."""
@@ -87,7 +91,7 @@ class NewPR:
     title: str
     body: str = ""
     base: str = ""
-    draft: bool = False
+    draft: bool = True
 
 
 class PRCreator(Protocol):

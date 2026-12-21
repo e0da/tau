@@ -10,6 +10,7 @@ from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.git import Git, GitError
 from tau.contracts.pr import (
+    DraftRequiredError,
     Forge,
     NewPR,
     PRCreator,
@@ -25,8 +26,10 @@ from tau.domain.pr_gate import (
     carried_review_body,
     carry_candidate,
     evaluate_pr,
+    evaluate_ready_guard,
     merge_state_error,
     pr_body_errors,
+    require_draft_pr,
     verify_fix_claim,
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
@@ -266,6 +269,31 @@ def _check_stack_membership(
     return 1 if err is not None else 0
 
 
+def _check_ready_guard(
+    pr_number: int | None,
+    *,
+    repo: str | None = None,
+    gh: Forge | None = None,
+    git: Git | None = None,
+    authority_mode: str = "legacy",
+) -> int:
+    if pr_number is None:
+        raise ValueError("pass pr_number when checking PR ready guard")
+    port = gh or SubprocessGh(repo=repo)
+    try:
+        pr = port.view_pr(pr_number)
+    except Exception as exc:
+        detail = _format_stack_check_error(exc)
+        _report(pr_number, [f"failed to inspect PR readiness state: {detail}"])
+        return 1
+    same_change: frozenset[str] = _same_change(pr, git) if git is not None else frozenset()
+    errors = evaluate_ready_guard(pr, same_change=same_change, authority_mode=authority_mode)
+    if errors:
+        _report(pr_number, errors)
+        return 1
+    return 0
+
+
 def check(  # noqa: PLR0913
     pr_number: int | None = None,
     *,
@@ -273,6 +301,8 @@ def check(  # noqa: PLR0913
     fix_claim: str | None = None,
     commit: str | None = None,
     stack_membership: bool = False,
+    ready_guard: bool = False,
+    authority_mode: str = "legacy",
     base_branch: str | None = None,
     default_branch: str = PROTECTED_BASE,
     repo: str | None = None,
@@ -280,7 +310,7 @@ def check(  # noqa: PLR0913
     git: Git | None = None,
     stack_checker: StackMembership | None = None,
 ) -> int:
-    """Validate a PR body, diff-hunk-verified fix claim, or GitHub Stack membership."""
+    """Validate a PR body, fix claim, GitHub Stack membership, or non-draft readiness guard."""
     if fix_claim is not None:
         return _check_fix_claim(fix_claim, commit=commit, git=git)
     if stack_membership:
@@ -292,6 +322,23 @@ def check(  # noqa: PLR0913
             gh=gh,
             stack_checker=stack_checker,
         )
+    if ready_guard:
+        return _check_ready_guard(
+            pr_number,
+            repo=repo,
+            gh=gh,
+            git=git,
+            authority_mode=authority_mode,
+        )
+    return _check_body(pr_number, body=body, gh=gh)
+
+
+def _check_body(
+    pr_number: int | None,
+    *,
+    body: str | None,
+    gh: Forge | None,
+) -> int:
     changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
@@ -458,7 +505,9 @@ def create(
     pulls: Pulls | None = None,
     creator: PRCreator | None = None,
 ) -> int:
-    """Open a PR through tau unless WIP-capped or blocked by the single-stack guard (#654)."""
+    """Open a draft PR through tau unless WIP-capped or blocked by single-stack (#594, #654)."""
+    if (draft_err := require_draft_pr(spec.draft)) is not None:
+        raise DraftRequiredError(draft_err)
     open_prs = (pulls or SubprocessGh()).open_prs()
     status = wip_status(open_prs, cap=cap)
     if status.capped:
