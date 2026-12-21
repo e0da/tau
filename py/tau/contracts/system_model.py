@@ -97,6 +97,19 @@ class AssumptionSpec:
 
 
 @dataclass(frozen=True)
+class BehaviorSpec:
+    id: str
+    summary: str
+    implemented_by: tuple[str, ...]
+    surfaces: tuple[str, ...] = ()
+    inputs: tuple[str, ...] = ()
+    outputs: tuple[str, ...] = ()
+    multi_impl_rationale: str | None = None
+    conformance_suite: str | None = None
+    claims: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class ClaimSpec:
     id: str
     goal: str
@@ -143,6 +156,7 @@ class SystemModel:
     stores: dict[str, StoreSpec] = field(default_factory=dict)
     surfaces: dict[str, SurfaceSpec] = field(default_factory=dict)
     assumptions: dict[str, AssumptionSpec] = field(default_factory=dict)
+    behaviors: dict[str, BehaviorSpec] = field(default_factory=dict)
     claims: dict[str, ClaimSpec] = field(default_factory=dict)
     trust_boundaries: dict[str, TrustBoundarySpec] = field(default_factory=dict)
     principals: dict[str, PrincipalSpec] = field(default_factory=dict)
@@ -192,6 +206,17 @@ class DriftReport:
     @property
     def open_defeater_count(self) -> int:
         return sum(len(c.open_defeaters) for c in self.claim_audits)
+
+
+@dataclass(frozen=True)
+class TraceReport:
+    target: str
+    behaviors: tuple[str, ...]
+    processes: tuple[str, ...]
+    stores: tuple[str, ...]
+    surfaces: tuple[str, ...]
+    claims: tuple[str, ...]
+    blind_spots: tuple[str, ...]
 
 
 ReflexionDriftReport = DriftReport

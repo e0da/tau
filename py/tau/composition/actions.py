@@ -155,6 +155,7 @@ from tau.contracts.stack import StackStatus
 from tau.contracts.stack import StackTool
 from tau.contracts.system_model import ReflexionDriftReport
 from tau.contracts.system_model import SystemModelPort
+from tau.contracts.system_model import TraceReport
 from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
 from tau.domain.ci_plan import RepoKind
@@ -553,8 +554,12 @@ def model_drift(*, repo_root: Path | None = None, system_model: SystemModelPort)
     return model.drift(repo_root=repo_root, system_model=system_model)
 
 
-def model_get(element_id: str | None = None, *, where: str | None = None, owner: str | None = None, impact: str | None = None, slice_target: str | None = None, budget: int = 2000, repo_root: Path | None = None, system_model: SystemModelPort) -> dict[str, Any]:
-    return model.get(element_id, where=where, owner=owner, impact=impact, slice_target=slice_target, budget=budget, repo_root=repo_root, system_model=system_model)
+def model_explain(target: str, *, repo_root: Path | None = None, system_model: SystemModelPort) -> TraceReport:
+    return model.explain(target, repo_root=repo_root, system_model=system_model)
+
+
+def model_get(element_id: str | None = None, *, where: str | None = None, owner: str | None = None, impact: str | None = None, slice_target: str | None = None, trace_target_id: str | None = None, budget: int = 2000, repo_root: Path | None = None, system_model: SystemModelPort) -> dict[str, Any]:
+    return model.get(element_id, where=where, owner=owner, impact=impact, slice_target=slice_target, trace_target_id=trace_target_id, budget=budget, repo_root=repo_root, system_model=system_model)
 
 
 def model_list(*, assumptions: bool = False, claims: bool = False, repo_root: Path | None = None, system_model: SystemModelPort) -> dict[str, Any]:

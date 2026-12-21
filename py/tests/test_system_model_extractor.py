@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import pytest
 from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
 from tau.app import model as model_app
 from tau.composition import process as build_process
+from tau.contracts.system_model import BehaviorSpec, SystemModel
+from tau.entrypoints.cli import main as cli_main
 from tau.testing.conformance.system_model import check_system_model_conformance
 from tau.testing.fakes.system_model import FakeSystemModelPort
 
@@ -185,3 +188,139 @@ def test_cue_vet_rejects_authority_and_placement_violations(
     assert expected_stderr in result.stderr, (
         f"expected {expected_stderr!r} in stderr for {case_name}, got:\n{result.stderr}"
     )
+
+
+def test_system_model_loads_seeded_behaviors() -> None:
+    port = RepoSystemModelExtractor(process=build_process())
+    model = port.load_model(repo_root=REPO_ROOT)
+
+    assert "behavior.reflexion_drift_check" in model.behaviors
+    assert "behavior.journal_outbox_delivery" in model.behaviors
+    multi = model.behaviors["behavior.journal_outbox_delivery"]
+    assert len(multi.implemented_by) == 2
+    assert multi.multi_impl_rationale is not None
+    assert multi.conformance_suite is not None
+
+
+def test_cli_model_trace_hit_and_blind_spot(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc_hit:
+        cli_main(["model", "explain", "py/tau/domain/system_model.py", "--json"])
+    assert exc_hit.value.code == 0
+    hit_payload = json.loads(capsys.readouterr().out)
+    assert "behavior.reflexion_drift_check" in hit_payload["behaviors"]
+    assert "claim.single_owner_placement" in hit_payload["claims"]
+    assert hit_payload["blind_spots"] == []
+
+    with pytest.raises(SystemExit) as exc_miss:
+        cli_main(["model", "explain", "py/tau/domain/nonexistent_module.py"])
+    assert exc_miss.value.code == 0
+    miss_out = capsys.readouterr().out
+    assert "Blind Spots (1):" in miss_out
+    assert "Blast Radius:" in miss_out
+    assert miss_out.index("Blind Spots") < miss_out.index("Blast Radius")
+    assert "unmodeled target" in miss_out
+
+
+def test_cli_model_get_trace_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc_get:
+        cli_main(["model", "get", "--trace", "py/tau/domain/system_model.py"])
+    assert exc_get.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "behavior.reflexion_drift_check" in payload["behaviors"]
+    assert payload["blind_spots"] == []
+
+
+def test_extract_behavior_paths_rejects_traversal_and_absolute_paths(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "ok.py").write_text("# ok\n", encoding="utf-8")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+
+    model = SystemModel(
+        behaviors={
+            "behavior.confined_check": BehaviorSpec(
+                id="behavior.confined_check",
+                summary="Check path confinement",
+                implemented_by=(
+                    "ok.py",
+                    "../secret.txt",
+                    str(outside.resolve()),
+                    ".",
+                ),
+                multi_impl_rationale="Testing confinement",
+                conformance_suite="../secret.txt",
+            ),
+        },
+    )
+
+    port = RepoSystemModelExtractor(process=build_process())
+    facts = port.extract_facts(model, repo_root=repo)
+    assert [(f.subject_id, f.source_path) for f in facts] == [
+        ("behavior.confined_check", "ok.py"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("case_name", "overlay_cue"),
+    [
+        (
+            "whitespace_only_rationale",
+            """
+package schemas
+system_model: behaviors: "behavior.bad_ws_rationale": {
+    summary: "Whitespace rationale"
+    implemented_by: ["py/tau/domain/stack.py", "py/tau/domain/pr_gate.py"]
+    multi_impl_rationale: "   "
+    conformance_suite: "ex/test/tau/contracts/journal_conformance_test.exs"
+}
+""",
+        ),
+        (
+            "whitespace_only_conformance_suite",
+            """
+package schemas
+system_model: behaviors: "behavior.bad_ws_suite": {
+    summary: "Whitespace suite"
+    implemented_by: ["py/tau/domain/stack.py", "py/tau/domain/pr_gate.py"]
+    multi_impl_rationale: "Valid rationale"
+    conformance_suite: "   "
+}
+""",
+        ),
+        (
+            "duplicate_implemented_by",
+            """
+package schemas
+system_model: behaviors: "behavior.dup_paths": {
+    summary: "Duplicate implementation paths"
+    implemented_by: ["py/tau/domain/stack.py", "py/tau/domain/stack.py"]
+    multi_impl_rationale: "Valid rationale"
+    conformance_suite: "ex/test/tau/contracts/journal_conformance_test.exs"
+}
+""",
+        ),
+    ],
+)
+def test_cue_vet_rejects_behavior_whitespace_and_duplicate_impls(
+    tmp_path: Path,
+    case_name: str,
+    overlay_cue: str,
+) -> None:
+    overlay_path = tmp_path / f"{case_name}.cue"
+    overlay_path.write_text(overlay_cue, encoding="utf-8")
+    result = subprocess.run(
+        [
+            "cue",
+            "vet",
+            "-c",
+            str(REPO_ROOT / "schemas" / "policy_algebra.cue"),
+            str(REPO_ROOT / "schemas" / "system_model_defs.cue"),
+            str(SYSTEM_MODEL_CUE),
+            str(overlay_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, f"expected CUE vet failure for {case_name}"

@@ -5,6 +5,7 @@ from __future__ import annotations
 from tau.contracts.system_model import (
     AssumptionSpec,
     BackingServiceSpec,
+    BehaviorSpec,
     ClaimSpec,
     ExtractedFact,
     ProcessSpec,
@@ -20,6 +21,7 @@ from tau.domain.system_model import (
     query_owner,
     query_view,
     query_where,
+    trace_target,
 )
 
 
@@ -173,3 +175,224 @@ def test_model_queries_where_owner_view_impact_assumptions() -> None:
 
     assumptions = query_assumptions(model)
     assert [a.id for a in assumptions] == ["assumption.rls"]
+
+
+def test_behavior_redundancy_guard_accepts_justified_multi_impl_and_existing_paths() -> None:
+    model = SystemModel(
+        behaviors={
+            "behavior.outbox_sync": BehaviorSpec(
+                id="behavior.outbox_sync",
+                summary="Sync outbox across CLI and server",
+                implemented_by=(
+                    "py/tau/adapters/journal_outbox.py",
+                    "ex/lib/tau/adapters/journal/postgres.ex",
+                ),
+                multi_impl_rationale="Offline CLI staging plus canonical server ingestion.",
+                conformance_suite="ex/test/tau/contracts/journal_conformance_test.exs",
+            ),
+        },
+    )
+    facts = (
+        ExtractedFact(
+            kind="bound_path_exists",
+            subject_id="behavior.outbox_sync",
+            source_path="py/tau/adapters/journal_outbox.py",
+            detail="exists",
+        ),
+        ExtractedFact(
+            kind="bound_path_exists",
+            subject_id="behavior.outbox_sync",
+            source_path="ex/lib/tau/adapters/journal/postgres.ex",
+            detail="exists",
+        ),
+        ExtractedFact(
+            kind="bound_path_exists",
+            subject_id="behavior.outbox_sync",
+            source_path="ex/test/tau/contracts/journal_conformance_test.exs",
+            detail="exists",
+        ),
+    )
+
+    report = compute_reflexion_drift(model, facts)
+
+    assert report.divergences == ()
+    assert report.absences == ()
+    assert len(report.convergences) == 4
+    assert any(f.category == "behavior_redundancy" for f in report.convergences)
+    assert any(f.category == "behavior_conformance" for f in report.convergences)
+
+
+def test_behavior_redundancy_guard_rejects_unjustified_multi_impl_and_missing_paths() -> None:
+    model = SystemModel(
+        behaviors={
+            "behavior.dup_missing_both": BehaviorSpec(
+                id="behavior.dup_missing_both",
+                summary="Duplicated without rationale or suite",
+                implemented_by=("py/a.py", "py/b.py"),
+            ),
+            "behavior.dup_missing_suite": BehaviorSpec(
+                id="behavior.dup_missing_suite",
+                summary="Duplicated without suite",
+                implemented_by=("py/c.py", "py/d.py"),
+                multi_impl_rationale="Two runtimes",
+                conformance_suite="   ",
+            ),
+            "behavior.single_missing_path": BehaviorSpec(
+                id="behavior.single_missing_path",
+                summary="Single implementation with missing file",
+                implemented_by=("py/missing.py",),
+            ),
+        },
+    )
+    facts = (
+        ExtractedFact(
+            kind="bound_path_exists",
+            subject_id="behavior.dup_missing_both",
+            source_path="py/a.py",
+            detail="exists",
+        ),
+    )
+
+    report = compute_reflexion_drift(model, facts)
+
+    div_by_id = {f.subject_id: f for f in report.divergences}
+    assert "behavior.dup_missing_both" in div_by_id
+    assert "multi_impl_rationale" in div_by_id["behavior.dup_missing_both"].message
+    assert "conformance_suite" in div_by_id["behavior.dup_missing_both"].message
+    assert "behavior.dup_missing_suite" in div_by_id
+    assert "conformance_suite" in div_by_id["behavior.dup_missing_suite"].message
+    assert "behavior.single_missing_path" not in div_by_id
+
+    absent_paths = {(f.subject_id, f.source_path) for f in report.absences}
+    assert ("behavior.dup_missing_both", "py/b.py") in absent_paths
+    assert ("behavior.single_missing_path", "py/missing.py") in absent_paths
+
+
+def test_trace_target_hit_and_blind_spots() -> None:
+    base = _sample_model()
+    model = SystemModel(
+        processes=base.processes,
+        backing_services=base.backing_services,
+        stores=base.stores,
+        surfaces=base.surfaces,
+        assumptions=base.assumptions,
+        behaviors={
+            "behavior.cli_entry": BehaviorSpec(
+                id="behavior.cli_entry",
+                summary="CLI command dispatch",
+                implemented_by=("py/tau/entrypoints/cli.py",),
+                surfaces=("surface.cli",),
+                claims=("claim.outbox_once",),
+            ),
+            "behavior.unguarded_dup": BehaviorSpec(
+                id="behavior.unguarded_dup",
+                summary="Unguarded multi-impl behavior",
+                implemented_by=("py/a.py", "py/b.py"),
+            ),
+        },
+        claims=base.claims,
+    )
+
+    # Hit by repo path
+    hit_path = trace_target(model, "py/tau/entrypoints/cli.py")
+    assert "behavior.cli_entry" in hit_path.behaviors
+    assert "process.tau_cli" in hit_path.processes
+    assert "surface.cli" in hit_path.surfaces
+    assert "claim.outbox_once" in hit_path.claims
+    assert any("evidence gap" in s for s in hit_path.blind_spots)
+    assert any("open defeater" in s for s in hit_path.blind_spots)
+    assert any("unverified assumption" in s for s in hit_path.blind_spots)
+
+    # Hit by spine ID (behavior with redundancy violation & no claim)
+    hit_id = trace_target(model, "behavior.unguarded_dup")
+    assert hit_id.behaviors == ("behavior.unguarded_dup",)
+    assert any("missing required" in s for s in hit_id.blind_spots)
+    assert any("no GSN #Claim" in s for s in hit_id.blind_spots)
+
+    # Store with no behavior
+    store_trace = trace_target(model, "store.local_outbox")
+    assert store_trace.stores == ("store.local_outbox",)
+    assert "no #Behavior covers this target" in store_trace.blind_spots
+    assert "no GSN #Claim covers this target" in store_trace.blind_spots
+
+    # Completely unmodeled target -> explicit blind spot
+    miss = trace_target(model, "py/tau/domain/unmodeled.py")
+    assert miss.behaviors == ()
+    assert miss.processes == ()
+    assert miss.stores == ()
+    assert miss.surfaces == ()
+    assert miss.claims == ()
+    assert len(miss.blind_spots) == 1
+    assert "unmodeled target" in miss.blind_spots[0]
+
+    # Normalized path and ID resolution
+    norm = trace_target(model, "./behavior.cli_entry")
+    assert "behavior.cli_entry" in norm.behaviors
+
+
+def test_behavior_missing_conformance_suite_on_disk_produces_absence() -> None:
+    model = SystemModel(
+        behaviors={
+            "behavior.outbox_sync": BehaviorSpec(
+                id="behavior.outbox_sync",
+                summary="Sync outbox across CLI and server",
+                implemented_by=("py/a.py", "ex/b.ex"),
+                multi_impl_rationale="Two runtimes",
+                conformance_suite="ex/test/nonexistent_conformance_test.exs",
+            ),
+        },
+    )
+    facts = (
+        ExtractedFact(
+            kind="bound_path_exists",
+            subject_id="behavior.outbox_sync",
+            source_path="py/a.py",
+            detail="exists",
+        ),
+        ExtractedFact(
+            kind="bound_path_exists",
+            subject_id="behavior.outbox_sync",
+            source_path="ex/b.ex",
+            detail="exists",
+        ),
+    )
+
+    report = compute_reflexion_drift(model, facts)
+
+    assert report.divergences == ()
+    assert len(report.absences) == 1
+    assert report.absences[0].category == "behavior_conformance"
+    assert report.absences[0].source_path == "ex/test/nonexistent_conformance_test.exs"
+
+
+def test_trace_target_segment_boundary_and_dotfile_normalization() -> None:
+    model = SystemModel(
+        behaviors={
+            "behavior.pr_gate": BehaviorSpec(
+                id="behavior.pr_gate",
+                summary="Evaluate PR gate",
+                implemented_by=("py/tau/domain/pr_gate.py",),
+            ),
+            "behavior.ci_workflow": BehaviorSpec(
+                id="behavior.ci_workflow",
+                summary="CI workflow checks",
+                implemented_by=(".github/workflows/ci.yml",),
+            ),
+        },
+    )
+
+    # Partial filename prefix must NOT match across segment boundary
+    no_match = trace_target(model, "py/tau/domain/pr")
+    assert no_match.behaviors == ()
+    assert any("unmodeled target" in s for s in no_match.blind_spots)
+
+    # Directory segment boundary DOES match
+    dir_match = trace_target(model, "py/tau/domain/")
+    assert dir_match.behaviors == ("behavior.pr_gate",)
+
+    # Leading ./ is stripped without mangling leading dot on .github/workflows
+    dot_match = trace_target(model, "./.github/workflows")
+    assert dot_match.behaviors == ("behavior.ci_workflow",)
+    dot_exact = trace_target(model, ".github/workflows/ci.yml")
+    assert dot_exact.behaviors == ("behavior.ci_workflow",)
+    assert query_where(model, "github/workflows") == ()
