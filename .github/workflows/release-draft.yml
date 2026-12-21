@@ -1,0 +1,129 @@
+name: Rolling Draft Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-draft
+  cancel-in-progress: true
+
+jobs:
+  draft-release:
+    name: Update Rolling Draft Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify rolling draft targets main
+        env:
+          GITHUB_REF: ${{ github.ref }}
+        shell: sh
+        run: |
+          set -eu
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "ERROR: Rolling Draft Release may only run from refs/heads/main (got $GITHUB_REF)." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Compute next release plan
+        id: plan
+        run: |
+          set -euo pipefail
+          PLAN_JSON=$(uv --directory py run tau release plan --path py/tau --json -- tau)
+          TAG=$(printf '%s' "$PLAN_JSON" | jq -r '.tag')
+          NEXT_VERSION=$(printf '%s' "$PLAN_JSON" | jq -r '.next_version')
+          CURRENT_VERSION=$(printf '%s' "$PLAN_JSON" | jq -r '.current_version // ""')
+          BUMP=$(printf '%s' "$PLAN_JSON" | jq -r '.bump')
+          HEAD_SHA=$(git rev-parse HEAD)
+          {
+            echo "tag=$TAG"
+            echo "next_version=$NEXT_VERSION"
+            echo "current_version=$CURRENT_VERSION"
+            echo "bump=$BUMP"
+            echo "head_sha=$HEAD_SHA"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upsert Rolling Draft Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          NEXT_VERSION: ${{ steps.plan.outputs.next_version }}
+          CURRENT_VERSION: ${{ steps.plan.outputs.current_version }}
+          BUMP: ${{ steps.plan.outputs.bump }}
+          HEAD_SHA: ${{ steps.plan.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${HEAD_SHA:0:7}"
+
+          if [ -n "$CURRENT_VERSION" ]; then
+            PREV_TAG="tau/${CURRENT_VERSION}"
+            NOTES=$(gh api "repos/${REPO}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$HEAD_SHA" \
+              -f previous_tag_name="$PREV_TAG" \
+              --jq '.body')
+          else
+            NOTES=$(gh api "repos/${REPO}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$HEAD_SHA" \
+              --jq '.body')
+          fi
+
+          NEXT_RC_NUM=1
+          if [[ "$CURRENT_VERSION" =~ -rc\.([1-9][0-9]*)$ ]]; then
+            NEXT_RC_NUM=$((BASH_REMATCH[1] + 1))
+          fi
+          NEXT_RC_TAG="${TAG}-rc.${NEXT_RC_NUM}"
+
+          HEADER=$(cat <<EOF
+          > **Rolling Draft Release** — target commit \`${SHORT_SHA}\` | next SemVer bump: **${BUMP}** (\`${TAG}\`)
+          >
+          > - **Stable release:** click **Publish release** to build, attest, and publish \`${TAG}\` (including Homebrew).
+          > - **Pre-release soak:** change the tag to \`${NEXT_RC_TAG}\`, check **Set as a pre-release**, and click **Publish release** (skips Homebrew until promoted to stable).
+          EOF
+          )
+
+          BODY=$(printf '%s\n\n%s\n' "$HEADER" "$NOTES")
+
+          DRAFT_ID=$(gh api "repos/${REPO}/releases?per_page=30" \
+            --jq '[.[] | select(.draft == true and ((.tag_name // "") | startswith("tau/v")))][0].id // ""')
+
+          if [ -n "$DRAFT_ID" ]; then
+            gh api -X PATCH "repos/${REPO}/releases/${DRAFT_ID}" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$HEAD_SHA" \
+              -f name="$TAG" \
+              -f body="$BODY" \
+              -F draft=true >/dev/null
+          else
+            gh api -X POST "repos/${REPO}/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$HEAD_SHA" \
+              -f name="$TAG" \
+              -f body="$BODY" \
+              -F draft=true >/dev/null
+          fi

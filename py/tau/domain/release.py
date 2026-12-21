@@ -5,8 +5,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import total_ordering
 
-_SEMVER_RE = re.compile(r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)$")
+_SEMVER_RE = re.compile(
+    r"^v?(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)(?:-rc\.(?P<rc>[1-9]\d*))?$"
+)
 _CLI_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _CC_RE = re.compile(
     r"^(?P<type>feat|fix|refactor|perf|test|docs|ci|build|chore)"
@@ -14,41 +17,66 @@ _CC_RE = re.compile(
 )
 
 
-@dataclass(frozen=True, order=True)
+@total_ordering
+@dataclass(frozen=True)
 class SemVer:
     major: int
     minor: int
     patch: int
+    rc: int | None = None
+
+    def _sort_key(self) -> tuple[int, int, int, int, int]:
+        return (
+            self.major,
+            self.minor,
+            self.patch,
+            1 if self.rc is None else 0,
+            0 if self.rc is None else self.rc,
+        )
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, SemVer):
+            return NotImplemented
+        return self._sort_key() < other._sort_key()
 
     def format(self) -> str:
-        return f"v{self.major}.{self.minor}.{self.patch}"
+        base = f"v{self.major}.{self.minor}.{self.patch}"
+        return f"{base}-rc.{self.rc}" if self.rc is not None else base
 
     @classmethod
     def parse(cls, raw: str) -> SemVer:
         match = _SEMVER_RE.match(raw.strip())
         if match is None:
             raise ValueError(f"Invalid SemVer: {raw}")
+        rc_raw = match.group("rc")
         return cls(
             major=int(match.group("major")),
             minor=int(match.group("minor")),
             patch=int(match.group("patch")),
+            rc=int(rc_raw) if rc_raw is not None else None,
         )
 
 
 def parse_release_tag(tag: str) -> tuple[str, SemVer]:
-    """Parse a release tag formatted as '<cli>/vX.Y.Z' into (cli, SemVer)."""
+    """Parse a release tag formatted as '<cli>/vX.Y.Z' or '<cli>/vX.Y.Z-rc.N' into (cli, SemVer)."""
     if tag != tag.strip() or any(not ch.isprintable() for ch in tag):
-        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z[-rc.N]'): {tag!r}")
     cli, sep, ver_part = tag.partition("/v")
     if not sep or not _CLI_NAME_RE.match(cli):
-        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z[-rc.N]'): {tag!r}")
     try:
         version = SemVer.parse(f"v{ver_part}")
     except ValueError as err:
-        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}") from err
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z[-rc.N]'): {tag!r}") from err
     if tag != f"{cli}/{version.format()}":
-        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z'): {tag!r}")
+        raise ValueError(f"Invalid release tag (expected '<cli>/vX.Y.Z[-rc.N]'): {tag!r}")
     return cli, version
+
+
+def is_prerelease_tag(tag: str) -> bool:
+    """Return True iff `tag` is a valid release tag with a `-rc.N` pre-release suffix."""
+    _, version = parse_release_tag(tag)
+    return version.rc is not None
 
 
 def latest_tag(
@@ -94,11 +122,15 @@ def parse_commit(subject: str, body: str = "") -> CommitEntry | None:
 def compute_next_version(current: SemVer | None, commits: list[CommitEntry]) -> tuple[SemVer, str]:
     if current is None:
         return SemVer(0, 1, 0), "initial"
+    if current.rc is not None:
+        return SemVer(current.major, current.minor, current.patch), "promote"
     if any(c.breaking for c in commits):
-        return SemVer(current.major + 1, 0, 0), "major"
-    if any(c.commit_type == "feat" for c in commits):
-        return SemVer(current.major, current.minor + 1, 0), "minor"
-    return SemVer(current.major, current.minor, current.patch + 1), "patch"
+        result = (SemVer(current.major + 1, 0, 0), "major")
+    elif any(c.commit_type == "feat" for c in commits):
+        result = (SemVer(current.major, current.minor + 1, 0), "minor")
+    else:
+        result = (SemVer(current.major, current.minor, current.patch + 1), "patch")
+    return result
 
 
 def render_release_notes(
