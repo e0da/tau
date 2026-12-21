@@ -42,6 +42,10 @@ defmodule Tau.Adapters.Journal.Postgres do
     END $$
     """,
     "ALTER TABLE journal_records DROP CONSTRAINT IF EXISTS journal_records_record_id_key",
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS journal_records_github_delivery_idx
+      ON journal_records (delivery_id) WHERE kind = 'github_event'
+    """,
     "ALTER TABLE journal_records ENABLE ROW LEVEL SECURITY",
     "ALTER TABLE journal_records FORCE ROW LEVEL SECURITY",
     "DROP POLICY IF EXISTS tau_journal_visibility_policy ON journal_records",
@@ -150,6 +154,30 @@ defmodule Tau.Adapters.Journal.Postgres do
       end)
 
     rows
+  end
+
+  @doc false
+  def outbox_record(conn, seq) do
+    {:ok, record} =
+      Postgrex.transaction(conn, fn tx ->
+        Postgrex.query!(tx, "SELECT set_config('tau.visibilities', '*', true)", [])
+
+        %{rows: [row]} =
+          Postgrex.query!(
+            tx,
+            """
+            SELECT journal_seq, record_id, visibility, repo, kind, external_id,
+                   content_hash, source_updated_at, observed_at, delivery_id, payload::text
+            FROM journal_records
+            WHERE journal_seq = $1
+            """,
+            [seq]
+          )
+
+        row_to_record(row)
+      end)
+
+    record
   end
 
   defp build_query_sql(filters) do
@@ -359,6 +387,11 @@ defmodule Tau.Adapters.Journal.Postgres do
       JSON.encode!(record["payload"])
     ]
 
+    conflict_target =
+      if subject["kind"] == "github_event",
+        do: "",
+        else: "ON CONSTRAINT journal_records_logical_key"
+
     case Postgrex.query(
            tx,
            """
@@ -366,7 +399,7 @@ defmodule Tau.Adapters.Journal.Postgres do
              (record_id, visibility, repo, kind, external_id, content_hash,
               source_updated_at, observed_at, delivery_id, payload)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::jsonb)
-           ON CONFLICT ON CONSTRAINT journal_records_logical_key DO NOTHING
+           ON CONFLICT #{conflict_target} DO NOTHING
            RETURNING journal_seq
            """,
            params

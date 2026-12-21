@@ -3,6 +3,19 @@ defmodule Tau.App.Journal do
   Transport-agnostic application context for the `tau` durable journal (`#403`).
   """
 
+  alias Tau.Domain.GithubEvent
+
+  def verify_github_signature(secret, raw, signature),
+    do: GithubEvent.verify_signature(secret, raw, signature)
+
+  def valid_github_delivery?(id), do: GithubEvent.valid_delivery?(id)
+
+  def github_record(id, type, body, policy, observed_at),
+    do: GithubEvent.normalize(id, type, body, policy, observed_at)
+
+  def github_subscription_topic(policy, principal, repo, type),
+    do: GithubEvent.subscription_topic(policy, principal, repo, type)
+
   @spec migrate!(module(), Postgrex.conn()) :: :ok
   def migrate!(store, conn), do: store.migrate!(conn)
 

@@ -4,14 +4,14 @@
 
 ## Summary
 
-- **Total models:** 27
+- **Total models:** 28
 - **Verified:** 17
-- **Simulated:** 4
+- **Simulated:** 5
 - **Prose-only:** 6
-- **Total invariants:** 128
+- **Total invariants:** 132
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 13
-- **Bound implementation files:** 33
+- **Bound implementation files:** 35
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -43,6 +43,7 @@
 | `0021` | Capability Lifecycle and Fault Containment | `simulated` | — | — | 0 | `bus`, `overlay`, `pr`, `release`, `review`, `session`, `subscription` | `bus`, `forge`, `git` | 5 | 0 | [doc](../docs/models/0021-capability-lifecycle.md) · [qnt](capability_lifecycle/capability_lifecycle.qnt) |
 | `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
 | `0023` | Three-Principal GitHub Authority & Auto-Merge Pointer | `simulated` | `schemas/system_model.cue`, `schemas/system_model_defs.cue` | `ex/lib/tau/domain/principal_authority.ex`, `py/tau/domain/git_credential.py`, `py/tau/domain/ruleset.py` | 0 | `Trust boundary`, `Principal`, `Capability`, `Auto-merge pointer` | — | 6 | 0 | [doc](../docs/models/0023-principal-authority.md) · [qnt](principal_authority/principal_authority.qnt) |
+| `0024` | Formal Model of the GitHub Event Loop | `simulated` | `schemas/journal.cue` | `ex/lib/tau/domain/github_event.ex`, `ex/lib/tau/adapters/journal/outbox_relay.ex` | 0 | `journal`, `Trust boundary`, `Auto-merge pointer` | — | 4 | 0 | [doc](../docs/models/0024-github-event-loop.md) · [qnt](github_event_loop/github_event_loop.qnt) |
 | `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |

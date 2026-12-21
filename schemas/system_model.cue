@@ -64,7 +64,7 @@ system_model: #SystemModel & {
 			supervised_children: [
 				"Tau.Journal.Repo",
 				"Bandit",
-				"Tau.Adapters.Journal.OutboxRelay",
+				"Tau.Entrypoints.Journal.Supervisor",
 				"Tau.Composition.Dashboard",
 			]
 		}

@@ -11,6 +11,31 @@ defmodule Tau.Adapters.Journal.OutboxRelay do
   use GenServer
 
   alias Tau.Adapters.Journal.Postgres
+  alias Tau.Domain.GithubEvent
+
+  @doc "Builds the Journal outbox publisher for the supervised PubSub instance."
+  def publisher(conn, pubsub) do
+    fn seq ->
+      case Postgres.outbox_record(conn, seq) do
+        %{"subject" => %{"kind" => "github_event"}} = record ->
+          publish_github(pubsub, record)
+
+        _ ->
+          Phoenix.PubSub.broadcast(pubsub, "journal:outbox", {:journal_outbox_published, seq})
+      end
+    end
+  end
+
+  defp publish_github(
+         pubsub,
+         %{
+           "subject" => %{"repo" => repo, "visibility" => visibility},
+           "payload" => %{"event_type" => type, "trust_boundary" => boundary, "body" => body}
+         } = record
+       ) do
+    topic = GithubEvent.scoped_topic(visibility, boundary, repo, type)
+    Phoenix.PubSub.broadcast(pubsub, topic, {:github_event, GithubEvent.wake(type, body), record})
+  end
 
   @default_sweep_ms 5_000
 

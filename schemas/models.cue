@@ -656,6 +656,18 @@ models: #ModelsRegistry & {
 			},
 		]
 	}
+	"0024": {
+		title:           "Formal Model of the GitHub Event Loop"
+		doc:             "docs/models/0024-github-event-loop.md"
+		status:          "simulated"
+		qnt:             "models/github_event_loop/github_event_loop.qnt"
+		schemas:         ["schemas/journal.cue"]
+		implementations: ["ex/lib/tau/domain/github_event.ex", "ex/lib/tau/adapters/journal/outbox_relay.ex"]
+		itf_drivers:     []
+		terms:           ["journal", "Trust boundary", "Auto-merge pointer"]
+		ports:           []
+		invariants:      ["inv_idempotent_delivery", "inv_boundary_scoped_dispatch", "inv_pointer_advances_safely", "inv_all"]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

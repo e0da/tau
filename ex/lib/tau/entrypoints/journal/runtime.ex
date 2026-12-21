@@ -3,13 +3,13 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   Runtime configuration and child-spec assembly for the `tau` durable journal service (`#403`).
   """
 
+  alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Router
 
   @default_port 4080
   @default_outbox_sweep_ms 5_000
   @default_dashboard_ledger_path "tmp/dashboard_ledger.jsonl"
   @default_dashboard_config_path "config/dashboard/default.cue"
-  @outbox_pubsub_topic "journal:outbox"
 
   @spec parse_database_url(String.t()) :: {:ok, keyword()} | {:error, term()}
   def parse_database_url(url) when is_binary(url) do
@@ -93,14 +93,6 @@ defmodule Tau.Entrypoints.Journal.Runtime do
         sweep_ms =
           parse_positive_int(Map.get(env, "JOURNAL_OUTBOX_SWEEP_MS"), @default_outbox_sweep_ms)
 
-        outbox_publish_fn = fn seq ->
-          Phoenix.PubSub.broadcast(
-            Tau.PubSub,
-            @outbox_pubsub_topic,
-            {:journal_outbox_published, seq}
-          )
-        end
-
         dashboard_config_path =
           non_empty_or(
             Map.get(env, "TAU_DASHBOARD_CONFIG_PATH"),
@@ -130,16 +122,21 @@ defmodule Tau.Entrypoints.Journal.Runtime do
             start: {Postgrex, :start_link, [Keyword.put(pg_opts, :name, Tau.Journal.Repo)]}
           },
           {Phoenix.PubSub, name: Tau.PubSub},
-          {Tau.Adapters.Journal.OutboxRelay,
-           name: Tau.Adapters.Journal.OutboxRelay,
+          {Tau.Entrypoints.Journal.Supervisor,
+           relay_name: Tau.Journal.OutboxRelay,
            conn: Tau.Journal.Repo,
-           publish_fn: outbox_publish_fn,
+           publish_fn: Journal.outbox_publisher(Tau.Journal.Repo, Tau.PubSub),
            sweep_interval_ms: sweep_ms}
         ] ++
           dashboard_children ++
           [
             {Bandit,
-             plug: {Router, conn: Tau.Journal.Repo, auth_fn: auth_fn},
+             plug:
+               {Router,
+                conn: Tau.Journal.Repo,
+                auth_fn: auth_fn,
+                authority_policy: Journal.authority_policy(),
+                github_webhook_secret: Map.get(env, "GITHUB_WEBHOOK_SECRET")},
              port: port,
              ip: {0, 0, 0, 0}}
           ]

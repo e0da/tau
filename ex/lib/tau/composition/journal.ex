@@ -6,6 +6,21 @@ defmodule Tau.Composition.Journal do
   alias Tau.Adapters.Journal.{OutboxRelay, Postgres}
   alias Tau.App.Journal
 
+  defdelegate verify_github_signature(secret, raw, signature), to: Journal
+  defdelegate valid_github_delivery?(id), to: Journal
+  defdelegate github_record(id, type, body, policy, observed_at), to: Journal
+
+  @doc "Subscribes the calling coordinator using its authenticated principal and repository policy."
+  def subscribe_github(pubsub, policy, principal, repo, type) do
+    with {:ok, topic} <- Journal.github_subscription_topic(policy, principal, repo, type) do
+      Phoenix.PubSub.subscribe(pubsub, topic)
+    end
+  end
+
+  def outbox_publisher(conn, pubsub), do: OutboxRelay.publisher(conn, pubsub)
+
+  def authority_policy, do: Application.get_env(:tau, :journal_authority_policy)
+
   @spec migrate!(Postgrex.conn()) :: :ok
   def migrate!(conn), do: Journal.migrate!(Postgres, conn)
 
