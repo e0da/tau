@@ -99,6 +99,7 @@ def test_ci_workflow_enforces_pr_stack_membership_with_pull_requests_read() -> N
 
 def test_ci_workflow_enforces_pr_ready_guard_without_widening_reusable_ci_permissions() -> None:
     reusable = _WORKFLOW.read_text(encoding="utf-8")
+    assert "actions: read" not in reusable
     assert "pull-requests: read" not in reusable
     assert "checks: read" not in reusable
     assert "statuses: read" not in reusable
@@ -109,6 +110,11 @@ def test_ci_workflow_enforces_pr_ready_guard_without_widening_reusable_ci_permis
     assert "!github.event.pull_request.draft" in ci_workflow
     assert "ready_for_review" in ci_workflow
     assert "converted_to_draft" in ci_workflow
-    assert "checks: read" in ci_workflow
-    assert "statuses: read" in ci_workflow
-    assert "--ready-guard" in ci_workflow
+    ready_guard_block = re.split(
+        r"(?m)^  [a-z0-9-]+:\n",
+        ci_workflow.split("  pr-ready-guard:\n", 1)[1],
+    )[0]
+    assert "actions: read" in ready_guard_block
+    assert "checks: read" in ready_guard_block
+    assert "statuses: read" in ready_guard_block
+    assert "--ready-guard" in ready_guard_block
