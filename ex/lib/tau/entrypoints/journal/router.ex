@@ -22,7 +22,7 @@ defmodule Tau.Entrypoints.Journal.Router do
       auth_fn: Keyword.fetch!(opts, :auth_fn),
       broker_auth_fn: Keyword.get(opts, :broker_auth_fn),
       broker_fn: Keyword.get(opts, :broker_fn),
-      github_webhook_secret: Keyword.get(opts, :github_webhook_secret),
+      github_webhook_verifier: Keyword.get(opts, :github_webhook_verifier),
       authority_policy: Keyword.get(opts, :authority_policy)
     }
   end
@@ -33,7 +33,7 @@ defmodule Tau.Entrypoints.Journal.Router do
         auth_fn: auth_fn,
         broker_auth_fn: broker_auth_fn,
         broker_fn: broker_fn,
-        github_webhook_secret: github_webhook_secret,
+        github_webhook_verifier: github_webhook_verifier,
         authority_policy: authority_policy
       }) do
     conn
@@ -42,7 +42,7 @@ defmodule Tau.Entrypoints.Journal.Router do
     |> Plug.Conn.put_private(:tau_broker_auth_fn, broker_auth_fn)
     |> Plug.Conn.put_private(:tau_broker_fn, broker_fn)
     |> Plug.Conn.put_private(:tau_authority_policy, authority_policy)
-    |> Plug.Conn.put_private(:tau_github_webhook_secret, github_webhook_secret)
+    |> Plug.Conn.put_private(:tau_github_webhook_verifier, github_webhook_verifier)
     |> super([])
   end
 
@@ -51,6 +51,7 @@ defmodule Tau.Entrypoints.Journal.Router do
   end
 
   @max_body_bytes 1_048_576
+  @github_chunk_bytes 65_536
 
   @github_parsers Plug.Parsers.init(
                     parsers: [:json],
@@ -199,7 +200,7 @@ defmodule Tau.Entrypoints.Journal.Router do
   end
 
   defp github_webhook(conn) do
-    with secret when is_binary(secret) and secret != "" <- conn.private.tau_github_webhook_secret,
+    with verifier when is_function(verifier, 2) <- conn.private.tau_github_webhook_verifier,
          [signature] <- Plug.Conn.get_req_header(conn, "x-hub-signature-256"),
          {:headers, [id], [type]} when type != "" <-
            {:headers, Plug.Conn.get_req_header(conn, "x-github-delivery"),
@@ -208,7 +209,7 @@ defmodule Tau.Entrypoints.Journal.Router do
       conn = Plug.Conn.put_private(conn, :tau_github_signature, signature)
       parse_github_webhook(conn, id, type)
     else
-      secret when secret in [nil, ""] ->
+      nil ->
         send_json(conn, 503, %{"error" => "webhook_unconfigured"})
 
       [] ->
@@ -231,9 +232,11 @@ defmodule Tau.Entrypoints.Journal.Router do
       send_json(parsed, 401, %{"error" => "invalid_signature"})
     end
   rescue
+    _ in Plug.Parsers.RequestTooLargeError ->
+      send_json(conn, 413, %{"error" => "payload_too_large"})
+
     _ in [
       Plug.Parsers.ParseError,
-      Plug.Parsers.RequestTooLargeError,
       Plug.Parsers.UnsupportedMediaTypeError,
       Plug.BadRequestError
     ] ->
@@ -242,16 +245,31 @@ defmodule Tau.Entrypoints.Journal.Router do
 
   @doc false
   def read_github_body(conn, opts) do
-    with {:ok, raw, conn} <- Plug.Conn.read_body(conn, opts) do
+    with {:ok, raw, conn} <- collect_github_body(conn, opts, [], @max_body_bytes) do
       verified =
-        Journal.verify_github_signature(
-          conn.private.tau_github_webhook_secret,
-          raw,
-          conn.private.tau_github_signature
-        )
+        conn.private.tau_github_webhook_verifier.(raw, conn.private.tau_github_signature)
 
       {:ok, if(verified, do: raw, else: ""),
        Plug.Conn.put_private(conn, :tau_github_verified, verified)}
+    end
+  end
+
+  defp collect_github_body(conn, opts, chunks, remaining) do
+    case Plug.Conn.read_body(
+           conn,
+           Keyword.put(opts, :length, min(@github_chunk_bytes, remaining + 1))
+         ) do
+      {status, chunk, _conn} when status in [:ok, :more] and byte_size(chunk) > remaining ->
+        raise Plug.Parsers.RequestTooLargeError
+
+      {:more, chunk, conn} ->
+        collect_github_body(conn, opts, [chunk | chunks], remaining - byte_size(chunk))
+
+      {:ok, chunk, conn} ->
+        {:ok, IO.iodata_to_binary(Enum.reverse(chunks, [chunk])), conn}
+
+      {:error, _reason} = error ->
+        error
     end
   end
 

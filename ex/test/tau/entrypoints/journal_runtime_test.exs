@@ -68,6 +68,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       Runtime.children_from_env(%{
         "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
         "JOURNAL_BEARER_TOKEN" => "secret",
+        "GITHUB_WEBHOOK_SECRET" => "runtime-webhook-test",
         "PORT" => "4090",
         "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:ops",
         "JOURNAL_OUTBOX_SWEEP_MS" => "2500",
@@ -101,6 +102,16 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     assert dash_opts[:ledger_path] == "/tmp/test_ledger.jsonl"
     assert dash_opts[:config_path] == "config/dashboard/default.cue"
     assert dash_opts[:pubsub] == Tau.PubSub
+
+    {Bandit, bandit_opts} = List.last(children)
+    {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+    verifier = Keyword.fetch!(plug_opts, :github_webhook_verifier)
+    raw = "{}"
+    signature = :crypto.mac(:hmac, :sha256, "runtime-webhook-test", raw)
+    signature = "sha256=" <> Base.encode16(signature, case: :lower)
+    assert verifier.(raw, signature)
+    refute verifier.("[]", signature)
+    refute inspect(bandit_opts) =~ "runtime-webhook-test"
 
     for spec <- children do
       normalized = Supervisor.child_spec(spec, [])

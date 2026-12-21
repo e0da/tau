@@ -9,7 +9,7 @@ defmodule Tau.Domain.GithubEvent do
 
   def verify_signature(secret, raw, "sha256=" <> hex)
       when is_binary(secret) and secret != "" and is_binary(raw) and byte_size(hex) == 64 do
-    case Base.decode16(hex, case: :mixed) do
+    case Base.decode16(hex, case: :lower) do
       {:ok, signature} ->
         Plug.Crypto.secure_compare(:crypto.mac(:hmac, :sha256, secret, raw), signature)
 
@@ -20,7 +20,9 @@ defmodule Tau.Domain.GithubEvent do
 
   def verify_signature(_, _, _), do: false
 
-  def valid_delivery?(id), do: Regex.match?(@delivery, id)
+  def valid_delivery?(id) when is_binary(id), do: Regex.match?(@delivery, id)
+
+  def valid_delivery?(_), do: false
 
   def normalize(id, type, body, policy, observed_at) when type in @events do
     with true <- valid_delivery?(id),
@@ -59,8 +61,12 @@ defmodule Tau.Domain.GithubEvent do
 
   def normalize(_, _, _, _, _), do: :ignored
 
-  def subscription_topic(policy, principal, repo, type) when type in @events do
-    with %{
+  def subscription_topic(policy, principal, slug, type)
+      when type in @events and is_binary(slug) do
+    with true <- Regex.match?(@slug, slug),
+         repo = String.downcase(slug),
+         [_, name] when name not in [".", ".."] <- String.split(repo, "/"),
+         %{
            repos: %{^repo => %{visibility: visibility, trust_boundary: boundary}},
            principals: %{^principal => %{trust_boundary: subscriber, capabilities: grants}}
          }
@@ -100,7 +106,9 @@ defmodule Tau.Domain.GithubEvent do
   def wake("pull_request_review", %{"review" => %{"state" => "changes_requested"}}),
     do: :wake_fixup
 
-  def wake("pull_request_review", %{"review" => %{"state" => "approved"}}), do: :check_ready
+  def wake("pull_request_review", %{"action" => "submitted", "review" => %{"state" => "approved"}}),
+      do: :check_ready
+
   def wake("pull_request_review_comment", %{"action" => "created"}), do: :wake_fixup
   def wake("check_suite", %{"check_suite" => %{"conclusion" => "success"}}), do: :check_ready
 

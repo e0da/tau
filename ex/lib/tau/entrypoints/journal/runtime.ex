@@ -136,12 +136,17 @@ defmodule Tau.Entrypoints.Journal.Runtime do
                 conn: Tau.Journal.Repo,
                 auth_fn: auth_fn,
                 authority_policy: Journal.authority_policy(),
-                github_webhook_secret: Map.get(env, "GITHUB_WEBHOOK_SECRET")},
+                github_webhook_verifier: webhook_verifier(Map.get(env, "GITHUB_WEBHOOK_SECRET"))},
              port: port,
              ip: {0, 0, 0, 0}}
           ]
     end
   end
+
+  defp webhook_verifier(secret) when is_binary(secret) and secret != "",
+    do: fn raw, signature -> Journal.verify_github_signature(secret, raw, signature) end
+
+  defp webhook_verifier(_), do: nil
 
   defp fetch_required!(env, key) do
     case Map.get(env, key) do

@@ -28,6 +28,6 @@ def test_invariants_hold() -> None:
 )
 def test_seeded_defect_violates_invariant(defect: str, invariant: str) -> None:
     res = run_quint_invariant(
-        MODEL, step=f"step_defect_{defect}", invariant=invariant, max_samples=5, max_steps=2
+        MODEL, step=f"step_defect_{defect}", invariant=invariant, max_samples=5, max_steps=3
     )
     assert not res.ok and res.status == "violation", res.stdout + res.stderr + (res.error or "")

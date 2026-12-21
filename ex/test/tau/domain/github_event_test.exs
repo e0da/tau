@@ -21,6 +21,11 @@ defmodule Tau.Domain.GithubEventTest do
     refute GithubEvent.verify_signature("secret", raw, String.replace_prefix(sig, "sha256=", ""))
     refute GithubEvent.verify_signature("", raw, sig)
     refute GithubEvent.verify_signature("secret", raw, nil)
+    "sha256=" <> hex = sig
+    refute GithubEvent.verify_signature("secret", raw, "sha256=" <> String.upcase(hex))
+    refute GithubEvent.verify_signature("secret", raw, sig <> "a")
+    refute GithubEvent.verify_signature("secret", raw, "sha256=" <> String.duplicate("g", 64))
+    refute GithubEvent.valid_delivery?(nil)
   end
 
   test "normalizes under repository authority and scopes the typed wake" do
@@ -82,6 +87,60 @@ defmodule Tau.Domain.GithubEventTest do
 
       assert {:error, :invalid_payload} =
                GithubEvent.normalize("delivery-3", "pull_request", body, @policy, "now")
+    end
+  end
+
+  test "subscriptions require repository read access and honor visibility" do
+    policy =
+      Map.put(@policy, :principals, %{
+        "reader" => %{trust_boundary: "ring", capabilities: [:read_repo]},
+        "foreign" => %{trust_boundary: "other", capabilities: [:read_repo]},
+        "writer" => %{trust_boundary: "ring", capabilities: [:write_repo]}
+      })
+
+    public = %{
+      policy
+      | repos: %{"example/repo" => %{visibility: "public", trust_boundary: "ring"}}
+    }
+
+    type = "pull_request"
+
+    assert {:ok, "github:pr:example/repo:pull_request"} =
+             GithubEvent.subscription_topic(public, "foreign", "Example/Repo", type)
+
+    assert {:ok, _} = GithubEvent.subscription_topic(policy, "reader", "Example/Repo", type)
+
+    for {principal, repo} <- [
+          {"foreign", "example/repo"},
+          {"writer", "example/repo"},
+          {"reader", "example/repo/extra"}
+        ] do
+      assert {:error, :forbidden_subscription} =
+               GithubEvent.subscription_topic(policy, principal, repo, type)
+    end
+  end
+
+  test "classifies retargets, readiness, and fixups" do
+    edited = %{
+      "action" => "edited",
+      "changes" => %{"base" => %{"ref" => %{"from" => "stack"}}},
+      "pull_request" => %{"base" => %{"ref" => "main"}}
+    }
+
+    assert GithubEvent.wake("pull_request", edited) == :advance_auto_merge_pointer
+    assert GithubEvent.wake("pull_request", %{"action" => "ready_for_review"}) == :check_ready
+    approved = %{"review" => %{"state" => "approved"}}
+    assert GithubEvent.wake("pull_request_review", approved) == :observe
+
+    assert GithubEvent.wake("pull_request_review", Map.put(approved, "action", "submitted")) ==
+             :check_ready
+
+    assert GithubEvent.wake("pull_request_review_comment", %{"action" => "created"}) ==
+             :wake_fixup
+
+    for conclusion <- ~w(failure timed_out action_required) do
+      assert GithubEvent.wake("check_suite", %{"check_suite" => %{"conclusion" => conclusion}}) ==
+               :wake_fixup
     end
   end
 end

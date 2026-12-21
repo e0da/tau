@@ -67,7 +67,11 @@ defmodule Tau.Entrypoints.Journal.WebhookRouterTest do
     assert_receive {:private_event, {:github_event, :advance_auto_merge_pointer, record}}
     assert record["subject"]["external_id"] == "pr:example/repo#4"
     assert record["journal_seq"] == seq
-    assert Journal.query(db, ["public"], %{kind: "github_event"}) == []
+
+    refute Enum.any?(Journal.query(db, ["public"], %{kind: "github_event"}), fn public_record ->
+             public_record["journal_seq"] == seq
+           end)
+
     assert [^record] = Journal.query(db, ["private:ring"], %{kind: "github_event"})
 
     assert %{status: 200, resp_body: ~s({"status":"duplicate"})} = post(db)
@@ -89,8 +93,83 @@ defmodule Tau.Entrypoints.Journal.WebhookRouterTest do
   test "ignores signed unsupported events and rejects invalid input", %{db: db} do
     assert %{status: 202, resp_body: ~s({"status":"ignored"})} = post(db, type: "ping")
     assert post(db, body: "{").status == 422
-    assert post(db, body: String.duplicate(" ", 1_048_577)).status == 422
     assert post(db, id: "invalid delivery").status == 422
+  end
+
+  test "rejects missing and duplicate webhook headers", %{db: db} do
+    assert post(db, omit: "x-hub-signature-256").status == 401
+    assert post(db, duplicate_signature: true).status == 401
+
+    for header <- ["x-github-delivery", "x-github-event"] do
+      assert post(db, omit: header).status == 422
+    end
+  end
+
+  test "authenticates a multi-chunk body at the limit and rejects one byte more", %{db: db} do
+    body = @body <> String.duplicate(" ", 1_048_576 - byte_size(@body))
+    assert post(db, body: body, type: "ping").status == 202
+
+    assert %{status: 413, resp_body: ~s({"error":"payload_too_large"})} =
+             post(db, body: body <> " ")
+  end
+
+  test "rejects ambiguous check suites and deliveries without repository authority", %{db: db} do
+    for prs <- [[], [%{"number" => 4}, %{"number" => 5}]] do
+      body =
+        @body
+        |> JSON.decode!()
+        |> Map.put("check_suite", %{"pull_requests" => prs})
+        |> JSON.encode!()
+
+      assert post(db, body: body, type: "check_suite").status == 422
+    end
+
+    assert post(db, policy: nil).status == 422
+  end
+
+  test "rejects a forged GitHub record from an authorized journal writer", %{db: db} do
+    router = Router.init(conn: db, auth_fn: fn _ -> {:ok, ["public"]} end)
+
+    {:ok, record} =
+      GithubEvent.normalize(
+        "forged-1",
+        "pull_request",
+        JSON.decode!(@body),
+        public_policy(),
+        "2026-01-01T00:00:00Z"
+      )
+
+    assert %{status: 403} =
+             conn(:post, "/v1/journal/records", JSON.encode!(record))
+             |> Router.call(router)
+  end
+
+  test "publishes public GitHub deliveries to cross-boundary subscribers", %{db: db} do
+    pubsub = Tau.WebhookTest.PubSub
+    start_supervised!({Phoenix.PubSub, name: pubsub})
+    policy = public_policy()
+
+    assert :ok =
+             Journal.subscribe_github(pubsub, policy, "foreign", "Example/Repo", "pull_request")
+
+    assert %{status: 201, resp_body: response} = post(db, id: "public-1", policy: policy)
+    assert %{"journal_seq" => seq} = JSON.decode!(response)
+
+    {relay, opts} =
+      Journal.relay_child_spec(
+        name: Tau.WebhookTest.Relay,
+        conn: db,
+        publish_fn: Journal.outbox_publisher(db, pubsub),
+        sweep_interval_ms: 60_000
+      )
+
+    server = start_supervised!({relay, opts})
+    assert [^seq] = Journal.sweep_outbox(server)
+    assert_receive {:github_event, :advance_auto_merge_pointer, %{"journal_seq" => ^seq}}
+  end
+
+  defp public_policy do
+    %{@policy | repos: %{"example/repo" => %{visibility: "public", trust_boundary: "ring"}}}
   end
 
   defp forward_events(parent) do
@@ -112,8 +191,8 @@ defmodule Tau.Entrypoints.Journal.WebhookRouterTest do
       Router.init(
         conn: db,
         auth_fn: fn _ -> :error end,
-        authority_policy: @policy,
-        github_webhook_secret: Keyword.get(opts, :webhook_secret, @secret)
+        authority_policy: Keyword.get(opts, :policy, @policy),
+        github_webhook_verifier: verifier(Keyword.get(opts, :webhook_secret, @secret))
       )
 
     conn(:post, "/v1/webhooks/github", body)
@@ -121,6 +200,21 @@ defmodule Tau.Entrypoints.Journal.WebhookRouterTest do
     |> put_req_header("x-github-delivery", Keyword.get(opts, :id, "delivery-123"))
     |> put_req_header("x-github-event", Keyword.get(opts, :type, "pull_request"))
     |> put_req_header("x-hub-signature-256", "sha256=" <> Base.encode16(sig, case: :lower))
+    |> delete_req_header(Keyword.get(opts, :omit, "unused"))
+    |> duplicate_signature(Keyword.get(opts, :duplicate_signature, false))
     |> Router.call(router)
   end
+
+  defp verifier(nil), do: nil
+
+  defp verifier(secret),
+    do: fn raw, signature -> GithubEvent.verify_signature(secret, raw, signature) end
+
+  defp duplicate_signature(conn, true) do
+    header = "x-hub-signature-256"
+    [signature] = get_req_header(conn, header)
+    %{conn | req_headers: [{header, signature} | conn.req_headers]}
+  end
+
+  defp duplicate_signature(conn, false), do: conn
 end

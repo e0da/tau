@@ -32,10 +32,14 @@ defmodule Tau.Adapters.Journal.OutboxRelay do
            "subject" => %{"repo" => repo, "visibility" => visibility},
            "payload" => %{"event_type" => type, "trust_boundary" => boundary, "body" => body}
          } = record
-       ) do
+       )
+       when is_binary(repo) and is_binary(type) and is_binary(boundary) and boundary != "" and
+              is_binary(visibility) and is_map(body) do
     topic = GithubEvent.scoped_topic(visibility, boundary, repo, type)
     Phoenix.PubSub.broadcast(pubsub, topic, {:github_event, GithubEvent.wake(type, body), record})
   end
+
+  defp publish_github(_, _), do: {:error, :invalid_github_event}
 
   @default_sweep_ms 5_000
 
