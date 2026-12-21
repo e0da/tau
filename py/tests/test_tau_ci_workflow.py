@@ -80,6 +80,18 @@ def test_reusable_ci_enforces_pr_hygiene_for_tau_and_overlays() -> None:
     text = _WORKFLOW.read_text(encoding="utf-8")
     assert "name: Check PR title" in text
     assert "pull-requests: read" not in text
+    assert "--stack-membership" not in text
     assert "uv --directory py run tau pr check --body-file" in text
     assert "uv run --frozen tau pr check --body-file" in text
     assert "needs: [pr-hygiene, lint-and-docs, py-tests, ex-tests]" in text
+
+
+def test_ci_workflow_enforces_pr_stack_membership_with_pull_requests_read() -> None:
+    ci_workflow = _WORKFLOW.with_name("ci.yml").read_text(encoding="utf-8")
+    assert "pr-stack-membership:" in ci_workflow
+    assert "pull-requests: read" in ci_workflow
+    assert (
+        "github.event.pull_request.base.ref != github.event.repository.default_branch"
+        in ci_workflow
+    )
+    assert "--stack-membership" in ci_workflow

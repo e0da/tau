@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.git import Git, GitError
-from tau.contracts.pr import Forge, NewPR, PRCreator, PullRequest, Pulls, Review, WipCapError
+from tau.contracts.pr import (
+    Forge,
+    NewPR,
+    PRCreator,
+    PullRequest,
+    Pulls,
+    Review,
+    StackMembership,
+    WipCapError,
+)
 from tau.domain.pr_gate import (
     PROTECTED_BASE,
     approved_commits,
@@ -21,7 +31,11 @@ from tau.domain.pr_gate import (
 )
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
-from tau.domain.stack import check_single_stack, plan_auto_merge_pointer
+from tau.domain.stack import (
+    check_single_stack,
+    plan_auto_merge_pointer,
+    pr_stack_membership_error,
+)
 
 FAILED = 1
 """`pr sync` could not decide a layer: git or GitHub failed. Nothing about that layer is known."""
@@ -176,18 +190,108 @@ def _check_fix_claim(fix_claim: str, *, commit: str | None, git: Git | None) -> 
     return 1 if errors else 0
 
 
-def check(
+def _format_stack_check_error(exc: Exception) -> str:
+    if isinstance(exc, subprocess.CalledProcessError):
+        raw_stderr: object = exc.stderr
+        if isinstance(raw_stderr, bytes):
+            stderr = raw_stderr.decode("utf-8", errors="replace").strip()
+        elif isinstance(raw_stderr, str):
+            stderr = raw_stderr.strip()
+        else:
+            stderr = ""
+        if stderr:
+            return f"{exc}: {stderr}"
+    return str(exc)
+
+
+def _resolve_base_branch(
+    pr_number: int | None,
+    *,
+    base_branch: str | None,
+    repo: str | None,
+    gh: Forge | None,
+) -> tuple[str | None, str | None]:
+    if base_branch is not None:
+        return base_branch.strip(), None
+    if pr_number is None:
+        raise ValueError("pass pr_number or base_branch when checking stack membership")
+    port = gh or SubprocessGh(repo=repo)
+    try:
+        return port.view_pr(pr_number).base_ref_name.strip(), None
+    except Exception as exc:
+        detail = _format_stack_check_error(exc)
+        return None, f"PR #{pr_number}: failed to resolve PR base branch: {detail}"
+
+
+def _check_stack_membership(
+    pr_number: int | None,
+    *,
+    base_branch: str | None,
+    default_branch: str = PROTECTED_BASE,
+    repo: str | None = None,
+    gh: Forge | None = None,
+    stack_checker: StackMembership | None = None,
+) -> int:
+    effective_default = default_branch.strip() or PROTECTED_BASE
+    effective_base, resolve_err = _resolve_base_branch(
+        pr_number, base_branch=base_branch, repo=repo, gh=gh
+    )
+    if resolve_err is not None or effective_base is None:
+        print(f"ERROR: {resolve_err}", file=sys.stderr)
+        return 1
+    if effective_base == effective_default:
+        return 0
+    in_stack = False
+    if effective_base:
+        if pr_number is None:
+            raise ValueError("pass pr_number when checking stack membership for a non-default base")
+        checker: StackMembership = stack_checker or SubprocessGh(repo=repo)
+        try:
+            in_stack = bool(checker.pr_stack_id(pr_number, repo=repo))
+        except Exception as exc:
+            detail = _format_stack_check_error(exc)
+            print(
+                f"ERROR: PR #{pr_number}: failed to verify GitHub Stack membership: {detail}",
+                file=sys.stderr,
+            )
+            return 1
+    err = pr_stack_membership_error(
+        base_branch=effective_base,
+        in_stack=in_stack,
+        default_branch=effective_default,
+        pr_number=pr_number,
+    )
+    if err is not None:
+        print(f"ERROR: {err}", file=sys.stderr)
+    return 1 if err is not None else 0
+
+
+def check(  # noqa: PLR0913
     pr_number: int | None = None,
     *,
     body: str | None = None,
     fix_claim: str | None = None,
     commit: str | None = None,
+    stack_membership: bool = False,
+    base_branch: str | None = None,
+    default_branch: str = PROTECTED_BASE,
+    repo: str | None = None,
     gh: Forge | None = None,
     git: Git | None = None,
+    stack_checker: StackMembership | None = None,
 ) -> int:
-    """Validate a PR body or a diff-hunk-verified fix claim."""
+    """Validate a PR body, diff-hunk-verified fix claim, or GitHub Stack membership."""
     if fix_claim is not None:
         return _check_fix_claim(fix_claim, commit=commit, git=git)
+    if stack_membership:
+        return _check_stack_membership(
+            pr_number,
+            base_branch=base_branch,
+            default_branch=default_branch,
+            repo=repo,
+            gh=gh,
+            stack_checker=stack_checker,
+        )
     changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
