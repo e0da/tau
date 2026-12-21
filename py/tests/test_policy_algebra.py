@@ -304,3 +304,50 @@ def test_overlay_custom_trait_archetype_and_facet_passes(tmp_path: Path) -> None
     """
     result = _vet_overlay(tmp_path, snippet)
     assert result.returncode == 0, f"expected overlay trait/archetype to pass:\n{result.stderr}"
+
+
+def test_unknown_trait_in_extra_traits_and_exemption_fails_cue_vet(tmp_path: Path) -> None:
+    """Pass 2 Red-Team regression: undefined trait in extra_traits+exemptions must fail."""
+    snippet = """package tau
+
+system_model: stores: "store.unknown_extra_trait": {
+	hosted_by: "backing.local_fs"
+	owner_process: "process.tau_cli"
+	extra_traits: {"trait.does_not_exist": true}
+	exemptions: [{
+		trait: "trait.does_not_exist"
+		reason: "intentional_tradeoff"
+		justification: "Trying to bypass undefined trait lookup"
+		owner: "maintainer"
+	}]
+	purpose: "test"
+	ontoclean: "role"
+	canonical_for: "test"
+	expected_driver: "sqlite"
+}
+"""
+    proc = _vet_overlay(tmp_path, snippet)
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+
+
+def test_unknown_trait_in_standalone_exemption_fails_cue_vet(tmp_path: Path) -> None:
+    """An exemption referencing an undefined trait ID must fail cue vet -c."""
+    snippet = """package tau
+
+system_model: stores: "store.unknown_exemption_trait": {
+	hosted_by: "backing.local_fs"
+	owner_process: "process.tau_cli"
+	exemptions: [{
+		trait: "trait.does_not_exist"
+		reason: "intentional_tradeoff"
+		justification: "Bogus trait reference"
+		owner: "maintainer"
+	}]
+	purpose: "test"
+	ontoclean: "role"
+	canonical_for: "test"
+	expected_driver: "sqlite"
+}
+"""
+    proc = _vet_overlay(tmp_path, snippet)
+    assert proc.returncode != 0, proc.stdout + proc.stderr

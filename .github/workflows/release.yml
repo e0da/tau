@@ -92,6 +92,7 @@ jobs:
         with:
           name: homebrew-formula
           path: dist/*.rb
+          if-no-files-found: error
           retention-days: 1
 
   publish-homebrew:
@@ -166,5 +167,5 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "feat(${CLI}): publish ${TAG}"
             # shellcheck disable=SC2016
-            git -c credential.helper='!f() { printf "username=x-access-token\npassword=%s\n" "$TAP_TOKEN"; }; f' push origin HEAD:main
+            git -c credential.helper='' -c credential.helper='!f() { [ "$1" = get ] && printf "username=x-access-token\npassword=%s\n" "$TAP_TOKEN"; }; f' push origin HEAD:main
           fi

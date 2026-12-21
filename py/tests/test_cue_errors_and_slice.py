@@ -120,3 +120,22 @@ def test_cli_model_get_slice_and_invalid_budget(capsys: pytest.CaptureFixture[st
         main(["model", "get", "--slice", "principal.integrator_app", "--budget", "0"])
     assert exc_bad.value.code == 2
     assert "budget must be positive" in capsys.readouterr().err
+
+
+def test_format_cue_error_handles_comma_formatted_line_numbers() -> None:
+    """cue v0.18.0 formats line numbers >= 1,000 with thousands commas."""
+    raw = """system_model.stores.store.x.hosted_by: 2 errors in empty disjunction:
+system_model.stores.store.x.hosted_by: conflicting values "backing.bad" and "backing.local_fs":
+    ./schemas/system_model.cue:1,045:22
+    ./schemas/system_model_defs.cue:146:19
+system_model.stores.store.x.hosted_by: conflicting values "backing.bad" and "backing.postgres":
+    ./schemas/system_model.cue:1,045:22
+    ./schemas/system_model_defs.cue:146:19
+"""
+    rendered = format_cue_error(raw)
+    assert (
+        "Failed: system_model.stores.store.x.hosted_by: 2 errors in empty disjunction:" in rendered
+    )
+    assert "Rule:   ./schemas/system_model.cue:1,045:22" in rendered
+    assert "Hint:   (+2 more allowed values;" in rendered
+    assert "also:" not in rendered

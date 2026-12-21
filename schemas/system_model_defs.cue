@@ -147,8 +147,10 @@ import "list"
 		hosted_by:     or([for k, _ in backing_services {k}])
 		owner_process: or([for k, _ in processes {k}])
 		archetype?:    or([for k, _ in archetypes {k}])
-		extra_traits?: {[#TraitId]: true}
-		exemptions?: [...#Exemption]
+		extra_traits?: _defined_traits
+		exemptions?: [...(#Exemption & {
+			trait: or([for k, _ in traits {k}])
+		})]
 
 		_declared_traits: {
 			if archetype != _|_ {

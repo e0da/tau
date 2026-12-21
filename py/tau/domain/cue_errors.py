@@ -7,7 +7,7 @@ import re
 _DISJUNCTION_RE = re.compile(
     r"^(?:([A-Za-z0-9_.\[\]\"-]+):\s*)?(\d+)\s+errors in empty disjunction:"
 )
-_LOCATION_RE = re.compile(r"^\s*(\.?/?[A-Za-z0-9_./-]+\.cue:\d+:\d+)\s*$")
+_LOCATION_RE = re.compile(r"^\s*(\.?/?[A-Za-z0-9_./-]+\.cue:[\d,]+:\d+)\s*$")
 _CONFLICT_RE = re.compile(r"^([A-Za-z0-9_.\[\]\"-]+):\s*(.+)$")
 
 
