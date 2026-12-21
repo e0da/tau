@@ -49,7 +49,29 @@ def _post_review_check_run(
         "output[title]": f"{REVIEW_CHECK_NAME}: {conclusion}",
         "output[summary]": body,
     }
-    return checks.create(repo, token=token, fields=fields)
+    rc = checks.create(repo, token=token, fields=fields)
+    if rc == 0:
+        print(
+            f"Posted check-run '{REVIEW_CHECK_NAME}' (conclusion={conclusion}) "
+            f"on {repo}@{commit_id[:12]}"
+        )
+    return rc
+
+
+def _post_pr_review(  # noqa: PLR0913
+    *,
+    reviews: ReviewPoster,
+    repo: str,
+    pr_number: int,
+    commit_id: str,
+    token: str,
+    event: str,
+    body: str,
+) -> int:
+    rc = reviews.create(repo, pr_number, token=token, commit_id=commit_id, event=event, body=body)
+    if rc == 0:
+        print(f"Posted PR review ({event}) on {repo}#{pr_number}@{commit_id[:12]}")
+    return rc
 
 
 def _create_as_check_run(  # noqa: PLR0913
@@ -63,8 +85,14 @@ def _create_as_check_run(  # noqa: PLR0913
     ports: ReviewPorts,
 ) -> int:
     if event == "COMMENT":
-        return ports.reviews.create(
-            repo, pr_number, token=secret, commit_id=commit_id, event=event, body=body
+        return _post_pr_review(
+            reviews=ports.reviews,
+            repo=repo,
+            pr_number=pr_number,
+            commit_id=commit_id,
+            token=secret,
+            event=event,
+            body=body,
         )
     if ports.checks is None:
         print("ERROR: CheckRuns port is not configured for --check-run.", file=sys.stderr)
@@ -78,8 +106,14 @@ def _create_as_check_run(  # noqa: PLR0913
             conclusion="success",
             body=body,
         )
-    review_rc = ports.reviews.create(
-        repo, pr_number, token=secret, commit_id=commit_id, event=event, body=body
+    review_rc = _post_pr_review(
+        reviews=ports.reviews,
+        repo=repo,
+        pr_number=pr_number,
+        commit_id=commit_id,
+        token=secret,
+        event=event,
+        body=body,
     )
     check_rc = _post_review_check_run(
         checks=ports.checks,
@@ -129,6 +163,12 @@ def create(  # noqa: PLR0913
             secret=secret,
             ports=ports,
         )
-    return ports.reviews.create(
-        repo, pr_number, token=secret, commit_id=commit_id, event=event, body=body
+    return _post_pr_review(
+        reviews=ports.reviews,
+        repo=repo,
+        pr_number=pr_number,
+        commit_id=commit_id,
+        token=secret,
+        event=event,
+        body=body,
     )
