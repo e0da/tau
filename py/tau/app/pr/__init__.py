@@ -124,19 +124,38 @@ def _carry(pr_number: int, gh: Forge, git: Git) -> int:
     return FAILED if rc != 0 else 0
 
 
-def sync(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
+def sync(
+    pr_number: int,
+    *,
+    gh: Forge | None = None,
+    git: Git,
+    authority_mode: str = "legacy",
+) -> int:
     """Carry the review App's approval to each layer whose change a restack left unchanged.
 
     Exit 0 when every layer was carried or had nothing to carry, `NEEDS_REVIEW` when a layer's
     change differs from what was approved, and `FAILED` when a layer could not be decided.
     """
+    if authority_mode == "three_principal":
+        return 0
     port = gh or SubprocessGh()
     codes = {_carry(num, port, git) for num in port.stack_prs(pr_number)}
     return FAILED if FAILED in codes else NEEDS_REVIEW if NEEDS_REVIEW in codes else 0
 
 
-def _evaluate(pr: PullRequest, git: Git, *, allow_draft: bool) -> list[str]:
-    return evaluate_pr(pr, allow_draft=allow_draft, same_change=_same_change(pr, git))
+def _evaluate(
+    pr: PullRequest,
+    git: Git,
+    *,
+    allow_draft: bool,
+    authority_mode: str = "legacy",
+) -> list[str]:
+    return evaluate_pr(
+        pr,
+        allow_draft=allow_draft,
+        same_change=_same_change(pr, git),
+        authority_mode=authority_mode,
+    )
 
 
 def _check_fix_claim(fix_claim: str, *, commit: str | None, git: Git | None) -> int:
@@ -193,11 +212,12 @@ def _ready_errors(  # noqa: PLR0913
     git: Git,
     arm_auto_merge: bool,
     armed_prs: tuple[int, ...],
+    authority_mode: str = "legacy",
 ) -> list[str]:
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
         print(f"WARNING: PR #{pr_number}: {gate_c.warning}", file=sys.stderr)
-    errors = _evaluate(target, git, allow_draft=True)
+    errors = _evaluate(target, git, allow_draft=True, authority_mode=authority_mode)
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
     if (err := merge_state_error(target, allow_draft_state=True)) is not None:
@@ -240,6 +260,22 @@ def _apply_ready_post_actions(  # noqa: PLR0911
     return 0
 
 
+def _resolve_armed_prs(port: Forge, armed_prs: tuple[int, ...] | None) -> tuple[int, ...]:
+    if armed_prs is not None:
+        return armed_prs
+    open_prs_fn = getattr(port, "open_prs", None)
+    if open_prs_fn is None:
+        return ()
+    return tuple(p.number for p in open_prs_fn() if getattr(p, "auto_merge_enabled", False))
+
+
+def _resolve_repo_slug(port: Forge, repo: str | None) -> str:
+    if repo:
+        return repo
+    slug_fn = getattr(port, "repo_slug", None)
+    return str(slug_fn() or "") if slug_fn is not None else ""
+
+
 def ready(  # noqa: PLR0911, PLR0913
     pr_number: int,
     *,
@@ -247,10 +283,11 @@ def ready(  # noqa: PLR0911, PLR0913
     git: Git,
     request_reviewer: str | None = None,
     arm_auto_merge: bool = False,
-    armed_prs: tuple[int, ...] = (),
+    armed_prs: tuple[int, ...] | None = None,
     repo: str | None = None,
     principal: str = "principal.integrator_app",
     auto_merge_checker: AutoMergeChecker | None = None,
+    authority_mode: str = "legacy",
 ) -> int:
     """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
     port = gh or SubprocessGh()
@@ -259,40 +296,48 @@ def ready(  # noqa: PLR0911, PLR0913
     except (RuntimeError, json.JSONDecodeError) as err:
         _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
         return 1
-    _carry(pr_number, port, git)
-    target = port.view_pr(pr_number)
-    errors = _ready_errors(
-        pr_number,
-        prs=prs,
-        target=target,
-        port=port,
-        git=git,
-        arm_auto_merge=arm_auto_merge,
-        armed_prs=armed_prs,
-    )
-    if errors:
-        _report(pr_number, errors)
-        return 1
-    if arm_auto_merge and auto_merge_checker is not None:
-        check_result = auto_merge_checker.check_auto_merge(
-            principal=principal,
-            repo=repo or "",
-            pr_number=pr_number,
-            base_branch=target.base_ref_name,
-            armed_prs=armed_prs,
+    try:
+        if authority_mode != "three_principal":
+            _carry(pr_number, port, git)
+        target = port.view_pr(pr_number)
+        effective_armed = _resolve_armed_prs(port, armed_prs) if arm_auto_merge else ()
+        errors = _ready_errors(
+            pr_number,
+            prs=prs,
+            target=target,
+            port=port,
+            git=git,
+            arm_auto_merge=arm_auto_merge,
+            armed_prs=effective_armed,
+            authority_mode=authority_mode,
         )
-        if not check_result.allowed:
-            _report(pr_number, [f"broker denied auto-merge: {check_result.reason}"])
+        if errors:
+            _report(pr_number, errors)
             return 1
-    rc = port.mark_ready(pr_number)
-    if rc != 0:
-        return rc
-    return _apply_ready_post_actions(
-        pr_number,
-        port=port,
-        request_reviewer=request_reviewer,
-        arm_auto_merge=arm_auto_merge,
-    )
+        if arm_auto_merge and auto_merge_checker is not None:
+            resolved_repo = _resolve_repo_slug(port, repo)
+            check_result = auto_merge_checker.check_auto_merge(
+                principal=principal,
+                repo=resolved_repo,
+                pr_number=pr_number,
+                base_branch=target.base_ref_name,
+                armed_prs=effective_armed,
+            )
+            if not check_result.allowed:
+                _report(pr_number, [f"broker denied auto-merge: {check_result.reason}"])
+                return 1
+        rc = port.mark_ready(pr_number)
+        if rc != 0:
+            return rc
+        return _apply_ready_post_actions(
+            pr_number,
+            port=port,
+            request_reviewer=request_reviewer,
+            arm_auto_merge=arm_auto_merge,
+        )
+    except RuntimeError as err:
+        _report(pr_number, [str(err)])
+        return 1
 
 
 def create(
@@ -321,7 +366,13 @@ def create(
     )
 
 
-def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
+def merge(
+    pr_number: int,
+    *,
+    gh: Forge | None = None,
+    git: Git,
+    authority_mode: str = "legacy",
+) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
     GitHub re-checks the ruleset at each merge, and `--match-head-commit` refuses a moved head.
@@ -335,9 +386,10 @@ def merge(pr_number: int, *, gh: Forge | None = None, git: Git) -> int:
     pinned: list[tuple[int, str]] = []
     failed = False
     for num in prs:
-        _carry(num, port, git)
+        if authority_mode != "three_principal":
+            _carry(num, port, git)
         pr = port.view_pr(num)
-        errors = _evaluate(pr, git, allow_draft=False)
+        errors = _evaluate(pr, git, allow_draft=False, authority_mode=authority_mode)
         _report(num, errors)
         failed = failed or bool(errors)
         pinned.append((num, pr.head_ref_oid))

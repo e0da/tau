@@ -2402,7 +2402,7 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
         body=body,
         as_check_run=bool(args.check_run),
         authority_mode=authority_mode,
-        ports=composition.pr_review_ports(),
+        ports=composition.pr_review_ports(repo=repo_slug),
     )
 
 
@@ -2441,16 +2441,35 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
     return actions.pr_check(pr_number, body=body)
 
 
+def _cmd_pr_ready(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    mode = composition.pr_authority_mode()
+    gh_port = composition.pr_forge(authority_mode=mode)
+    checker = composition.auto_merge_checker() if args.arm_auto_merge else None
+    return actions.pr_ready(
+        int(args.pr_number),
+        gh=gh_port,
+        request_reviewer=args.request_reviewer,
+        arm_auto_merge=bool(args.arm_auto_merge),
+        principal=composition.pr_integrator_principal(),
+        auto_merge_checker=checker,
+        authority_mode=mode,
+    )
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
+    from tau import composition
+
     handlers: dict[str, Callable[[argparse.Namespace], int]] = {
         "check": _cmd_pr_check,
-        "merge": lambda a: actions.pr_merge(int(a.pr_number)),
-        "ready": lambda a: actions.pr_ready(
-            int(a.pr_number),
-            request_reviewer=a.request_reviewer,
-            arm_auto_merge=bool(a.arm_auto_merge),
+        "merge": lambda a: actions.pr_merge(
+            int(a.pr_number), authority_mode=composition.pr_authority_mode()
         ),
-        "sync": lambda a: actions.pr_sync(int(a.pr_number)),
+        "ready": _cmd_pr_ready,
+        "sync": lambda a: actions.pr_sync(
+            int(a.pr_number), authority_mode=composition.pr_authority_mode()
+        ),
         "context": _cmd_pr_context,
         "create": _cmd_pr_create,
         "wip": _cmd_pr_wip,

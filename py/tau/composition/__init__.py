@@ -72,7 +72,7 @@ from tau.app.lane import recycle as lane_recycle_action
 from tau.app.lane import retire as lane_retire_action
 from tau.app.lane import tidy as lane_tidy_action
 from tau.app.pr.review import ReviewPorts
-from tau.contracts.broker import CredentialBrokerPort
+from tau.contracts.broker import AutoMergeChecker, CredentialBrokerPort
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.bus_server import BusServer, ServerSettings
 from tau.contracts.classification import BundleClassifierPort, ContentHashCachePort, TaskSpec
@@ -354,17 +354,65 @@ def pr_authority_mode() -> str:
     return str(config.get("pr.authority_mode") or "legacy").strip() or "legacy"
 
 
+def pr_integrator_principal() -> str:
+    """Return configured PR integrator principal."""
+    from tau.adapters.config import config
+
+    return (
+        str(config.get("pr.integrator_principal") or "principal.integrator_app").strip()
+        or "principal.integrator_app"
+    )
+
+
+def pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> SubprocessGh:
+    """Wire `SubprocessGh` with fail-closed broker auth in `three_principal` mode."""
+    mode = authority_mode or pr_authority_mode()
+    if mode != "three_principal":
+        return SubprocessGh(repo=repo)
+    from tau.adapters.gh_app import broker_token
+
+    resolved_repo = repo or SubprocessGh().repo_slug()
+    principal = pr_integrator_principal()
+    return SubprocessGh(
+        repo=resolved_repo or None,
+        token_provider=lambda: broker_token(principal, resolved_repo),
+        require_token=True,
+    )
+
+
 def peel_git() -> GitPeelPort:
     """Wire the spike-trunk peel git adapter for the current working directory."""
     return CliGitPeel(process(), Path.cwd())
 
 
+def _broker_url_and_token() -> tuple[str | None, str | None]:
+    from tau.adapters.config import config, journal_token, journal_url
+
+    url = str(config.get("broker.url") or "").strip() or (journal_url() or "").strip() or None
+    bearer = (
+        str(config.get("broker.bearer_token") or "").strip()
+        or (journal_token() or "").strip()
+        or None
+    )
+    return url, bearer
+
+
 def credential_broker() -> CredentialBrokerPort:
     """Wire the control-plane HTTP Git credential broker."""
     from tau.adapters.broker_http import HttpCredentialBroker
-    from tau.adapters.config import journal_token, journal_url
 
-    return HttpCredentialBroker(base_url=journal_url(), bearer_token=journal_token())
+    url, bearer = _broker_url_and_token()
+    return HttpCredentialBroker(base_url=url, bearer_token=bearer)
+
+
+def auto_merge_checker() -> AutoMergeChecker | None:
+    """Return the control-plane auto-merge checker when broker URL/token are configured."""
+    from tau.adapters.broker_http import HttpCredentialBroker
+
+    url, bearer = _broker_url_and_token()
+    if not url or not bearer:
+        return None
+    return HttpCredentialBroker(base_url=url, bearer_token=bearer)
 
 
 def rulesets() -> Rulesets:

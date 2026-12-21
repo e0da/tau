@@ -15,6 +15,7 @@ PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
 REVIEW_CHECK_NAME = "tau / review"
 VALID_AUTHORITY_MODES = frozenset({"legacy", "three_principal"})
+VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
 _USER_STORY_RE = re.compile(
@@ -327,6 +328,8 @@ def check_review_authority(
             f"Invalid authority_mode {authority_mode!r}; "
             f"expected one of {sorted(VALID_AUTHORITY_MODES)}."
         )
+    if event not in VALID_REVIEW_EVENTS:
+        return f"Invalid review event {event!r}; expected one of {sorted(VALID_REVIEW_EVENTS)}."
     if authority_mode == "three_principal" and event == "APPROVE" and not as_check_run:
         return (
             "Model 0023 (inv_human_sovereignty): github_app review principals cannot post "
@@ -336,16 +339,67 @@ def check_review_authority(
     return None
 
 
+def _is_review_app_check_run(check: dict[str, object]) -> bool:
+    if str(check.get("__typename") or "") == "StatusContext":
+        return False
+    if "state" in check and "status" not in check:
+        return False
+    if check.get("workflowName"):
+        return False
+    return str(check.get("name") or "") == REVIEW_CHECK_NAME
+
+
 def _has_review_check_pass(pr: PullRequest) -> bool:
-    for check in latest_runs(list(pr.status_check_rollup)):
-        if _check_key(check)[1] != REVIEW_CHECK_NAME:
-            continue
-        if "state" in check and "status" not in check:
-            return str(check.get("state") or "").upper() == "SUCCESS"
-        status = str(check.get("status") or "").upper()
-        conclusion = str(check.get("conclusion") or "").upper()
-        return status == "COMPLETED" and conclusion == "SUCCESS"
-    return False
+    matched = [
+        check
+        for check in latest_runs(list(pr.status_check_rollup))
+        if _is_review_app_check_run(check)
+    ]
+    if not matched:
+        return False
+    return all(
+        str(check.get("status") or "").upper() == "COMPLETED"
+        and str(check.get("conclusion") or "").upper() == "SUCCESS"
+        for check in matched
+    )
+
+
+def _review_gate_errors(
+    pr: PullRequest,
+    *,
+    head: str,
+    same_change: frozenset[str],
+    allow_draft: bool,
+    authority_mode: str,
+) -> list[str]:
+    decision = pr.review_decision.upper()
+    if decision == "CHANGES_REQUESTED":
+        return [
+            "Review decision is CHANGES_REQUESTED; the PR needs a current approval "
+            "(GitHub can report NONE while a review thread is unresolved)."
+        ]
+    stacked = pr.base_ref_name != PROTECTED_BASE
+    human_approved = decision == "APPROVED" or (
+        stacked and not decision and _approved_at_head(pr, head, same_change)
+    )
+    if authority_mode != "three_principal":
+        if not human_approved:
+            return [
+                f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
+                "(GitHub can report NONE while a review thread is unresolved)."
+            ]
+        return []
+    errors: list[str] = []
+    if not _has_review_check_pass(pr):
+        errors.append(
+            f"Model 0023: required {REVIEW_CHECK_NAME!r} Check Run has not passed on this head."
+        )
+    if not allow_draft and not human_approved:
+        errors.append(
+            f"Model 0023 (inv_human_sovereignty): Review decision is {decision or 'NONE'}; "
+            "a human APPROVED review is required before merge."
+        )
+    return errors
 
 
 def evaluate_pr(
@@ -368,19 +422,13 @@ def evaluate_pr(
     head = pr.head_ref_oid.strip()
     if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]
-    errors: list[str] = []
-    decision = pr.review_decision.upper()
-    stacked = pr.base_ref_name != PROTECTED_BASE
-    approved = decision == "APPROVED" or (
-        stacked and not decision and _approved_at_head(pr, head, same_change)
+    errors = _review_gate_errors(
+        pr,
+        head=head,
+        same_change=same_change,
+        allow_draft=allow_draft,
+        authority_mode=authority_mode,
     )
-    if authority_mode == "three_principal" and not approved:
-        approved = _has_review_check_pass(pr)
-    if not approved:
-        errors.append(
-            f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
-            "(GitHub can report NONE while a review thread is unresolved)."
-        )
     threads = pr.unresolved_threads
     if not isinstance(threads, int) or threads:
         errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")

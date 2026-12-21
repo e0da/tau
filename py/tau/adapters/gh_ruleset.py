@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from tau.adapters.config import subprocess_env
 
-_REPO_RE = re.compile(r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$")
+_REPO_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]+$")
 
 
 class RulesetAdapterError(RuntimeError):
@@ -20,7 +20,16 @@ class RulesetAdapterError(RuntimeError):
 def _validate_repo(repo: str) -> str:
     if not _REPO_RE.fullmatch(repo):
         raise RulesetAdapterError(f"Expected GitHub repository in owner/name form, got {repo!r}.")
+    _, name = repo.split("/", 1)
+    if name in (".", "..") or ".." in name:
+        raise RulesetAdapterError(f"Invalid GitHub repository name in {repo!r}.")
     return repo
+
+
+def _validate_ruleset_id(ruleset_id: object) -> int:
+    if isinstance(ruleset_id, bool) or not isinstance(ruleset_id, int) or ruleset_id <= 0:
+        raise RulesetAdapterError(f"ruleset_id must be a positive integer, got {ruleset_id!r}.")
+    return ruleset_id
 
 
 class GhRulesets:
@@ -77,9 +86,10 @@ class GhRulesets:
 
     def get_ruleset(self, repo: str, ruleset_id: int) -> dict[str, Any]:
         slug = _validate_repo(repo)
-        raw = self._api(f"repos/{slug}/rulesets/{ruleset_id}")
+        rid = _validate_ruleset_id(ruleset_id)
+        raw = self._api(f"repos/{slug}/rulesets/{rid}")
         if not isinstance(raw, dict):
-            raise RulesetAdapterError(f"Expected ruleset object for {slug}#{ruleset_id}.")
+            raise RulesetAdapterError(f"Expected ruleset object for {slug}#{rid}.")
         return cast(dict[str, Any], raw)
 
     def create_ruleset(self, repo: str, payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -93,7 +103,8 @@ class GhRulesets:
         self, repo: str, ruleset_id: int, payload: Mapping[str, Any]
     ) -> dict[str, Any]:
         slug = _validate_repo(repo)
-        raw = self._api(f"repos/{slug}/rulesets/{ruleset_id}", method="PUT", payload=payload)
+        rid = _validate_ruleset_id(ruleset_id)
+        raw = self._api(f"repos/{slug}/rulesets/{rid}", method="PUT", payload=payload)
         if not isinstance(raw, dict):
-            raise RulesetAdapterError(f"Expected updated ruleset object for {slug}#{ruleset_id}.")
+            raise RulesetAdapterError(f"Expected updated ruleset object for {slug}#{rid}.")
         return cast(dict[str, Any], raw)

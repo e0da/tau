@@ -137,6 +137,11 @@ def plan_auto_merge_pointer(
 ) -> str | None:
     """Enforce Model 0023 auto-merge pointer invariants (`inv_auto_merge_pointer_base_only`,
     `inv_no_premature_stack_merge`)."""
+    if isinstance(pr_number, bool) or pr_number <= 0:
+        raise ValueError(f"pr_number must be a positive integer, got {pr_number!r}")
+    for armed in armed_prs:
+        if isinstance(armed, bool) or armed <= 0:
+            raise ValueError(f"armed_prs entries must be positive integers, got {armed!r}")
     if base_branch != PROTECTED_BASE:
         return (
             f"Model 0023 (inv_auto_merge_pointer_base_only): PR #{pr_number} targets "

@@ -14,15 +14,18 @@ _HTTP_FORBIDDEN = 403
 
 
 def _read_forbidden_json(exc: urllib.error.HTTPError) -> dict[str, Any] | None:
-    if exc.code != _HTTP_FORBIDDEN:
+    fp: IO[bytes] | None = getattr(exc, "fp", None)
+    if exc.code != _HTTP_FORBIDDEN or fp is None:
         return None
     try:
-        raw_err = exc.fp.read(_MAX_RESPONSE_BYTES + 1)
+        raw_err = fp.read(_MAX_RESPONSE_BYTES + 1)
         if len(raw_err) > _MAX_RESPONSE_BYTES:
             return None
         decoded: object = json.loads(raw_err.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError, OSError):
         return None
+    finally:
+        fp.close()
     return cast(dict[str, Any], decoded) if isinstance(decoded, dict) else None
 
 
@@ -70,7 +73,7 @@ class HttpCredentialBroker:
         payload_obj: dict[str, Any],
         *,
         allow_403_json: bool = False,
-    ) -> dict[str, Any]:
+    ) -> tuple[int, dict[str, Any]]:
         if not self._base_url or not self._base_url.startswith(("http://", "https://")):
             raise BrokerHttpError("control-plane broker URL is not configured")
         if not self._bearer_token:
@@ -89,13 +92,14 @@ class HttpCredentialBroker:
         )
         try:
             with self._opener.open(req, timeout=self._timeout_seconds) as resp:
+                status = int(getattr(resp, "status", 200))
                 raw_bytes = resp.read(_MAX_RESPONSE_BYTES + 1)
                 if len(raw_bytes) > _MAX_RESPONSE_BYTES:
                     raise BrokerHttpError("broker response exceeded size limit")
                 decoded: object = json.loads(raw_bytes.decode("utf-8"))
         except urllib.error.HTTPError as exc:
             if allow_403_json and (err_body := _read_forbidden_json(exc)) is not None:
-                return err_body
+                return _HTTP_FORBIDDEN, err_body
             raise BrokerHttpError(f"broker returned HTTP {exc.code}") from exc
         except (
             urllib.error.URLError,
@@ -107,10 +111,12 @@ class HttpCredentialBroker:
 
         if not isinstance(decoded, dict):
             raise BrokerHttpError("broker returned non-object JSON response")
-        return cast(dict[str, Any], decoded)
+        return status, cast(dict[str, Any], decoded)
 
     def mint_git_credential(self, *, principal: str, repo: str) -> MintedGitCredential:
-        raw = self._post_json("/v1/broker/git-credential", {"principal": principal, "repo": repo})
+        _, raw = self._post_json(
+            "/v1/broker/git-credential", {"principal": principal, "repo": repo}
+        )
         username = raw.get("username")
         token = raw.get("password")
         expires_at = raw.get("expires_at")
@@ -131,7 +137,7 @@ class HttpCredentialBroker:
         base_branch: str,
         armed_prs: tuple[int, ...] = (),
     ) -> AutoMergeCheckResult:
-        raw = self._post_json(
+        status, raw = self._post_json(
             "/v1/broker/auto-merge/check",
             {
                 "principal": principal,
@@ -145,6 +151,8 @@ class HttpCredentialBroker:
         allowed = raw.get("allowed")
         if not isinstance(allowed, bool):
             raise BrokerHttpError("broker returned malformed auto-merge check response")
+        if status == _HTTP_FORBIDDEN and allowed is not False:
+            raise BrokerHttpError("broker returned contradictory 403 response")
         raw_reason = raw.get("error") or raw.get("reason")
         reason = (
             str(raw_reason)

@@ -89,29 +89,79 @@ def test_check_review_authority_rejects_invalid_mode() -> None:
     assert "Invalid authority_mode" in err
 
 
-def test_evaluate_pr_three_principal_accepts_tau_review_check_run() -> None:
-    pr = PullRequest(
-        author_login="alice",
-        base_ref_name="main",
-        head_ref_oid="abc1234",
-        is_draft=False,
-        merge_state_status="CLEAN",
-        mergeable="MERGEABLE",
-        review_decision="",
-        unresolved_threads=0,
-        body=_VALID_PR_BODY,
+def test_evaluate_pr_three_principal_enforces_human_sovereignty() -> None:
+    base_kwargs: dict[str, Any] = {
+        "author_login": "alice",
+        "base_ref_name": "main",
+        "head_ref_oid": "abc1234",
+        "is_draft": False,
+        "merge_state_status": "CLEAN",
+        "mergeable": "MERGEABLE",
+        "unresolved_threads": 0,
+        "body": _VALID_PR_BODY,
+    }
+    check_ok: tuple[dict[str, object], ...] = (
+        {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+        {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    )
+    # Draft -> Ready (allow_draft=True): passes with tau / review SUCCESS, no human approval yet
+    pr_review_only = PullRequest(**base_kwargs, review_decision="", status_check_rollup=check_ok)
+    assert evaluate_pr(pr_review_only, allow_draft=True, authority_mode="three_principal") == []
+
+    # Merge (allow_draft=False): FAILS with tau / review alone (no human APPROVED)
+    merge_bot_only = evaluate_pr(
+        pr_review_only, allow_draft=False, authority_mode="three_principal"
+    )
+    assert any("inv_human_sovereignty" in e for e in merge_bot_only)
+
+    # Merge (allow_draft=False): FAILS with human APPROVED alone (no tau / review check run)
+    pr_human_only = PullRequest(
+        **base_kwargs,
+        review_decision="APPROVED",
         status_check_rollup=(
-            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
         ),
     )
-    # Legacy mode still requires GitHub reviewDecision == APPROVED
-    legacy_errors = evaluate_pr(pr, allow_draft=False, authority_mode="legacy")
-    assert any("Review decision" in e for e in legacy_errors)
+    merge_human_only = evaluate_pr(
+        pr_human_only, allow_draft=False, authority_mode="three_principal"
+    )
+    assert any(REVIEW_CHECK_NAME in e for e in merge_human_only)
 
-    # Three-principal mode accepts passing `tau / review` check run
-    tp_errors = evaluate_pr(pr, allow_draft=False, authority_mode="three_principal")
-    assert tp_errors == []
+    # Merge (allow_draft=False): PASSES only when BOTH human APPROVED AND tau / review SUCCESS
+    pr_both = PullRequest(**base_kwargs, review_decision="APPROVED", status_check_rollup=check_ok)
+    assert evaluate_pr(pr_both, allow_draft=False, authority_mode="three_principal") == []
+
+    # CHANGES_REQUESTED ALWAYS fails even when tau / review is SUCCESS
+    pr_changes_req = PullRequest(
+        **base_kwargs, review_decision="CHANGES_REQUESTED", status_check_rollup=check_ok
+    )
+    for allow_draft in (True, False):
+        errs = evaluate_pr(
+            pr_changes_req, allow_draft=allow_draft, authority_mode="three_principal"
+        )
+        assert any("CHANGES_REQUESTED" in e for e in errs)
+
+    # Spoofed workflow check or StatusContext does NOT satisfy tau / review
+    spoofed_checks: tuple[dict[str, object], ...] = (
+        {
+            "name": REVIEW_CHECK_NAME,
+            "workflowName": "CI",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+        },
+        {"__typename": "StatusContext", "context": REVIEW_CHECK_NAME, "state": "SUCCESS"},
+    )
+    for spoofed in spoofed_checks:
+        pr_spoofed = PullRequest(
+            **base_kwargs,
+            review_decision="",
+            status_check_rollup=(
+                spoofed,
+                {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            ),
+        )
+        errs = evaluate_pr(pr_spoofed, allow_draft=True, authority_mode="three_principal")
+        assert any(REVIEW_CHECK_NAME in e for e in errs)
 
 
 # ---------------------------------------------------------------------------
@@ -572,5 +622,254 @@ def test_repo_ruleset_sync_dry_run_and_apply() -> None:
 
 def test_gh_rulesets_rejects_invalid_repo_slug() -> None:
     adapter = GhRulesets()
-    with pytest.raises(RulesetAdapterError, match="owner/name"):
-        adapter.list_rulesets("not a valid slug/../../etc")
+    for bad_repo in ("not a valid slug/../../etc", "owner/..", "owner/.", "-owner/repo"):
+        with pytest.raises(RulesetAdapterError):
+            adapter.list_rulesets(bad_repo)
+    for bad_id in (True, False, 0, -1):
+        with pytest.raises(RulesetAdapterError, match="ruleset_id"):
+            adapter.get_ruleset("e0da/tau", bad_id)  # type: ignore[arg-type]
+        with pytest.raises(RulesetAdapterError, match="ruleset_id"):
+            adapter.update_ruleset("e0da/tau", bad_id, {})  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# 6. Adversarial security & CLI wiring tests (Cold Red-Team findings #1-#9)
+# ---------------------------------------------------------------------------
+
+
+def test_subprocess_gh_injection_guards_and_fail_closed_token() -> None:
+    gh = SubprocessGh(repo="e0da/tau", token_provider=lambda: None, require_token=True)
+    with pytest.raises(RuntimeError, match="three_principal"):
+        gh.mark_ready(1)
+
+    def _noop_run(argv: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    gh_ok = SubprocessGh(run=_noop_run, repo="e0da/tau")
+    with pytest.raises(ValueError, match="merge_method"):
+        gh_ok.enable_auto_merge(1, merge_method="admin")
+    for bad_reviewer in ("--evil", "a,b", "org/..bad", "bad reviewer"):
+        with pytest.raises(ValueError, match="reviewer"):
+            gh_ok.request_reviewer(1, bad_reviewer)
+
+
+def test_bool_rejection_and_ruleset_invariant_bypasses() -> None:
+    with pytest.raises(ValueError, match="positive integer"):
+        build_protect_main_ruleset(review_app_id=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="pr_number"):
+        plan_auto_merge_pointer(pr_number=True, base_branch="main")  # type: ignore[arg-type]
+
+    rs = build_protect_main_ruleset(review_app_id=123)
+    rs["target"] = "tag"
+    rs["conditions"]["ref_name"]["include"] = ["refs/heads/other"]
+    rs["bypass_actors"] = [{"actor_id": 1, "actor_type": "DeployKey"}]
+    rs["rules"][0]["parameters"]["required_approving_review_count"] = True
+    rs["rules"][0]["parameters"]["dismiss_stale_reviews_on_push"] = False
+    rs["rules"][0]["parameters"]["required_review_thread_resolution"] = False
+    errors = validate_ruleset_invariants(rs)
+    assert any("target" in e for e in errors)
+    assert any("~DEFAULT_BRANCH" in e for e in errors)
+    assert any("DeployKey" in e for e in errors)
+    assert any("required_approving_review_count" in e for e in errors)
+    assert any("dismiss_stale_reviews_on_push" in e for e in errors)
+    assert any("required_review_thread_resolution" in e for e in errors)
+
+    # Duplicate rules rejected
+    dup = build_protect_main_ruleset(review_app_id=123)
+    dup["rules"].append(dict(dup["rules"][0]))
+    assert any("duplicate 'pull_request'" in e for e in validate_ruleset_invariants(dup))
+
+
+def test_diff_ruleset_noop_against_realistic_github_response() -> None:
+    desired = build_protect_main_ruleset(review_app_id=123)
+    live_from_github = {
+        "id": 77,
+        "name": "protect-main",
+        "target": "branch",
+        "enforcement": "active",
+        "bypass_actors": [],
+        "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+        "rules": [
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": False,
+                    "do_not_enforce_on_create": False,
+                    "required_status_checks": [
+                        {"context": REVIEW_CHECK_NAME, "integration_id": 123},
+                        {"context": "ci / tau CI", "integration_id": None},
+                    ],
+                },
+            },
+            {
+                "type": "pull_request",
+                "parameters": {
+                    "required_approving_review_count": 1,
+                    "dismiss_stale_reviews_on_push": True,
+                    "required_review_thread_resolution": True,
+                    "require_code_owner_review": False,
+                    "require_last_push_approval": False,
+                    "allowed_merge_methods": ["squash"],
+                    "automatic_copilot_code_review_enabled": False,
+                },
+            },
+        ],
+    }
+    assert diff_ruleset(live_from_github, desired) == {"action": "noop", "changed_keys": []}
+
+
+def test_broker_http_rejects_contradictory_403_allowed_true() -> None:
+    class ContradictoryHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            self.send_response(403)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"allowed": true}')
+
+    with _fake_broker_server(ContradictoryHandler) as base_url:
+        broker = HttpCredentialBroker(base_url=base_url, bearer_token="tok")  # noqa: S106
+        with pytest.raises(BrokerHttpError, match="contradictory 403"):
+            broker.check_auto_merge(
+                principal="principal.integrator_app",
+                repo="e0da/tau",
+                pr_number=7,
+                base_branch="main",
+            )
+
+
+def test_gh_app_review_token_fails_closed_on_broker_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau.adapters import gh_app
+
+    class DeniedHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_POST(self) -> None:
+            self.send_response(403)
+            self.end_headers()
+
+    app_token_called = False
+
+    def fake_run(*_a: Any, **_kw: Any) -> Any:
+        nonlocal app_token_called
+        app_token_called = True
+        return subprocess.CompletedProcess([], 0, stdout="fallback-tok", stderr="")
+
+    with _fake_broker_server(DeniedHandler) as base_url:
+        monkeypatch.setenv("TAU_BROKER_URL", base_url)
+        monkeypatch.setenv("TAU_BROKER_BEARER_TOKEN", "secret")
+        monkeypatch.setenv("TAU_PR_REVIEW_TOKEN_COMMAND", "echo fallback")
+        assert gh_app.review_token("e0da/tau", run=fake_run) is None
+        assert app_token_called is False
+
+
+def test_cli_pr_review_create_passes_repo_slug_to_composition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau import composition
+    from tau.entrypoints.cli import main as cli_main
+
+    seen_repos: list[str | None] = []
+    reviews = _FakeReviewPoster()
+    checks = _FakeCheckRuns()
+
+    def fake_ports(*, repo: str | None = None) -> ReviewPorts:
+        seen_repos.append(repo)
+        return ReviewPorts(reviews=reviews, token=lambda: "app-tok", checks=checks)
+
+    monkeypatch.setattr(composition, "pr_review_ports", fake_ports)
+    with pytest.raises(SystemExit) as exc:
+        cli_main(
+            [
+                "pr",
+                "review",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--pr",
+                "12",
+                "--commit-id",
+                "deadbeef",
+                "--event",
+                "APPROVE",
+                "--body",
+                "ok",
+                "--check-run",
+                "--authority-mode",
+                "three_principal",
+            ]
+        )
+    assert exc.value.code == 0
+    assert seen_repos == ["e0da/tau"]
+    assert len(checks.created) == 1
+
+
+def test_pr_ready_dynamically_fetches_armed_prs_and_blocks_on_conflict() -> None:
+    from tau.contracts.pr import PRRef
+
+    pr = PullRequest(
+        author_login="alice",
+        base_ref_name="main",
+        head_ref_oid="abc1234",
+        is_draft=True,
+        merge_state_status="CLEAN",
+        mergeable="MERGEABLE",
+        review_decision="",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        status_check_rollup=(
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ),
+    )
+
+    class _ArmedForge(_FakeReadyForge):
+        def repo_slug(self) -> str:
+            return "e0da/tau"
+
+        def open_prs(self) -> list[PRRef]:
+            return [PRRef(number=99, base="main", head="feat/other", auto_merge_enabled=True)]
+
+    forge = _ArmedForge(pr)
+    rc = pr_ready(
+        10,
+        gh=forge,
+        git=_FakeGit(),
+        arm_auto_merge=True,
+        authority_mode="three_principal",
+    )
+    assert rc == 1
+    assert forge.ready_called == []
+
+
+def test_cli_repo_sync_dry_run_and_apply(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tau import composition
+    from tau.entrypoints.cli import main as cli_main
+
+    fake = _FakeRulesets()
+    monkeypatch.setattr(composition, "rulesets", lambda: fake)
+    with pytest.raises(SystemExit) as exc:
+        cli_main(["repo", "sync", "--repo", "e0da/tau", "--review-app-id", "123", "--json"])
+    assert exc.value.code == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["action"] == "create"
+    assert out["applied"] is False
+
+    with pytest.raises(SystemExit) as exc2:
+        cli_main(
+            ["repo", "sync", "--repo", "e0da/tau", "--review-app-id", "123", "--apply", "--json"]
+        )
+    assert exc2.value.code == 0
+    out2 = json.loads(capsys.readouterr().out)
+    assert out2["applied"] is True
+    assert len(fake.created) == 1

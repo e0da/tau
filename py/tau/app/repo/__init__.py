@@ -48,7 +48,11 @@ def sync(  # noqa: PLR0913
     matched = next((item for item in existing_list if item.get("name") == name), None)
     ruleset_id: int | None = None
     current: dict[str, Any] | None = None
-    if matched is not None and isinstance(matched.get("id"), int):
+    if (
+        matched is not None
+        and isinstance(matched.get("id"), int)
+        and not isinstance(matched.get("id"), bool)
+    ):
         ruleset_id = int(matched["id"])
         current = rulesets.get_ruleset(repository, ruleset_id)
 
@@ -58,7 +62,7 @@ def sync(  # noqa: PLR0913
     if apply:
         if action == "create":
             created = rulesets.create_ruleset(repository, desired)
-            if isinstance(created.get("id"), int):
+            if isinstance(created.get("id"), int) and not isinstance(created.get("id"), bool):
                 ruleset_id = int(created["id"])
             applied = True
         elif action == "update" and ruleset_id is not None:

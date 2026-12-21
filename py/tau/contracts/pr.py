@@ -26,6 +26,7 @@ class PullRequest:
     files: tuple[dict[str, object], ...] = ()
     status_check_rollup: tuple[dict[str, object], ...] = ()
     body: str = ""
+    auto_merge_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,7 @@ class PRRef:
     base: str
     head: str
     draft: bool = False
+    auto_merge_enabled: bool = False
 
 
 class WipCapError(Exception):

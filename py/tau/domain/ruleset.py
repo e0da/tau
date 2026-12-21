@@ -8,7 +8,22 @@ from typing import Any, cast
 from tau.domain.pr_gate import REVIEW_CHECK_NAME
 
 DEFAULT_REQUIRED_CHECKS: tuple[str, ...] = ("ci / tau CI",)
-_APP_ACTOR_TYPES = frozenset({"integration", "github_app", "app"})
+_FORBIDDEN_BYPASS_ACTOR_TYPES = frozenset(
+    {"integration", "github_app", "app", "deploykey", "deploy_key"}
+)
+_EXCLUDED_PROTECTED_REFS = frozenset({"~DEFAULT_BRANCH", "refs/heads/main"})
+_SERVER_ONLY_PARAM_KEYS = frozenset(
+    {
+        "do_not_enforce_on_create",
+        "allowed_merge_methods",
+        "automatic_copilot_code_review_enabled",
+        "automatic_copilot_code_review_on_push",
+    }
+)
+
+
+def _is_positive_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 def build_protect_main_ruleset(
@@ -19,7 +34,7 @@ def build_protect_main_ruleset(
     strict_status_checks: bool = False,
 ) -> dict[str, Any]:
     """Build canonical GitHub Branch Ruleset JSON for protecting `main`."""
-    if review_app_id <= 0:
+    if not _is_positive_int(review_app_id):
         raise ValueError(f"review_app_id must be a positive integer, got {review_app_id!r}")
     if not name.strip():
         raise ValueError("ruleset name must be non-empty")
@@ -70,44 +85,88 @@ def build_protect_main_ruleset(
 def _check_bypass_actors(ruleset: Mapping[str, Any]) -> list[str]:
     bypass_actors = ruleset.get("bypass_actors")
     if not isinstance(bypass_actors, list):
-        return []
+        return [f"Ruleset bypass_actors must be a list, got {type(bypass_actors).__name__}."]
     errors: list[str] = []
     for actor in cast(list[object], bypass_actors):
         if not isinstance(actor, Mapping):
+            errors.append(
+                f"Ruleset bypass_actors entries must be mappings, got {type(actor).__name__}."
+            )
             continue
         actor_map = cast(Mapping[str, Any], actor)
         actor_type = str(actor_map.get("actor_type") or "").strip().lower()
-        if actor_type in _APP_ACTOR_TYPES:
+        if actor_type in _FORBIDDEN_BYPASS_ACTOR_TYPES:
             errors.append(
                 f"Model 0023 (inv_human_sovereignty): bypass_actors must not include "
-                f"GitHub App actor_type={actor_map.get('actor_type')!r}."
+                f"actor_type={actor_map.get('actor_type')!r}."
             )
     return errors
 
 
-def _check_pr_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
-    pr_rule = next((r for r in rules_list if r.get("type") == "pull_request"), None)
-    if pr_rule is None:
-        return ["Ruleset is missing required 'pull_request' rule."]
-    pr_params = pr_rule.get("parameters")
-    count = (
-        cast(Mapping[str, Any], pr_params).get("required_approving_review_count")
-        if isinstance(pr_params, Mapping)
+def _check_conditions(ruleset: Mapping[str, Any]) -> list[str]:
+    conditions = ruleset.get("conditions")
+    ref_name = (
+        cast(Mapping[str, Any], conditions).get("ref_name")
+        if isinstance(conditions, Mapping)
         else None
     )
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
-        return [
+    if not isinstance(ref_name, Mapping):
+        return ["Ruleset conditions.ref_name must be a mapping targeting ~DEFAULT_BRANCH."]
+    ref_map = cast(Mapping[str, Any], ref_name)
+    include = ref_map.get("include")
+    exclude = ref_map.get("exclude")
+    errors: list[str] = []
+    if not isinstance(include, list) or "~DEFAULT_BRANCH" not in include:
+        errors.append("Ruleset conditions.ref_name.include must contain '~DEFAULT_BRANCH'.")
+    if exclude is not None and not isinstance(exclude, list):
+        errors.append("Ruleset conditions.ref_name.exclude must be a list.")
+    elif isinstance(exclude, list):
+        bad_excludes = [
+            ref for ref in cast(list[object], exclude) if ref in _EXCLUDED_PROTECTED_REFS
+        ]
+        if bad_excludes:
+            errors.append(f"Ruleset conditions.ref_name.exclude must not exclude {bad_excludes!r}.")
+    return errors
+
+
+def _check_pr_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
+    pr_rules = [r for r in rules_list if r.get("type") == "pull_request"]
+    if not pr_rules:
+        return ["Ruleset is missing required 'pull_request' rule."]
+    if len(pr_rules) > 1:
+        return [f"Ruleset must not contain duplicate 'pull_request' rules (found {len(pr_rules)})."]
+    pr_params = pr_rules[0].get("parameters")
+    if not isinstance(pr_params, Mapping):
+        return ["Ruleset 'pull_request' rule must include a parameters mapping."]
+    params = cast(Mapping[str, Any], pr_params)
+    errors: list[str] = []
+    count = params.get("required_approving_review_count")
+    if not _is_positive_int(count):
+        errors.append(
             "Model 0023 (inv_human_sovereignty): required_approving_review_count must be >= 1, "
             f"got {count!r}."
-        ]
-    return []
+        )
+    if params.get("dismiss_stale_reviews_on_push") is not True:
+        errors.append(
+            "Model 0023 (inv_human_sovereignty): dismiss_stale_reviews_on_push must be True."
+        )
+    if params.get("required_review_thread_resolution") is not True:
+        errors.append(
+            "Model 0023 (inv_human_sovereignty): required_review_thread_resolution must be True."
+        )
+    return errors
 
 
 def _check_status_checks_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
-    checks_rule = next((r for r in rules_list if r.get("type") == "required_status_checks"), None)
-    if checks_rule is None:
+    checks_rules = [r for r in rules_list if r.get("type") == "required_status_checks"]
+    if not checks_rules:
         return ["Ruleset is missing required 'required_status_checks' rule."]
-    chk_params = checks_rule.get("parameters")
+    if len(checks_rules) > 1:
+        return [
+            "Ruleset must not contain duplicate 'required_status_checks' rules "
+            f"(found {len(checks_rules)})."
+        ]
+    chk_params = checks_rules[0].get("parameters")
     raw_checks = (
         cast(Mapping[str, Any], chk_params).get("required_status_checks")
         if isinstance(chk_params, Mapping)
@@ -122,27 +181,28 @@ def _check_status_checks_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
         if isinstance(raw_checks, list)
         else []
     )
-    review_entry = next((c for c in check_entries if c.get("context") == REVIEW_CHECK_NAME), None)
-    if review_entry is None:
+    review_entries = [c for c in check_entries if c.get("context") == REVIEW_CHECK_NAME]
+    if not review_entries:
         return [f"Ruleset required_status_checks must include {REVIEW_CHECK_NAME!r}."]
-    integration_id = review_entry.get("integration_id")
-    if (
-        not isinstance(integration_id, int)
-        or isinstance(integration_id, bool)
-        or integration_id <= 0
-    ):
-        return [
-            f"Ruleset check {REVIEW_CHECK_NAME!r} must pin a positive integration_id, "
-            f"got {integration_id!r}."
-        ]
-    return []
+    errors: list[str] = []
+    for entry in review_entries:
+        integration_id = entry.get("integration_id")
+        if not _is_positive_int(integration_id):
+            errors.append(
+                f"Ruleset check {REVIEW_CHECK_NAME!r} must pin a positive integration_id, "
+                f"got {integration_id!r}."
+            )
+    return errors
 
 
 def validate_ruleset_invariants(ruleset: Mapping[str, Any]) -> list[str]:
     """Validate Model 0023 invariants on a GitHub Branch Ruleset payload."""
     errors: list[str] = []
+    if ruleset.get("target") != "branch":
+        errors.append(f"Ruleset target must be 'branch', got {ruleset.get('target')!r}.")
     if ruleset.get("enforcement") != "active":
         errors.append(f"Ruleset enforcement must be 'active', got {ruleset.get('enforcement')!r}.")
+    errors.extend(_check_conditions(ruleset))
     errors.extend(_check_bypass_actors(ruleset))
     raw_rules = ruleset.get("rules")
     rules_list: list[Mapping[str, Any]] = (
@@ -162,6 +222,50 @@ def validate_ruleset_invariants(ruleset: Mapping[str, Any]) -> list[str]:
 _COMPARE_KEYS = ("name", "target", "enforcement", "bypass_actors", "conditions", "rules")
 
 
+def _normalize_status_check(entry: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"context": entry.get("context")}
+    if entry.get("integration_id") is not None:
+        out["integration_id"] = entry.get("integration_id")
+    return out
+
+
+def _normalize_rule(rule: Mapping[str, Any]) -> dict[str, Any]:
+    rule_type = rule.get("type")
+    raw_params = rule.get("parameters")
+    if not isinstance(raw_params, Mapping):
+        return {"type": rule_type, "parameters": raw_params}
+    params: dict[str, Any] = {
+        str(k): v
+        for k, v in cast(Mapping[str, Any], raw_params).items()
+        if str(k) not in _SERVER_ONLY_PARAM_KEYS
+    }
+    if rule_type == "required_status_checks" and isinstance(
+        params.get("required_status_checks"), list
+    ):
+        normalized_checks = [
+            _normalize_status_check(cast(Mapping[str, Any], item))
+            for item in cast(list[object], params["required_status_checks"])
+            if isinstance(item, Mapping)
+        ]
+        normalized_checks.sort(
+            key=lambda item: (str(item.get("context") or ""), int(item.get("integration_id") or 0))
+        )
+        params["required_status_checks"] = normalized_checks
+    return {"type": rule_type, "parameters": params}
+
+
+def _normalize_value(key: str, value: Any) -> Any:
+    if key == "rules" and isinstance(value, list):
+        normalized = [
+            _normalize_rule(cast(Mapping[str, Any], item))
+            for item in cast(list[object], value)
+            if isinstance(item, Mapping)
+        ]
+        normalized.sort(key=lambda item: str(item.get("type") or ""))
+        return normalized
+    return value
+
+
 def diff_ruleset(
     current: Mapping[str, Any] | None,
     desired: Mapping[str, Any],
@@ -172,7 +276,11 @@ def diff_ruleset(
             "action": "create",
             "changed_keys": sorted(k for k in _COMPARE_KEYS if k in desired),
         }
-    changed = sorted(k for k in _COMPARE_KEYS if current.get(k) != desired.get(k))
+    changed = sorted(
+        k
+        for k in _COMPARE_KEYS
+        if _normalize_value(k, current.get(k)) != _normalize_value(k, desired.get(k))
+    )
     return {
         "action": "update" if changed else "noop",
         "changed_keys": changed,

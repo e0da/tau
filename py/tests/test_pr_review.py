@@ -134,11 +134,12 @@ def test_cli_pr_review_create_exits_auth_required_without_token(
     from tau import composition
 
     poster = _FakePoster()
-    monkeypatch.setattr(
-        composition,
-        "pr_review_ports",
-        lambda: pr_review.ReviewPorts(reviews=poster, token=lambda: None),
-    )
+
+    def _fake_ports(*, repo: str | None = None) -> pr_review.ReviewPorts:
+        del repo
+        return pr_review.ReviewPorts(reviews=poster, token=lambda: None)
+
+    monkeypatch.setattr(composition, "pr_review_ports", _fake_ports)
 
     with pytest.raises(SystemExit) as exc_info:
         cli_main(
