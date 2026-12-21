@@ -80,6 +80,25 @@ import "list"
 	owner:         #IntentOwner
 }
 
+#Behavior: {
+	id?:                   #SpineId
+	summary:               string & =~"\\S"
+	inputs?:               [...(string & =~"\\S")]
+	outputs?:              [...(string & =~"\\S")]
+	surfaces?:             [...#SpineId]
+	implemented_by:        [string & =~"\\S", ...(string & =~"\\S")] & list.UniqueItems()
+	multi_impl_rationale?: string & =~"\\S"
+	conformance_suite?:    string & =~"\\S"
+	claims?:               [...#SpineId]
+
+	// Redundancy guard (#672): any behavior implemented in more than one place
+	// MUST declare both multi_impl_rationale and conformance_suite.
+	if len(implemented_by) > 1 {
+		multi_impl_rationale!: string & =~"\\S"
+		conformance_suite!:    string & =~"\\S"
+	}
+}
+
 #Claim: {
 	goal:               string & !=""
 	property_class:     #PropertyClass
@@ -228,6 +247,17 @@ import "list"
 		}
 	}
 
+	_surface_ids: {
+		for k, _ in surfaces {(k): true}
+	}
+	_claim_ids: {
+		for k, _ in claims {(k): true}
+	}
+	behaviors?: [#SpineId]: #Behavior & {
+		surfaces?: [...or([for k, _ in _surface_ids {k}])]
+		claims?:   [...or([for k, _ in _claim_ids {k}])]
+	}
+
 	_all_subjects: {
 		for k, _ in processes {(k): true}
 		for k, _ in backing_services {(k): true}
@@ -237,6 +267,9 @@ import "list"
 		for k, _ in trust_boundaries {(k): true}
 		for k, _ in principals {(k): true}
 		for k, _ in repo_authority_bindings {(k): true}
+		if behaviors != _|_ {
+			for k, _ in behaviors {(k): true}
+		}
 	}
 	_assumption_ids: {
 		for k, _ in assumptions {(k): true}

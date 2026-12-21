@@ -27,6 +27,7 @@ def test_system_model_schema_vets_cleanly() -> None:
     [
         "refuse-fleet-owner-on-local-fs.cue",
         "refuse-unknown-claim-subject.cue",
+        "refuse-multi-impl-behavior-without-conformance.cue",
     ],
 )
 def test_system_model_negative_conformance_fixtures_fail_cue_vet(fixture_name: str) -> None:

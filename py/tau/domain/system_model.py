@@ -8,6 +8,7 @@ from typing import Any
 
 from tau.contracts.system_model import (
     AssumptionSpec,
+    BehaviorSpec,
     ClaimAudit,
     DriftFinding,
     DriftReport,
@@ -15,6 +16,7 @@ from tau.contracts.system_model import (
     ExtractedFact,
     StoreSpec,
     SystemModel,
+    TraceReport,
 )
 
 _EVIDENCE_RANK: dict[EvidenceLevel, int] = {
@@ -157,6 +159,97 @@ def _check_otp_supervision(
     return convergences, divergences, absences
 
 
+def _behavior_redundancy_finding(behavior: BehaviorSpec) -> DriftFinding | None:
+    if len(behavior.implemented_by) <= 1:
+        return None
+    source = behavior.implemented_by[0]
+    missing: list[str] = []
+    if not (behavior.multi_impl_rationale and behavior.multi_impl_rationale.strip()):
+        missing.append("multi_impl_rationale")
+    if not (behavior.conformance_suite and behavior.conformance_suite.strip()):
+        missing.append("conformance_suite")
+    if missing:
+        return DriftFinding(
+            kind="divergence",
+            category="behavior_redundancy",
+            subject_id=behavior.id,
+            source_path=source,
+            message=(
+                f"{behavior.id} has {len(behavior.implemented_by)} implementations "
+                f"but is missing required {', '.join(missing)}"
+            ),
+        )
+    return DriftFinding(
+        kind="convergence",
+        category="behavior_redundancy",
+        subject_id=behavior.id,
+        source_path=source,
+        message=(
+            f"{behavior.id} multi-implementation is justified and backed by "
+            f"{behavior.conformance_suite}"
+        ),
+    )
+
+
+def _check_behavior_path(
+    behavior_id: str,
+    rel_path: str,
+    *,
+    existing: set[str],
+    category: str,
+    label: str,
+) -> DriftFinding:
+    if rel_path in existing:
+        return DriftFinding(
+            kind="convergence",
+            category=category,
+            subject_id=behavior_id,
+            source_path=rel_path,
+            message=f"{behavior_id} {label} {rel_path} exists",
+        )
+    return DriftFinding(
+        kind="absence",
+        category=category,
+        subject_id=behavior_id,
+        source_path=rel_path,
+        message=f"{behavior_id} {label} {rel_path} is missing from repository",
+    )
+
+
+def _check_behaviors(
+    model: SystemModel,
+    existing_paths_by_behavior: dict[str, set[str]],
+) -> tuple[list[DriftFinding], list[DriftFinding], list[DriftFinding]]:
+    convergences: list[DriftFinding] = []
+    divergences: list[DriftFinding] = []
+    absences: list[DriftFinding] = []
+    for behavior_id in sorted(model.behaviors):
+        behavior = model.behaviors[behavior_id]
+        redundancy = _behavior_redundancy_finding(behavior)
+        if redundancy is not None:
+            (divergences if redundancy.kind == "divergence" else convergences).append(redundancy)
+        existing = existing_paths_by_behavior.get(behavior_id, set())
+        for impl_path in behavior.implemented_by:
+            finding = _check_behavior_path(
+                behavior_id,
+                impl_path,
+                existing=existing,
+                category="behavior_binding",
+                label="implementation path",
+            )
+            (convergences if finding.kind == "convergence" else absences).append(finding)
+        if behavior.conformance_suite and behavior.conformance_suite.strip():
+            finding = _check_behavior_path(
+                behavior_id,
+                behavior.conformance_suite,
+                existing=existing,
+                category="behavior_conformance",
+                label="conformance_suite",
+            )
+            (convergences if finding.kind == "convergence" else absences).append(finding)
+    return convergences, divergences, absences
+
+
 def compute_reflexion_drift(
     model: SystemModel,
     facts: tuple[ExtractedFact, ...],
@@ -165,6 +258,7 @@ def compute_reflexion_drift(
     supervised_by_process: dict[str, set[str]] = {}
     defined_otp_modules: dict[str, ExtractedFact] = {}
     local_writes_by_store: dict[str, list[ExtractedFact]] = {}
+    existing_paths_by_behavior: dict[str, set[str]] = {}
 
     for fact in facts:
         if fact.kind == "otp_child_supervised":
@@ -173,45 +267,53 @@ def compute_reflexion_drift(
             defined_otp_modules[fact.detail] = fact
         elif fact.kind == "local_store_write":
             local_writes_by_store.setdefault(fact.subject_id, []).append(fact)
+        elif fact.kind == "bound_path_exists":
+            existing_paths_by_behavior.setdefault(fact.subject_id, set()).add(fact.source_path)
 
     store_conv, store_div = _check_store_placement(model, local_writes_by_store)
     otp_conv, otp_div, otp_abs = _check_otp_supervision(
         model, supervised_by_process, defined_otp_modules
     )
+    beh_conv, beh_div, beh_abs = _check_behaviors(model, existing_paths_by_behavior)
 
     return DriftReport(
-        convergences=tuple([*store_conv, *otp_conv]),
-        divergences=tuple([*store_div, *otp_div]),
-        absences=tuple(otp_abs),
+        convergences=tuple([*store_conv, *otp_conv, *beh_conv]),
+        divergences=tuple([*store_div, *otp_div, *beh_div]),
+        absences=tuple([*otp_abs, *beh_abs]),
         claim_audits=audit_claims(model),
     )
 
 
+def _normalize_repo_path(raw: str) -> str:
+    normalized = raw.strip()
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    normalized = normalized.rstrip("/")
+    return "" if normalized == "." else normalized
+
+
+def _path_matches(normalized: str, bound_paths: tuple[str, ...]) -> bool:
+    for raw in bound_paths:
+        p = _normalize_repo_path(raw)
+        if not p:
+            continue
+        if normalized == p or p.startswith(f"{normalized}/") or normalized.startswith(f"{p}/"):
+            return True
+    return False
+
+
 def query_where(model: SystemModel, path: str) -> tuple[str, ...]:
     """Return all spine element IDs bound to a given repository path (exact or prefix)."""
-    normalized = path.strip().lstrip("./")
+    normalized = _normalize_repo_path(path)
     if not normalized:
         return ()
-    matches: list[str] = []
-    for proc in model.processes.values():
-        if any(
-            normalized == p or p.startswith(normalized) or normalized.startswith(p)
-            for p in proc.bound_to
-        ):
-            matches.append(proc.id)
-    for store in model.stores.values():
-        if any(
-            normalized == p or p.startswith(normalized) or normalized.startswith(p)
-            for p in store.bound_to
-        ):
-            matches.append(store.id)
-    for surface in model.surfaces.values():
-        if any(
-            normalized == p or p.startswith(normalized) or normalized.startswith(p)
-            for p in surface.bound_to
-        ):
-            matches.append(surface.id)
-    return tuple(sorted(set(matches)))
+    candidates = [
+        *((proc.id, proc.bound_to) for proc in model.processes.values()),
+        *((store.id, store.bound_to) for store in model.stores.values()),
+        *((surface.id, surface.bound_to) for surface in model.surfaces.values()),
+        *((behavior.id, behavior.implemented_by) for behavior in model.behaviors.values()),
+    ]
+    return tuple(sorted({eid for eid, paths in candidates if _path_matches(normalized, paths)}))
 
 
 def query_owner(model: SystemModel, store_id: str) -> StoreSpec | None:
@@ -222,6 +324,18 @@ def query_owner(model: SystemModel, store_id: str) -> StoreSpec | None:
 def query_assumptions(model: SystemModel) -> tuple[AssumptionSpec, ...]:
     """Return all registered explicit assumptions sorted by ID."""
     return tuple(model.assumptions[k] for k in sorted(model.assumptions))
+
+
+def _behavior_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.behaviors:
+        b = model.behaviors[element_id]
+        related.update(b.surfaces)
+        related.update(b.claims)
+    for b in model.behaviors.values():
+        if element_id in b.surfaces or element_id in b.claims:
+            related.add(b.id)
+    return related
 
 
 def _neighbors(model: SystemModel, element_id: str) -> set[str]:
@@ -239,6 +353,7 @@ def _neighbors(model: SystemModel, element_id: str) -> set[str]:
             related.update(c.assumptions)
         elif element_id in c.subjects or element_id in c.assumptions:
             related.add(c.id)
+    related.update(_behavior_neighbors(model, element_id))
     return related
 
 
@@ -304,6 +419,7 @@ def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | No
         model.stores,
         model.surfaces,
         model.assumptions,
+        model.behaviors,
         model.claims,
         model.trust_boundaries,
         model.principals,
@@ -321,6 +437,7 @@ def _all_model_ids(model: SystemModel) -> set[str]:
         | set(model.stores)
         | set(model.surfaces)
         | set(model.assumptions)
+        | set(model.behaviors)
         | set(model.claims)
         | set(model.trust_boundaries)
         | set(model.principals)
@@ -431,4 +548,79 @@ def build_model_slice(
 
     return _finalize_slice_payload(
         target, token_budget, included_ids, elements, truncated=truncated
+    )
+
+
+def _claim_blind_spots(model: SystemModel, claim_ids: tuple[str, ...]) -> list[str]:
+    if not claim_ids:
+        return ["no GSN #Claim covers this target"]
+    audits = {audit.claim_id: audit for audit in audit_claims(model)}
+    spots: list[str] = []
+    for cid in claim_ids:
+        audit = audits.get(cid)
+        if audit is None:
+            continue
+        if audit.evidence_gap:
+            spots.append(
+                f"{cid}: evidence gap "
+                f"(observed={audit.observed_evidence} < required={audit.required_evidence})"
+            )
+        spots.extend(f"{cid}: open defeater: {defeater}" for defeater in audit.open_defeaters)
+        spots.extend(f"{cid}: unverified assumption {aid}" for aid in audit.unverified_assumptions)
+    return spots
+
+
+def _behavior_blind_spots(model: SystemModel, behavior_ids: tuple[str, ...]) -> list[str]:
+    if not behavior_ids:
+        return ["no #Behavior covers this target"]
+    spots: list[str] = []
+    for bid in behavior_ids:
+        finding = _behavior_redundancy_finding(model.behaviors[bid])
+        if finding is not None and finding.kind == "divergence":
+            spots.append(finding.message)
+    return spots
+
+
+def trace_target(model: SystemModel, target: str) -> TraceReport:
+    """Return a Blast-Radius & Blind-Spots trace for a repo path or spine ID (#672)."""
+    normalized = _normalize_repo_path(target)
+    all_ids = _all_model_ids(model)
+    if target in all_ids:
+        seeds = {target}
+    elif normalized in all_ids:
+        seeds = {normalized}
+    else:
+        seeds = set(query_where(model, normalized))
+
+    reached = set(seeds)
+    for sid in list(seeds):
+        reached.update(_neighbors(model, sid))
+
+    behaviors = tuple(sorted(eid for eid in reached if eid in model.behaviors))
+    processes = tuple(sorted(eid for eid in reached if eid in model.processes))
+    stores = tuple(sorted(eid for eid in reached if eid in model.stores))
+    surfaces = tuple(sorted(eid for eid in reached if eid in model.surfaces))
+    claims = tuple(sorted(eid for eid in reached if eid in model.claims))
+
+    if not any((behaviors, processes, stores, surfaces, claims)):
+        blind_spots: tuple[str, ...] = (
+            "unmodeled target: no behaviors, processes, stores, surfaces, or claims "
+            "reference this target",
+        )
+    else:
+        blind_spots = tuple(
+            [
+                *_behavior_blind_spots(model, behaviors),
+                *_claim_blind_spots(model, claims),
+            ]
+        )
+
+    return TraceReport(
+        target=target,
+        behaviors=behaviors,
+        processes=processes,
+        stores=stores,
+        surfaces=surfaces,
+        claims=claims,
+        blind_spots=blind_spots,
     )
