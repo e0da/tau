@@ -343,13 +343,13 @@ def test_b1_stalled_heartbeat_does_not_overwrite_reclaimed_lease(
                 t1 = asyncio.create_task(nb1.fetch(member, timeout=2.0, on_messages=first_handler))
                 assert await asyncio.to_thread(ev1_in.wait, 10.0)
                 await asyncio.sleep(0.35)
+                monkeypatch.setattr(bus_nats, "_LEASE_S", 2.0)
                 t2 = asyncio.create_task(nb2.fetch(member, timeout=3.0, on_messages=second_handler))
                 assert await asyncio.to_thread(ev2_in.wait, 10.0)
                 hb_unblock.set()
                 await asyncio.wait_for(hb_stopped.wait(), timeout=5.0)
                 ev1_go.set()
-                first_taken = await t1
-                assert first_taken == ()
+                assert await t1 == ()
                 val_after_first = (await seen.get(key)).value or b""
                 ev2_go.set()
                 await t2

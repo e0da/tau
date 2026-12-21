@@ -109,6 +109,39 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: gh release upload "$TAG" dist/* --clobber
 
+      - name: Strip Rolling Draft banner from published release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, tempfile
+
+          tag = os.environ["TAG"]
+          body = subprocess.check_output(
+              ["gh", "release", "view", tag, "--json", "body", "--jq", ".body"],
+              text=True,
+          )
+          lines = body.splitlines(keepends=True)
+          idx = 0
+          while idx < len(lines) and not lines[idx].strip():
+              idx += 1
+          if idx >= len(lines) or not lines[idx].lstrip().startswith("> **Rolling Draft Release**"):
+              raise SystemExit(0)
+          while idx < len(lines) and lines[idx].lstrip().startswith(">"):
+              idx += 1
+          while idx < len(lines) and not lines[idx].strip():
+              idx += 1
+          cleaned = "".join(lines[idx:])
+          with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, suffix=".md") as f:
+              f.write(cleaned)
+              tmp = f.name
+          try:
+              subprocess.check_call(["gh", "release", "edit", tag, "--notes-file", tmp])
+          finally:
+              os.unlink(tmp)
+          PY
+
       - name: Upload Homebrew formula artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

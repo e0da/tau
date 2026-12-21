@@ -72,7 +72,7 @@ def test_pr_review_create_rejects_invalid_event() -> None:
         )
 
 
-def test_pr_review_create_posts_with_app_token() -> None:
+def test_pr_review_create_posts_with_app_token(capsys: Any) -> None:
     poster = _FakePoster()
     tok = "ghs_" + "app_tok"
     ports = pr_review.ReviewPorts(reviews=poster, token=lambda: tok)
@@ -87,6 +87,7 @@ def test_pr_review_create_posts_with_app_token() -> None:
     )
 
     assert rc == 0
+    assert "Posted PR review (REQUEST_CHANGES) on e0da/tau#420@abc1234" in capsys.readouterr().out
     assert poster.calls == [
         {
             "repo": "e0da/tau",
@@ -162,3 +163,95 @@ def test_cli_pr_review_create_exits_auth_required_without_token(
 
     assert exc_info.value.code == pr_review.AUTH_REQUIRED_EXIT
     assert poster.calls == []
+
+
+class _FakeChecks:
+    def __init__(self, rc: int = 0) -> None:
+        self.rc = rc
+        self.calls: list[dict[str, Any]] = []
+
+    def create(self, repo: str, *, token: str, fields: dict[str, str]) -> int:
+        self.calls.append({"repo": repo, "token": token, "fields": fields})
+        return self.rc
+
+    def runs(
+        self,
+        repo: str,
+        *,
+        ref: str,
+        name: str,
+        token: str,
+        since: Any,
+    ) -> list[Any]:
+        del repo, ref, name, token, since
+        return []
+
+
+def test_pr_review_create_check_run_prints_confirmation_and_truncates_sha(capsys: Any) -> None:
+    sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
+    poster = _FakePoster()
+    checks = _FakeChecks()
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+
+    rc = pr_review.create(
+        repo="e0da/tau",
+        pr_number=693,
+        commit_id=sha,
+        event="APPROVE",
+        body="Looks good.",
+        as_check_run=True,
+        authority_mode="three_principal",
+        ports=ports,
+    )
+    assert rc == 0
+    assert (
+        "Posted check-run 'tau / review' (conclusion=success) on e0da/tau@a1b2c3d4e5f6"
+        in capsys.readouterr().out
+    )
+
+    rc2 = pr_review.create(
+        repo="e0da/tau",
+        pr_number=693,
+        commit_id=sha,
+        event="REQUEST_CHANGES",
+        body="Needs fix.",
+        as_check_run=True,
+        authority_mode="three_principal",
+        ports=ports,
+    )
+    assert rc2 == 0
+    out2 = capsys.readouterr().out
+    assert "Posted PR review (REQUEST_CHANGES) on e0da/tau#693@a1b2c3d4e5f6" in out2
+    assert "Posted check-run 'tau / review' (conclusion=failure) on e0da/tau@a1b2c3d4e5f6" in out2
+
+
+def test_pr_review_create_failure_prints_nothing_to_stdout(capsys: Any) -> None:
+    poster = _FakePoster(rc=1)
+    checks = _FakeChecks(rc=1)
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+
+    assert (
+        pr_review.create(
+            repo="e0da/tau",
+            pr_number=693,
+            commit_id="deadbeef12345678",
+            event="APPROVE",
+            body="LGTM",
+            ports=ports,
+        )
+        == 1
+    )
+    assert (
+        pr_review.create(
+            repo="e0da/tau",
+            pr_number=693,
+            commit_id="deadbeef12345678",
+            event="APPROVE",
+            body="LGTM",
+            as_check_run=True,
+            authority_mode="three_principal",
+            ports=ports,
+        )
+        == 1
+    )
+    assert capsys.readouterr().out == ""
