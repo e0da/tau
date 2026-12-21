@@ -9,12 +9,12 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from conftest import free_port, serve, write_server_configs
+from conftest import free_port, serve, wait_for_leaf_ready, write_server_configs
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
@@ -25,12 +25,30 @@ import tau.adapters.bus.nats as bus_nats
 from tau.adapters import env
 from tau.adapters.bus.nats import PREFIX, BusSettings, NatsBus, connect
 from tau.composition import actions
-from tau.contracts.bus import Envelope
+from tau.contracts.bus import BusError, Envelope
 from tau.domain.bus import new_message_id, subject_matches, validate_retention
+
+pytestmark = pytest.mark.conformance
+
 
 _TEST_LEASE_S = 0.3
 _TEST_ACK_WAIT_S = 0.5
 _RECOVERY_DEADLINE_S = 2.5
+
+
+async def _poll_until_deadline(timeout: float) -> AsyncIterator[None]:
+    deadline = time.monotonic() + timeout
+    delay = 0.005
+    while time.monotonic() < deadline:
+        yield
+        await asyncio.sleep(delay)
+        delay = min(2 * delay, 0.025)
+
+
+async def _wait_for_pending(bus: NatsBus, member: str, count: int, timeout: float) -> None:
+    async for _ in _poll_until_deadline(timeout):
+        if await bus.waiting(member) >= count:
+            return
 
 
 class _LocalNatsCluster:
@@ -42,6 +60,10 @@ class _LocalNatsCluster:
         leaf_link, leaf_port = free_port(), free_port()
         self._hub_conf, leaf_conf = write_server_configs(
             root, leaf_port=leaf_port, link_port=leaf_link
+        )
+        # Reconnect before JetStream tries to recreate its source consumer on hub startup.
+        leaf_conf.write_text(
+            leaf_conf.read_text().replace("leafnodes {", "leafnodes { reconnect: 10ms, ", 1)
         )
         self._hub = serve(self._hub_conf)
         self.hub_up = True
@@ -55,7 +77,7 @@ class _LocalNatsCluster:
             hub_domain="hub",
             hub_timeout=0.3,
         )
-        time.sleep(0.5)
+        asyncio.run(wait_for_leaf_ready(self.url))
 
     def stop_hub(self) -> None:
         if not self.hub_up:
@@ -70,16 +92,7 @@ class _LocalNatsCluster:
         self._hub = serve(self._hub_conf)
         self.hub_up = True
 
-        async def wait_for_link() -> None:
-            deadline = time.monotonic() + 20.0
-            while time.monotonic() < deadline:
-                async with connect(self.settings) as nb:
-                    if nb._hub_ensured:  # pyright: ignore[reportPrivateUsage]
-                        return
-                await asyncio.sleep(0.1)
-            raise RuntimeError("leaf did not reconnect to hub")
-
-        asyncio.run(wait_for_link())
+        asyncio.run(wait_for_leaf_ready(self.url, timeout_s=20))
 
     def close(self) -> None:
         self._leaf.terminate()
@@ -278,13 +291,11 @@ class RealBusConformance(RuleBasedStateMachine):
         collected: list[Envelope] = []
         async with connect(self.cluster.settings) as nb:
             wait_s = 50.0 if self.hub_restarted else _RECOVERY_DEADLINE_S
-            deadline = time.monotonic() + wait_s
-            while time.monotonic() < deadline:
+            async for _ in _poll_until_deadline(wait_s):
                 collected.extend(await nb.fetch(self.member, timeout=0.15))
                 got_ids = {e.id for e in collected}
                 if self._unacked_expected() <= got_ids and await nb.waiting(self.member) == 0:
                     break
-                await asyncio.sleep(0.05)
             return collected, await nb.waiting(self.member)
 
     def teardown(self) -> None:
@@ -330,15 +341,13 @@ def test_offline_publish_recovers_when_hub_returns() -> None:
 
     async def wait_hub_sourced() -> bool:
         async with connect(cluster.settings) as nb:
-            deadline = time.monotonic() + 20.0
-            while time.monotonic() < deadline:
+            async for _ in _poll_until_deadline(20.0):
                 info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
                 if any(
                     s.name == "BUS_t1" and s.active is not None and s.active >= 0 and s.lag == 0
                     for s in info.sources or []
                 ):
                     return True
-                await asyncio.sleep(0.1)
             return False
 
     try:
@@ -370,12 +379,10 @@ def test_offline_hub_down_publish_fetch_recover_delivers_all() -> None:
     async def drain_after_recover() -> list[Envelope]:
         collected: list[Envelope] = []
         async with connect(cluster.settings) as nb:
-            deadline = time.monotonic() + 50.0
-            while time.monotonic() < deadline:
+            async for _ in _poll_until_deadline(50.0):
                 collected.extend(await nb.fetch(member, timeout=0.15))
                 if any(e.id == msg.id for e in collected) and await nb.waiting(member) == 0:
                     return collected
-                await asyncio.sleep(0.05)
         return collected
 
     try:
@@ -523,7 +530,7 @@ def test_publish_and_ack_past_max_msgs_offline_headroom_and_no_double_delivery()
                 await nb.publish(
                     Envelope(new_message_id(), "room.d", m2, datetime.now(tz=UTC), 0, f"o-{i}")
                 )
-            await asyncio.sleep(0.2)
+            await _wait_for_pending(nb, m2, 6, 2.0)
             b1, b2 = await asyncio.gather(nb.fetch(m2, timeout=0.2), nb.fetch(m2, timeout=0.2))
             overlap_seen.extend(e.body for e in (*b1, *b2))
         return received, overlap_seen
@@ -562,9 +569,7 @@ def test_reclaim_sourced_leaf_never_purges_concurrent_publish() -> None:
             await nb.publish(
                 Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, "m1")
             )
-            deadline = time.monotonic() + 3.0
-            while time.monotonic() < deadline and await nb.waiting(member) < 1:
-                await asyncio.sleep(0.05)
+            await _wait_for_pending(nb, member, 1, 3.0)
 
             orig_hub_info = nb._hub.stream_info  # pyright: ignore[reportPrivateUsage]
             injected = False
@@ -611,9 +616,7 @@ def test_recreate_leaf_never_purges_unsourced_messages() -> None:
                 await nb.publish(
                     Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
                 )
-            deadline = time.monotonic() + 3.0
-            while time.monotonic() < deadline and await nb.waiting(member) < 5:
-                await asyncio.sleep(0.05)
+            await _wait_for_pending(nb, member, 5, 3.0)
             await nb.fetch(member, timeout=0.5)
 
             # Recreate the leaf stream (sequences restart at 1) without hub sourcing the new msgs.
@@ -657,9 +660,7 @@ def test_recreate_leaf_clock_skew_never_purges_unsourced_messages() -> None:
                 await nb.publish(
                     Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
                 )
-            deadline = time.monotonic() + 3.0
-            while time.monotonic() < deadline and await nb.waiting(member) < 5:
-                await asyncio.sleep(0.05)
+            await _wait_for_pending(nb, member, 5, 3.0)
 
             # Recreate leaf without hub sourcing new messages; old messages remain on HUB_STREAM.
             hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
@@ -758,18 +759,37 @@ def test_three_by_forty_cycles_and_offline_thirty_after_reclaim() -> None:
     assert offline_count == 30
 
 
-async def _publish_with_retry(nb_pub: NatsBus, env_item: Envelope) -> None:
-    from tau.contracts.bus import BusError
-
-    deadline = time.monotonic() + 20.0
+async def _publish_with_retry(
+    bus: NatsBus, message: Envelope, ready: asyncio.Event, drained: asyncio.Event
+) -> None:
+    deadline = time.monotonic() + 20
+    delay = 0.005
     while True:
         try:
-            await nb_pub.publish(env_item)
+            await bus.publish(message)
             return
         except BusError:
             if time.monotonic() >= deadline:
                 raise
-            await asyncio.sleep(0.02)
+        drained.clear()
+        ready.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(drained.wait(), timeout=delay)
+        delay = min(2 * delay, 0.025)
+
+
+async def _drain_burst(
+    bus: NatsBus, member: str, ready: asyncio.Event, window: asyncio.Semaphore
+) -> AsyncIterator[list[str]]:
+    while True:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ready.wait(), timeout=0.025)
+        ready.clear()
+        batch = await bus.fetch(member, timeout=0.025)
+        if batch:
+            for _ in batch:
+                window.release()
+            yield [e.body for e in batch]
 
 
 def test_three_hundred_message_burst_delivers_all() -> None:
@@ -789,26 +809,35 @@ def test_three_hundred_message_burst_delivers_all() -> None:
     expected = tuple(f"b-{i}" for i in range(300))
 
     async def scenario() -> list[str]:
-        got: list[str] = []
+        ready = asyncio.Event()
+        drained = asyncio.Event()
+        window = asyncio.Semaphore(cfg.max_msgs)
         async with connect(cfg) as nb_pub, connect(cfg) as nb_sub:
             await nb_sub.subscribe(member, topic)
 
             async def publisher() -> None:
-                for body in expected:
+                for index, body in enumerate(expected, 1):
+                    await window.acquire()
                     env_item = Envelope(
                         new_message_id(), topic, member, datetime.now(tz=UTC), 0, body
                     )
-                    await _publish_with_retry(nb_pub, env_item)
+                    await _publish_with_retry(nb_pub, env_item, ready, drained)
+                    if index % (cfg.max_msgs // 2) == 0:
+                        ready.set()
 
-            async def drainer() -> None:
-                while len(got) < len(expected):
-                    got.extend(e.body for e in await nb_sub.fetch(member, timeout=0.1))
+            async def drainer() -> list[str]:
+                got: list[str] = []
+                async for batch in _drain_burst(nb_sub, member, ready, window):
+                    got.extend(batch)
+                    drained.set()
+                    if len(got) >= len(expected):
+                        return got
+                return got
 
-            # Keep draining while publishes retry and JetStream sources or redelivers the backlog.
             async with asyncio.timeout(60), asyncio.TaskGroup() as tasks:
                 tasks.create_task(publisher())
-                tasks.create_task(drainer())
-        return got
+                delivery = tasks.create_task(drainer())
+        return delivery.result()
 
     try:
         with env.scope({"TAU_BUS_URL": cluster.url, "TAU_BUS_DOMAIN": "t1"}):
@@ -830,9 +859,7 @@ def test_overlapping_subscriptions_concurrent_fetch_never_double_delivers() -> N
             await nb.publish(
                 Envelope(new_message_id(), "room.d", member, datetime.now(tz=UTC), 0, "once")
             )
-            deadline = time.monotonic() + 3.0
-            while time.monotonic() < deadline and await nb.waiting(member) < 2:
-                await asyncio.sleep(0.02)
+            await _wait_for_pending(nb, member, 2, 3.0)
 
             # Hold room.*'s copy in-flight while fetch() claims and acks room.d's copy.
             wild_consumer = nb._consumer(member, "room.*")  # pyright: ignore[reportPrivateUsage]
@@ -865,9 +892,7 @@ def test_fetch_ignores_stale_leaf_incarnation_header() -> None:
                 await nb.publish(
                     Envelope(new_message_id(), topic, member, datetime.now(tz=UTC), 0, f"old-{i}")
                 )
-            deadline = time.monotonic() + 3.0
-            while time.monotonic() < deadline and await nb.waiting(member) < 5:
-                await asyncio.sleep(0.05)
+            await _wait_for_pending(nb, member, 5, 3.0)
 
             hub_info = await nb._hub.stream_info("BUS")  # pyright: ignore[reportPrivateUsage]
             hub_info.config.sources = []
@@ -919,8 +944,6 @@ def test_apply_retention_enforces_discard_new_on_existing_leaf_stream() -> None:
 
 def test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal() -> None:
     """20 concurrent leaves all register; leave_domain removes one; lock lease renews past TTL."""
-    from tau.contracts.bus import BusError
-
     cluster = _LocalNatsCluster()
     domains = [f"leaf{i}" for i in range(20)]
 
@@ -941,16 +964,18 @@ def test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal() -> None:
 
             # Lease renewal: writer A holds lock past TTL (0.3s); writer B must wait until A exits.
             events: list[str] = []
+            acquired = asyncio.Event()
 
             async def writer_a() -> None:
                 async with nb._hub_sources_lock(ttl=0.3) as check_alive:  # pyright: ignore[reportPrivateUsage]
                     events.append("A-in")
+                    acquired.set()
                     await asyncio.sleep(0.55)
                     check_alive()
                     events.append("A-out")
 
             async def writer_b() -> None:
-                await asyncio.sleep(0.1)
+                await acquired.wait()
                 async with nb._hub_sources_lock(ttl=0.3) as check_alive:  # pyright: ignore[reportPrivateUsage]
                     events.append("B-in")
                     check_alive()
@@ -965,6 +990,7 @@ def test_ensure_cas_concurrent_leaves_leave_domain_and_lease_renewal() -> None:
                     await lock_kv.put("hub-sources-lock", b"stolen")
                     await asyncio.sleep(0.15)
                     check_alive()
+            await lock_kv.delete("hub-sources-lock")
 
             # Blocked event loop past TTL: local monotonic deadline must abort before writing.
             with pytest.raises(BusError, match="lease lost"):

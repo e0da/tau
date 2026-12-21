@@ -129,15 +129,25 @@ def _assert_toml_error(cfg_ctx: dict[str, object]) -> None:
 def _run_concurrent_tasks(cfg_ctx: dict[str, object], val_a: str, val_b: str) -> None:
     outer_before = config.get("chatgpt.out_dir")
 
-    async def _worker(val: str, delay: float) -> tuple[Path, Path]:
+    entered = asyncio.Event()
+    overlapped = asyncio.Event()
+
+    async def _worker(val: str, *, first_task: bool) -> tuple[Path, Path]:
         with config.scope({"chatgpt": {"out_dir": val}}):
             first = config.get("chatgpt.out_dir")
-            await asyncio.sleep(delay)
+            if first_task:
+                entered.set()
+                await overlapped.wait()
+            else:
+                await entered.wait()
+                overlapped.set()
             second = config.get("chatgpt.out_dir")
             return first, second
 
     async def _both() -> tuple[tuple[Path, Path], tuple[Path, Path]]:
-        return await asyncio.gather(_worker(val_a, 0.02), _worker(val_b, 0.01))
+        return await asyncio.gather(
+            _worker(val_a, first_task=True), _worker(val_b, first_task=False)
+        )
 
     res_a, res_b = asyncio.run(_both())
     outer_after = config.get("chatgpt.out_dir")

@@ -64,8 +64,8 @@ description = "Validate governed doc front matter and causal links; fail on stal
 run = "uv --directory py run tau docs check"
 
 [tasks."ci:lint"]
-description = "Lint GitHub Actions workflows with actionlint"
-run = "actionlint"
+description = "Check GitHub Actions workflows and Python test harness policy"
+run = ["actionlint", "uv --directory py run pytest tests/test_test_hygiene_policy.py"]
 
 [tasks."pr:merge"]
 description = "Squash-merge a PR stack whose every layer is approved, green and ready"

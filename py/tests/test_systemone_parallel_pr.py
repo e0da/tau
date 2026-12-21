@@ -76,6 +76,7 @@ def _build_mock_answer(qspec: dict[str, Any], req_state: str) -> dict[str, Any]:
     return {"probabilities": probs}
 
 
+@pytest.mark.integration
 @contextmanager
 def mock_systemone_server(
     *,

@@ -163,6 +163,7 @@ def test_http_journal_client_rejects_non_http_scheme() -> None:
     assert exc.value.code == "invalid_base_url"
 
 
+@pytest.mark.integration
 def test_http_journal_client_blocks_redirects_and_maps_malformed_json_and_timeouts() -> None:
     import time
 

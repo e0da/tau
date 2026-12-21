@@ -14,6 +14,9 @@ from pathlib import Path
 import nats
 import pytest
 from nats.aio.client import Client as NatsClient
+from nats.errors import NoRespondersError
+from nats.errors import TimeoutError as NatsTimeoutError
+from nats.js.errors import ServiceUnavailableError
 
 from tau.adapters import env
 from tau.adapters.bus_server.nats import NatsBusServer
@@ -96,12 +99,14 @@ def serve(conf: Path) -> subprocess.Popen[bytes]:
     log.unlink(missing_ok=True)  # a restart must not read the previous run's ready line
     proc = subprocess.Popen([str(shutil.which("nats-server")), "-c", str(conf), "-l", str(log)])
     deadline = time.monotonic() + 10
+    delay = 0.005
     while time.monotonic() < deadline:
         if proc.poll() is not None:
             raise RuntimeError(f"nats-server -c {conf} exited with code {proc.returncode}")
         if log.exists() and "Server is ready" in log.read_text(errors="replace"):
             return proc
-        time.sleep(0.05)
+        time.sleep(delay)
+        delay = min(2 * delay, 0.025)
     proc.kill()
     raise RuntimeError(f"nats-server -c {conf} did not start")
 
@@ -150,18 +155,21 @@ def start_cluster(
 nats_starts: dict[str, int] = {"starts": 0}
 
 
-async def _wait_for_leaf_ready(url: str, timeout_s: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        try:
-            nc = await nats.connect(url, connect_timeout=0.2)
+async def wait_for_leaf_ready(url: str, timeout_s: float = 5.0) -> None:
+    nc = await nats.connect(url, connect_timeout=0.2, max_reconnect_attempts=0)
+    try:
+        hub = nc.jetstream(domain="hub", timeout=0.025)
+        delay = 0.005
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
             try:
-                await nc.jetstream(domain="hub").streams_info()
+                await hub.account_info()
                 return
-            finally:
-                await nc.close()
-        except Exception:
-            await asyncio.sleep(0.05)
+            except (NatsTimeoutError, NoRespondersError, ServiceUnavailableError):
+                await asyncio.sleep(delay)
+                delay = min(2 * delay, 0.025)
+    finally:
+        await nc.close()
     raise RuntimeError(f"NATS leaf link on {url} did not become ready")
 
 
@@ -188,7 +196,7 @@ def nats_cluster(tmp_path_factory: pytest.TempPathFactory) -> Generator[str]:
     tmp_path = tmp_path_factory.mktemp("nats-cluster")
     hub, node, leaf_port = start_cluster(tmp_path)
     leaf_url = f"nats://127.0.0.1:{leaf_port}"
-    asyncio.run(_wait_for_leaf_ready(leaf_url))
+    asyncio.run(wait_for_leaf_ready(leaf_url))
     try:
         yield leaf_url
     finally:

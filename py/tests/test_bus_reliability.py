@@ -21,6 +21,8 @@ from tau.composition import actions
 from tau.contracts.bus import Envelope
 from tau.domain.bus import new_message_id
 
+pytestmark = pytest.mark.conformance
+
 
 async def _wait_until(pred: Callable[[], Awaitable[bool]], *, timeout_s: float = 5.0) -> None:
     deadline = time.monotonic() + timeout_s
