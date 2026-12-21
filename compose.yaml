@@ -1,0 +1,41 @@
+# Ephemeral CI and integration services for tau.
+# Separate from native host copy-on-write Postgres workflows.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    profiles:
+      - ci
+      - integration
+      - dev-services
+    environment:
+      POSTGRES_USER: ${TAU_CI_PG_USER:-tau}
+      POSTGRES_PASSWORD: ${TAU_CI_PG_PASSWORD:-tau_ci_ephemeral}
+      POSTGRES_DB: ${TAU_CI_PG_DB:-tau_test}
+    ports:
+      - "${TAU_CI_PG_PORT:-5432}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  nats:
+    image: nats:2.11-alpine
+    profiles:
+      - ci
+      - integration
+      - dev-services
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "${TAU_CI_NATS_PORT:-4222}:4222"
+      - "${TAU_CI_NATS_MONITOR_PORT:-8222}:8222"
+    healthcheck:
+      test: ["CMD", "nats-server", "--version"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
