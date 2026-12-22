@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections.abc import Sequence
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
@@ -19,6 +20,15 @@ from tau.contracts.pr import (
     Review,
     StackMembership,
     WipCapError,
+)
+from tau.contracts.system_model import SystemModel, SystemModelPort
+from tau.domain.attack_lenses import (
+    DEFAULT_TRUST_BOUNDARY,
+    AttackLensBrief,
+    attack_lens_brief_payload,
+    format_attack_lens_brief,
+    select_attack_lenses,
+    select_cross_model_reviewers,
 )
 from tau.domain.pr_gate import (
     PROTECTED_BASE,
@@ -294,6 +304,124 @@ def _check_ready_guard(
     return 0
 
 
+def _resolve_attack_lens_paths(
+    pr_number: int | None,
+    *,
+    paths: Sequence[str] | None,
+    repo: str | None,
+    gh: Forge | None,
+) -> tuple[tuple[str, ...] | None, int]:
+    if paths is not None:
+        return tuple(paths), 0
+    if pr_number is None:
+        raise ValueError("pass either pr_number or paths when checking attack lenses")
+    port = gh or SubprocessGh(repo=repo)
+    try:
+        pr = port.view_pr(pr_number)
+    except Exception as exc:
+        detail = _format_stack_check_error(exc)
+        _report(pr_number, [f"failed to inspect PR files for attack lenses: {detail}"])
+        return None, 1
+    changed = tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
+    return changed, 0
+
+
+def _resolve_cross_model(
+    model: SystemModel,
+    *,
+    author_harness: str | None,
+    boundary: str | None,
+) -> tuple[str | None, tuple[str, ...] | None, str | None]:
+    if author_harness is None:
+        return None, None, None
+    boundary_id = DEFAULT_TRUST_BOUNDARY if boundary is None else boundary.strip()
+    boundary_spec = model.trust_boundaries.get(boundary_id)
+    if boundary_spec is None:
+        available = ", ".join(sorted(model.trust_boundaries)) or "none"
+        return None, None, f"unknown trust boundary {boundary_id!r} (available: {available})"
+    try:
+        reviewers = select_cross_model_reviewers(author_harness, boundary_spec)
+    except ValueError as exc:
+        return None, None, str(exc)
+    return boundary_id, reviewers, None
+
+
+def _check_attack_lenses(  # noqa: PLR0913
+    pr_number: int | None,
+    *,
+    paths: Sequence[str] | None = None,
+    as_json: bool = False,
+    author_harness: str | None = None,
+    boundary: str | None = None,
+    repo: str | None = None,
+    gh: Forge | None = None,
+    system_model: SystemModelPort | None = None,
+) -> int:
+    if pr_number is not None and paths is not None:
+        raise ValueError("pass either pr_number or paths, not both")
+    if boundary is not None and author_harness is None:
+        raise ValueError("pass author_harness when specifying boundary")
+    if system_model is None:
+        raise ValueError("pass system_model when checking attack lenses")
+
+    touched_paths, rc = _resolve_attack_lens_paths(pr_number, paths=paths, repo=repo, gh=gh)
+    if touched_paths is None:
+        return rc
+
+    try:
+        model = system_model.load_model()
+    except Exception as exc:
+        print(f"ERROR: failed to load system model: {exc}", file=sys.stderr)
+        return 1
+
+    boundary_id, reviewers, cross_err = _resolve_cross_model(
+        model, author_harness=author_harness, boundary=boundary
+    )
+    if cross_err is not None:
+        print(f"ERROR: {cross_err}", file=sys.stderr)
+        return 1
+
+    selection = select_attack_lenses(touched_paths, model=model)
+    brief = AttackLensBrief(
+        selection=selection,
+        pr_number=pr_number,
+        author_harness=author_harness,
+        boundary_id=boundary_id,
+        cross_model_reviewers=reviewers,
+    )
+    if as_json:
+        print(json.dumps(attack_lens_brief_payload(brief), indent=2))
+    else:
+        print(format_attack_lens_brief(brief))
+    return 0
+
+
+def _validate_check_mode(  # noqa: PLR0913
+    *,
+    fix_claim: str | None,
+    stack_membership: bool,
+    ready_guard: bool,
+    attack_lenses: bool,
+    paths: Sequence[str] | None,
+    as_json: bool,
+    author_harness: str | None,
+    boundary: str | None,
+) -> None:
+    active_modes = sum(
+        1
+        for active in (fix_claim is not None, stack_membership, ready_guard, attack_lenses)
+        if active
+    )
+    if active_modes > 1:
+        raise ValueError(
+            "pass at most one check mode (fix_claim, stack_membership, ready_guard, attack_lenses)"
+        )
+    if not attack_lenses and any(
+        (paths is not None, as_json, author_harness is not None, boundary is not None)
+    ):
+        raise ValueError("paths, as_json, author_harness, and boundary require attack_lenses=True")
+
+
 def check(  # noqa: PLR0913
     pr_number: int | None = None,
     *,
@@ -302,6 +430,11 @@ def check(  # noqa: PLR0913
     commit: str | None = None,
     stack_membership: bool = False,
     ready_guard: bool = False,
+    attack_lenses: bool = False,
+    paths: Sequence[str] | None = None,
+    as_json: bool = False,
+    author_harness: str | None = None,
+    boundary: str | None = None,
     authority_mode: str = "legacy",
     base_branch: str | None = None,
     default_branch: str = PROTECTED_BASE,
@@ -309,12 +442,23 @@ def check(  # noqa: PLR0913
     gh: Forge | None = None,
     git: Git | None = None,
     stack_checker: StackMembership | None = None,
+    system_model: SystemModelPort | None = None,
 ) -> int:
-    """Validate a PR body, fix claim, GitHub Stack membership, or non-draft readiness guard."""
+    """Validate a PR body, fix claim, stack membership, readiness guard, or attack lenses."""
+    _validate_check_mode(
+        fix_claim=fix_claim,
+        stack_membership=stack_membership,
+        ready_guard=ready_guard,
+        attack_lenses=attack_lenses,
+        paths=paths,
+        as_json=as_json,
+        author_harness=author_harness,
+        boundary=boundary,
+    )
     if fix_claim is not None:
-        return _check_fix_claim(fix_claim, commit=commit, git=git)
-    if stack_membership:
-        return _check_stack_membership(
+        rc = _check_fix_claim(fix_claim, commit=commit, git=git)
+    elif stack_membership:
+        rc = _check_stack_membership(
             pr_number,
             base_branch=base_branch,
             default_branch=default_branch,
@@ -322,15 +466,28 @@ def check(  # noqa: PLR0913
             gh=gh,
             stack_checker=stack_checker,
         )
-    if ready_guard:
-        return _check_ready_guard(
+    elif ready_guard:
+        rc = _check_ready_guard(
             pr_number,
             repo=repo,
             gh=gh,
             git=git,
             authority_mode=authority_mode,
         )
-    return _check_body(pr_number, body=body, gh=gh)
+    elif attack_lenses:
+        rc = _check_attack_lenses(
+            pr_number,
+            paths=paths,
+            as_json=as_json,
+            author_harness=author_harness,
+            boundary=boundary,
+            repo=repo,
+            gh=gh,
+            system_model=system_model,
+        )
+    else:
+        rc = _check_body(pr_number, body=body, gh=gh)
+    return rc
 
 
 def _check_body(

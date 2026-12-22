@@ -591,8 +591,8 @@ def overlay_pin_sync(*, sha: str | None = None, tag: str | None = None, root: Pa
     return overlay_pin.sync(sha=sha, tag=tag, root=root, dry_run=dry_run, process=composition.process())
 
 
-def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, ready_guard: bool = False, authority_mode: str = 'legacy', base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None) -> int:
-    return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, stack_membership=stack_membership, ready_guard=ready_guard, authority_mode=authority_mode, base_branch=base_branch, default_branch=default_branch, repo=repo, gh=gh, stack_checker=stack_checker, git=composition.git())
+def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, ready_guard: bool = False, attack_lenses: bool = False, paths: Sequence[str] | None = None, as_json: bool = False, author_harness: str | None = None, boundary: str | None = None, authority_mode: str = 'legacy', base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None, system_model: SystemModelPort | None = None) -> int:
+    return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, stack_membership=stack_membership, ready_guard=ready_guard, attack_lenses=attack_lenses, paths=paths, as_json=as_json, author_harness=author_harness, boundary=boundary, authority_mode=authority_mode, base_branch=base_branch, default_branch=default_branch, repo=repo, gh=gh, stack_checker=stack_checker, system_model=system_model, git=composition.git())
 
 
 def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, allow_parallel_reason: str | None = None, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:

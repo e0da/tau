@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from tau.contracts.system_model import (
     ClaimAudit,
@@ -677,3 +677,106 @@ def select_cross_model_reviewers(
         seen.add(key)
         reviewers.append(cleaned)
     return tuple(reviewers)
+
+
+DEFAULT_TRUST_BOUNDARY = "boundary.primary"
+
+_TIER_LABELS: dict[ReviewTier, str] = {
+    "tier_0": "trivial/docs (no red-team fan-out)",
+    "tier_1": "standard review",
+    "tier_2": "red-team fan-out required",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class AttackLensBrief:
+    """Complete Axis 3 Attack Lens routing brief for rendering as text or JSON."""
+
+    selection: AttackLensSelection
+    pr_number: int | None = None
+    author_harness: str | None = None
+    boundary_id: str | None = None
+    cross_model_reviewers: tuple[str, ...] | None = None
+
+
+def attack_lens_brief_payload(brief: AttackLensBrief) -> dict[str, Any]:
+    """Serialize an ``AttackLensBrief`` into a deterministic JSON-compatible dict."""
+    sel = brief.selection
+    cross_model: dict[str, Any] | None = None
+    if (
+        brief.author_harness is not None
+        and brief.boundary_id is not None
+        and brief.cross_model_reviewers is not None
+    ):
+        cross_model = {
+            "author_harness": brief.author_harness.strip(),
+            "boundary": brief.boundary_id,
+            "allowed_reviewers": list(brief.cross_model_reviewers),
+        }
+    return {
+        "pr_number": brief.pr_number,
+        "tier": sel.tier,
+        "requires_red_team": sel.requires_red_team,
+        "touched_paths": list(sel.touched_paths),
+        "matched_subjects": list(sel.matched_subjects),
+        "unmodeled_paths": list(sel.unmodeled_paths),
+        "lens_ids": list(sel.lens_ids),
+        "selected_lenses": [
+            {
+                "id": item.lens.id,
+                "name": item.lens.name,
+                "question": item.lens.question,
+                "focus_areas": list(item.lens.focus_areas),
+                "triggers": [
+                    {
+                        "source_kind": trig.source_kind,
+                        "source_id": trig.source_id,
+                        "reason": trig.reason,
+                    }
+                    for trig in item.triggers
+                ],
+            }
+            for item in sel.selected_lenses
+        ],
+        "cross_model_review": cross_model,
+    }
+
+
+def format_attack_lens_brief(brief: AttackLensBrief) -> str:
+    """Format an ``AttackLensBrief`` as a concise, actionable human-readable report."""
+    sel = brief.selection
+    header = (
+        f"Attack Lens Brief (PR #{brief.pr_number}):"
+        if brief.pr_number is not None
+        else "Attack Lens Brief:"
+    )
+    matched = ", ".join(sel.matched_subjects) or "none"
+    required = ", ".join(sel.lens_ids) or "none"
+    lines: list[str] = [
+        header,
+        f"  review_tier: {sel.tier} ({_TIER_LABELS[sel.tier]})",
+        f"  touched_paths: {len(sel.touched_paths)}",
+        f"  matched_subjects: {matched}",
+        f"  required_lenses: {required}",
+    ]
+    if sel.unmodeled_paths:
+        unmodeled = ", ".join(sel.unmodeled_paths)
+        lines.append(f"  unmodeled_paths: {unmodeled}")
+    if (
+        brief.author_harness is not None
+        and brief.boundary_id is not None
+        and brief.cross_model_reviewers is not None
+    ):
+        reviewers_text = ", ".join(brief.cross_model_reviewers) or "none"
+        lines.append(
+            f"  cross_model_reviewers ({brief.boundary_id}, "
+            f"author={brief.author_harness.strip()}): {reviewers_text}"
+        )
+    if sel.selected_lenses:
+        lines.append("Lenses:")
+        for item in sel.selected_lenses:
+            lines.append(f"  - {item.lens.id} ({item.lens.name})")
+            lines.append(f"    question: {item.lens.question}")
+            for trig in item.triggers:
+                lines.append(f"    * [{trig.source_kind}] {trig.source_id}: {trig.reason}")
+    return "\n".join(lines)

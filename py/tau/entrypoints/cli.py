@@ -2035,6 +2035,36 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Override pr.authority_mode for --ready-guard",
     )
+    check_parser.add_argument(
+        "--attack-lenses",
+        action="store_true",
+        default=False,
+        help="Route PR diff to Axis 3 Attack Lenses and review tier (#668)",
+    )
+    check_parser.add_argument(
+        "--paths",
+        nargs="+",
+        action="extend",
+        default=None,
+        help="Changed repository paths for --attack-lenses (offline/local use)",
+    )
+    check_parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit structured JSON output (for --attack-lenses)",
+    )
+    check_parser.add_argument(
+        "--author-harness",
+        default=None,
+        help="Authoring harness name for cross-model reviewer selection",
+    )
+    check_parser.add_argument(
+        "--boundary",
+        default=None,
+        help="Trust boundary ID in SystemModel for cross-model reviewer selection",
+    )
     check_parser.add_argument("--base-branch", default=None)
     check_parser.add_argument("--default-branch", default="main")
     check_parser.add_argument("--repo", default=None)
@@ -2514,14 +2544,78 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_pr_check_attack_lenses(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    pr_number = int(args.pr_number) if args.pr_number is not None else None
+    paths = tuple(str(p) for p in args.paths) if args.paths else None
+    if pr_number is None and paths is None:
+        print("error: pass either PR_NUMBER or --paths with --attack-lenses", file=sys.stderr)
+        return 2
+    if pr_number is not None and paths is not None:
+        print(
+            "error: pass either PR_NUMBER or --paths with --attack-lenses, not both",
+            file=sys.stderr,
+        )
+        return 2
+    if args.boundary is not None and args.author_harness is None:
+        print("error: --author-harness is required with --boundary", file=sys.stderr)
+        return 2
+    return actions.pr_check(
+        pr_number,
+        attack_lenses=True,
+        paths=paths,
+        as_json=bool(args.as_json),
+        author_harness=args.author_harness,
+        boundary=args.boundary,
+        repo=args.repo,
+        system_model=composition.system_model(),
+    )
+
+
+def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
+    active_modes = sum(
+        1
+        for active in (
+            args.fix_claim_file is not None,
+            args.stack_membership,
+            args.ready_guard,
+            args.attack_lenses,
+        )
+        if active
+    )
+    if active_modes > 1:
+        return (
+            "pass at most one mode flag among --fix-claim-file, --stack-membership, "
+            "--ready-guard, and --attack-lenses"
+        )
+    if not args.attack_lenses and any(
+        (
+            args.paths is not None,
+            args.author_harness is not None,
+            args.boundary is not None,
+            args.as_json,
+        )
+    ):
+        return "--paths, --author-harness, --boundary, and --json require --attack-lenses"
+    return None
+
+
 def _cmd_pr_check(args: argparse.Namespace) -> int:
+    if (mode_err := _pr_check_mode_error(args)) is not None:
+        print(f"error: {mode_err}", file=sys.stderr)
+        return 2
     if args.fix_claim_file is not None:
-        return _cmd_pr_check_fix_claim(args)
-    if args.stack_membership:
-        return _cmd_pr_check_stack_membership(args)
-    if args.ready_guard:
-        return _cmd_pr_check_ready_guard(args)
-    return _cmd_pr_check_body(args)
+        rc = _cmd_pr_check_fix_claim(args)
+    elif args.stack_membership:
+        rc = _cmd_pr_check_stack_membership(args)
+    elif args.ready_guard:
+        rc = _cmd_pr_check_ready_guard(args)
+    elif args.attack_lenses:
+        rc = _cmd_pr_check_attack_lenses(args)
+    else:
+        rc = _cmd_pr_check_body(args)
+    return rc
 
 
 def _cmd_pr_ready(args: argparse.Namespace) -> int:
