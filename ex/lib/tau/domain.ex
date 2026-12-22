@@ -7,5 +7,5 @@ defmodule Tau.Domain do
   use Boundary,
     top_level?: true,
     deps: [Tau.Contracts],
-    exports: [Journal, Stepper, Dashboard, GithubEvent]
+    exports: [Journal, Stepper, Dashboard, GithubEvent, {CapabilitySeat, []}]
 end

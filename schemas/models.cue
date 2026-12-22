@@ -620,6 +620,7 @@ models: #ModelsRegistry & {
 			"schemas/system_model_defs.cue",
 		]
 		implementations: [
+			"ex/lib/tau/domain/capability_seat.ex",
 			"ex/lib/tau/domain/principal_authority.ex",
 			"py/tau/domain/capability_ladder.py",
 			"py/tau/domain/git_credential.py",
