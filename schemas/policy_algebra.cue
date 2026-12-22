@@ -11,10 +11,11 @@ package schemas
 
 #ExemptionReasonKind:
 	"structural_inapplicability" |
-	"external_platform_mandate" |
-	"intentional_tradeoff" |
-	"staged_migration" |
-	"analyzer_false_positive"
+		"external_platform_mandate" |
+		"intentional_tradeoff" |
+		"staged_migration" |
+		"migration_in_flight" |
+		"analyzer_false_positive"
 
 #Exemption: close({
 	trait:         #TraitId
@@ -39,6 +40,13 @@ package schemas
 	owner:           "maintainer" | "agent"
 	tracking_issue?: string & !=""
 }) | close({
+	trait:          #TraitId
+	reason:         "migration_in_flight"
+	justification:  string & =~"\\S"
+	owner:          "maintainer" | "agent"
+	tracking_issue: string & =~"\\S"
+	sunset_trigger: string & =~"\\S"
+}) | close({
 	trait:         #TraitId
 	reason:        "analyzer_false_positive"
 	justification: string & !=""
@@ -54,13 +62,13 @@ package schemas
 
 #Archetype: {
 	description: string & !=""
-	traits: {[#TraitId]: true}
+	traits:      {[#TraitId]: true}
 }
 
 #PolicySubject: {
-	archetype?: #ArchetypeId
+	archetype?:    #ArchetypeId
 	extra_traits?: {[#TraitId]: true}
-	exemptions?: [...#Exemption]
+	exemptions?:   [...#Exemption]
 	...
 }
 

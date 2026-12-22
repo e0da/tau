@@ -311,6 +311,7 @@ def query_where(model: SystemModel, path: str) -> tuple[str, ...]:
         *((proc.id, proc.bound_to) for proc in model.processes.values()),
         *((store.id, store.bound_to) for store in model.stores.values()),
         *((surface.id, surface.bound_to) for surface in model.surfaces.values()),
+        *((adapter.id, (adapter.path,)) for adapter in model.transitional_store_adapters.values()),
         *((behavior.id, behavior.implemented_by) for behavior in model.behaviors.values()),
     ]
     return tuple(sorted({eid for eid, paths in candidates if _path_matches(normalized, paths)}))
@@ -338,6 +339,18 @@ def _behavior_neighbors(model: SystemModel, element_id: str) -> set[str]:
     return related
 
 
+def _transitional_adapter_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.transitional_store_adapters:
+        adapter = model.transitional_store_adapters[element_id]
+        if adapter.store is not None:
+            related.add(adapter.store)
+    for adapter in model.transitional_store_adapters.values():
+        if adapter.store == element_id:
+            related.add(adapter.id)
+    return related
+
+
 def _neighbors(model: SystemModel, element_id: str) -> set[str]:
     related: set[str] = set()
     if element_id in model.stores:
@@ -353,6 +366,7 @@ def _neighbors(model: SystemModel, element_id: str) -> set[str]:
             related.update(c.assumptions)
         elif element_id in c.subjects or element_id in c.assumptions:
             related.add(c.id)
+    related.update(_transitional_adapter_neighbors(model, element_id))
     related.update(_behavior_neighbors(model, element_id))
     return related
 
@@ -417,6 +431,7 @@ def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | No
         model.processes,
         model.backing_services,
         model.stores,
+        model.transitional_store_adapters,
         model.surfaces,
         model.assumptions,
         model.behaviors,
@@ -435,6 +450,7 @@ def _all_model_ids(model: SystemModel) -> set[str]:
         set(model.processes)
         | set(model.backing_services)
         | set(model.stores)
+        | set(model.transitional_store_adapters)
         | set(model.surfaces)
         | set(model.assumptions)
         | set(model.behaviors)
@@ -581,6 +597,32 @@ def _behavior_blind_spots(model: SystemModel, behavior_ids: tuple[str, ...]) -> 
     return spots
 
 
+def _transitional_adapter_blind_spots(
+    model: SystemModel,
+    reached_ids: set[str],
+    normalized_target: str,
+) -> list[str]:
+    spots: list[str] = []
+    for adapter_id in sorted(model.transitional_store_adapters):
+        adapter = model.transitional_store_adapters[adapter_id]
+        if adapter.reason_kind != "migration_in_flight":
+            continue
+        matched = (
+            adapter_id in reached_ids
+            or (adapter.store is not None and adapter.store in reached_ids)
+            or (bool(normalized_target) and _path_matches(normalized_target, (adapter.path,)))
+        )
+        if not matched:
+            continue
+        store_note = f" (store={adapter.store})" if adapter.store else ""
+        spots.append(
+            f"transitional local-file store adapter {adapter.id} ({adapter.path}){store_note}: "
+            f"reason_kind={adapter.reason_kind}, tracking_issue={adapter.tracking_issue}, "
+            f"sunset_trigger={adapter.sunset_trigger}"
+        )
+    return spots
+
+
 def trace_target(model: SystemModel, target: str) -> TraceReport:
     """Return a Blast-Radius & Blind-Spots trace for a repo path or spine ID (#672)."""
     normalized = _normalize_repo_path(target)
@@ -601,8 +643,9 @@ def trace_target(model: SystemModel, target: str) -> TraceReport:
     stores = tuple(sorted(eid for eid in reached if eid in model.stores))
     surfaces = tuple(sorted(eid for eid in reached if eid in model.surfaces))
     claims = tuple(sorted(eid for eid in reached if eid in model.claims))
+    transitional_spots = _transitional_adapter_blind_spots(model, reached, normalized)
 
-    if not any((behaviors, processes, stores, surfaces, claims)):
+    if not any((behaviors, processes, stores, surfaces, claims, transitional_spots)):
         blind_spots: tuple[str, ...] = (
             "unmodeled target: no behaviors, processes, stores, surfaces, or claims "
             "reference this target",
@@ -610,6 +653,7 @@ def trace_target(model: SystemModel, target: str) -> TraceReport:
     else:
         blind_spots = tuple(
             [
+                *transitional_spots,
                 *_behavior_blind_spots(model, behaviors),
                 *_claim_blind_spots(model, claims),
             ]
