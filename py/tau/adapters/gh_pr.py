@@ -16,6 +16,10 @@ from tau.adapters.config import config, subprocess_env
 from tau.adapters.issue_label import decode_label
 from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
+from tau.domain.pr_readiness import (
+    extract_classic_required_check_names,
+    extract_required_check_names,
+)
 
 NOT_IN_STACK_EXIT = 2
 _MERGE_METHOD_FLAGS: dict[str, str] = {
@@ -639,6 +643,100 @@ class SubprocessGh:
             for r in rows
             if not r.get("isCrossRepository")
         ]
+
+    def _validated_repo_slug(self) -> str:
+        if self._repo is None:
+            return "{owner}/{repo}"
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+", self._repo) is None:
+            raise ValueError(f"Invalid GitHub repository {self._repo!r}; expected 'owner/name'.")
+        _, name = self._repo.split("/", 1)
+        if name in (".", "..") or ".." in name:
+            raise ValueError(f"Invalid GitHub repository {self._repo!r}; expected 'owner/name'.")
+        return self._repo
+
+    def list_open_prs(self, *, author: str | None = "@me") -> list[tuple[int, PullRequest]]:
+        """List open same-repo PRs with readiness fields (read-only)."""
+        self._validated_repo_slug()
+        fields = (
+            "number,author,autoMergeRequest,baseRefName,baseRefOid,headRefName,headRefOid,"
+            "isCrossRepository,isDraft,mergeStateStatus,mergeable,reviewDecision,state,"
+            "statusCheckRollup"
+        )
+        argv = [*_LIST_OPEN, *self._repo_args()]
+        if author:
+            argv.extend(["--author", author])
+        argv.extend(["--json", fields])
+        result = self._run(
+            argv,
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=True,
+        )
+        rows = cast(list[dict[str, object]], json.loads(result.stdout))
+        return [
+            (
+                int(cast(int, r["number"])),
+                _parse_pull_request(r, unresolved_threads=0),
+            )
+            for r in rows
+            if isinstance(r.get("number"), int) and not r.get("isCrossRepository")
+        ]
+
+    def _classic_branch_required_checks(self, slug: str, encoded_branch: str) -> tuple[str, ...]:
+        path = f"repos/{slug}/branches/{encoded_branch}/protection/required_status_checks"
+        result = self._run(
+            ["gh", "api", path],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=False,
+        )
+        if result.returncode != 0:
+            err = result.stderr
+            if any(tok in err for tok in ("404", "403", "Not Found", "Forbidden", "not protected")):
+                return ()
+            raise RuntimeError(
+                f"GitHub classic branch protection API GET {path} failed: {err.strip()}"
+            )
+        if not result.stdout.strip():
+            return ()
+        raw = json.loads(result.stdout)
+        if not isinstance(raw, dict):
+            return ()
+        return extract_classic_required_check_names(cast(dict[str, object], raw))
+
+    def branch_required_checks(self, branch: str) -> tuple[str, ...]:
+        """Return required status check names from branch rulesets or classic protection."""
+        slug = self._validated_repo_slug()
+        encoded = quote(branch, safe="")
+        path = f"repos/{slug}/rules/branches/{encoded}"
+        result = self._run(
+            ["gh", "api", path],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=False,
+        )
+        if result.returncode != 0:
+            if "404" in result.stderr or "Not Found" in result.stderr:
+                return self._classic_branch_required_checks(slug, encoded)
+            raise RuntimeError(
+                f"GitHub branch rules API GET {path} failed: {result.stderr.strip()}"
+            )
+        checks: tuple[str, ...] = ()
+        if result.stdout.strip():
+            raw = json.loads(result.stdout)
+            if isinstance(raw, list):
+                rules = [
+                    cast(dict[str, object], item)
+                    for item in cast(list[object], raw)
+                    if isinstance(item, dict)
+                ]
+                checks = extract_required_check_names(rules)
+        if checks:
+            return checks
+        return self._classic_branch_required_checks(slug, encoded)
 
     def pr_context_graphql(self, repo: str, pr_number: int) -> dict[str, object]:
         owner, name = repo.split("/", 1)
