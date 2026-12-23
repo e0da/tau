@@ -23,6 +23,8 @@ _USER_STORY_RE = re.compile(
     r"so that \*\*(?P<outcome>[^*\n]+?)\*\*\.$"
 )
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
+_BULLET_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(.*)$")
+_ISSUE_REF_RE = re.compile(r"(?<![A-Za-z0-9_/#&])(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+\b")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _FENCED_CODE_RE = re.compile(r"(```|~~~).*?\1", re.DOTALL)
 _INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
@@ -265,7 +267,30 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
             "(screenshot, GIF, or video; see #577)."
         )
     errors.extend(repeat_run_evidence_errors(body))
+    errors.extend(related_section_errors(body))
     return errors
+
+
+def related_section_errors(text: str) -> tuple[str, ...]:
+    """Flag comma-packed issue references in `## Related` bullet lists (#741)."""
+    cleaned = _FENCED_CODE_RE.sub("", _HTML_COMMENT_RE.sub("", text.replace("\r\n", "\n")))
+    sections = _parse_sections(cleaned.splitlines())
+    errors: list[str] = []
+    for heading, section_lines in sections.items():
+        if heading.strip().lower() != "related":
+            continue
+        for raw_line in section_lines:
+            bullet = _BULLET_LINE_RE.match(raw_line)
+            if bullet is None:
+                continue
+            refs = _ISSUE_REF_RE.findall(_URL_RE.sub("", bullet.group(1)))
+            if len(refs) > 1:
+                cited = ", ".join(refs)
+                errors.append(
+                    f"## Related bullet packs multiple issue references ({cited}); "
+                    "put one bare `#N` per bullet (ISO 24495-1)."
+                )
+    return tuple(errors)
 
 
 def _line_repeat_run_matches(line: str) -> list[str]:
