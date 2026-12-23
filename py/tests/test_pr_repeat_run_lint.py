@@ -41,10 +41,18 @@ def _body(
         "100 iterations green after the patch.",
         "Ran `pytest --repeat-each=16 tests/test_race.py`.",
         "Executed `pytest --count 25 tests/test_race.py`.",
+        "Verified with `go test -count=50 ./...`.",
         "Confirmed with x5 runs on the worker.",
         "Ran x10 locally with zero flakes.",
         "15/15 runs green in the verification loop.",
         "All runs green after adding the lock.",
+        "Saw 5 consecutive passes on the worker.",
+        "Ran 20x without flaking.",
+        "Got 10 consecutive green runs after the patch.",
+        "Ran the test suite 10 times, all green.",
+        # Bypass attempts using words like never / avoid / fix / flag
+        "Passed 10/10 times, never flaked.",
+        "Added lock to avoid race; passed 10/10 times.",
     ],
 )
 def test_repeat_run_evidence_true_positives(claim: str) -> None:
@@ -60,6 +68,10 @@ def test_repeat_run_evidence_true_positives(claim: str) -> None:
         "Ran `pytest -q`: 142 passed in 1.2s.",
         "15/15 CI checks green on head commit.",
         "12/12 checks passed before merge.",
+        "Passed 5/5 unit tests.",
+        "12/12 passed in CI.",
+        "All 5/5 green on CI.",
+        "Pagination supports --count 20 for page size.",
         "Retry helper caps backoff at 3 attempts before failing.",
         "Deterministic test forces the interleaving red -> green and runs once.",
         "```bash\npytest --repeat-each=16 tests/test_race.py\n# passed 10/10 times\n```",
@@ -67,7 +79,7 @@ def test_repeat_run_evidence_true_positives(claim: str) -> None:
         "<!-- passed 10/10 times -->",
         "This lint forbids repeat-run count evidence such as 10/10 times or --repeat-each=16.",
         "Do not cite 5/5 consecutive runs as proof; use a red-green test instead of 10x repeat.",
-        "Detects `stress loop passed` and `100 iterations green` claims.",
+        "Detects repeat-run count evidence like `stress loop passed` and `100 iterations green`.",
     ],
 )
 def test_repeat_run_evidence_true_negatives(text: str) -> None:

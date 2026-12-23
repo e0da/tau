@@ -41,30 +41,47 @@ FLAKE_FIX_PROOF_TEMPLATE = (
 )
 _BLOCKQUOTE_LINE_RE = re.compile(r"^\s*>")
 _REPEAT_RUN_NEGATION_RE = re.compile(
-    r"\b("
-    r"forbid\w*|prohibit\w*|ban\w*|reject\w*|flag\w*|lint\w*|detect\w*|"
-    r"never|not\s+cite|don'?t\s+cite|do\s+not\s+cite|avoid\w*|"
-    r"instead\s+of|rather\s+than|anti-pattern|disallowed|not\s+evidence|not\s+proof|"
-    r"without\s+relying\s+on"
+    r"\b(?:"
+    r"(?:forbid\w*|prohibit\w*|ban\w*|reject\w*|flag\w*|lint\w*|detect\w*)\s+"
+    r"(?:repeat-run|probabilistic\s+repeat|count\s+evidence|claims?\s+like)|"
+    r"(?:do\s+not|don'?t|never)\s+cite\b|"
+    r"instead\s+of\s+(?:repeat-run|\d+/\d+|\d+x|x\d+|citing)|"
+    r"anti-pattern|"
+    r"not\s+valid\s+(?:flake-fix\s+)?proof|"
+    r"repeat-run\s+(?:count\s+)?evidence\s+(?:is\s+)?not|"
+    r"without\s+relying\s+on\s+repeat-run"
     r")\b",
     re.IGNORECASE,
 )
 _REPEAT_RUN_EVIDENCE_PATTERNS = (
-    re.compile(r"(?:--repeat-each|--count)(?:=\d+|\s+\d+)?\b", re.IGNORECASE),
+    re.compile(r"--repeat-each(?:=\d+|\s+\d+)?\b", re.IGNORECASE),
     re.compile(
-        r"\b(?:passed|green|succeeded|clean|ok)\s+\d+/\d+(?:\s+(?:times|runs?|iterations?|attempts?))?\b",
+        r"\b(?:pytest|go\s+test|playwright|cargo\s+test|vitest|jest|mix\s+test)"
+        r"\b[^\n]*?(?:--count|-count)(?:=\d+|\s+\d+)\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b\d+/\d+\s+(?:consecutive\s+)?(?:runs?|times|iterations?|repeats?|passes?|green|passed|clean|without\s+fail\w*)\b",
+        r"\b(?:passed|green|succeeded|clean|ok)\s+\d+/\d+\s+"
+        r"(?:consecutive\s+)?(?:times|runs?|iterations?|repeats?)\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b\d+x\s+(?:repeat\w*|runs?|in\s+a\s+row|consecutive|passed|green|clean|without\s+fail\w*)\b",
+        r"\b\d+/\d+\s+(?:consecutive\s+)?(?:runs?|times|iterations?|repeats?)\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\bx\d+\s+(?:runs?|repeats?|passed|green|clean|in\s+a\s+row|consecutive|without\s+fail\w*)\b",
+        r"\b\d+x\s+(?:repeat\w*|runs?|in\s+a\s+row|consecutive|passed|green|clean|"
+        r"without\s+(?:fail\w*|flak\w*))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ran|run|executed|repeated|passed|tested)\s+"
+        r"(?:it\s+|the\s+test(?:\s+suite)?\s+)?\d+x\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bx\d+\s+(?:runs?|repeats?|passed|green|clean|in\s+a\s+row|consecutive|"
+        r"without\s+(?:fail\w*|flak\w*))\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -72,11 +89,18 @@ _REPEAT_RUN_EVIDENCE_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:ran|run|executed|repeated|passed|looped)\s+(?:it\s+|the\s+test\s+)?\d+\s+(?:consecutive\s+)?(?:times|runs?|iterations?)\b",
+        r"\b(?:ran|run|executed|repeated|passed|looped)\s+"
+        r"(?:it\s+|the\s+test(?:\s+suite)?\s+)?\d+\s+"
+        r"(?:consecutive\s+)?(?:times|runs?|iterations?)\b",
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b\d+\s+(?:consecutive\s+)?(?:runs?|iterations?)\s+(?:green|passed|clean|without\s+fail\w*|in\s+a\s+row)\b",
+        r"\b\d+\s+consecutive\s+(?:green\s+)?(?:passes|runs?|iterations?|times)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b\d+\s+(?:consecutive\s+)?(?:runs?|iterations?)\s+"
+        r"(?:green|passed|clean|without\s+(?:fail\w*|flak\w*)|in\s+a\s+row)\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -84,7 +108,8 @@ _REPEAT_RUN_EVIDENCE_PATTERNS = (
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:stress|soak|repeat)\s+loop\s+(?:passed|green|clean|succeeded|without\s+fail\w*)\b",
+        r"\b(?:stress|soak|repeat)\s+loop\s+"
+        r"(?:passed|green|clean|succeeded|without\s+(?:fail\w*|flak\w*))\b",
         re.IGNORECASE,
     ),
 )
