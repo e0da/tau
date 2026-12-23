@@ -35,6 +35,85 @@ _VISUAL_EVIDENCE_PATTERNS = (
     re.compile(r"https://github\.com/user-attachments/assets/[^\s)\"'>]+", re.IGNORECASE),
 )
 
+FLAKE_FIX_PROOF_TEMPLATE = (
+    "Deterministic flake-fix proof: (1) classify the race, (2) name the causal code path, "
+    "(3) force the interleaving with a deterministic red -> green test, and (4) run once."
+)
+_BLOCKQUOTE_LINE_RE = re.compile(r"^\s*>")
+_REPEAT_RUN_NEGATION_RE = re.compile(
+    r"\b(?:"
+    r"(?:forbid\w*|prohibit\w*|ban\w*|reject\w*|flag\w*|lint\w*|detect\w*)\s+"
+    r"(?:repeat-run|probabilistic\s+repeat|count\s+evidence|claims?\s+like)|"
+    r"(?:do\s+not|don'?t|never)\s+cite\b|"
+    r"instead\s+of\s+(?:repeat-run|\d+/\d+|\d+x|x\d+|citing)|"
+    r"anti-pattern|"
+    r"not\s+valid\s+(?:flake-fix\s+)?proof|"
+    r"repeat-run\s+(?:count\s+)?evidence\s+(?:is\s+)?not|"
+    r"without\s+relying\s+on\s+repeat-run"
+    r")\b",
+    re.IGNORECASE,
+)
+_REPEAT_RUN_EVIDENCE_PATTERNS = (
+    re.compile(r"--repeat-each(?:=\d+|\s+\d+)?\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:pytest|go\s+test|playwright|cargo\s+test|vitest|jest|mix\s+test)"
+        r"\b[^\n]*?(?:--count|-count)(?:=\d+|\s+\d+)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:passed|green|succeeded|clean|ok)\s+\d+/\d+\s+"
+        r"(?:consecutive\s+)?(?:times|runs?|iterations?|repeats?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b\d+/\d+\s+(?:consecutive\s+)?(?:runs?|times|iterations?|repeats?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b\d+x\s+(?:repeat\w*|runs?|in\s+a\s+row|consecutive|passed|green|clean|"
+        r"without\s+(?:fail\w*|flak\w*))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ran|run|executed|repeated|passed|tested)\s+"
+        r"(?:it\s+|the\s+test(?:\s+suite)?\s+)?\d+x\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bx\d+\s+(?:runs?|repeats?|passed|green|clean|in\s+a\s+row|consecutive|"
+        r"without\s+(?:fail\w*|flak\w*))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ran|run|passed|repeated|tested)\s+x\d+\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ran|run|executed|repeated|passed|looped)\s+"
+        r"(?:it\s+|the\s+test(?:\s+suite)?\s+)?\d+\s+"
+        r"(?:consecutive\s+)?(?:times|runs?|iterations?)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b\d+\s+consecutive\s+(?:green\s+)?(?:passes|runs?|iterations?|times)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b\d+\s+(?:consecutive\s+)?(?:runs?|iterations?)\s+"
+        r"(?:green|passed|clean|without\s+(?:fail\w*|flak\w*)|in\s+a\s+row)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:all|consecutive)\s+runs?\s+green\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:stress|soak|repeat)\s+loop\s+"
+        r"(?:passed|green|clean|succeeded|without\s+(?:fail\w*|flak\w*))\b",
+        re.IGNORECASE,
+    ),
+)
+
 
 _SHA_RE = re.compile(r"\b([0-9a-f]{7,40})\b", re.IGNORECASE)
 _URL_RE = re.compile(r"https?://\S+|file://\S+", re.IGNORECASE)
@@ -185,7 +264,38 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
             "PR touches UI surface files but body lacks inline visual evidence "
             "(screenshot, GIF, or video; see #577)."
         )
+    errors.extend(repeat_run_evidence_errors(body))
     return errors
+
+
+def _line_repeat_run_matches(line: str) -> list[str]:
+    if _BLOCKQUOTE_LINE_RE.match(line) or _REPEAT_RUN_NEGATION_RE.search(line) is not None:
+        return []
+    return [
+        " ".join(match.group(0).split())
+        for pattern in _REPEAT_RUN_EVIDENCE_PATTERNS
+        for match in pattern.finditer(line)
+    ]
+
+
+def repeat_run_evidence_errors(text: str) -> list[str]:
+    """Flag repeat-run count evidence claims in PR bodies and flake records (#721)."""
+    cleaned = _FENCED_CODE_RE.sub("", _HTML_COMMENT_RE.sub("", text.replace("\r\n", "\n")))
+    matches: list[str] = []
+    seen: set[str] = set()
+    for raw_line in cleaned.splitlines():
+        for snippet in _line_repeat_run_matches(raw_line):
+            key = snippet.lower()
+            if key not in seen:
+                seen.add(key)
+                matches.append(snippet)
+    if not matches:
+        return []
+    cited = ", ".join(repr(item) for item in matches[:5])
+    return [
+        f"Repeat-run count evidence is not valid flake-fix proof ({cited}). "
+        f"Probabilistic passes do not prove a race is fixed. {FLAKE_FIX_PROOF_TEMPLATE}"
+    ]
 
 
 def _check_key(check: dict[str, object]) -> tuple[str, str]:
