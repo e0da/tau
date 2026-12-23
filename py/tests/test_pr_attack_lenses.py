@@ -131,7 +131,7 @@ def test_pr_check_attack_lenses_tier_0_docs_only(capsys: pytest.CaptureFixture[s
 def test_pr_check_attack_lenses_tier_1_low_risk_path(capsys: pytest.CaptureFixture[str]) -> None:
     rc = pr_app.check(
         attack_lenses=True,
-        paths=("py/tau/domain/helper.py",),
+        paths=("py/tests/test_helper.py",),
         as_json=True,
         system_model=_FakeSystemModelPort(),
     )
@@ -140,8 +140,8 @@ def test_pr_check_attack_lenses_tier_1_low_risk_path(capsys: pytest.CaptureFixtu
     assert payload["pr_number"] is None
     assert payload["tier"] == "tier_1"
     assert payload["requires_red_team"] is False
-    assert payload["touched_paths"] == ["py/tau/domain/helper.py"]
-    assert payload["unmodeled_paths"] == ["py/tau/domain/helper.py"]
+    assert payload["touched_paths"] == ["py/tests/test_helper.py"]
+    assert payload["unmodeled_paths"] == ["py/tests/test_helper.py"]
     assert payload["lens_ids"] == ["silent_fallback_tautology"]
     assert payload["cross_model_review"] is None
 
@@ -416,3 +416,36 @@ def test_pr_check_rejects_conflicting_modes_and_stray_attack_lens_options(
         cli_main(["pr", "check", "42", "--json"])
     assert stray_json.value.code == 2
     assert "require --attack-lenses" in capsys.readouterr().err
+
+
+def test_pr_check_attack_lenses_requirement_provenance_text_and_json(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    paths = ("schemas/channels.cue", "py/tau/domain/validation.py")
+
+    rc_text = pr_app.check(
+        attack_lenses=True,
+        paths=paths,
+        as_json=False,
+        system_model=_FakeSystemModelPort(),
+    )
+    assert rc_text == 0
+    out_text = capsys.readouterr().out
+    assert "requirement_provenance (WIP-as-Truth & Requirement Provenance)" in out_text
+    assert "authoritative requirement or recorded decision" in out_text
+
+    rc_json = pr_app.check(
+        attack_lenses=True,
+        paths=paths,
+        as_json=True,
+        system_model=_FakeSystemModelPort(),
+    )
+    assert rc_json == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "requirement_provenance" in payload["lens_ids"]
+    provenance_entries = [
+        item for item in payload["selected_lenses"] if item["id"] == "requirement_provenance"
+    ]
+    assert len(provenance_entries) == 1
+    assert provenance_entries[0]["name"] == "WIP-as-Truth & Requirement Provenance"
+    assert len(provenance_entries[0]["triggers"]) == 2
