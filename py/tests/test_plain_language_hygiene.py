@@ -18,6 +18,9 @@ def test_plain_language_guide_exists_and_is_indexed() -> None:
     assert "status: active" in content
     for principle in ("Relevant", "Findable", "Understandable", "Usable"):
         assert principle in content
+    assert "bare `#N`" in content
+    assert "owner/repo#N" in content
+    assert "[#123](" not in content
     index_content = INDEX_PATH.read_text(encoding="utf-8")
     assert "guide-plain-language" in index_content
 
@@ -29,18 +32,21 @@ Short summary.
 ## Related
 - #404, #417, #490
 - e0da/tau#10, e0da/tau#20
+1. #501, #502
 """
     errors = related_section_errors(body)
-    assert len(errors) == 2
+    assert len(errors) == 3
     assert "#404, #417, #490" in errors[0]
     assert "e0da/tau#10, e0da/tau#20" in errors[1]
+    assert "#501, #502" in errors[2]
 
 
-def test_related_section_allows_one_ref_per_bullet() -> None:
+def test_related_section_allows_one_ref_per_bullet_and_ignores_urls() -> None:
     body = """## Related
 - #404
 - #417
 - e0da/tau#490
+1. #741 see https://example.com/page?#123
 """
     assert related_section_errors(body) == ()
 

@@ -23,7 +23,7 @@ _USER_STORY_RE = re.compile(
     r"so that \*\*(?P<outcome>[^*\n]+?)\*\*\.$"
 )
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*$")
-_BULLET_LINE_RE = re.compile(r"^\s*[-*+]\s+(.*)$")
+_BULLET_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(.*)$")
 _ISSUE_REF_RE = re.compile(r"(?<![A-Za-z0-9_/#&])(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+\b")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _FENCED_CODE_RE = re.compile(r"(```|~~~).*?\1", re.DOTALL)
@@ -283,7 +283,7 @@ def related_section_errors(text: str) -> tuple[str, ...]:
             bullet = _BULLET_LINE_RE.match(raw_line)
             if bullet is None:
                 continue
-            refs = _ISSUE_REF_RE.findall(bullet.group(1))
+            refs = _ISSUE_REF_RE.findall(_URL_RE.sub("", bullet.group(1)))
             if len(refs) > 1:
                 cited = ", ".join(refs)
                 errors.append(

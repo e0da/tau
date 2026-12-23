@@ -22,7 +22,7 @@ All repository documentation, release notes, pull request bodies, and issues fol
 ## Issue and Pull Request References
 
 - **In `## Related` lists:** Put one bare `#N` (or `owner/repo#N`) per bullet so GitHub renders the live status icon and full title cleanly. Do not pack multiple references onto one bullet, and do not add a redundant parenthetical restating the issue title.
-- **Inline in prose:** Use a compact explicit link such as `[#123](https://github.com/owner/repo/issues/123)` instead of bare `#123` (which GitHub expands into the full title mid-sentence) and instead of backticked `#123` (which breaks linking).
+- **Inline in prose:** Use bare `#N` (same-repo) and `owner/repo#N` (cross-repo) so GitHub autolinks them natively. Do not wrap references in backticks (which breaks linking) and do not write redundant manual markdown hyperlinks.
 
 ## Mechanical Enforcement
 
