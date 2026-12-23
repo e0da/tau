@@ -411,6 +411,15 @@ def verify_stack_linkage(
     gt_map = graphite_branches or {}
 
     prs_by_head, violations = _index_open_prs(open_prs)
+    if require_graphite and graphite_branches is None:
+        violations.append(
+            StackViolation(
+                code="graphite_cache_missing",
+                message=(
+                    "Graphite tracking metadata is required (--require-graphite) but unavailable."
+                ),
+            )
+        )
     violations.extend(_detect_stack_cycles(open_prs, prs_by_head, default_base))
     for pr in open_prs:
         violations.extend(

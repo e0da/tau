@@ -163,3 +163,22 @@ def test_stack_verify_passes_and_fails_closed() -> None:
     codes = {v.code for v in bad_report.violations}
     assert "orphaned_stacked_pr" in codes
     assert "graphite_untracked_branch" in codes
+
+
+def test_gh_stack_tool_stack_memberships_fails_closed_on_malformed_json() -> None:
+    from tau.adapters.stack.gh_stack import GhStackTool
+    from tau.contracts.process import Exit
+    from tau.contracts.stack import StackError
+
+    class _StubProcess:
+        def __init__(self, stdout: bytes) -> None:
+            self._stdout = stdout
+
+        def run(self, argv: list[str], **_kwargs: object) -> Exit:
+            return Exit(argv=tuple(argv), status=0, stdout=self._stdout, stderr=b"")
+
+    with pytest.raises(StackError, match="Failed to parse"):
+        GhStackTool(_StubProcess(b"{not-json")).stack_memberships()  # type: ignore[arg-type]
+
+    with pytest.raises(StackError, match="Expected JSON list"):
+        GhStackTool(_StubProcess(b'{"not": "a list"}')).stack_memberships()  # type: ignore[arg-type]
