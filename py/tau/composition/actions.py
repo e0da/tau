@@ -156,6 +156,7 @@ from tau.contracts.ruleset import Rulesets
 from tau.contracts.stack import StackPlan
 from tau.contracts.stack import StackStatus
 from tau.contracts.stack import StackTool
+from tau.contracts.stack import StackVerifyReport
 from tau.contracts.system_model import ReflexionDriftReport
 from tau.contracts.system_model import SystemModelPort
 from tau.contracts.system_model import TraceReport
@@ -706,6 +707,10 @@ def spine_check(spec_text: str, feature_text: str) -> StageSubstanceResult:
 
 def stack_after_merge(merged_branch: str, *, apply: bool = False, tool: StackTool) -> StackPlan:
     return stack.after_merge(merged_branch, apply=apply, tool=tool)
+
+
+def stack_check(*, default_base: str = PROTECTED_BASE, require_graphite: bool = False, tool: StackTool) -> StackVerifyReport:
+    return stack.check(default_base=default_base, require_graphite=require_graphite, tool=tool)
 
 
 def stack_link(branch: str, parent: str, *, tool: StackTool) -> StackPlan:

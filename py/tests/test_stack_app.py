@@ -5,7 +5,7 @@ import pytest
 from tau.app import pr as pr_app
 from tau.app import stack as stack_app
 from tau.contracts.pr import NewPR, PRRef, PullRequest
-from tau.contracts.stack import SingleStackViolation, StackBranch
+from tau.contracts.stack import GraphiteBranchInfo, SingleStackViolation, StackBranch
 from tau.testing.conformance.stack import check_stack_conformance
 from tau.testing.fakes.stack import FakeStackTool
 
@@ -136,3 +136,49 @@ def test_pr_create_enforces_single_stack_guard() -> None:
         == 0
     )
     assert len(creator.created) == 2
+
+
+def test_stack_verify_passes_and_fails_closed() -> None:
+    prs = (
+        PRRef(number=1, base="main", head="feat/a"),
+        PRRef(number=2, base="feat/a", head="feat/b"),
+    )
+    ok_tool = FakeStackTool(prs=prs)
+    ok_tool.memberships = {1: "stack:alpha", 2: "stack:alpha"}
+    ok_tool.graphite = {
+        "feat/a": GraphiteBranchInfo(branch="feat/a", parent="main"),
+        "feat/b": GraphiteBranchInfo(branch="feat/b", parent="feat/a"),
+    }
+    ok_report = stack_app.check(tool=ok_tool)
+    assert ok_report.ok is True
+    assert ok_report.violations == ()
+    assert ok_report.checked_prs == 2
+    assert ok_report.graphite_checked is True
+
+    bad_tool = FakeStackTool(prs=prs)
+    bad_tool.memberships = {1: "stack:alpha"}
+    bad_tool.graphite = {"feat/a": GraphiteBranchInfo(branch="feat/a", parent="main")}
+    bad_report = stack_app.check(tool=bad_tool)
+    assert bad_report.ok is False
+    codes = {v.code for v in bad_report.violations}
+    assert "orphaned_stacked_pr" in codes
+    assert "graphite_untracked_branch" in codes
+
+
+def test_gh_stack_tool_stack_memberships_fails_closed_on_malformed_json() -> None:
+    from tau.adapters.stack.gh_stack import GhStackTool
+    from tau.contracts.process import Exit
+    from tau.contracts.stack import StackError
+
+    class _StubProcess:
+        def __init__(self, stdout: bytes) -> None:
+            self._stdout = stdout
+
+        def run(self, argv: list[str], **_kwargs: object) -> Exit:
+            return Exit(argv=tuple(argv), status=0, stdout=self._stdout, stderr=b"")
+
+    with pytest.raises(StackError, match="Failed to parse"):
+        GhStackTool(_StubProcess(b"{not-json")).stack_memberships()  # type: ignore[arg-type]
+
+    with pytest.raises(StackError, match="Expected JSON list"):
+        GhStackTool(_StubProcess(b'{"not": "a list"}')).stack_memberships()  # type: ignore[arg-type]

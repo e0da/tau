@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tau.contracts.pr import PRRef
-from tau.contracts.stack import StackBranch
+from tau.contracts.stack import GraphiteBranchInfo, StackBranch
 
 
 class FakeStackTool:
@@ -25,6 +25,8 @@ class FakeStackTool:
         self.remote_heads = dict(remote_heads or {})
         self.last_pushed_heads = dict(last_pushed_heads or {})
         self.merging = set(merging or set())
+        self.memberships: dict[int, str] = {}
+        self.graphite: dict[str, GraphiteBranchInfo] | None = None
         self.rebased: list[tuple[str, str]] = []
         self.synced_local: list[tuple[str, tuple[str, ...]]] = []
         self.linked: list[tuple[str, str]] = []
@@ -70,3 +72,9 @@ class FakeStackTool:
             {"branch": branch, "base": base, "title": title, "body": body, "draft": draft}
         )
         return 0
+
+    def stack_memberships(self) -> dict[int, str]:
+        return dict(self.memberships)
+
+    def graphite_branches(self) -> dict[str, GraphiteBranchInfo] | None:
+        return dict(self.graphite) if self.graphite is not None else None
