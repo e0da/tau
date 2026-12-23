@@ -9,12 +9,20 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import cast
 from urllib.parse import quote
 
 from tau.adapters.config import config, subprocess_env
 from tau.adapters.issue_label import decode_label
-from tau.contracts.forge import IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
+from tau.contracts.forge import (
+    IssueLabel,
+    IssueLabelError,
+    IssueLabelUpdate,
+    IssueListItem,
+    IssueListPage,
+    IssueSnapshot,
+)
 from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
 from tau.domain.pr_readiness import (
     extract_classic_required_check_names,
@@ -434,6 +442,65 @@ class SubprocessGh:
         path = f"{self._repository_path(repository)}/issues"
         return _issue_snapshot(
             self._issue_api(path, {"title": title, "body": body, "labels": [label]})
+        )
+
+    def list_issues(
+        self,
+        repository: str,
+        *,
+        state: str = "all",
+        limit: int = 100,
+    ) -> IssueListPage:
+        per_page = max(1, min(limit, 100))
+        path = f"{self._repository_path(repository)}/issues?state={state}&per_page={per_page}"
+        args = ["gh", "api", path]
+        try:
+            result = self._run(args, text=True, capture_output=True, env=self._env(), check=True)
+            raw: object = json.loads(result.stdout)
+        except subprocess.CalledProcessError as err:
+            raise IssueLabelError(
+                f"GitHub issue list request failed for {repository}: {err.stderr.strip()}"
+            ) from err
+        except json.JSONDecodeError as err:
+            raise IssueLabelError(f"Invalid GitHub issue list response for {repository}.") from err
+
+        if not isinstance(raw, list):
+            raise IssueLabelError(f"Unexpected GitHub issue list payload for {repository}.")
+
+        raw_list = cast(list[object], raw)
+        items: list[IssueListItem] = []
+        for raw_entry in raw_list:
+            if not isinstance(raw_entry, dict) or "pull_request" in raw_entry:
+                continue
+            entry = cast(dict[str, object], raw_entry)
+            labels_obj = entry.get("labels")
+            labels_list = cast(list[object], labels_obj) if isinstance(labels_obj, list) else []
+            labels = tuple(
+                str(cast(dict[str, object], lbl)["name"])
+                for lbl in labels_list
+                if isinstance(lbl, dict) and cast(dict[str, object], lbl).get("name")
+            )
+            number_obj = entry.get("number")
+            if not isinstance(number_obj, int) or isinstance(number_obj, bool):
+                continue
+            items.append(
+                IssueListItem(
+                    repo=repository,
+                    number=number_obj,
+                    title=str(entry.get("title") or ""),
+                    state=str(entry.get("state") or "open").lower(),
+                    canonical_url=str(entry.get("html_url") or ""),
+                    updated_at=str(entry.get("updated_at") or ""),
+                    labels=labels,
+                )
+            )
+        truncated = len(raw_list) >= per_page
+        as_of = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        return IssueListPage(
+            items=tuple(items),
+            as_of=as_of,
+            truncated=truncated,
+            incomplete_reason="pagination_limit_reached" if truncated else "",
         )
 
     def reviews(self, pr_number: int) -> list[Review]:

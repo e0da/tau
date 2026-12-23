@@ -9,12 +9,24 @@ import pytest
 from tau.adapters.gh_pr import SubprocessGh
 from tau.adapters.issue_label import declarations
 from tau.app.issue import create
-from tau.contracts.forge import Forge, IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
+from tau.contracts.forge import (
+    Forge,
+    IssueLabel,
+    IssueLabelError,
+    IssueLabelUpdate,
+    IssueListPage,
+    IssueSnapshot,
+)
 from tau.domain.issue import ISSUE_KINDS
 from tau.entrypoints.cli import main
 
 
 class _IssueForge(Forge):
+    def list_issues(
+        self, repository: str, *, state: str = "all", limit: int = 100
+    ) -> IssueListPage:
+        raise NotImplementedError
+
     def __init__(
         self, catalog: tuple[str, ...], body: str = "", labels: tuple[str, ...] = ()
     ) -> None:
