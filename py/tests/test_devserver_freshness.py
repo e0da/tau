@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import http.server
 import json
+import math
 import threading
+import urllib.request
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -152,6 +155,11 @@ def test_validate_devserver_url_allows_loopback(url: str) -> None:
         "http://example.com/app.js",
         "http://169.254.169.254/latest/meta-data/",
         "http://user:pass@localhost:5173/app.js",
+        "http://[::1]evil.com/app.js",
+        "http://localhost:abc/app.js",
+        "http://localhost:0/app.js",
+        "http://localhost:70000/app.js",
+        "http://localhost:/app.js",
     ],
 )
 def test_validate_devserver_url_rejects_ssrf_and_invalid(bad_url: str) -> None:
@@ -324,3 +332,49 @@ def test_report_payload_and_formatting_with_freshness() -> None:
     assert isinstance(payload["freshness"], dict)
     rendered = format_prepush_gate_report(report)
     assert "freshness REFUSE (hash):" in rendered
+
+
+@pytest.mark.parametrize("bad_timeout", [0.0, -1.0, math.nan, math.inf, -math.inf])
+def test_non_finite_or_non_positive_timeout_rejected(
+    bad_timeout: float, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fetcher = HttpDevServerFetcher()
+    with pytest.raises(DevServerFetchError, match="finite and positive"):
+        fetcher.fetch_bytes("http://127.0.0.1:5173/app.js", timeout_s=bad_timeout)
+
+    module_file = tmp_path / "app.js"
+    module_file.write_text("export const x = 1;\n", encoding="utf-8")
+    rc = _run_cli(
+        [
+            "gate",
+            "check",
+            "--freshness-url",
+            "http://127.0.0.1:5173/app.js",
+            "--freshness-file",
+            str(module_file),
+            f"--freshness-timeout={bad_timeout}",
+        ]
+    )
+    assert rc == 2
+    assert "finite and positive" in capsys.readouterr().err
+
+
+def test_http_adapter_disables_proxies_and_wraps_http_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Even with HTTP_PROXY pointing to an unreachable remote proxy, localhost fetch succeeds
+    monkeypatch.setenv("HTTP_PROXY", "http://192.0.2.1:9")
+    monkeypatch.setenv("http_proxy", "http://192.0.2.1:9")
+    stub = _StubDevServer()
+    stub.body = b"export const ok = true;\n"
+    fetcher = HttpDevServerFetcher()
+    with _run_stub_devserver(stub) as base_url:
+        assert fetcher.fetch_bytes(f"{base_url}/app.js") == stub.body
+
+    # Unhandled http.client.HTTPException is wrapped in DevServerFetchError
+    def _boom(*args: object, **kwargs: object) -> object:
+        raise http.client.RemoteDisconnected("closed without response")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _boom)
+    with pytest.raises(DevServerFetchError, match="network error:"):
+        fetcher.fetch_bytes("http://127.0.0.1:5173/app.js")

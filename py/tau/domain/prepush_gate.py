@@ -716,6 +716,22 @@ _DEVSERVER_URL_RE = re.compile(
 )
 
 
+_MAX_PORT = 65535
+
+
+def _validate_port_suffix(port_suffix: str) -> None:
+    if not port_suffix:
+        return
+    if not port_suffix.startswith(":"):
+        raise PrePushConfigError(f"freshness URL has malformed host/port suffix: {port_suffix!r}")
+    port_str = port_suffix[1:]
+    if not port_str.isdigit():
+        raise PrePushConfigError(f"freshness URL has invalid port: {port_str!r}")
+    port = int(port_str)
+    if port < 1 or port > _MAX_PORT:
+        raise PrePushConfigError(f"freshness URL port out of range (1..65535): {port}")
+
+
 def _extract_host(authority: str) -> str:
     if "@" in authority:
         raise PrePushConfigError("freshness URL must not embed credentials")
@@ -723,8 +739,13 @@ def _extract_host(authority: str) -> str:
         end = authority.find("]")
         if end == -1:
             raise PrePushConfigError("freshness URL has malformed IPv6 host")
+        _validate_port_suffix(authority[end + 1 :])
         return authority[1:end].lower()
-    return authority.split(":", 1)[0].lower()
+    if ":" in authority:
+        host, port_part = authority.split(":", 1)
+        _validate_port_suffix(f":{port_part}")
+        return host.lower()
+    return authority.lower()
 
 
 def validate_devserver_url(

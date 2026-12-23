@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -108,6 +109,7 @@ def _validate_check_args(  # noqa: PLR0913
     freshness_url: str | None,
     freshness_file: Path | None,
     freshness_marker: str | None,
+    freshness_timeout: float,
 ) -> None:
     if config_path is not None and mise_toml_path is not None:
         raise PrePushConfigError("specify at most one of --config or --mise-toml")
@@ -117,6 +119,10 @@ def _validate_check_args(  # noqa: PLR0913
         raise PrePushConfigError("--freshness-url and --freshness-file must be provided together")
     if freshness_marker is not None and freshness_url is None:
         raise PrePushConfigError("--freshness-marker requires --freshness-url and --freshness-file")
+    if not math.isfinite(freshness_timeout) or freshness_timeout <= 0:
+        raise PrePushConfigError(
+            f"--freshness-timeout must be finite and positive, got {freshness_timeout}"
+        )
     if not any((config_path, mise_toml_path, pinned_sha, freshness_url, has_files)):
         raise PrePushConfigError(
             "provide changed files with a check config, --pinned-sha to verify a worktree, "
@@ -148,6 +154,7 @@ def check(  # noqa: PLR0913 - CLI flags and injected ports for gate check
         freshness_url=freshness_url,
         freshness_file=freshness_file,
         freshness_marker=freshness_marker,
+        freshness_timeout=freshness_timeout,
     )
     cfg = _load_config(config_path, mise_toml_path, worktree, bool(changed_files))
     computed_plan: PrePushPlan | None = (
