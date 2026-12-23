@@ -2042,6 +2042,17 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         help="Route PR diff to Axis 3 Attack Lenses and review tier (#668)",
     )
     check_parser.add_argument(
+        "--readiness-table",
+        action="store_true",
+        default=False,
+        help="Print read-only A/B/C/Ready PR status table across any --repo (#725)",
+    )
+    check_parser.add_argument(
+        "--author",
+        default=None,
+        help="Filter open PRs by author for --readiness-table (default: @me; pass '' for all)",
+    )
+    check_parser.add_argument(
         "--paths",
         nargs="+",
         action="extend",
@@ -2053,7 +2064,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         dest="as_json",
         action="store_true",
         default=False,
-        help="Emit structured JSON output (for --attack-lenses)",
+        help="Emit structured JSON output (for --attack-lenses or --readiness-table)",
     )
     check_parser.add_argument(
         "--author-harness",
@@ -2573,6 +2584,45 @@ def _cmd_pr_check_attack_lenses(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_pr_check_readiness_table(args: argparse.Namespace) -> int:
+    pr_number = int(args.pr_number) if args.pr_number is not None else None
+    if pr_number is not None:
+        author = None
+    elif args.author is None:
+        author = "@me"
+    else:
+        author = str(args.author) or None
+    return actions.pr_check(
+        pr_number,
+        readiness_table=True,
+        author=author,
+        as_json=bool(args.as_json),
+        default_branch=str(args.default_branch),
+        repo=args.repo,
+    )
+
+
+def _pr_check_readiness_flag_error(args: argparse.Namespace) -> str | None:
+    if args.author is not None and not args.readiness_table:
+        return "--author requires --readiness-table"
+    if args.readiness_table and args.author is not None and args.pr_number is not None:
+        return "--author cannot be used with PR_NUMBER"
+    if args.readiness_table and any(
+        (
+            args.body is not None,
+            args.body_file is not None,
+            args.commit is not None,
+            args.authority_mode is not None,
+            args.base_branch is not None,
+        )
+    ):
+        return (
+            "--readiness-table cannot be combined with --body, --body-file, "
+            "--commit, --authority-mode, or --base-branch"
+        )
+    return None
+
+
 def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
     active_modes = sum(
         1
@@ -2581,24 +2631,26 @@ def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
             args.stack_membership,
             args.ready_guard,
             args.attack_lenses,
+            args.readiness_table,
         )
         if active
     )
     if active_modes > 1:
         return (
             "pass at most one mode flag among --fix-claim-file, --stack-membership, "
-            "--ready-guard, and --attack-lenses"
+            "--ready-guard, --attack-lenses, and --readiness-table"
         )
     if not args.attack_lenses and any(
         (
             args.paths is not None,
             args.author_harness is not None,
             args.boundary is not None,
-            args.as_json,
         )
     ):
-        return "--paths, --author-harness, --boundary, and --json require --attack-lenses"
-    return None
+        return "--paths, --author-harness, and --boundary require --attack-lenses"
+    if args.as_json and not (args.attack_lenses or args.readiness_table):
+        return "--json options require --attack-lenses or --readiness-table"
+    return _pr_check_readiness_flag_error(args)
 
 
 def _cmd_pr_check(args: argparse.Namespace) -> int:
@@ -2613,6 +2665,8 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
         rc = _cmd_pr_check_ready_guard(args)
     elif args.attack_lenses:
         rc = _cmd_pr_check_attack_lenses(args)
+    elif args.readiness_table:
+        rc = _cmd_pr_check_readiness_table(args)
     else:
         rc = _cmd_pr_check_body(args)
     return rc
