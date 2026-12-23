@@ -180,8 +180,8 @@ def _sample_model() -> SystemModel:
     )
 
 
-def test_catalog_has_all_five_named_lenses() -> None:
-    assert len(ALL_ATTACK_LENSES) == 5
+def test_catalog_has_all_six_named_lenses() -> None:
+    assert len(ALL_ATTACK_LENSES) == 6
     assert set(ATTACK_LENS_CATALOG) == set(ALL_ATTACK_LENSES)
     for lens_id in ALL_ATTACK_LENSES:
         spec = get_attack_lens(lens_id)
@@ -220,7 +220,7 @@ def test_path_only_rules_select_expected_lenses() -> None:
     assert deploy.tier == "tier_2"
     assert deploy.requires_red_team
 
-    hostile = select_attack_lenses(["schemas/channels.cue"])
+    hostile = select_attack_lenses(["py/tau/adapters/http_client.py"])
     assert hostile.lens_ids == ("hostile_input",)
     assert hostile.tier == "tier_1"
     assert not hostile.requires_red_team
@@ -312,7 +312,7 @@ def test_model_backed_routing_for_surfaces_behaviors_and_unmodeled_paths() -> No
     behavior = select_attack_lenses(["py/tau/domain/calibration.py"], model=model)
     assert "behavior.unproven" in behavior.matched_subjects
     assert "claim.calibration" in behavior.matched_subjects
-    assert behavior.lens_ids == ("silent_fallback_tautology",)
+    assert behavior.lens_ids == ("silent_fallback_tautology", "requirement_provenance")
     assert any(
         t.source_kind == "claim" and t.source_id == "claim.calibration"
         for item in behavior.selected_lenses
@@ -462,3 +462,24 @@ def test_select_cross_model_reviewers_respects_trust_boundary() -> None:
 
     with pytest.raises(ValueError, match="author_harness"):
         select_cross_model_reviewers("   ", primary)
+
+
+def test_requirement_provenance_lens_triggers_on_schema_constraint_validation_domain_paths() -> (
+    None
+):
+    for path in (
+        "schemas/channels.cue",
+        "migrations/001_user_constraints.sql",
+        "py/tau/app/validation.py",
+        "ex/lib/app/email_constraint.ex",
+        "py/tau/domain/rules.py",
+    ):
+        res = select_attack_lenses([path])
+        assert "requirement_provenance" in res.lens_ids, f"missing provenance lens for {path}"
+
+    spec = get_attack_lens("requirement_provenance")
+    assert "WIP" in spec.name
+    assert "authoritative requirement" in spec.question
+
+    benign = select_attack_lenses(["py/tau/util/clock.py"])
+    assert "requirement_provenance" not in benign.lens_ids

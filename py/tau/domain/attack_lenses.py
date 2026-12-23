@@ -26,6 +26,7 @@ AttackLensId = Literal[
     "concurrency_crash_replay",
     "security_trust_boundary",
     "silent_fallback_tautology",
+    "requirement_provenance",
 ]
 
 ReviewTier = Literal["tier_0", "tier_1", "tier_2"]
@@ -46,6 +47,7 @@ ALL_ATTACK_LENSES: tuple[AttackLensId, ...] = (
     "concurrency_crash_replay",
     "security_trust_boundary",
     "silent_fallback_tautology",
+    "requirement_provenance",
 )
 
 HIGH_RISK_LENSES: frozenset[AttackLensId] = frozenset(
@@ -204,6 +206,20 @@ ATTACK_LENS_CATALOG: dict[AttackLensId, AttackLensSpec] = {
             "tautological_assertions_and_defeaters",
         ),
     ),
+    "requirement_provenance": AttackLensSpec(
+        id="requirement_provenance",
+        name="WIP-as-Truth & Requirement Provenance",
+        question=(
+            "Does every behavior-aligning change resolving a discrepancy between layers "
+            "cite an authoritative requirement or recorded decision, rather than treating "
+            "a project-internal WIP constraint, open question, or unapproved default as truth?"
+        ),
+        focus_areas=(
+            "authoritative_requirement_and_decision_provenance",
+            "wip_artifact_and_unapproved_default_laundering",
+            "cross_layer_discrepancy_hold_under_open_questions",
+        ),
+    ),
 }
 
 _DOC_ONLY_EXACT = frozenset({"README.md", "GLOSSARY.md", "CHANGELOG.md", "LICENSE"})
@@ -277,6 +293,29 @@ _SECURITY_TOKENS = (
 _TAUTOLOGY_PREFIXES = ("models/",)
 _TAUTOLOGY_SEGMENTS = frozenset({"domain"})
 _TAUTOLOGY_TOKENS = ("gate", "check", "lint", "verify", "audit")
+
+_PROVENANCE_PREFIXES = ("schemas/", "migrations/")
+_PROVENANCE_SEGMENTS = frozenset(
+    {"domain", "migrations", "schemas", "validation", "validators", "constraints"}
+)
+_PROVENANCE_TOKENS = (
+    "schema",
+    "schemas",
+    "migration",
+    "migrations",
+    "validate",
+    "validation",
+    "validator",
+    "constraint",
+    "constraints",
+    "invariant",
+    "invariants",
+    "policy",
+    "rule",
+    "rules",
+    "normalize",
+    "normalization",
+)
 
 _INBOUND_SURFACE_KINDS = frozenset({"http", "web", "cli", "harness_hook", "git_hook"})
 _SECURITY_SURFACE_KINDS = frozenset({"http", "web", "harness_hook", "git_hook"})
@@ -392,6 +431,17 @@ def _apply_path_rules(
             triggers,
             "silent_fallback_tautology",
             LensTrigger("path", path, "test, formal model, domain logic, or verifier path"),
+        )
+
+    if (
+        path.startswith(_PROVENANCE_PREFIXES)
+        or bool(parts & _PROVENANCE_SEGMENTS)
+        or _has_token(path, _PROVENANCE_TOKENS)
+    ):
+        _add_trigger(
+            triggers,
+            "requirement_provenance",
+            LensTrigger("path", path, "schema, migration, validation, constraint, or domain path"),
         )
 
 
