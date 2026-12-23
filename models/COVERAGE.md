@@ -11,7 +11,7 @@
 - **Total invariants:** 138
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 18
-- **Bound implementation files:** 41
+- **Bound implementation files:** 42
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -41,7 +41,7 @@
 | `0019` | GitHub Rework Outcome Harvesting | `verified` | `schemas/classification_telemetry.cue` | `py/tau/domain/classification_telemetry.py` | 0 | `Outcome`, `outcome`, `pr`, `Review` | `forge`, `classification_telemetry` | 7 | 1 | [doc](../docs/models/0019-rework-outcome-harvesting.md) · [qnt](rework_outcome_harvesting/rework_outcome_harvesting.qnt) |
 | `0020` | PR Provenance and Durable PR Record Retention | `simulated` | — | — | 0 | `pr`, `Review`, `PR record` | `forge` | 5 | 0 | [doc](../docs/models/0020-pr-provenance.md) · [qnt](pr_provenance/pr_provenance.qnt) |
 | `0021` | Capability Lifecycle and Fault Containment | `simulated` | — | — | 0 | `bus`, `overlay`, `pr`, `release`, `review`, `session`, `subscription` | `bus`, `forge`, `git` | 5 | 0 | [doc](../docs/models/0021-capability-lifecycle.md) · [qnt](capability_lifecycle/capability_lifecycle.qnt) |
-| `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
+| `0022` | Stack Operations and Single-Stack Integrator Guard | `simulated` | — | `py/tau/domain/prepush_gate.py`, `py/tau/domain/stack.py` | 0 | `pr`, `stack` | `forge`, `git`, `stack` | 5 | 0 | [doc](../docs/models/0022-stack-operations.md) · [qnt](stack_operations/stack_operations.qnt) |
 | `0023` | Three-Principal GitHub Authority & Auto-Merge Pointer | `simulated` | `schemas/capability_ladder.cue`, `schemas/security_model.cue`, `schemas/system_model.cue`, `schemas/system_model_defs.cue` | `ex/lib/tau/domain/capability_seat.ex`, `ex/lib/tau/domain/principal_authority.ex`, `py/tau/domain/capability_ladder.py`, `py/tau/domain/git_credential.py`, `py/tau/domain/ruleset.py` | 0 | `Trust boundary`, `Principal`, `Capability`, `Auto-merge pointer` | — | 6 | 0 | [doc](../docs/models/0023-principal-authority.md) · [qnt](principal_authority/principal_authority.qnt) |
 | `0024` | Formal Model of the GitHub Event Loop | `simulated` | `schemas/journal.cue` | `ex/lib/tau/domain/github_event.ex`, `ex/lib/tau/adapters/journal/outbox_relay.ex` | 0 | `journal`, `Trust boundary`, `Auto-merge pointer` | — | 4 | 0 | [doc](../docs/models/0024-github-event-loop.md) · [qnt](github_event_loop/github_event_loop.qnt) |
 | `0025` | Outside-In Durable Resolver & Signal-Join Core | `simulated` | — | `py/tau/domain/durable_resolver.py`, `py/tau/domain/compute_strategy.py` | 0 | `journal`, `at_most_once_processing`, `control_plane` | `recorder`, `bus` | 6 | 0 | [doc](../docs/models/0025-durable-resolver.md) · [qnt](0025_durable_resolver/spec.qnt) |

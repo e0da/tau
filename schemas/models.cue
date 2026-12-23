@@ -558,7 +558,7 @@ models: #ModelsRegistry & {
 		qnt:             "models/stack_operations/stack_operations.qnt"
 		defects_qnt:     "models/stack_operations/stack_operations_defects.qnt"
 		schemas:         []
-		implementations: ["py/tau/domain/stack.py"]
+		implementations: ["py/tau/domain/prepush_gate.py", "py/tau/domain/stack.py"]
 		terms:           ["pr", "stack"]
 		ports:           ["forge", "git", "stack"]
 		invariants: [

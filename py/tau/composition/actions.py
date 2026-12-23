@@ -179,6 +179,7 @@ from tau.domain.pr_provenance import FlowReport
 from tau.domain.pr_provenance import PRProvenanceRecord
 from tau.domain.pr_state import DEFAULT_WIP_CAP
 from tau.domain.pr_state import WipStatus
+from tau.domain.prepush_gate import PrePushGateReport
 from tau.domain.release import ReleasePlan
 from tau.domain.ruleset import DEFAULT_REQUIRED_CHECKS
 from tau.domain.spine_gate import StageSubstanceResult
@@ -421,6 +422,10 @@ def docs_migration_run(root: Path, repo: str, *, dry_run: bool = False, docs_iss
 
 def docs_prose_check(root: Path) -> NoProseResult:
     return docs_prose.check(root)
+
+
+def gate_check(changed_files: Sequence[str] = (), *, config_path: Path | None = None, mise_toml_path: Path | None = None, worktree: Path | None = None, pinned_sha: str | None = None) -> PrePushGateReport:
+    return gate.check(changed_files, config_path=config_path, mise_toml_path=mise_toml_path, worktree=worktree, pinned_sha=pinned_sha, git=composition.git())
 
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:

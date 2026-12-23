@@ -8,6 +8,7 @@ import subprocess
 import threading
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from tau.app.pr.review import ReviewPorts
 from tau.app.pr.review import create as pr_review_create
 from tau.app.repo import sync as repo_ruleset_sync
 from tau.contracts.broker import AutoMergeCheckResult
+from tau.contracts.git import WorktreeState
 from tau.contracts.pr import PullRequest, Review
 from tau.domain.pr_gate import (
     REVIEW_CHECK_NAME,
@@ -480,6 +482,10 @@ class _FakeGit:
 
     def commit_files(self, revision: str) -> tuple[str, ...]:
         return ()
+
+    def worktree_state(self, path: Path | None = None) -> WorktreeState:
+        _ = path
+        return WorktreeState(head_sha="a" * 40, is_detached=True, is_dirty=False)
 
 
 class _FakeReadyForge:
