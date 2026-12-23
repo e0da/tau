@@ -144,11 +144,13 @@ def _select_policy(
     repo: str,
     policies: Sequence[ProposalAliasPolicy],
 ) -> ProposalAliasPolicy:
+    target = repo.strip().casefold()
     fallback: ProposalAliasPolicy | None = None
     for policy in policies:
-        if policy.repo == repo:
+        policy_repo = policy.repo.strip().casefold()
+        if policy_repo == target:
             return policy
-        if policy.repo == "*" and fallback is None:
+        if policy_repo == "*" and fallback is None:
             fallback = policy
     return fallback if fallback is not None else DEFAULT_PROPOSAL_POLICY
 
@@ -203,24 +205,27 @@ def normalize_issue_record(
     )
 
 
-def _enforce_access_scope(
+def enforce_access_scope(
     allowed_repos: Collection[str],
     requested_repos: Collection[str],
     records: Sequence[IssueRecord],
 ) -> None:
-    allowed = {repo.strip() for repo in allowed_repos if repo.strip()}
+    """Enforce fail-closed repository access boundaries (case-insensitive)."""
+    allowed = {repo.strip().casefold() for repo in allowed_repos if repo.strip()}
     if not allowed:
         raise AccessScopeError("Access scope denied: allowed_repos is empty.")
 
     unauthorized_requested = sorted(
-        {repo.strip() for repo in requested_repos if repo.strip() not in allowed}
+        {repo.strip() for repo in requested_repos if repo.strip().casefold() not in allowed}
     )
     if unauthorized_requested:
         raise AccessScopeError(
             f"Access scope denied for requested repo(s): {', '.join(unauthorized_requested)}"
         )
 
-    unauthorized_records = sorted({r.repo for r in records if r.repo not in allowed})
+    unauthorized_records = sorted(
+        {r.repo.strip() for r in records if r.repo.strip().casefold() not in allowed}
+    )
     if unauthorized_records:
         raise AccessScopeError(
             f"Access scope denied for record repo(s): {', '.join(unauthorized_records)}"
@@ -342,7 +347,7 @@ def build_baseline_delta_view(
     normalized_baseline = [normalize_issue_record(r, options.policies) for r in baseline.records]
     normalized_current = [normalize_issue_record(r, options.policies) for r in records]
 
-    _enforce_access_scope(
+    enforce_access_scope(
         allowed_repos=options.allowed_repos,
         requested_repos=options.requested_repos,
         records=[*normalized_baseline, *normalized_current],

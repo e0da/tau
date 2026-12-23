@@ -524,3 +524,70 @@ def test_cli_issue_list_live_markdown(
     out = capsys.readouterr().out
     assert "## Issue Delta View (`b-md`)" in out
     assert "[TEP #739](https://github.com/example/tau/issues/739)" in out
+
+
+def test_app_list_enforces_scope_and_freshness_before_forge_call() -> None:
+    source = _FakeForge(IssueListPage(items=(), as_of="2026-04-03T00:00:00Z"))
+    baseline = BaselineSnapshot(baseline_id="b-guard", as_of="2026-04-01T00:00:00Z", records=())
+
+    with pytest.raises(AccessScopeError):
+        list_issues_delta(
+            "example/unauthorized",
+            baseline=baseline,
+            options=DeltaViewOptions(allowed_repos=("example/delta",)),
+            forge=source,
+        )
+    assert source.calls == []
+
+    bad_baseline = BaselineSnapshot(
+        baseline_id="b-bad",
+        as_of="2026-04-01T00:00:00Z",
+        records=(_rec(1, repo="example/foreign"),),
+    )
+    with pytest.raises(AccessScopeError):
+        list_issues_delta(
+            "example/delta",
+            baseline=bad_baseline,
+            options=DeltaViewOptions(allowed_repos=("example/delta",)),
+            forge=source,
+        )
+    assert source.calls == []
+
+    with pytest.raises(FreshnessError):
+        list_issues_delta(
+            "example/delta",
+            baseline=baseline,
+            options=DeltaViewOptions(
+                allowed_repos=("example/delta",),
+                require_fresh=True,
+                stale=True,
+            ),
+            forge=source,
+        )
+    assert source.calls == []
+
+
+def test_case_insensitive_repo_scope_and_policy_matching() -> None:
+    baseline = BaselineSnapshot(baseline_id="b-case", as_of="2026-04-01T00:00:00Z", records=())
+    policies = (
+        ProposalAliasPolicy(
+            repo="Example/Delta",
+            title_prefixes=("DeltaEP:",),
+            display_prefix="DeltaEP",
+        ),
+    )
+    view = build_baseline_delta_view(
+        baseline=baseline,
+        records=(
+            _rec(55, repo="EXAMPLE/DELTA", title="DeltaEP: Case match", labels=("enhancement",)),
+        ),
+        as_of="2026-04-02T00:00:00Z",
+        options=DeltaViewOptions(
+            allowed_repos=("example/delta",),
+            requested_repos=("Example/Delta",),
+            policies=policies,
+            kind_filter="proposal",
+        ),
+    )
+    assert view.completeness == "complete"
+    assert [r.display_name for r in view.added] == ["DeltaEP #55"]

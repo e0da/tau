@@ -9,8 +9,10 @@ from tau.domain.issue_views import (
     BaselineDeltaView,
     BaselineSnapshot,
     DeltaViewOptions,
+    FreshnessError,
     IssueRecord,
     build_baseline_delta_view,
+    enforce_access_scope,
 )
 from tau.domain.spine_gate import evaluate_gate_c
 
@@ -47,6 +49,11 @@ def list(
     forge: Forge,
 ) -> BaselineDeltaView:
     """Compute a bounded, deterministic delta view against a baseline snapshot (#739)."""
+    enforce_access_scope(options.allowed_repos, (repository,), baseline.records)
+    if options.require_fresh and (options.stale or recorded_records is not None):
+        reason = options.stale_reason or "recorded_or_stale_input_forbidden"
+        raise FreshnessError(f"Fresh input required (--fresh): {reason}")
+
     if recorded_records is not None:
         records: Sequence[IssueRecord] = recorded_records
         effective_as_of = as_of or baseline.as_of
