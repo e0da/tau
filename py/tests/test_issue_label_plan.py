@@ -11,7 +11,14 @@ import pytest
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.repo.issue_label import apply, plan
-from tau.contracts.forge import Forge, IssueLabel, IssueLabelError, IssueLabelUpdate, IssueSnapshot
+from tau.contracts.forge import (
+    Forge,
+    IssueLabel,
+    IssueLabelError,
+    IssueLabelUpdate,
+    IssueListPage,
+    IssueSnapshot,
+)
 from tau.entrypoints.cli import main
 
 _FIXTURE = (
@@ -20,6 +27,11 @@ _FIXTURE = (
 
 
 class _Forge(Forge):
+    def list_issues(
+        self, repository: str, *, state: str = "all", limit: int = 100
+    ) -> IssueListPage:
+        raise NotImplementedError
+
     def __init__(self, labels: tuple[IssueLabel, ...]) -> None:
         self.labels = labels
 

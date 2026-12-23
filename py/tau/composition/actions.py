@@ -171,6 +171,10 @@ from tau.domain.decision_graph import PrFileChange
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateTier
 from tau.domain.hook import HookResult
+from tau.domain.issue_views import BaselineDeltaView
+from tau.domain.issue_views import BaselineSnapshot
+from tau.domain.issue_views import DeltaViewOptions
+from tau.domain.issue_views import IssueRecord
 from tau.domain.journal import DEFAULT_REPO
 from tau.domain.maturity import ComponentMaturity
 from tau.domain.maturity import MaturityCheckResult
@@ -491,6 +495,10 @@ def host_plan(target: str, *, host_driver: HostDriver, roles: Sequence[RoleSpec]
 
 def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:
     return issue.create(repository, kind, title, body, forge=composition.forge())
+
+
+def issue_list(repository: str, *, baseline: BaselineSnapshot, options: DeltaViewOptions, as_of: str | None = None, recorded_records: Sequence[IssueRecord] | None = None) -> BaselineDeltaView:
+    return issue.list(repository, baseline=baseline, options=options, as_of=as_of, recorded_records=recorded_records, forge=composition.forge())
 
 
 def journal_check(*, journal_client: JournalClient) -> bool:
