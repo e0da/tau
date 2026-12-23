@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tau.contracts.pr import DraftRequiredError, NewPR
-from tau.contracts.stack import StackPlan, StackStatus, StackTool
+from tau.contracts.stack import StackPlan, StackStatus, StackTool, StackVerifyReport
 from tau.domain.pr_gate import PROTECTED_BASE, require_draft_pr
 from tau.domain.stack import (
     active_stack_top,
@@ -11,6 +11,7 @@ from tau.domain.stack import (
     plan_after_merge,
     plan_onto,
     select_merge_point,
+    verify_stack_linkage,
 )
 
 
@@ -103,4 +104,23 @@ def submit(
         title=spec.title,
         body=spec.body,
         draft=spec.draft,
+    )
+
+
+def check(
+    *,
+    default_base: str = PROTECTED_BASE,
+    require_graphite: bool = False,
+    tool: StackTool,
+) -> StackVerifyReport:
+    """Verify post-restack stack-linkage integrity for all open PRs (#722)."""
+    open_prs = tool.open_prs()
+    memberships = tool.stack_memberships()
+    graphite = tool.graphite_branches()
+    return verify_stack_linkage(
+        open_prs,
+        stack_memberships=memberships,
+        graphite_branches=graphite,
+        require_graphite=require_graphite,
+        default_base=default_base,
     )
