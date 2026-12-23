@@ -885,6 +885,36 @@ def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
     plan_p.add_argument("--json", dest="as_json", action="store_true")
     plan_p.add_argument("files", nargs="*", metavar="FILE", help="Changed file paths")
 
+    check_p = sub.add_parser(
+        "check",
+        help="Plan CI-derived pre-push checks and verify a clean detached worktree",
+    )
+    check_p.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="Declarative pre-push check config (TOML or JSON)",
+    )
+    check_p.add_argument(
+        "--mise-toml",
+        type=Path,
+        default=None,
+        help="Derive CI-enforced checks from a mise.toml [tasks.check] graph",
+    )
+    check_p.add_argument(
+        "--worktree",
+        type=Path,
+        default=None,
+        help="Git worktree path to verify (requires --pinned-sha)",
+    )
+    check_p.add_argument(
+        "--pinned-sha",
+        default=None,
+        help="Required pinned 40-char commit SHA for detached worktree verification",
+    )
+    check_p.add_argument("--json", dest="as_json", action="store_true")
+    check_p.add_argument("files", nargs="*", metavar="FILE", help="Changed file paths")
+
     ladder_p = sub.add_parser("ladder", help="Self-review classifier ladder (#554)")
     ladder_sub = ladder_p.add_subparsers(dest="ladder_action", required=True)
     run_p = ladder_sub.add_parser("run", help="Run deterministic-first classifier ladder")
@@ -904,9 +934,37 @@ def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
     status_p.add_argument("--status-file", type=Path, default=Path(".tau/ladder-status.json"))
 
 
+def _cmd_gate_check(args: argparse.Namespace) -> int:
+    from tau.composition import (
+        PrePushConfigError,
+        format_prepush_gate_report,
+        prepush_gate_report_payload,
+    )
+    from tau.contracts.git import GitError
+
+    try:
+        report = actions.gate_check(
+            [str(f) for f in args.files],
+            config_path=args.config,
+            mise_toml_path=args.mise_toml,
+            worktree=args.worktree,
+            pinned_sha=args.pinned_sha,
+        )
+    except (PrePushConfigError, GitError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.as_json:
+        print(json.dumps(prepush_gate_report_payload(report), indent=2, sort_keys=True))
+    else:
+        print(format_prepush_gate_report(report))
+    return 0 if report.accepted else 1
+
+
 def _cmd_gate(args: argparse.Namespace) -> int:
     if args.gate_action == "ladder":
         return _cmd_gate_ladder(args)
+    if args.gate_action == "check":
+        return _cmd_gate_check(args)
     tier = "T2" if str(args.tier) == "T2" else "T1"
     result = actions.gate_plan([str(f) for f in args.files], tier=tier)
     if args.as_json:

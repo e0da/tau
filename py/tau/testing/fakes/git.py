@@ -13,8 +13,9 @@ import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
+from pathlib import Path
 
-from tau.contracts.git import Commit, GitError
+from tau.contracts.git import Commit, GitError, WorktreeState
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,3 +133,14 @@ class FakeGit:
 
     def commit_files(self, revision: str) -> tuple[str, ...]:
         return tuple(sorted(self.history[self._resolve(revision)].writes))
+
+    def worktree_state(self, path: Path | None = None) -> WorktreeState:
+        _ = path
+        head_idx = self._resolve("HEAD")
+        return WorktreeState(
+            head_sha=f"{head_idx:040x}",
+            is_detached=True,
+            is_dirty=False,
+            untracked_files=(),
+            branch=None,
+        )
