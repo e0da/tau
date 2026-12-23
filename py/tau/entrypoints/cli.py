@@ -906,7 +906,7 @@ def _cmd_issue(args: argparse.Namespace) -> int:
         result = actions.issue_create(
             args.repository, args.kind, args.title, issue_body(args.body_file)
         )
-    except IssueLabelError as err:
+    except (IssueLabelError, ValueError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
     print(result.url)
