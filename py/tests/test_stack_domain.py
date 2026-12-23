@@ -231,3 +231,26 @@ def test_verify_stack_linkage_graphite_untracked_and_drift() -> None:
     assert "graphite_head_drift" in codes
     assert "graphite_untracked_branch" in codes
     assert "local_remote_head_drift" in codes
+
+
+def test_verify_stack_linkage_require_graphite_fails_closed_when_cache_missing() -> None:
+    from tau.domain.stack import verify_stack_linkage
+
+    # Empty open_prs still fails closed when require_graphite=True and cache is None.
+    empty_report = verify_stack_linkage(
+        (),
+        graphite_branches=None,
+        require_graphite=True,
+    )
+    assert empty_report.ok is False
+    assert empty_report.graphite_checked is True
+    assert [v.code for v in empty_report.violations] == ["graphite_cache_missing"]
+
+    # Default-base-only PRs also fail closed when require_graphite=True and cache is None.
+    base_only_report = verify_stack_linkage(
+        (PRRef(number=40, base="main", head="feat/root"),),
+        graphite_branches=None,
+        require_graphite=True,
+    )
+    assert base_only_report.ok is False
+    assert [v.code for v in base_only_report.violations] == ["graphite_cache_missing"]

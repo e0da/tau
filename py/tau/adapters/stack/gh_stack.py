@@ -176,7 +176,15 @@ class GhStackTool:
                 "number,labels",
             ]
         )
-        rows: list[dict[str, object]] = json.loads(raw or "[]")
+        try:
+            parsed: object = json.loads(raw or "[]")
+        except json.JSONDecodeError as exc:
+            raise StackError(
+                f"Failed to parse gh pr list JSON for stack memberships: {exc}"
+            ) from exc
+        if not isinstance(parsed, list):
+            raise StackError("Expected JSON list from gh pr list for stack memberships.")
+        rows = cast("list[dict[str, object]]", parsed)
         memberships: dict[int, str] = {}
         for row in rows:
             num = row.get("number")
