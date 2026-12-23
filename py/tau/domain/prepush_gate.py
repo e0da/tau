@@ -5,6 +5,7 @@ Zero I/O: all inputs are strings, mappings, and value objects.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shlex
@@ -12,7 +13,7 @@ import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import cast
+from typing import Literal, cast
 
 from tau.contracts.git import WorktreeState as WorktreeState
 
@@ -104,17 +105,36 @@ class WorktreeVerification:
     violations: tuple[WorktreeViolation, ...]
 
 
+FreshnessMode = Literal["hash", "marker"]
+
+DEFAULT_ALLOWED_FRESHNESS_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+@dataclass(frozen=True, slots=True)
+class FreshnessVerdict:
+    """Result of verifying a dev-server served module against on-disk content (#728)."""
+
+    ok: bool
+    mode: FreshnessMode
+    disk_sha256: str
+    served_sha256: str
+    reason: str
+
+
 @dataclass(frozen=True, slots=True)
 class PrePushGateReport:
-    """Combined pre-push plan and optional detached-worktree verification report."""
+    """Combined pre-push plan, detached-worktree, and dev-server freshness report."""
 
     plan: PrePushPlan | None
     worktree: WorktreeVerification | None
+    freshness: FreshnessVerdict | None = None
 
     @property
     def accepted(self) -> bool:
-        """True unless worktree verification ran and refused the checkout."""
-        return self.worktree is None or self.worktree.accepted
+        """True unless worktree or dev-server freshness verification ran and refused."""
+        return (self.worktree is None or self.worktree.accepted) and (
+            self.freshness is None or self.freshness.ok
+        )
 
 
 def _normalize_path(raw: str) -> str:
@@ -691,6 +711,147 @@ def worktree_verification_payload(result: WorktreeVerification) -> dict[str, obj
     }
 
 
+_DEVSERVER_URL_RE = re.compile(
+    r"^(?P<scheme>[a-zA-Z][a-zA-Z0-9+.-]*)://(?P<authority>[^/?#]*)(?P<rest>.*)$"
+)
+
+
+def _extract_host(authority: str) -> str:
+    if "@" in authority:
+        raise PrePushConfigError("freshness URL must not embed credentials")
+    if authority.startswith("["):
+        end = authority.find("]")
+        if end == -1:
+            raise PrePushConfigError("freshness URL has malformed IPv6 host")
+        return authority[1:end].lower()
+    return authority.split(":", 1)[0].lower()
+
+
+def validate_devserver_url(
+    url: str,
+    *,
+    allowed_hosts: frozenset[str] = DEFAULT_ALLOWED_FRESHNESS_HOSTS,
+) -> str:
+    """Validate a dev-server URL against scheme and allowed-host SSRF guards (#728)."""
+    cleaned = url.strip()
+    if not cleaned:
+        raise PrePushConfigError("freshness URL must not be empty")
+    match = _DEVSERVER_URL_RE.match(cleaned)
+    if match is None:
+        raise PrePushConfigError(f"freshness URL is malformed: {cleaned!r}")
+    scheme = match.group("scheme").lower()
+    if scheme not in {"http", "https"}:
+        raise PrePushConfigError(f"freshness URL scheme must be http or https, got {scheme!r}")
+    host = _extract_host(match.group("authority"))
+    if not host:
+        raise PrePushConfigError("freshness URL must include a host")
+    normalized_allowed = frozenset(h.lower() for h in allowed_hosts)
+    if host not in normalized_allowed:
+        raise PrePushConfigError(
+            f"freshness URL host {host!r} is not in allowed local hosts "
+            f"{sorted(normalized_allowed)}"
+        )
+    return cleaned
+
+
+def _evaluate_hash_freshness(disk_sha256: str, served_sha256: str) -> FreshnessVerdict:
+    if disk_sha256 == served_sha256:
+        return FreshnessVerdict(
+            ok=True,
+            mode="hash",
+            disk_sha256=disk_sha256,
+            served_sha256=served_sha256,
+            reason="ok",
+        )
+    return FreshnessVerdict(
+        ok=False,
+        mode="hash",
+        disk_sha256=disk_sha256,
+        served_sha256=served_sha256,
+        reason=f"hash mismatch: disk={disk_sha256[:12]} served={served_sha256[:12]}",
+    )
+
+
+def _evaluate_marker_freshness(
+    disk_bytes: bytes,
+    served_bytes: bytes,
+    *,
+    disk_sha256: str,
+    served_sha256: str,
+    marker: str,
+) -> FreshnessVerdict:
+    marker_bytes = marker.encode("utf-8")
+    if marker_bytes not in disk_bytes:
+        reason = "marker not found in disk file"
+    elif marker_bytes not in served_bytes:
+        reason = "marker not found in served module"
+    else:
+        reason = "ok"
+    return FreshnessVerdict(
+        ok=reason == "ok",
+        mode="marker",
+        disk_sha256=disk_sha256,
+        served_sha256=served_sha256,
+        reason=reason,
+    )
+
+
+def evaluate_devserver_freshness(
+    disk_bytes: bytes,
+    served_bytes: bytes | None,
+    *,
+    marker: str | None = None,
+    fetch_error: str | None = None,
+) -> FreshnessVerdict:
+    """Compare dev-server served module bytes against on-disk bytes (#728).
+
+    Fails closed on fetch error, empty served response, hash mismatch, or
+    missing canary marker (for transpiled modules).
+    """
+    mode: FreshnessMode = "marker" if marker is not None else "hash"
+    disk_sha256 = hashlib.sha256(disk_bytes).hexdigest()
+
+    early_error: str | None = None
+    if marker is not None and marker == "":
+        early_error = "empty marker"
+    elif fetch_error is not None:
+        early_error = f"fetch_error: {fetch_error}"
+    elif served_bytes is None or len(served_bytes) == 0:
+        early_error = "empty served response"
+
+    if early_error is not None:
+        return FreshnessVerdict(
+            ok=False,
+            mode=mode,
+            disk_sha256=disk_sha256,
+            served_sha256="",
+            reason=early_error,
+        )
+
+    assert_served = served_bytes or b""
+    served_sha256 = hashlib.sha256(assert_served).hexdigest()
+    if marker is None:
+        return _evaluate_hash_freshness(disk_sha256, served_sha256)
+    return _evaluate_marker_freshness(
+        disk_bytes,
+        assert_served,
+        disk_sha256=disk_sha256,
+        served_sha256=served_sha256,
+        marker=marker,
+    )
+
+
+def freshness_verdict_payload(verdict: FreshnessVerdict) -> dict[str, object]:
+    """Serialize `FreshnessVerdict` to a deterministic JSON-compatible mapping."""
+    return {
+        "ok": verdict.ok,
+        "mode": verdict.mode,
+        "disk_sha256": verdict.disk_sha256,
+        "served_sha256": verdict.served_sha256,
+        "reason": verdict.reason,
+    }
+
+
 def prepush_gate_report_payload(report: PrePushGateReport) -> dict[str, object]:
     """Serialize `PrePushGateReport` to a deterministic JSON-compatible mapping."""
     return {
@@ -698,6 +859,9 @@ def prepush_gate_report_payload(report: PrePushGateReport) -> dict[str, object]:
         "plan": prepush_plan_payload(report.plan) if report.plan is not None else None,
         "worktree": (
             worktree_verification_payload(report.worktree) if report.worktree is not None else None
+        ),
+        "freshness": (
+            freshness_verdict_payload(report.freshness) if report.freshness is not None else None
         ),
     }
 
@@ -713,6 +877,15 @@ def format_prepush_gate_report(report: PrePushGateReport) -> str:
         )
         for violation in report.worktree.violations:
             lines.append(f"  violation [{violation.code.value}]: {violation.detail}")
+    if report.freshness is not None:
+        status = "PASS" if report.freshness.ok else "REFUSE"
+        served_short = report.freshness.served_sha256[:12] or "none"
+        lines.append(
+            f"freshness {status} ({report.freshness.mode}): "
+            f"disk={report.freshness.disk_sha256[:12]} "
+            f"served={served_short} "
+            f"[{report.freshness.reason}]"
+        )
     if report.plan is not None:
         for check in report.plan.selected:
             reasons = ", ".join(check.reasons)

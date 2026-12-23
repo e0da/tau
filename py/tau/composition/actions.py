@@ -425,8 +425,8 @@ def docs_prose_check(root: Path) -> NoProseResult:
     return docs_prose.check(root)
 
 
-def gate_check(changed_files: Sequence[str] = (), *, config_path: Path | None = None, mise_toml_path: Path | None = None, worktree: Path | None = None, pinned_sha: str | None = None) -> PrePushGateReport:
-    return gate.check(changed_files, config_path=config_path, mise_toml_path=mise_toml_path, worktree=worktree, pinned_sha=pinned_sha, git=composition.git())
+def gate_check(changed_files: Sequence[str] = (), *, config_path: Path | None = None, mise_toml_path: Path | None = None, worktree: Path | None = None, pinned_sha: str | None = None, freshness_url: str | None = None, freshness_file: Path | None = None, freshness_marker: str | None = None, freshness_timeout: float = 5.0) -> PrePushGateReport:
+    return gate.check(changed_files, config_path=config_path, mise_toml_path=mise_toml_path, worktree=worktree, pinned_sha=pinned_sha, freshness_url=freshness_url, freshness_file=freshness_file, freshness_marker=freshness_marker, freshness_timeout=freshness_timeout, git=composition.git(), devserver=composition.devserver())
 
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
