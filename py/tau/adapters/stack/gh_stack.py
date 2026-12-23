@@ -3,11 +3,47 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import cast
 
 from tau.contracts.pr import PRRef
 from tau.contracts.process import Process
-from tau.contracts.stack import StackBranch, StackError
+from tau.contracts.stack import GraphiteBranchInfo, StackBranch, StackError
+
+_GRAPHITE_ENTRY_LEN = 2
+
+
+def _parse_graphite_cache(cache_path: Path) -> dict[str, GraphiteBranchInfo]:
+    try:
+        data: object = json.loads(cache_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    branches_raw = cast("dict[str, object]", data).get("branches")
+    if not isinstance(branches_raw, list):
+        return {}
+    out: dict[str, GraphiteBranchInfo] = {}
+    for raw_entry in cast("list[object]", branches_raw):
+        if not isinstance(raw_entry, list):
+            continue
+        entry = cast("list[object]", raw_entry)
+        if not (
+            len(entry) == _GRAPHITE_ENTRY_LEN
+            and isinstance(entry[0], str)
+            and isinstance(entry[1], dict)
+        ):
+            continue
+        name = entry[0]
+        meta = cast("dict[str, object]", entry[1])
+        parent = meta.get("parentBranchName")
+        last_head = meta.get("lastSubmittedVersion")
+        out[name] = GraphiteBranchInfo(
+            branch=name,
+            parent=parent if isinstance(parent, str) else None,
+            last_submitted_head=last_head if isinstance(last_head, str) else "",
+        )
+    return out
 
 
 class GhStackTool:
@@ -127,3 +163,42 @@ class GhStackTool:
             args.append("--draft")
         result = self._process.run(args)
         return result.status
+
+    def stack_memberships(self) -> dict[int, str]:
+        raw = self._run(
+            [
+                "gh",
+                "pr",
+                "list",
+                "--state",
+                "open",
+                "--json",
+                "number,labels",
+            ]
+        )
+        rows: list[dict[str, object]] = json.loads(raw or "[]")
+        memberships: dict[int, str] = {}
+        for row in rows:
+            num = row.get("number")
+            if not isinstance(num, int):
+                continue
+            raw_labels = row.get("labels")
+            labels = cast("list[object]", raw_labels) if isinstance(raw_labels, list) else []
+            for lbl in labels:
+                if not isinstance(lbl, dict):
+                    continue
+                name_val = cast("dict[str, object]", lbl).get("name")
+                name = name_val if isinstance(name_val, str) else ""
+                if name.startswith("stack:"):
+                    memberships[num] = name
+                    break
+        return memberships
+
+    def graphite_branches(self) -> dict[str, GraphiteBranchInfo] | None:
+        res = self._process.run(["git", "rev-parse", "--git-common-dir"])
+        if res.status != 0:
+            return None
+        cache_path = Path(res.stdout.decode().strip()) / ".graphite_cache_persist"
+        if not cache_path.is_file():
+            return None
+        return _parse_graphite_cache(cache_path)

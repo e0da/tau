@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -65,6 +66,45 @@ class StackPlan:
     reason: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class GraphiteBranchInfo:
+    """Pure data describing a Graphite-tracked branch (e.g. from `.git/.graphite_cache_persist`)."""
+
+    branch: str
+    parent: str | None = None
+    last_submitted_head: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class StackViolation:
+    """One structured post-restack stack-linkage violation (#722)."""
+
+    code: str
+    message: str
+    pr_number: int | None = None
+    branch: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class StackVerifyOptions:
+    """Optional extra checks for `verify_stack_linkage` (#722)."""
+
+    expected_parents: Mapping[str, str] | None = None
+    local_heads: Mapping[str, str] | None = None
+    remote_heads: Mapping[str, str] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StackVerifyReport:
+    """Structured result of post-restack stack-linkage verification (#722)."""
+
+    ok: bool
+    violations: tuple[StackViolation, ...] = ()
+    checked_prs: int = 0
+    default_base: str = "main"
+    graphite_checked: bool = False
+
+
 class StackTool(Protocol):
     """Outbound port for `tau stack` operations."""
 
@@ -97,3 +137,7 @@ class StackTool(Protocol):
         body: str = "",
         draft: bool = False,
     ) -> int: ...
+
+    def stack_memberships(self) -> dict[int, str]: ...
+
+    def graphite_branches(self) -> dict[str, GraphiteBranchInfo] | None: ...

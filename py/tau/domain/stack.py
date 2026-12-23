@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from tau.contracts.pr import PRRef
 from tau.contracts.stack import (
+    GraphiteBranchInfo,
     SingleStackViolation,
     StackBranch,
     StackPlan,
     StackPreconditionError,
+    StackVerifyOptions,
+    StackVerifyReport,
+    StackViolation,
 )
 from tau.domain.pr_gate import PROTECTED_BASE
 
@@ -182,3 +186,258 @@ def pr_stack_membership_error(
         "Link the stack on GitHub with `gh stack link <pr1> <pr2> ...` "
         f"or retarget onto {effective_default!r}."
     )
+
+
+def _index_open_prs(
+    open_prs: Sequence[PRRef],
+) -> tuple[dict[str, PRRef], list[StackViolation]]:
+    prs_by_head: dict[str, PRRef] = {}
+    violations: list[StackViolation] = []
+    for pr in open_prs:
+        if pr.head in prs_by_head:
+            violations.append(
+                StackViolation(
+                    code="duplicate_branch",
+                    message=(
+                        f"Branch {pr.head!r} is the head of multiple open PRs "
+                        f"(#{prs_by_head[pr.head].number} and #{pr.number})."
+                    ),
+                    pr_number=pr.number,
+                    branch=pr.head,
+                )
+            )
+        else:
+            prs_by_head[pr.head] = pr
+    return prs_by_head, violations
+
+
+def _find_cycle_from(
+    start: str,
+    prs_by_head: Mapping[str, PRRef],
+    default_base: str,
+) -> tuple[str, ...] | None:
+    seen: list[str] = []
+    seen_set: set[str] = set()
+    curr = start
+    while curr != default_base and curr in prs_by_head:
+        if curr in seen_set:
+            return tuple(seen[seen.index(curr) :])
+        seen.append(curr)
+        seen_set.add(curr)
+        curr = prs_by_head[curr].base
+    return None
+
+
+def _detect_stack_cycles(
+    open_prs: Sequence[PRRef],
+    prs_by_head: Mapping[str, PRRef],
+    default_base: str,
+) -> list[StackViolation]:
+    violations: list[StackViolation] = []
+    reported: set[str] = set()
+    for pr in open_prs:
+        if pr.head in reported:
+            continue
+        cycle_nodes = _find_cycle_from(pr.head, prs_by_head, default_base)
+        if cycle_nodes is None:
+            continue
+        reported.update(cycle_nodes)
+        head = cycle_nodes[0]
+        chain = " -> ".join([*cycle_nodes, head])
+        violations.append(
+            StackViolation(
+                code="stack_cycle",
+                message=f"Cycle detected in stack base-branch chain: {chain}.",
+                pr_number=prs_by_head[head].number,
+                branch=head,
+            )
+        )
+    return violations
+
+
+def _check_pr_linkage(
+    pr: PRRef,
+    prs_by_head: Mapping[str, PRRef],
+    memberships: Mapping[int, str],
+    expected_parents: Mapping[str, str] | None,
+    default_base: str,
+) -> list[StackViolation]:
+    violations: list[StackViolation] = []
+    if expected_parents and pr.head in expected_parents and pr.base != expected_parents[pr.head]:
+        violations.append(
+            StackViolation(
+                code="parent_base_mismatch",
+                message=(
+                    f"PR #{pr.number} ({pr.head}) has base {pr.base!r}, "
+                    f"expected parent {expected_parents[pr.head]!r}."
+                ),
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        )
+    if pr.base == default_base:
+        return violations
+    stack_id = memberships.get(pr.number, "").strip()
+    if not stack_id:
+        violations.append(
+            StackViolation(
+                code="orphaned_stacked_pr",
+                message=(
+                    f"Stacked PR #{pr.number} ({pr.head} -> {pr.base}) is not linked in any stack."
+                ),
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        )
+    parent_pr = prs_by_head.get(pr.base)
+    if parent_pr is None:
+        violations.append(
+            StackViolation(
+                code="missing_parent_pr",
+                message=(
+                    f"Stacked PR #{pr.number} ({pr.head}) targets base {pr.base!r}, "
+                    f"which has no matching open parent PR."
+                ),
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        )
+    elif stack_id:
+        parent_stack_id = memberships.get(parent_pr.number, "").strip()
+        if parent_stack_id and parent_stack_id != stack_id:
+            violations.append(
+                StackViolation(
+                    code="stack_split",
+                    message=(
+                        f"PR #{pr.number} ({pr.head}) is in stack {stack_id!r}, "
+                        f"but its parent PR #{parent_pr.number} ({parent_pr.head}) "
+                        f"is in stack {parent_stack_id!r}."
+                    ),
+                    pr_number=pr.number,
+                    branch=pr.head,
+                )
+            )
+    return violations
+
+
+def _check_graphite_branch(
+    pr: PRRef,
+    gt_map: Mapping[str, GraphiteBranchInfo],
+    remote_heads: Mapping[str, str] | None,
+) -> list[StackViolation]:
+    gt_info = gt_map.get(pr.head)
+    if gt_info is None:
+        return [
+            StackViolation(
+                code="graphite_untracked_branch",
+                message=f"Stacked PR #{pr.number} ({pr.head}) is not tracked in Graphite.",
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        ]
+    violations: list[StackViolation] = []
+    if gt_info.parent != pr.base:
+        violations.append(
+            StackViolation(
+                code="graphite_parent_mismatch",
+                message=(
+                    f"Graphite parent for {pr.head!r} is {gt_info.parent!r}, "
+                    f"but PR #{pr.number} base is {pr.base!r}."
+                ),
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        )
+    if (
+        remote_heads
+        and pr.head in remote_heads
+        and gt_info.last_submitted_head
+        and gt_info.last_submitted_head != remote_heads[pr.head]
+    ):
+        violations.append(
+            StackViolation(
+                code="graphite_head_drift",
+                message=(
+                    f"Graphite last submitted head for {pr.head!r} "
+                    f"({gt_info.last_submitted_head}) does not match "
+                    f"remote head ({remote_heads[pr.head]})."
+                ),
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        )
+    return violations
+
+
+def _check_head_drift(
+    pr: PRRef,
+    local_heads: Mapping[str, str] | None,
+    remote_heads: Mapping[str, str] | None,
+) -> list[StackViolation]:
+    if (
+        local_heads
+        and remote_heads
+        and pr.head in local_heads
+        and pr.head in remote_heads
+        and local_heads[pr.head] != remote_heads[pr.head]
+    ):
+        return [
+            StackViolation(
+                code="local_remote_head_drift",
+                message=(
+                    f"Local head for {pr.head!r} ({local_heads[pr.head]}) "
+                    f"does not match remote head ({remote_heads[pr.head]})."
+                ),
+                pr_number=pr.number,
+                branch=pr.head,
+            )
+        ]
+    return []
+
+
+def verify_stack_linkage(
+    open_prs: Sequence[PRRef],
+    *,
+    stack_memberships: Mapping[int, str] | None = None,
+    graphite_branches: Mapping[str, GraphiteBranchInfo] | None = None,
+    require_graphite: bool = False,
+    default_base: str = PROTECTED_BASE,
+    options: StackVerifyOptions | None = None,
+) -> StackVerifyReport:
+    """Verify post-restack stack-linkage integrity across open PRs (#722)."""
+    opts = options or StackVerifyOptions()
+    memberships = stack_memberships or {}
+    graphite_checked = require_graphite or graphite_branches is not None
+    gt_map = graphite_branches or {}
+
+    prs_by_head, violations = _index_open_prs(open_prs)
+    violations.extend(_detect_stack_cycles(open_prs, prs_by_head, default_base))
+    for pr in open_prs:
+        violations.extend(
+            _check_pr_linkage(pr, prs_by_head, memberships, opts.expected_parents, default_base)
+        )
+        if graphite_checked and pr.base != default_base:
+            violations.extend(_check_graphite_branch(pr, gt_map, opts.remote_heads))
+        violations.extend(_check_head_drift(pr, opts.local_heads, opts.remote_heads))
+
+    return StackVerifyReport(
+        ok=len(violations) == 0,
+        violations=tuple(violations),
+        checked_prs=len(open_prs),
+        default_base=default_base,
+        graphite_checked=graphite_checked,
+    )
+
+
+def format_stack_verify_report(report: StackVerifyReport) -> str:
+    """Format a `StackVerifyReport` into deterministic human-readable text."""
+    status = "OK" if report.ok else "FAILED"
+    lines = [
+        f"stack verify: {status} "
+        f"(checked_prs={report.checked_prs}, violations={len(report.violations)}, "
+        f"graphite_checked={report.graphite_checked})"
+    ]
+    for v in report.violations:
+        loc = f"PR #{v.pr_number}" if v.pr_number is not None else v.branch or "stack"
+        lines.append(f"  [{v.code}] {loc}: {v.message}")
+    return "\n".join(lines)

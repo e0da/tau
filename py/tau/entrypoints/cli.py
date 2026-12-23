@@ -2411,6 +2411,19 @@ def _add_stack_parser(stack_parser: argparse.ArgumentParser) -> None:
     )
     submit_p.add_argument("--allow-parallel-reason", default=None)
 
+    check_p = stack_sub.add_parser(
+        "check", help="Verify post-restack stack-linkage integrity across open PRs"
+    )
+    check_p.add_argument(
+        "--default-base", default="main", help="Default base branch (default: main)"
+    )
+    check_p.add_argument(
+        "--require-graphite",
+        action="store_true",
+        help="Fail closed if Graphite tracking metadata is missing",
+    )
+    check_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
+
 
 def _emit_stack_plan(plan: object, *, as_json: bool) -> int:
     if as_json:
@@ -2466,6 +2479,29 @@ def _cmd_stack_submit(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_stack_check(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    report = actions.stack_check(
+        default_base=str(args.default_base),
+        require_graphite=bool(args.require_graphite),
+        tool=composition.stack(),
+    )
+    if args.as_json:
+        print(json.dumps(asdict(report), indent=2))
+    else:
+        status = "OK" if report.ok else "FAILED"
+        print(
+            f"stack verify: {status} "
+            f"(checked_prs={report.checked_prs}, violations={len(report.violations)}, "
+            f"graphite_checked={report.graphite_checked})"
+        )
+        for v in report.violations:
+            loc = f"PR #{v.pr_number}" if v.pr_number is not None else v.branch or "stack"
+            print(f"  [{v.code}] {loc}: {v.message}")
+    return 0 if report.ok else 1
+
+
 def _cmd_stack(args: argparse.Namespace) -> int:
     from tau import composition
 
@@ -2487,6 +2523,7 @@ def _cmd_stack(args: argparse.Namespace) -> int:
             as_json=bool(a.as_json),
         ),
         "submit": _cmd_stack_submit,
+        "check": _cmd_stack_check,
     }
     try:
         return handlers[action](args)
