@@ -24,13 +24,13 @@ def _provisioned(repository: str, kind: str, forge: Forge) -> bool:
 def create(repository: str, kind: str, title: str, body: str, *, forge: Forge) -> IssueSnapshot:
     if kind not in ISSUE_KINDS:
         raise IssueLabelError(f"Unknown issue kind: {kind!r}.")
+    body_errors = issue_body_errors(body)
+    if body_errors:
+        raise ValueError("\n".join(body_errors))
     if not _provisioned(repository, kind, forge):
         raise IssueLabelError(
             f"The label catalog for {repository} lacks {kind!r}; reconcile the catalog first."
         )
-    body_errors = issue_body_errors(body)
-    if body_errors:
-        raise ValueError("\n".join(body_errors))
     gate_c = evaluate_gate_c(body)
     if gate_c.warning is not None:
         print(f"WARNING: {gate_c.warning}", file=sys.stderr)

@@ -42,9 +42,11 @@ class _StubForge(Forge):
     def __init__(self, catalog: tuple[str, ...] = ("miss",)) -> None:
         self.catalog = tuple(IssueLabel(name, "ffffff", name) for name in catalog)
         self.created = 0
+        self.listed_labels = 0
         self.issue = IssueSnapshot(740, "https://github.com/example/repo/issues/740", "", ())
 
     def list_issue_labels(self, repository: str) -> tuple[IssueLabel, ...]:
+        self.listed_labels += 1
         return self.catalog
 
     def create_issue(self, repository: str, title: str, body: str, label: str) -> IssueSnapshot:
@@ -71,6 +73,12 @@ class _StubForge(Forge):
         "See `#404`, `#417`, and `#490`.",
         "Cross-repo reference `owner/repo#123` in prose.",
         "Depends on `example/tau-core#99`.",
+        "Multi-backtick span `` #123 `` in prose.",
+        "Nested backtick span `` `#123` `` in prose.",
+        "Fixes the anti-pattern from `#123`.",
+        "Do not link against libssl (see `#123`).",
+        "Never wrap errors twice (`#123`).",
+        "Use automated sync instead of manual steps (`#123`).",
     ],
 )
 def test_gfm_reference_errors_flags_backticked_refs(text: str) -> None:
@@ -86,6 +94,7 @@ def test_gfm_reference_errors_flags_backticked_refs(text: str) -> None:
         "Follow-up to [#456](https://github.com/owner/repo/pull/456).",
         "Tracks [owner/repo#123](https://github.com/owner/repo/issues/123).",
         "Merged in [owner/repo#789](https://github.com/owner/repo/pull/789).",
+        "Backticked link [`#123`](https://github.com/owner/repo/issues/123).",
     ],
 )
 def test_gfm_reference_errors_flags_redundant_manual_links(text: str) -> None:
@@ -145,6 +154,7 @@ def test_issue_body_errors_and_app_create_enforce_bare_gfm_refs() -> None:
     with pytest.raises(ValueError, match="Backticked issue/PR references"):
         create_issue("example/repo", "miss", "Title", "Related to `#123`.", forge=forge)
     assert forge.created == 0
+    assert forge.listed_labels == 0
 
 
 def test_cli_pr_check_body_and_body_file_flag_bad_gfm_refs(

@@ -27,7 +27,7 @@ _BULLET_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(.*)$")
 _ISSUE_REF_RE = re.compile(r"(?<![A-Za-z0-9_/#&])(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+\b")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _FENCED_CODE_RE = re.compile(r"(```|~~~).*?\1", re.DOTALL)
-_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+_INLINE_CODE_RE = re.compile(r"(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")
 _UI_EXTENSIONS = (".heex", ".html", ".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte")
 _UI_SUFFIXES = ("_live.ex", "_html.ex", "_components.ex")
 _VISUAL_EVIDENCE_PATTERNS = (
@@ -45,10 +45,13 @@ _BLOCKQUOTE_LINE_RE = re.compile(r"^\s*>")
 _GFM_REF_NEGATION_RE = re.compile(
     r"\b(?:"
     r"(?:forbid\w*|prohibit\w*|ban\w*|reject\w*|flag\w*|lint\w*|detect\w*|disallow\w*)\s+"
-    r"(?:backtick\w*|inline[- ]code|manual|redundant|markdown|bare\s+backtick\w*)|"
-    r"(?:do\s+not|don'?t|never)\s+(?:wrap|backtick|link|use\s+manual)|"
-    r"instead\s+of\s+(?:backtick\w*|manual|redundant)|"
-    r"anti-pattern|"
+    r"(?:(?:bare\s+)?backtick\w*|inline[- ]code|"
+    r"(?:redundant\s+)?manual\s+(?:markdown\s+)?(?:issue|pr|github)\s+link\w*)|"
+    r"(?:do\s+not|don'?t|never)\s+(?:backtick|"
+    r"wrap\s+(?:issue|pr|gfm)\s+(?:ref\w*|number\w*)|"
+    r"use\s+manual\s+(?:markdown\s+)?(?:issue|pr|github)\s+link\w*)|"
+    r"instead\s+of\s+(?:backtick\w*|inline[- ]code|"
+    r"(?:redundant\s+)?manual\s+(?:markdown\s+)?(?:issue|pr|github)\s+link\w*)|"
     r"break\w*\s+github\s+autolink\w*|"
     r"enforce\w*\s+(?:plain\s+)?bare\s+gfm"
     r")\b",
@@ -361,7 +364,8 @@ def _line_gfm_ref_violations(line: str) -> tuple[list[str], list[str]]:
     backticked = [
         match.group(0)
         for match in _INLINE_CODE_RE.finditer(without_manual)
-        if _BACKTICKED_GFM_REF_INNER_RE.fullmatch(match.group(0)[1:-1]) is not None
+        if _BACKTICKED_GFM_REF_INNER_RE.fullmatch(match.group(2).strip().strip("`").strip())
+        is not None
     ]
     return backticked, manual
 
