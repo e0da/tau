@@ -40,6 +40,7 @@ from tau.adapters.classifier.cue_loader import (
 from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_journal import JournalDeckStore
+from tau.adapters.devserver_http import HttpDevServerFetcher
 from tau.adapters.gh_app import app_token as app_token
 from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
 from tau.adapters.gh_pr_review import GhPrReviews
@@ -83,6 +84,7 @@ from tau.contracts.classification_telemetry import (
     ClassificationTelemetryPort,
 )
 from tau.contracts.deck import DeckStore
+from tau.contracts.devserver import Devserver
 from tau.contracts.forge import Forge, IssueLabel
 from tau.contracts.git import Git
 from tau.contracts.harness import Harness
@@ -203,6 +205,10 @@ def import_graph() -> ImportGraph:
 
 def git() -> Git:
     return CliGit(process(), Path.cwd())
+
+
+def devserver() -> Devserver:
+    return HttpDevServerFetcher()
 
 
 def terminal() -> Terminal:

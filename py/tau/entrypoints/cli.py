@@ -912,6 +912,28 @@ def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Required pinned 40-char commit SHA for detached worktree verification",
     )
+    check_p.add_argument(
+        "--freshness-url",
+        default=None,
+        help="Local dev-server URL of a served module to verify against disk (#728)",
+    )
+    check_p.add_argument(
+        "--freshness-file",
+        type=Path,
+        default=None,
+        help="On-disk source file corresponding to --freshness-url (#728)",
+    )
+    check_p.add_argument(
+        "--freshness-marker",
+        default=None,
+        help="Optional canary/marker substring to verify instead of exact SHA-256 hash (#728)",
+    )
+    check_p.add_argument(
+        "--freshness-timeout",
+        type=float,
+        default=5.0,
+        help="HTTP timeout in seconds for dev-server freshness check (default: 5.0)",
+    )
     check_p.add_argument("--json", dest="as_json", action="store_true")
     check_p.add_argument("files", nargs="*", metavar="FILE", help="Changed file paths")
 
@@ -949,6 +971,10 @@ def _cmd_gate_check(args: argparse.Namespace) -> int:
             mise_toml_path=args.mise_toml,
             worktree=args.worktree,
             pinned_sha=args.pinned_sha,
+            freshness_url=args.freshness_url,
+            freshness_file=args.freshness_file,
+            freshness_marker=args.freshness_marker,
+            freshness_timeout=args.freshness_timeout,
         )
     except (PrePushConfigError, GitError) as exc:
         print(f"error: {exc}", file=sys.stderr)
