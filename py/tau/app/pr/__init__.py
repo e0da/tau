@@ -42,6 +42,7 @@ from tau.domain.pr_gate import (
     require_draft_pr,
     verify_fix_claim,
 )
+from tau.domain.pr_readiness import evaluate_readiness_table, format_readiness_table
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
 from tau.domain.spine_gate import evaluate_gate_c
 from tau.domain.stack import (
@@ -396,12 +397,75 @@ def _check_attack_lenses(  # noqa: PLR0913
     return 0
 
 
+def _fetch_readiness_prs(
+    port: Forge,
+    *,
+    pr_number: int | None,
+    author: str | None,
+) -> list[tuple[int, PullRequest]]:
+    if pr_number is not None:
+        return [(pr_number, port.view_pr(pr_number))]
+    list_open = getattr(port, "list_open_prs", None)
+    if list_open is not None:
+        return list(list_open(author=author))
+    open_prs_fn = getattr(port, "open_prs", None)
+    if open_prs_fn is not None:
+        return [(ref.number, port.view_pr(ref.number)) for ref in open_prs_fn()]
+    raise RuntimeError("Configured forge port does not support listing open PRs.")
+
+
+def _check_readiness_table(
+    pr_number: int | None,
+    *,
+    repo: str | None,
+    default_branch: str,
+    author: str | None,
+    as_json: bool,
+    gh: Forge | None,
+) -> int:
+    """Render the strictly read-only A/B/C/Ready PR status table (#725)."""
+    port = gh or SubprocessGh(repo=repo)
+    effective_default = default_branch.strip() or PROTECTED_BASE
+    try:
+        prs = _fetch_readiness_prs(port, pr_number=pr_number, author=author)
+        branch_checks_fn = getattr(port, "branch_required_checks", None)
+        required_checks_by_branch: dict[str, tuple[str, ...]] | None = None
+        if branch_checks_fn is not None:
+            branches = {effective_default} | {
+                pr_obj.base_ref_name for _, pr_obj in prs if pr_obj.base_ref_name
+            }
+            required_checks_by_branch = {
+                branch: tuple(branch_checks_fn(branch)) for branch in sorted(branches)
+            }
+        repo_slug = _resolve_repo_slug(port, repo)
+    except (subprocess.CalledProcessError, RuntimeError, ValueError, OSError) as exc:
+        detail = (
+            exc.stderr.strip()
+            if isinstance(exc, subprocess.CalledProcessError) and exc.stderr
+            else str(exc)
+        )
+        print(f"ERROR: readiness table failed: {detail}", file=sys.stderr)
+        return 1
+    table = evaluate_readiness_table(
+        prs,
+        repo=repo_slug,
+        default_branch=effective_default,
+        required_checks_by_branch=required_checks_by_branch,
+    )
+    if as_json:
+        print(json.dumps(table.to_dict(), indent=2))
+    else:
+        print(format_readiness_table(table))
+    return 0
+
+
 def _validate_check_mode(  # noqa: PLR0913
     *,
     fix_claim: str | None,
     stack_membership: bool,
     ready_guard: bool,
     attack_lenses: bool,
+    readiness_table: bool,
     paths: Sequence[str] | None,
     as_json: bool,
     author_harness: str | None,
@@ -409,17 +473,26 @@ def _validate_check_mode(  # noqa: PLR0913
 ) -> None:
     active_modes = sum(
         1
-        for active in (fix_claim is not None, stack_membership, ready_guard, attack_lenses)
+        for active in (
+            fix_claim is not None,
+            stack_membership,
+            ready_guard,
+            attack_lenses,
+            readiness_table,
+        )
         if active
     )
     if active_modes > 1:
         raise ValueError(
-            "pass at most one check mode (fix_claim, stack_membership, ready_guard, attack_lenses)"
+            "pass at most one check mode "
+            "(fix_claim, stack_membership, ready_guard, attack_lenses, readiness_table)"
         )
     if not attack_lenses and any(
-        (paths is not None, as_json, author_harness is not None, boundary is not None)
+        (paths is not None, author_harness is not None, boundary is not None)
     ):
-        raise ValueError("paths, as_json, author_harness, and boundary require attack_lenses=True")
+        raise ValueError("paths, author_harness, and boundary require attack_lenses=True")
+    if as_json and not (attack_lenses or readiness_table):
+        raise ValueError("as_json options require attack_lenses=True or readiness_table=True")
 
 
 def check(  # noqa: PLR0913
@@ -431,6 +504,8 @@ def check(  # noqa: PLR0913
     stack_membership: bool = False,
     ready_guard: bool = False,
     attack_lenses: bool = False,
+    readiness_table: bool = False,
+    author: str | None = "@me",
     paths: Sequence[str] | None = None,
     as_json: bool = False,
     author_harness: str | None = None,
@@ -444,12 +519,13 @@ def check(  # noqa: PLR0913
     stack_checker: StackMembership | None = None,
     system_model: SystemModelPort | None = None,
 ) -> int:
-    """Validate a PR body, fix claim, stack membership, readiness guard, or attack lenses."""
+    """Run a PR check mode (body, fix claim, stack, ready guard, lenses, or readiness table)."""
     _validate_check_mode(
         fix_claim=fix_claim,
         stack_membership=stack_membership,
         ready_guard=ready_guard,
         attack_lenses=attack_lenses,
+        readiness_table=readiness_table,
         paths=paths,
         as_json=as_json,
         author_harness=author_harness,
@@ -484,6 +560,15 @@ def check(  # noqa: PLR0913
             repo=repo,
             gh=gh,
             system_model=system_model,
+        )
+    elif readiness_table:
+        rc = _check_readiness_table(
+            pr_number,
+            repo=repo,
+            default_branch=default_branch,
+            author=author,
+            as_json=as_json,
+            gh=gh,
         )
     else:
         rc = _check_body(pr_number, body=body, gh=gh)
