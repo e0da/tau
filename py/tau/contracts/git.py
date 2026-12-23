@@ -6,6 +6,7 @@ A revision is a commit id, a tag or `HEAD`, optionally followed by `~<n>` for it
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 
@@ -15,6 +16,17 @@ class Commit:
 
     subject: str
     body: str
+
+
+@dataclass(frozen=True, slots=True)
+class WorktreeState:
+    """Observed git worktree state for clean detached checkout verification (#729)."""
+
+    head_sha: str
+    is_detached: bool
+    is_dirty: bool
+    untracked_files: tuple[str, ...] = ()
+    branch: str | None = None
 
 
 class GitError(Exception):
@@ -50,6 +62,10 @@ class Git(Protocol):
 
     def commit_files(self, revision: str) -> tuple[str, ...]:
         """The repository-relative file paths modified by `revision`."""
+        ...
+
+    def worktree_state(self, path: Path | None = None) -> WorktreeState:
+        """Inspect HEAD SHA, detached state, dirty flag, and untracked files of a worktree."""
         ...
 
 

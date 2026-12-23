@@ -100,6 +100,15 @@ from tau.contracts.terminal import Terminal
 from tau.contracts.usage_store import UsageStore
 from tau.domain.bus import validate_retention
 from tau.domain.pr_gate import VALID_AUTHORITY_MODES
+from tau.domain.prepush_gate import (
+    PrePushConfigError as PrePushConfigError,
+)
+from tau.domain.prepush_gate import (
+    format_prepush_gate_report as format_prepush_gate_report,
+)
+from tau.domain.prepush_gate import (
+    prepush_gate_report_payload as prepush_gate_report_payload,
+)
 
 
 def bus_settings() -> BusSettings:
