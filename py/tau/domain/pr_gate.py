@@ -27,7 +27,7 @@ _BULLET_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+(.*)$")
 _ISSUE_REF_RE = re.compile(r"(?<![A-Za-z0-9_/#&])(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+\b")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _FENCED_CODE_RE = re.compile(r"(```|~~~).*?\1", re.DOTALL)
-_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+_INLINE_CODE_RE = re.compile(r"(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")
 _UI_EXTENSIONS = (".heex", ".html", ".css", ".scss", ".tsx", ".jsx", ".vue", ".svelte")
 _UI_SUFFIXES = ("_live.ex", "_html.ex", "_components.ex")
 _VISUAL_EVIDENCE_PATTERNS = (
@@ -42,6 +42,27 @@ FLAKE_FIX_PROOF_TEMPLATE = (
     "(3) force the interleaving with a deterministic red -> green test, and (4) run once."
 )
 _BLOCKQUOTE_LINE_RE = re.compile(r"^\s*>")
+_GFM_REF_NEGATION_RE = re.compile(
+    r"\b(?:"
+    r"(?:forbid\w*|prohibit\w*|ban\w*|reject\w*|flag\w*|lint\w*|detect\w*|disallow\w*)\s+"
+    r"(?:(?:bare\s+)?backtick\w*|inline[- ]code|"
+    r"(?:redundant\s+)?manual\s+(?:markdown\s+)?(?:issue|pr|github)\s+link\w*)|"
+    r"(?:do\s+not|don'?t|never)\s+(?:backtick|"
+    r"wrap\s+(?:issue|pr|gfm)\s+(?:ref\w*|number\w*)|"
+    r"use\s+manual\s+(?:markdown\s+)?(?:issue|pr|github)\s+link\w*)|"
+    r"instead\s+of\s+(?:backtick\w*|inline[- ]code|"
+    r"(?:redundant\s+)?manual\s+(?:markdown\s+)?(?:issue|pr|github)\s+link\w*)|"
+    r"break\w*\s+github\s+autolink\w*|"
+    r"enforce\w*\s+(?:plain\s+)?bare\s+gfm"
+    r")\b",
+    re.IGNORECASE,
+)
+_BACKTICKED_GFM_REF_INNER_RE = re.compile(r"^(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#\d+|#\d{1,5})$")
+_MANUAL_GFM_LINK_RE = re.compile(
+    r"\[(?:`?(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#\d+`?)\]"
+    r"\(https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(?:issues|pull)/\d+/?\)",
+    re.IGNORECASE,
+)
 _REPEAT_RUN_NEGATION_RE = re.compile(
     r"\b(?:"
     r"(?:forbid\w*|prohibit\w*|ban\w*|reject\w*|flag\w*|lint\w*|detect\w*)\s+"
@@ -268,6 +289,7 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
         )
     errors.extend(repeat_run_evidence_errors(body))
     errors.extend(related_section_errors(body))
+    errors.extend(gfm_reference_errors(body))
     return errors
 
 
@@ -321,6 +343,59 @@ def repeat_run_evidence_errors(text: str) -> list[str]:
         f"Repeat-run count evidence is not valid flake-fix proof ({cited}). "
         f"Probabilistic passes do not prove a race is fixed. {FLAKE_FIX_PROOF_TEMPLATE}"
     ]
+
+
+def _dedupe_ci(items: Sequence[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        key = item.lower()
+        if key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+def _line_gfm_ref_violations(line: str) -> tuple[list[str], list[str]]:
+    if _BLOCKQUOTE_LINE_RE.match(line) or _GFM_REF_NEGATION_RE.search(line) is not None:
+        return [], []
+    manual = [match.group(0) for match in _MANUAL_GFM_LINK_RE.finditer(line)]
+    without_manual = _MANUAL_GFM_LINK_RE.sub(" ", line)
+    backticked = [
+        match.group(0)
+        for match in _INLINE_CODE_RE.finditer(without_manual)
+        if _BACKTICKED_GFM_REF_INNER_RE.fullmatch(match.group(2).strip().strip("`").strip())
+        is not None
+    ]
+    return backticked, manual
+
+
+def gfm_reference_errors(text: str) -> tuple[str, ...]:
+    """Enforce bare GFM issue/PR references (#123 or owner/repo#123) in prose (#740)."""
+    cleaned = _FENCED_CODE_RE.sub("", _HTML_COMMENT_RE.sub("", text.replace("\r\n", "\n")))
+    backticked_raw: list[str] = []
+    manual_raw: list[str] = []
+    for raw_line in cleaned.splitlines():
+        line_backticked, line_manual = _line_gfm_ref_violations(raw_line)
+        backticked_raw.extend(line_backticked)
+        manual_raw.extend(line_manual)
+
+    backticked = _dedupe_ci(backticked_raw)
+    manual_links = _dedupe_ci(manual_raw)
+    errors: list[str] = []
+    if backticked:
+        cited = ", ".join(repr(item) for item in backticked[:5])
+        errors.append(
+            f"Backticked issue/PR references break GitHub autolinking ({cited}). "
+            "Use plain bare GFM references (#123 or owner/repo#123) instead."
+        )
+    if manual_links:
+        cited = ", ".join(repr(item) for item in manual_links[:5])
+        errors.append(
+            f"Redundant manual Markdown links for issue/PR numbers ({cited}). "
+            "Use plain bare GFM references (#123 or owner/repo#123) instead."
+        )
+    return tuple(errors)
 
 
 def _check_key(check: dict[str, object]) -> tuple[str, str]:
