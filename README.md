@@ -100,6 +100,7 @@ mise run docs:generate
 - [Running a Team of Agents](docs/guides/agent-operations.md) (`guide-agent-operations`)
 - [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](docs/guides/git-and-github.md) (`guide-git-and-github`)
 - [Model-to-Ship Delivery Spine](docs/guides/model-to-ship.md) (`guide-model-to-ship`)
+- [Plain-Language and Structural Text Hygiene (ISO 24495-1)](docs/guides/plain-language.md) (`guide-plain-language`)
 - [AI-Driven Pull Request Review Standard](docs/guides/pr-review.md) (`guide-pr-review`)
 - [Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle](docs/guides/releases-and-deprecation.md) (`guide-releases-and-deprecation`)
 - [Spike-Trunk Peel Procedure and Stack Hygiene](docs/guides/stacks.md) (`guide-stacks`)

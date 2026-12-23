@@ -16,6 +16,7 @@
 | `guide-agent-operations` | `guide` | `active` | [Running a Team of Agents](guides/agent-operations.md) | `guide-pr-review` |
 | `guide-git-and-github` | `guide` | `active` | [Git, Conventional Commits, Stacked PRs, and GitHub Hygiene](guides/git-and-github.md) | — |
 | `guide-model-to-ship` | `guide` | `active` | [Model-to-Ship Delivery Spine](guides/model-to-ship.md) | `adr-0003`, `principle-engineering`, `standard-testing-and-ci`, `guide-pr-review` |
+| `guide-plain-language` | `guide` | `active` | [Plain-Language and Structural Text Hygiene (ISO 24495-1)](guides/plain-language.md) | `guide-git-and-github` |
 | `guide-pr-review` | `guide` | `active` | [AI-Driven Pull Request Review Standard](guides/pr-review.md) | `guide-git-and-github`, `standard-defensive-code`, `standard-testing-and-ci` |
 | `guide-releases-and-deprecation` | `guide` | `active` | [Releases, Homebrew Distribution, Rollback, and Deprecation Lifecycle](guides/releases-and-deprecation.md) | `adr-0001`, `adr-0003`, `guide-git-and-github` |
 | `guide-stacks` | `guide` | `active` | [Spike-Trunk Peel Procedure and Stack Hygiene](guides/stacks.md) | `guide-git-and-github` |
