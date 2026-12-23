@@ -756,7 +756,7 @@ models: #ModelsRegistry & {
 		qnt:             "models/issue_labels/issue_labels.qnt"
 		defects_qnt:     "models/issue_labels/issue_labels_defects.qnt"
 		schemas:         ["schemas/issue-labels.cue"]
-		implementations: ["py/tau/domain/issue_label.py"]
+		implementations: ["py/tau/domain/issue_label.py", "py/tau/domain/issue_views.py"]
 		itf_drivers:     ["py/tests/test_issue_labels_model_bdd.py"]
 		terms:           ["GitHub issue label", "issue_label", "Label"]
 		ports:           ["forge"]

@@ -11,7 +11,7 @@
 - **Total invariants:** 138
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 18
-- **Bound implementation files:** 43
+- **Bound implementation files:** 44
 - **Registered ITF drivers:** 4
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -46,7 +46,7 @@
 | `0024` | Formal Model of the GitHub Event Loop | `simulated` | `schemas/journal.cue` | `ex/lib/tau/domain/github_event.ex`, `ex/lib/tau/adapters/journal/outbox_relay.ex` | 0 | `journal`, `Trust boundary`, `Auto-merge pointer` | — | 4 | 0 | [doc](../docs/models/0024-github-event-loop.md) · [qnt](github_event_loop/github_event_loop.qnt) |
 | `0025` | Outside-In Durable Resolver & Signal-Join Core | `simulated` | — | `py/tau/domain/durable_resolver.py`, `py/tau/domain/compute_strategy.py` | 0 | `journal`, `at_most_once_processing`, `control_plane` | `recorder`, `bus` | 6 | 0 | [doc](../docs/models/0025-durable-resolver.md) · [qnt](0025_durable_resolver/spec.qnt) |
 | `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
-| `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
+| `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py`, `py/tau/domain/issue_views.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
 
 ## Failure-Mode Containment Map

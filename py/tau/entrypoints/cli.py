@@ -42,6 +42,15 @@ from tau.domain.ci_stats import render_summary_table
 from tau.domain.decision_graph import PrFileChange
 from tau.domain.deck import card_to_dict, render_table
 from tau.domain.host import exit_code_for_outcome
+from tau.domain.issue_views import (
+    DeltaViewOptions,
+    IssueViewError,
+    parse_baseline_snapshot,
+    parse_issue_records,
+    parse_proposal_alias_policies,
+    render_json,
+    render_markdown,
+)
 from tau.domain.maturity import render_report_json, render_report_table
 
 
@@ -76,6 +85,39 @@ def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
     create.add_argument("--kind", required=True)
     create.add_argument("--title", required=True)
     create.add_argument("--body-file", type=Path, required=True)
+
+    list_cmd = actions.add_parser(
+        "list",
+        help="Compute an outcome-driven baseline delta view over scoped issues",
+    )
+    list_cmd.add_argument("repository", help="Scoped GitHub repository in owner/name form")
+    list_cmd.add_argument(
+        "--baseline", type=Path, required=True, help="Baseline snapshot JSON file"
+    )
+    list_cmd.add_argument(
+        "--records", type=Path, help="Recorded issue records JSON file for replay"
+    )
+    list_cmd.add_argument("--policy", type=Path, help="Proposal alias policy JSON file (#735)")
+    list_cmd.add_argument("--kind", help="Filter delta items by canonical kind (e.g. proposal)")
+    list_cmd.add_argument(
+        "--allowed-repo",
+        action="append",
+        dest="allowed_repos",
+        help="Authorized repository scope (repeatable; defaults to repository)",
+    )
+    list_cmd.add_argument("--limit", type=int, help="Maximum number of delta items to return")
+    list_cmd.add_argument("--as-of", help="Pinned ISO-8601 timestamp or cursor for stable replay")
+    list_cmd.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Require fresh data; forbid stale or recorded inputs",
+    )
+    list_cmd.add_argument(
+        "--stale",
+        action="store_true",
+        help="Mark input as stale (surfaces completeness=stale)",
+    )
+    list_cmd.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
 
 def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
@@ -797,7 +839,69 @@ def _cmd_bus(args: argparse.Namespace) -> int:
         return 1
 
 
+def _read_issue_json(path: Path) -> object:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as err:
+        raise IssueViewError(f"Could not read JSON file {path}: {err}") from err
+
+
+def _read_issue_json_list(path: Path, label: str) -> list[dict[str, object]]:
+    raw = _read_issue_json(path)
+    if not isinstance(raw, list):
+        raise IssueViewError(f"{label} JSON must be a list.")
+    items = cast(list[object], raw)
+    if not all(isinstance(item, dict) for item in items):
+        raise IssueViewError(f"{label} JSON entries must be objects.")
+    return [cast(dict[str, object], item) for item in items]
+
+
+def _cmd_issue_list(args: argparse.Namespace) -> int:
+    try:
+        baseline_raw = _read_issue_json(args.baseline)
+        if not isinstance(baseline_raw, dict):
+            raise IssueViewError("Baseline JSON must be an object.")
+        baseline = parse_baseline_snapshot(cast(dict[str, object], baseline_raw))
+        recorded = (
+            parse_issue_records(_read_issue_json_list(args.records, "Records"))
+            if args.records is not None
+            else None
+        )
+        policies = (
+            parse_proposal_alias_policies(_read_issue_json_list(args.policy, "Policy"))
+            if args.policy is not None
+            else ()
+        )
+        allowed = tuple(args.allowed_repos) if args.allowed_repos else (args.repository,)
+        options = DeltaViewOptions(
+            allowed_repos=allowed,
+            policies=policies,
+            kind_filter=args.kind,
+            limit=args.limit,
+            require_fresh=bool(args.fresh),
+            stale=bool(args.stale),
+        )
+        view = actions.issue_list(
+            args.repository,
+            baseline=baseline,
+            options=options,
+            as_of=args.as_of,
+            recorded_records=recorded,
+        )
+    except (IssueLabelError, IssueViewError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+
+    if args.as_json:
+        print(render_json(view))
+    else:
+        print(render_markdown(view), end="")
+    return 0
+
+
 def _cmd_issue(args: argparse.Namespace) -> int:
+    if args.issue_action == "list":
+        return _cmd_issue_list(args)
     try:
         result = actions.issue_create(
             args.repository, args.kind, args.title, issue_body(args.body_file)
