@@ -430,6 +430,17 @@
                 }
             },
             "default": "repo_extractor"
+        },
+        "devserver": {
+            "ambient": false,
+            "drivers": {
+                "http": {
+                    "owns": [],
+                    "data": [],
+                    "uses": []
+                }
+            },
+            "default": "http"
         }
     },
     "programs": {
