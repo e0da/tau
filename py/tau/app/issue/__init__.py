@@ -4,7 +4,13 @@ import sys
 from collections.abc import Sequence
 
 from tau.contracts.forge import Forge, IssueLabelError, IssueSnapshot
-from tau.domain.issue import ISSUE_KINDS, issue_body_errors
+from tau.domain.issue import (
+    DEFAULT_PROPOSAL_PREFIX,
+    ISSUE_KINDS,
+    PROPOSAL_KIND,
+    format_proposal_title,
+    issue_body_errors,
+)
 from tau.domain.issue_views import (
     BaselineDeltaView,
     BaselineSnapshot,
@@ -21,9 +27,31 @@ def _provisioned(repository: str, kind: str, forge: Forge) -> bool:
     return any(label.name == kind for label in forge.list_issue_labels(repository))
 
 
-def create(repository: str, kind: str, title: str, body: str, *, forge: Forge) -> IssueSnapshot:
+def create(
+    repository: str,
+    kind: str,
+    title: str,
+    body: str,
+    *,
+    proposal_prefix: str | None = None,
+    forge: Forge,
+) -> IssueSnapshot:
     if kind not in ISSUE_KINDS:
         raise IssueLabelError(f"Unknown issue kind: {kind!r}.")
+    if proposal_prefix is not None and kind != PROPOSAL_KIND:
+        raise ValueError(
+            f"--proposal-prefix is only supported for issue kind {PROPOSAL_KIND!r}, got {kind!r}."
+        )
+    effective_title = (
+        format_proposal_title(
+            title,
+            proposal_prefix=(
+                proposal_prefix if proposal_prefix is not None else DEFAULT_PROPOSAL_PREFIX
+            ),
+        )
+        if kind == PROPOSAL_KIND
+        else title
+    )
     body_errors = issue_body_errors(body)
     if body_errors:
         raise ValueError("\n".join(body_errors))
@@ -34,7 +62,7 @@ def create(repository: str, kind: str, title: str, body: str, *, forge: Forge) -
     gate_c = evaluate_gate_c(body)
     if gate_c.warning is not None:
         print(f"WARNING: {gate_c.warning}", file=sys.stderr)
-    result = forge.create_issue(repository, title, body, kind)
+    result = forge.create_issue(repository, effective_title, body, kind)
     if kind not in result.labels:
         raise IssueLabelError(
             f"Issue created at {result.url} without {kind!r}; add the label on GitHub."
