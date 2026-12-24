@@ -46,6 +46,14 @@ Before writing the first flake fix (or reviewing a flake-fix PR), the author mus
   4. Run once.
 - **Review gate:** If a flake-fix PR omits the named causal code path or substitutes retries, sleeps, or repeat-run counts for a deterministic forced-interleaving repro, issue `REQUEST_CHANGES` as a **Blocker**.
 
+## Model-First & Central-State Persistence
+
+Stateful or persisted features must be designed and stored through Tau's shared architecture before code is written:
+
+- **Model and reconcile vocabulary first (#411, #529):** Before building a stateful or persisted feature, define its schema and invariants in `schemas/` or Quint and reconcile its terms with `GLOSSARY.md` and `schemas/vocabulary.cue`.
+- **Use central persistence adapters (#532, #676):** Route persisted state through Tau's central store, bus-KV, or issue-backed persistence adapters. Never introduce ad-hoc repo-local `.tau/*.json` or `.tau/*.jsonl` state files, and keep `py/tau/domain/**` 100% zero-I/O without direct filesystem writes in unallowlisted `py/tau/app/**` modules.
+- **Review gate:** If a PR adds persisted state without a model/schema and vocabulary reconciliation, introduces repo-local `.tau/*.json` or `.tau/*.jsonl` state files, or adds unallowlisted direct filesystem writes, issue `REQUEST_CHANGES` as a **Blocker**.
+
 ## Posting Verdicts as the Review App
 
 Reviewers submit verdicts through `tau pr review create`, which authenticates exclusively with the configured review App installation token and never falls back to personal `gh` credentials:
