@@ -4,8 +4,9 @@ defmodule Tau.Composition.Journal do
   """
 
   alias Tau.Adapters.GitHubApp.Vault
-  alias Tau.Adapters.Journal.{OutboxRelay, Postgres}
+  alias Tau.Adapters.Journal.{AuthorityPolicy, OutboxRelay, Postgres}
   alias Tau.App.Journal
+  alias Tau.Domain.PrincipalAuthority
 
   defdelegate verify_github_signature(secret, raw, signature), to: Journal
   defdelegate valid_github_delivery?(id), to: Journal
@@ -21,6 +22,32 @@ defmodule Tau.Composition.Journal do
   def outbox_publisher(conn, pubsub), do: OutboxRelay.publisher(conn, pubsub)
 
   def authority_policy, do: Application.get_env(:tau, :journal_authority_policy)
+
+  @doc """
+  Loads a fail-closed `Tau.Domain.PrincipalAuthority` policy from `policy_path` (`#766`).
+
+  When `policy_path` is `nil` or blank, falls back to `authority_policy/0`
+  (`Application.get_env(:tau, :journal_authority_policy)`). When `policy_path` is
+  set but fails validation or cannot be loaded, returns `nil` (fail closed ->
+  `503 broker_unconfigured`) without raising.
+  """
+  @spec authority_policy(String.t() | nil) :: PrincipalAuthority.policy() | nil
+  def authority_policy(nil), do: authority_policy()
+
+  def authority_policy(policy_path) when is_binary(policy_path) do
+    case String.trim(policy_path) do
+      "" ->
+        authority_policy()
+
+      trimmed ->
+        case AuthorityPolicy.load(trimmed) do
+          {:ok, policy} -> policy
+          {:error, _reason} -> nil
+        end
+    end
+  end
+
+  def authority_policy(_), do: nil
 
   @doc """
   Builds a fail-closed GitHub App broker function from a host-vault directory (`#758`).

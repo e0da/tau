@@ -8,6 +8,7 @@ defmodule Tau.Adapters do
     deps: [Tau.Contracts, Tau.Domain],
     exports: [
       GitHubApp.Vault,
+      Journal.AuthorityPolicy,
       Journal.Postgres,
       Journal.OutboxRelay,
       SeatPool.Memory,
