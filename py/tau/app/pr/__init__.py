@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
@@ -29,6 +30,14 @@ from tau.domain.attack_lenses import (
     format_attack_lens_brief,
     select_attack_lenses,
     select_cross_model_reviewers,
+)
+from tau.domain.decision_scorecard import (
+    DecisionScorecardError,
+    detect_scorecard_format,
+    evaluate_decision_scorecard,
+    parse_decision_scorecard,
+    render_decision_scorecard_json,
+    render_decision_scorecard_text,
 )
 from tau.domain.pr_gate import (
     PROTECTED_BASE,
@@ -466,6 +475,8 @@ def _validate_check_mode(  # noqa: PLR0913
     ready_guard: bool,
     attack_lenses: bool,
     readiness_table: bool,
+    decision_scorecard: bool,
+    scorecard_file: Path | None,
     paths: Sequence[str] | None,
     as_json: bool,
     author_harness: str | None,
@@ -479,20 +490,27 @@ def _validate_check_mode(  # noqa: PLR0913
             ready_guard,
             attack_lenses,
             readiness_table,
+            decision_scorecard,
         )
         if active
     )
     if active_modes > 1:
         raise ValueError(
             "pass at most one check mode "
-            "(fix_claim, stack_membership, ready_guard, attack_lenses, readiness_table)"
+            "(fix_claim, stack_membership, ready_guard, attack_lenses, "
+            "readiness_table, decision_scorecard)"
         )
-    if not attack_lenses and any(
-        (paths is not None, author_harness is not None, boundary is not None)
-    ):
-        raise ValueError("paths, author_harness, and boundary require attack_lenses=True")
-    if as_json and not (attack_lenses or readiness_table):
-        raise ValueError("as_json options require attack_lenses=True or readiness_table=True")
+    if scorecard_file is not None and not decision_scorecard:
+        raise ValueError("scorecard_file requires decision_scorecard=True")
+    if paths is not None and not (attack_lenses or decision_scorecard):
+        raise ValueError("paths options require attack_lenses=True or decision_scorecard=True")
+    if not attack_lenses and any((author_harness is not None, boundary is not None)):
+        raise ValueError("author_harness and boundary require attack_lenses=True")
+    if as_json and not (attack_lenses or readiness_table or decision_scorecard):
+        raise ValueError(
+            "as_json options require attack_lenses=True, readiness_table=True, "
+            "or decision_scorecard=True"
+        )
 
 
 def check(  # noqa: PLR0913
@@ -505,6 +523,8 @@ def check(  # noqa: PLR0913
     ready_guard: bool = False,
     attack_lenses: bool = False,
     readiness_table: bool = False,
+    decision_scorecard: bool = False,
+    scorecard_file: Path | None = None,
     author: str | None = "@me",
     paths: Sequence[str] | None = None,
     as_json: bool = False,
@@ -526,6 +546,8 @@ def check(  # noqa: PLR0913
         ready_guard=ready_guard,
         attack_lenses=attack_lenses,
         readiness_table=readiness_table,
+        decision_scorecard=decision_scorecard,
+        scorecard_file=scorecard_file,
         paths=paths,
         as_json=as_json,
         author_harness=author_harness,
@@ -569,6 +591,12 @@ def check(  # noqa: PLR0913
             author=author,
             as_json=as_json,
             gh=gh,
+        )
+    elif decision_scorecard:
+        rc = _check_decision_scorecard(
+            scorecard_file,
+            paths=paths,
+            as_json=as_json,
         )
     else:
         rc = _check_body(pr_number, body=body, gh=gh)
@@ -811,3 +839,30 @@ def merge(
             return rc
         merged.append(num)
     return 0
+
+
+def _check_decision_scorecard(
+    scorecard_file: Path | None,
+    *,
+    paths: Sequence[str] | None,
+    as_json: bool,
+) -> int:
+    if scorecard_file is None:
+        print("error: --scorecard-file is required with --decision-scorecard", file=sys.stderr)
+        return 2
+    if not scorecard_file.is_file():
+        print(f"error: scorecard file not found: {scorecard_file}", file=sys.stderr)
+        return 2
+    try:
+        fmt = detect_scorecard_format(scorecard_file.name)
+        raw_text = scorecard_file.read_text(encoding="utf-8")
+        scorecard = parse_decision_scorecard(raw_text, fmt=fmt)
+        summary = evaluate_decision_scorecard(scorecard, touched_paths=paths)
+    except (OSError, UnicodeDecodeError, DecisionScorecardError) as exc:
+        print(f"error: invalid decision scorecard: {exc}", file=sys.stderr)
+        return 2
+    if as_json:
+        print(render_decision_scorecard_json(summary))
+    else:
+        print(render_decision_scorecard_text(summary))
+    return 0 if summary.ready else 1
