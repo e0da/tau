@@ -37,6 +37,7 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
 _BROKER_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("url", "TAU_BROKER_URL"),
     ("bearer_token", "TAU_BROKER_TOKEN"),
+    ("review_bearer_token", "TAU_BROKER_REVIEW_TOKEN"),
 )
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
 _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
@@ -168,7 +169,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "max_bytes": 64 * 1024 * 1024,
             "max_msgs": 100_000,
         },
-        "broker": {"url": "", "bearer_token": ""},
+        "broker": {"url": "", "bearer_token": "", "review_bearer_token": ""},
         "rex": {"block": ""},
         "pr": {
             "review_token_command": "",

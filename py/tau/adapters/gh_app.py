@@ -30,11 +30,17 @@ def app_token(run: Callable[..., Any] = subprocess.run) -> str | None:
     return out or None
 
 
-def broker_token(principal: str, repo: str) -> str | None:
+def broker_token(
+    principal: str,
+    repo: str,
+    *,
+    bearer_token: str | None = None,
+) -> str | None:
     """Mint a short-lived GitHub App token from the broker, or None if unconfigured."""
-    url, bearer = _broker_settings()
+    url, default_bearer = _broker_settings()
     if not url or not repo.strip():
         return None
+    bearer = (bearer_token or "").strip() or default_bearer
     broker = HttpCredentialBroker(base_url=url, bearer_token=bearer)
     minted = broker.mint_git_credential(principal=principal, repo=repo)
     return minted.token.strip() or None
@@ -52,8 +58,13 @@ def review_token(
             print("ERROR: broker is configured but repository slug is missing.", file=sys.stderr)
             return None
         principal = str(config.get("pr.review_principal") or "principal.review_app").strip()
+        review_bearer = (
+            str(config.get("broker.review_bearer_token") or "").strip()
+            or str(config.get("broker.bearer_token") or "").strip()
+            or None
+        )
         try:
-            return broker_token(principal, repo)
+            return broker_token(principal, repo, bearer_token=review_bearer)
         except BrokerHttpError as err:
             print(f"ERROR: broker denied or failed review token request: {err}", file=sys.stderr)
             return None

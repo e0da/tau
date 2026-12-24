@@ -21,6 +21,11 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
         trust_boundary: "boundary.primary",
         capabilities: [:open_pr, :push_branch, :arm_auto_merge, :read_repo]
       },
+      "principal.review_app" => %{
+        kind: :github_app,
+        trust_boundary: "boundary.primary",
+        capabilities: [:post_review_check, :read_repo]
+      },
       "principal.external_advisory_agent" => %{
         kind: :github_app,
         trust_boundary: "boundary.primary",
@@ -65,6 +70,9 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
               {:ok,
                %{visibilities: ["public", "private:org"], principal: "principal.human_sovereign"}}
 
+            ["Bearer review-token"] ->
+              {:ok, %{visibilities: ["public", "private:org"], principal: "principal.review_app"}}
+
             ["Bearer foreign-token"] ->
               {:ok, %{visibilities: ["public"], principal: "principal.foreign_app"}}
 
@@ -85,6 +93,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     db: db,
     opts: opts
   } do
+    records_before = Journal.query(db, ["public"], %{kind: "verdict"})
     body = JSON.encode!(%{"principal" => "principal.integrator_app", "repo" => "example/repo"})
 
     conn =
@@ -100,8 +109,11 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     assert resp["expires_at"] == "2026-12-20T18:00:00Z"
 
     records = Journal.query(db, ["public"], %{kind: "verdict"})
-    assert length(records) == 1
-    assert hd(records)["payload"]["event"] == "broker.git_credential.minted"
+    assert length(records) == length(records_before) + 1
+    latest = List.last(records)
+    assert latest["payload"]["event"] == "broker.git_credential.minted"
+    assert latest["payload"]["principal"] == "principal.integrator_app"
+    assert latest["payload"]["capability"] == "push_branch"
     refute String.contains?(JSON.encode!(records), "test-secret-never-log-me")
   end
 
@@ -674,5 +686,270 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     assert Enum.any?(records, &(&1["payload"]["expires_at"] == "2026-12-24T15:30:00Z"))
     refute String.contains?(JSON.encode!(records), "e2e-minted-secret-token")
     refute String.contains?(JSON.encode!(records), "broker-test-token")
+  end
+
+  test "POST /v1/broker/git-credential maps principal.review_app to :post_review_check and rejects missing capability",
+       %{db: db, opts: opts} do
+    # principal.review_app succeeds when policy grants :post_review_check
+    ok_conn =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{"principal" => "principal.review_app", "repo" => "example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer review-token")
+      |> put_req_header("content-type", "application/json")
+      |> Router.call(opts)
+
+    assert ok_conn.status == 200
+    assert JSON.decode!(ok_conn.resp_body)["password"] == "test-secret-never-log-me"
+
+    records = Journal.query(db, ["public"], %{kind: "verdict"})
+
+    assert Enum.any?(records, fn rec ->
+             rec["payload"]["event"] == "broker.git_credential.minted" and
+               rec["payload"]["principal"] == "principal.review_app" and
+               rec["payload"]["capability"] == "post_review_check"
+           end)
+
+    refute String.contains?(JSON.encode!(records), "test-secret-never-log-me")
+
+    # Spoofed principal is rejected (review caller requesting integrator, integrator requesting review)
+    spoof_integrator =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{"principal" => "principal.integrator_app", "repo" => "example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer review-token")
+      |> Router.call(opts)
+
+    assert spoof_integrator.status == 403
+    assert JSON.decode!(spoof_integrator.resp_body)["error"] == "forbidden_principal"
+
+    spoof_review =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{"principal" => "principal.review_app", "repo" => "example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(opts)
+
+    assert spoof_review.status == 403
+    assert JSON.decode!(spoof_review.resp_body)["error"] == "forbidden_principal"
+
+    # Missing :post_review_check for principal.review_app -> 403 capability_denied
+    # Missing :push_branch for principal.integrator_app (even with :post_review_check) -> 403 capability_denied
+    restricted_policy = %{
+      principals: %{
+        "principal.review_app" => %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:push_branch, :read_repo]
+        },
+        "principal.integrator_app" => %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:post_review_check, :read_repo]
+        }
+      },
+      repos: %{
+        "example/repo" => %{trust_boundary: "boundary.primary", visibility: "public"}
+      }
+    }
+
+    restricted_opts =
+      Router.init(
+        conn: db,
+        auth_fn: fn conn ->
+          case get_req_header(conn, "authorization") do
+            ["Bearer review-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.review_app"}}
+
+            ["Bearer integrator-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+
+            _ ->
+              :error
+          end
+        end,
+        authority_policy: restricted_policy,
+        broker_fn: fn _, _ ->
+          {:ok, %{token: "should-never-mint", expires_at: "2026-12-24T15:00:00Z"}}
+        end
+      )
+
+    denied_review =
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo"}))
+      |> put_req_header("authorization", "Bearer review-token")
+      |> Router.call(restricted_opts)
+
+    assert denied_review.status == 403
+    assert JSON.decode!(denied_review.resp_body)["error"] == "capability_denied"
+
+    denied_integrator =
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo"}))
+      |> put_req_header("authorization", "Bearer integrator-token")
+      |> Router.call(restricted_opts)
+
+    assert denied_integrator.status == 403
+    assert JSON.decode!(denied_integrator.resp_body)["error"] == "capability_denied"
+  end
+
+  test "POST /v1/broker/git-credential supports TAU_BROKER_REVIEW_BEARER_TOKEN end-to-end with per-principal isolation and duplicate fail-closed",
+       %{db: db} do
+    vault_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tau_router_review_e2e_#{System.unique_integer([:positive, :monotonic])}"
+      )
+
+    File.mkdir_p!(vault_dir)
+    on_exit(fn -> File.rm_rf!(vault_dir) end)
+
+    rsa_key = :public_key.generate_key({:rsa, 2048, 65_537})
+    pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, rsa_key)])
+    integrator_pem = Path.join(vault_dir, "integrator.pem")
+    review_pem = Path.join(vault_dir, "review.pem")
+    File.write!(integrator_pem, pem)
+    File.chmod!(integrator_pem, 0o600)
+    File.write!(review_pem, pem)
+    File.chmod!(review_pem, 0o600)
+
+    File.write!(
+      Path.join(vault_dir, "apps.json"),
+      JSON.encode!(%{
+        "integrator" => %{
+          "principal" => "principal.integrator_app",
+          "app_id" => "11111",
+          "installation_id" => "22222",
+          "pem_path" => "integrator.pem",
+          "repos" => ["private/repo"]
+        },
+        "review" => %{
+          "principal" => "principal.review_app",
+          "app_id" => "33333",
+          "installation_id" => "44444",
+          "pem_path" => "review.pem",
+          "repos" => ["private/repo"]
+        }
+      })
+    )
+
+    env = %{
+      "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+      "JOURNAL_BEARER_TOKEN" => "journal-dual-token",
+      "TAU_BROKER_BEARER_TOKEN" => "integrator-dual-token",
+      "TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-dual-token",
+      "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:org",
+      "TAU_DASHBOARD_ENABLED" => "false"
+    }
+
+    {Bandit, bandit_opts} = Runtime.children_from_env(env) |> List.last()
+    {Router, plug_opts} = bandit_opts[:plug]
+    parent = self()
+
+    router_opts =
+      Router.init(
+        conn: db,
+        auth_fn: Keyword.fetch!(plug_opts, :auth_fn),
+        broker_auth_fn: Keyword.fetch!(plug_opts, :broker_auth_fn),
+        authority_policy: @policy,
+        broker_fn:
+          Journal.broker_fn(vault_dir,
+            mint_fn: fn app_id, ^pem, installation_id, repo, perms ->
+              send(parent, {:minted, app_id, installation_id, repo, perms})
+              {:ok, %{token: "review-e2e-secret", expires_at: "2026-12-24T17:00:00Z"}}
+            end
+          )
+      )
+
+    # Review bearer token mints for principal.review_app with default checks:write + pull_requests:write
+    res_review =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.review_app","repo":"private/repo"})
+      )
+      |> put_req_header("authorization", "Bearer review-dual-token")
+      |> Router.call(router_opts)
+
+    assert res_review.status == 200
+    assert JSON.decode!(res_review.resp_body)["password"] == "review-e2e-secret"
+
+    assert_received {:minted, "33333", "44444", "private/repo",
+                     %{"checks" => "write", "pull_requests" => "write"}}
+
+    records = Journal.query(db, ["private:org"], %{kind: "verdict"})
+
+    assert Enum.any?(records, fn rec ->
+             rec["payload"]["event"] == "broker.git_credential.minted" and
+               rec["payload"]["principal"] == "principal.review_app" and
+               rec["payload"]["capability"] == "post_review_check" and
+               rec["payload"]["expires_at"] == "2026-12-24T17:00:00Z"
+           end)
+
+    refute String.contains?(JSON.encode!(records), "review-e2e-secret")
+    refute String.contains?(JSON.encode!(records), "review-dual-token")
+
+    # Cross-principal rejections (403)
+    cross_review_to_integrator =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+      )
+      |> put_req_header("authorization", "Bearer review-dual-token")
+      |> Router.call(router_opts)
+
+    assert cross_review_to_integrator.status == 403
+    assert JSON.decode!(cross_review_to_integrator.resp_body)["error"] == "forbidden_principal"
+
+    cross_integrator_to_review =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.review_app","repo":"private/repo"})
+      )
+      |> put_req_header("authorization", "Bearer integrator-dual-token")
+      |> Router.call(router_opts)
+
+    assert cross_integrator_to_review.status == 403
+    assert JSON.decode!(cross_integrator_to_review.resp_body)["error"] == "forbidden_principal"
+
+    # Duplicate-token fail-closed rejections (401)
+    for {dup_env, presented_token} <- [
+          {Map.put(env, "TAU_BROKER_REVIEW_BEARER_TOKEN", "integrator-dual-token"),
+           "integrator-dual-token"},
+          {Map.put(env, "TAU_BROKER_REVIEW_BEARER_TOKEN", "journal-dual-token"),
+           "journal-dual-token"}
+        ] do
+      {Bandit, dup_bandit_opts} = Runtime.children_from_env(dup_env) |> List.last()
+      {Router, dup_plug_opts} = dup_bandit_opts[:plug]
+
+      dup_router_opts =
+        Router.init(
+          conn: db,
+          auth_fn: Keyword.fetch!(dup_plug_opts, :auth_fn),
+          broker_auth_fn: Keyword.fetch!(dup_plug_opts, :broker_auth_fn),
+          authority_policy: @policy,
+          broker_fn: fn _, _ ->
+            {:ok, %{token: "should-never-mint", expires_at: "2026-12-24T17:00:00Z"}}
+          end
+        )
+
+      res_dup =
+        conn(
+          :post,
+          "/v1/broker/git-credential",
+          ~s({"principal":"principal.review_app","repo":"private/repo"})
+        )
+        |> put_req_header("authorization", "Bearer " <> presented_token)
+        |> Router.call(dup_router_opts)
+
+      assert res_dup.status == 401
+      assert JSON.decode!(res_dup.resp_body)["error"] == "unauthorized"
+    end
   end
 end
