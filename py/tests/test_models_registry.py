@@ -109,7 +109,11 @@ def test_registered_models_artifacts_and_invariants_exist() -> None:
 
     for model_id, entry in models.items():
         assert entry["id"] == model_id
-        _assert_paths_exist(model_id, "doc", [entry["doc"]])
+        doc_rel = entry.get("doc")
+        if doc_rel is not None:
+            _assert_paths_exist(model_id, "doc", [doc_rel])
+        else:
+            assert entry.get("adr"), f"{model_id}: must declare either doc or adr"
         _assert_paths_exist(model_id, "schema", entry["schemas"])
         _assert_paths_exist(model_id, "module", entry.get("modules", []))
         _assert_paths_exist(model_id, "implementation", entry.get("implementations", []))
@@ -205,7 +209,7 @@ def test_no_qnt_files_remain_under_docs_models() -> None:
 
 def test_all_md_files_under_docs_models_are_registered() -> None:
     models = _export_models_registry()
-    registered_docs = {entry["doc"] for entry in models.values()}
+    registered_docs = {entry["doc"] for entry in models.values() if "doc" in entry}
 
     actual_md = {path.relative_to(REPO_ROOT).as_posix() for path in DOCS_MODELS_DIR.rglob("*.md")}
     unregistered = sorted(actual_md - registered_docs)
@@ -335,6 +339,20 @@ def test_prose_only_model_count_ratchet() -> None:
                 doc: "docs/models/0011-maturity-and-spine-gate.md"
                 status: "verified"
                 qnt: "models/maturity_spine_gate/maturity_spine_gate.qnt"
+                schemas: []
+                terms: []
+                ports: []
+                invariants: []
+            }
+            """,
+        ),
+        (
+            "missing_doc_and_adr",
+            """
+            bad_doc_adr: #ModelEntry & {
+                id: "bad-doc-adr"
+                title: "Missing Doc and ADR"
+                status: "prose-only"
                 schemas: []
                 terms: []
                 ports: []

@@ -340,8 +340,8 @@ system_model: #SystemModel & {
 		"principal.reviewer_app": {
 			kind:           "github_app"
 			trust_boundary: "boundary.primary"
-			capabilities:   ["post_review_check", "read_repo"]
-			description:    "Reviewer GitHub App posting required review check runs without human approval authority."
+			capabilities:   ["post_pr_review", "post_review_check", "read_repo"]
+			description:    "Reviewer GitHub App posting PR reviews and required review check runs without human approval authority."
 		}
 		"principal.release_app": {
 			kind:           "github_app"
@@ -368,6 +368,51 @@ system_model: #SystemModel & {
 		"repo_binding.external_advisory": {
 			trust_boundary:    "boundary.external_advisory"
 			authority_profile: "advisory"
+		}
+	}
+
+	review_groups: {
+		"group.tier_1": {
+			description:    "Automated tier-1 review group performing Draft-to-Ready PR reviews and check runs."
+			trust_boundary: "boundary.primary"
+			member_kind:    "github_app"
+			members:        ["principal.reviewer_app"]
+		}
+		"group.tier_2": {
+			description:    "Human sovereign tier-2 approval group holding Ready-to-Merge sovereignty."
+			trust_boundary: "boundary.primary"
+			member_kind:    "human_sovereign"
+			members:        ["principal.human_sovereign"]
+		}
+	}
+
+	review_policies: {
+		"review_policy.default_managed": {
+			description:    "Default two-tier PR review quorum policy for managed repositories (#772)."
+			trust_boundary: "boundary.primary"
+			draft_to_ready: {
+				quorums: [
+					{
+						group:         "group.tier_1"
+						min_approvals: 1
+					},
+				]
+				require_ci_green:                  true
+				require_zero_unresolved_threads:   true
+				require_zero_changes_requested:    true
+				require_zero_unresolved_decisions: true
+			}
+			ready_to_merge: {
+				require_draft_to_ready: true
+				quorums: [
+					{
+						group:         "group.tier_2"
+						min_approvals: 1
+					},
+				]
+				stacked_merge_method:    "merge"
+				standalone_merge_method: "squash"
+			}
 		}
 	}
 
@@ -524,6 +569,16 @@ system_model: #SystemModel & {
 			observed_evidence:  "simulated"
 			conformance_bridge: "models/principal_authority/principal_authority.qnt"
 			assumptions:        ["assumption.github_linear_stack_retarget"]
+			open_defeaters:     []
+		}
+		"claim.review_quorum_governance": {
+			goal:               "Every Ready PR satisfies tier-1 review quorum with zero open feedback and green CI, and every merged PR satisfies both Draft-to-Ready and a disjoint human-sovereign tier-2 quorum on the current head."
+			property_class:     "safety"
+			subjects:           ["group.tier_1", "group.tier_2", "review_policy.default_managed", "principal.reviewer_app", "principal.human_sovereign"]
+			required_evidence:  "simulated"
+			observed_evidence:  "simulated"
+			conformance_bridge: "models/review_quorum_policy/review_quorum_policy.qnt"
+			assumptions:        ["assumption.cue_single_source_of_truth"]
 			open_defeaters:     []
 		}
 	}
