@@ -2331,6 +2331,12 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     _add_pr_review_parser(
         pr_sub.add_parser("review", help="Post a PR review as the configured review App")
     )
+    _add_pr_decision_parser(
+        pr_sub.add_parser(
+            "decision",
+            help="Upsert or resolve span-level decision records in .tau/decision-scorecard.json",
+        )
+    )
 
 
 def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
@@ -2353,6 +2359,61 @@ def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
         choices=("legacy", "three_principal"),
         default=None,
         help="Override pr.authority_mode (legacy or three_principal)",
+    )
+
+
+def _add_pr_decision_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="pr_decision_action", required=True)
+    update_p = sub.add_parser(
+        "update",
+        help="Resolve, waive, or upsert a decision record in .tau/decision-scorecard.json",
+    )
+    update_p.add_argument("decision_id", help="Decision record id")
+    update_p.add_argument(
+        "--status",
+        choices=("resolved", "unresolved", "waived"),
+        default="resolved",
+        help="Decision status (default: resolved)",
+    )
+    update_p.add_argument("--summary", default=None, help="Short decision summary (for upsert)")
+    update_p.add_argument(
+        "--kind",
+        choices=("requirement", "decision", "inference", "assumption"),
+        default=None,
+        help="Decision provenance kind (for upsert)",
+    )
+    update_p.add_argument(
+        "--span",
+        dest="spans",
+        action="append",
+        default=None,
+        metavar="PATH[:START[-END]][@SYMBOL]",
+        help="Code span covered by this decision (repeatable, for upsert)",
+    )
+    update_p.add_argument(
+        "--provenance",
+        default=None,
+        help="Provenance citation (required when --status=resolved)",
+    )
+    update_p.add_argument(
+        "--waiver-reason",
+        default=None,
+        help="Waiver rationale (required when --status=waived)",
+    )
+    update_p.add_argument("--question", default=None, help="Open question for reviewer")
+    update_p.add_argument("--context", default=None, help="Additional context")
+    update_p.add_argument(
+        "--scorecard-file",
+        type=Path,
+        default=None,
+        help="Path to JSON decision scorecard (default: .tau/decision-scorecard.json)",
+    )
+    update_p.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit updated readiness summary as machine-readable JSON",
     )
 
 
@@ -2980,6 +3041,27 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     return actions.pr_merge(int(args.pr_number), gh=forge, authority_mode=mode)
 
 
+def _cmd_pr_decision(args: argparse.Namespace) -> int:
+    spans = tuple(str(s) for s in args.spans) if args.spans else None
+    is_upsert = any(
+        v is not None for v in (args.summary, args.kind, spans, args.question, args.context)
+    )
+    return actions.pr_decision_update(
+        str(args.decision_id),
+        scorecard_file=args.scorecard_file,
+        status=args.status,
+        summary=args.summary,
+        kind=args.kind,
+        spans=spans,
+        provenance=args.provenance,
+        waiver_reason=args.waiver_reason,
+        question=args.question,
+        context=args.context,
+        create_if_missing=is_upsert,
+        as_json=bool(args.as_json),
+    )
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     from tau import composition
 
@@ -2995,6 +3077,7 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         "wip": _cmd_pr_wip,
         "bookkeeping": _cmd_bookkeeping,
         "review": _cmd_pr_review,
+        "decision": _cmd_pr_decision,
     }
     try:
         return handlers[str(args.pr_action)](args)
