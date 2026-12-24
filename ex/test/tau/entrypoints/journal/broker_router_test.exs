@@ -6,6 +6,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
   alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Router
+  alias Tau.Entrypoints.Journal.Runtime
   alias Tau.Test.PgCluster
 
   @policy %{
@@ -492,5 +493,186 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
     assert res_unsafe.status == 503
     assert JSON.decode!(res_unsafe.resp_body)["error"] == "broker_unavailable"
+  end
+
+  test "POST /v1/broker/git-credential stays fail-closed when Journal.Runtime has unset or blank TAU_BROKER_BEARER_TOKEN",
+       %{db: db} do
+    for env_override <- [%{}, %{"TAU_BROKER_BEARER_TOKEN" => "  "}] do
+      env =
+        Map.merge(
+          %{
+            "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+            "JOURNAL_BEARER_TOKEN" => "journal-only-secret",
+            "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+            "TAU_DASHBOARD_ENABLED" => "false"
+          },
+          env_override
+        )
+
+      {Bandit, bandit_opts} = Runtime.children_from_env(env) |> List.last()
+      {Router, plug_opts} = bandit_opts[:plug]
+
+      router_opts =
+        Router.init(
+          conn: db,
+          auth_fn: Keyword.fetch!(plug_opts, :auth_fn),
+          broker_auth_fn: Keyword.fetch!(plug_opts, :broker_auth_fn),
+          authority_policy: @policy,
+          broker_fn: fn _, _ ->
+            {:ok, %{token: "should-never-mint", expires_at: "2026-12-24T14:00:00Z"}}
+          end
+        )
+
+      res_journal_token =
+        conn(
+          :post,
+          "/v1/broker/git-credential",
+          ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        )
+        |> put_req_header("authorization", "Bearer journal-only-secret")
+        |> Router.call(router_opts)
+
+      assert res_journal_token.status == 403
+      assert JSON.decode!(res_journal_token.resp_body)["error"] == "forbidden_principal"
+
+      res_wrong_token =
+        conn(
+          :post,
+          "/v1/broker/git-credential",
+          ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        )
+        |> put_req_header("authorization", "Bearer wrong-token")
+        |> Router.call(router_opts)
+
+      assert res_wrong_token.status == 401
+      assert JSON.decode!(res_wrong_token.resp_body)["error"] == "unauthorized"
+    end
+  end
+
+  test "POST /v1/broker/git-credential returns 401 when Journal.Runtime detects identical journal and broker tokens",
+       %{db: db} do
+    env = %{
+      "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+      "JOURNAL_BEARER_TOKEN" => "reused-secret",
+      "TAU_BROKER_BEARER_TOKEN" => "reused-secret",
+      "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+      "TAU_DASHBOARD_ENABLED" => "false"
+    }
+
+    {Bandit, bandit_opts} = Runtime.children_from_env(env) |> List.last()
+    {Router, plug_opts} = bandit_opts[:plug]
+
+    router_opts =
+      Router.init(
+        conn: db,
+        auth_fn: Keyword.fetch!(plug_opts, :auth_fn),
+        broker_auth_fn: Keyword.fetch!(plug_opts, :broker_auth_fn),
+        authority_policy: @policy,
+        broker_fn: fn _, _ ->
+          {:ok, %{token: "should-never-mint", expires_at: "2026-12-24T14:00:00Z"}}
+        end
+      )
+
+    res =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> put_req_header("authorization", "Bearer reused-secret")
+      |> Router.call(router_opts)
+
+    assert res.status == 401
+    assert JSON.decode!(res.resp_body)["error"] == "unauthorized"
+  end
+
+  test "POST /v1/broker/git-credential works end-to-end with Journal.Runtime broker_auth_fn and host-vault Journal.broker_fn",
+       %{db: db} do
+    vault_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tau_router_runtime_e2e_#{System.unique_integer([:positive, :monotonic])}"
+      )
+
+    File.mkdir_p!(vault_dir)
+    on_exit(fn -> File.rm_rf!(vault_dir) end)
+
+    rsa_key = :public_key.generate_key({:rsa, 2048, 65_537})
+    pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, rsa_key)])
+    pem_path = Path.join(vault_dir, "integrator.pem")
+    File.write!(pem_path, pem)
+    File.chmod!(pem_path, 0o600)
+
+    File.write!(
+      Path.join(vault_dir, "apps.json"),
+      JSON.encode!(%{
+        "integrator" => %{
+          "principal" => "principal.integrator_app",
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "integrator.pem",
+          "repos" => ["private/repo"]
+        }
+      })
+    )
+
+    env = %{
+      "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+      "JOURNAL_BEARER_TOKEN" => "journal-test-token",
+      "TAU_BROKER_BEARER_TOKEN" => "broker-test-token",
+      "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:org",
+      "TAU_DASHBOARD_ENABLED" => "false"
+    }
+
+    {Bandit, bandit_opts} = Runtime.children_from_env(env) |> List.last()
+    {Router, plug_opts} = bandit_opts[:plug]
+
+    router_opts =
+      Router.init(
+        conn: db,
+        auth_fn: Keyword.fetch!(plug_opts, :auth_fn),
+        broker_auth_fn: Keyword.fetch!(plug_opts, :broker_auth_fn),
+        authority_policy: @policy,
+        broker_fn:
+          Journal.broker_fn(vault_dir,
+            mint_fn: fn "12345", ^pem, "67890", "private/repo", _perms ->
+              {:ok, %{token: "e2e-minted-secret-token", expires_at: "2026-12-24T15:30:00Z"}}
+            end
+          )
+      )
+
+    # Journal token is rejected on broker routes with 401
+    res_journal =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+      )
+      |> put_req_header("authorization", "Bearer journal-test-token")
+      |> Router.call(router_opts)
+
+    assert res_journal.status == 401
+    assert JSON.decode!(res_journal.resp_body)["error"] == "unauthorized"
+
+    # Broker token mints credential and writes secret-free audit record
+    res_ok =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+      )
+      |> put_req_header("authorization", "Bearer broker-test-token")
+      |> Router.call(router_opts)
+
+    assert res_ok.status == 200
+    resp = JSON.decode!(res_ok.resp_body)
+    assert resp["username"] == "x-access-token"
+    assert resp["password"] == "e2e-minted-secret-token"
+    assert resp["expires_at"] == "2026-12-24T15:30:00Z"
+
+    records = Journal.query(db, ["private:org"], %{kind: "verdict"})
+    assert Enum.any?(records, &(&1["payload"]["expires_at"] == "2026-12-24T15:30:00Z"))
+    refute String.contains?(JSON.encode!(records), "e2e-minted-secret-token")
+    refute String.contains?(JSON.encode!(records), "broker-test-token")
   end
 end

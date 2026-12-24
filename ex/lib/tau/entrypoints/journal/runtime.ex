@@ -10,6 +10,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   @default_outbox_sweep_ms 5_000
   @default_dashboard_ledger_path "tmp/dashboard_ledger.jsonl"
   @default_dashboard_config_path "config/dashboard/default.cue"
+  @default_broker_principal "principal.integrator_app"
 
   @spec parse_database_url(String.t()) :: {:ok, keyword()} | {:error, term()}
   def parse_database_url(url) when is_binary(url) do
@@ -74,6 +75,28 @@ defmodule Tau.Entrypoints.Journal.Runtime do
     end
   end
 
+  @spec build_broker_auth_fn(String.t(), [String.t()], String.t()) ::
+          (Plug.Conn.t() ->
+             {:ok, %{visibilities: [String.t()], principal: String.t()}} | :unauthorized)
+  def build_broker_auth_fn(
+        bearer_token,
+        allowed_visibilities,
+        principal \\ @default_broker_principal
+      )
+      when is_binary(bearer_token) and bearer_token != "" and is_list(allowed_visibilities) and
+             is_binary(principal) and principal != "" do
+    expected = "Bearer " <> bearer_token
+
+    fn conn ->
+      with [provided] <- Plug.Conn.get_req_header(conn, "authorization"),
+           true <- Plug.Crypto.secure_compare(provided, expected) do
+        {:ok, %{visibilities: allowed_visibilities, principal: principal}}
+      else
+        _ -> :unauthorized
+      end
+    end
+  end
+
   @spec children_from_env(%{optional(String.t()) => String.t()}) :: [Supervisor.child_spec()]
   def children_from_env(env) when is_map(env) do
     case Map.get(env, "DATABASE_URL") do
@@ -89,6 +112,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
         port = parse_port(Map.get(env, "PORT"))
         visibilities = parse_allowed_visibilities(Map.get(env, "JOURNAL_ALLOWED_VISIBILITIES"))
         auth_fn = build_auth_fn(token, visibilities)
+        broker_auth_fn = broker_auth_fn_from_env(env, token, visibilities)
 
         sweep_ms =
           parse_positive_int(Map.get(env, "JOURNAL_OUTBOX_SWEEP_MS"), @default_outbox_sweep_ms)
@@ -135,6 +159,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
                {Router,
                 conn: Tau.Journal.Repo,
                 auth_fn: auth_fn,
+                broker_auth_fn: broker_auth_fn,
                 authority_policy: Journal.authority_policy(),
                 broker_fn: Journal.broker_fn(Map.get(env, "TAU_BROKER_VAULT_DIR")),
                 github_webhook_verifier: webhook_verifier(Map.get(env, "GITHUB_WEBHOOK_SECRET"))},
@@ -143,6 +168,40 @@ defmodule Tau.Entrypoints.Journal.Runtime do
           ]
     end
   end
+
+  defp broker_auth_fn_from_env(env, journal_token, visibilities) do
+    broker_auth_fn_for_token(
+      Map.get(env, "TAU_BROKER_BEARER_TOKEN"),
+      journal_token,
+      visibilities,
+      Map.get(env, "TAU_BROKER_PRINCIPAL")
+    )
+  end
+
+  defp broker_auth_fn_for_token(broker_token, journal_token, visibilities, raw_principal)
+       when is_binary(broker_token) do
+    cond do
+      String.trim(broker_token) == "" ->
+        nil
+
+      Plug.Crypto.secure_compare(broker_token, journal_token) ->
+        fn _conn -> :unauthorized end
+
+      true ->
+        build_broker_auth_fn(broker_token, visibilities, parse_broker_principal(raw_principal))
+    end
+  end
+
+  defp broker_auth_fn_for_token(_, _journal_token, _visibilities, _raw_principal), do: nil
+
+  defp parse_broker_principal(raw) when is_binary(raw) do
+    case String.trim(raw) do
+      "" -> @default_broker_principal
+      principal -> principal
+    end
+  end
+
+  defp parse_broker_principal(_), do: @default_broker_principal
 
   defp webhook_verifier(secret) when is_binary(secret) and secret != "",
     do: fn raw, signature -> Journal.verify_github_signature(secret, raw, signature) end
