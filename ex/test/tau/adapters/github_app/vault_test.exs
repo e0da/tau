@@ -468,5 +468,37 @@ defmodule Tau.Adapters.GitHubApp.VaultTest do
         assert {:error, :invalid_pem} == Vault.load_manifest(vault_dir)
       end
     end
+
+    test "defaults principal.review_app permissions to checks:write and pull_requests:write when omitted",
+         %{tmp_root: tmp_root, pem: pem} do
+      vault_dir = Path.join(tmp_root, "vault_review_default_perms")
+      File.mkdir_p!(vault_dir)
+      write_pem!(Path.join(vault_dir, "review.pem"), pem, 0o600)
+
+      write_manifest!(vault_dir, %{
+        "review" => %{
+          "principal" => "principal.review_app",
+          "app_id" => "54321",
+          "installation_id" => "98765",
+          "pem_path" => "review.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      parent = self()
+
+      mint_fn = fn app_id, loaded_pem, installation_id, repo, permissions ->
+        send(parent, {:minted, app_id, loaded_pem, installation_id, repo, permissions})
+        {:ok, %{token: "ghs_review_1", expires_at: "2026-12-24T12:00:00Z"}}
+      end
+
+      assert {:ok, broker_fn} = Vault.build_broker_fn(vault_dir, mint_fn: mint_fn)
+
+      assert {:ok, %{token: "ghs_review_1", expires_at: "2026-12-24T12:00:00Z"}} =
+               broker_fn.("principal.review_app", "example/repo")
+
+      assert_received {:minted, "54321", ^pem, "98765", "example/repo",
+                       %{"checks" => "write", "pull_requests" => "write"}}
+    end
   end
 end

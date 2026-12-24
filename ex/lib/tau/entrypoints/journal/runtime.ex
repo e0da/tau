@@ -11,6 +11,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   @default_dashboard_ledger_path "tmp/dashboard_ledger.jsonl"
   @default_dashboard_config_path "config/dashboard/default.cue"
   @default_broker_principal "principal.integrator_app"
+  @review_broker_principal "principal.review_app"
 
   @spec parse_database_url(String.t()) :: {:ok, keyword()} | {:error, term()}
   def parse_database_url(url) when is_binary(url) do
@@ -85,16 +86,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
       )
       when is_binary(bearer_token) and bearer_token != "" and is_list(allowed_visibilities) and
              is_binary(principal) and principal != "" do
-    expected = "Bearer " <> bearer_token
-
-    fn conn ->
-      with [provided] <- Plug.Conn.get_req_header(conn, "authorization"),
-           true <- Plug.Crypto.secure_compare(provided, expected) do
-        {:ok, %{visibilities: allowed_visibilities, principal: principal}}
-      else
-        _ -> :unauthorized
-      end
-    end
+    build_multi_broker_auth_fn([{bearer_token, principal}], allowed_visibilities)
   end
 
   @spec children_from_env(%{optional(String.t()) => String.t()}) :: [Supervisor.child_spec()]
@@ -171,29 +163,73 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   end
 
   defp broker_auth_fn_from_env(env, journal_token, visibilities) do
-    broker_auth_fn_for_token(
-      Map.get(env, "TAU_BROKER_BEARER_TOKEN"),
-      journal_token,
-      visibilities,
-      Map.get(env, "TAU_BROKER_PRINCIPAL")
-    )
+    entries =
+      [
+        {Map.get(env, "TAU_BROKER_BEARER_TOKEN"),
+         parse_broker_principal(Map.get(env, "TAU_BROKER_PRINCIPAL"))},
+        {Map.get(env, "TAU_BROKER_REVIEW_BEARER_TOKEN"), @review_broker_principal}
+      ]
+      |> Enum.filter(fn {token, _principal} ->
+        is_binary(token) and String.trim(token) != ""
+      end)
+
+    build_broker_auth_fn_from_entries(entries, journal_token, visibilities)
   end
 
-  defp broker_auth_fn_for_token(broker_token, journal_token, visibilities, raw_principal)
-       when is_binary(broker_token) do
-    cond do
-      String.trim(broker_token) == "" ->
-        nil
+  defp build_broker_auth_fn_from_entries([], _journal_token, _visibilities), do: nil
 
-      Plug.Crypto.secure_compare(broker_token, journal_token) ->
-        fn _conn -> :unauthorized end
-
-      true ->
-        build_broker_auth_fn(broker_token, visibilities, parse_broker_principal(raw_principal))
+  defp build_broker_auth_fn_from_entries(entries, journal_token, visibilities) do
+    if token_collision?(entries, journal_token) do
+      fn _conn -> :unauthorized end
+    else
+      build_multi_broker_auth_fn(entries, visibilities)
     end
   end
 
-  defp broker_auth_fn_for_token(_, _journal_token, _visibilities, _raw_principal), do: nil
+  defp token_collision?(entries, journal_token) do
+    tokens = Enum.map(entries, fn {token, _principal} -> token end)
+
+    matches_journal? =
+      Enum.any?(tokens, fn token -> Plug.Crypto.secure_compare(token, journal_token) end)
+
+    duplicate_broker_tokens? =
+      case tokens do
+        [first, second] -> Plug.Crypto.secure_compare(first, second)
+        _ -> false
+      end
+
+    matches_journal? or duplicate_broker_tokens?
+  end
+
+  defp build_multi_broker_auth_fn(entries, allowed_visibilities) do
+    expected_entries =
+      Enum.map(entries, fn {token, principal} -> {"Bearer " <> token, principal} end)
+
+    fn conn ->
+      case Plug.Conn.get_req_header(conn, "authorization") do
+        [provided] ->
+          match_broker_entries(provided, expected_entries, allowed_visibilities)
+
+        _ ->
+          :unauthorized
+      end
+    end
+  end
+
+  defp match_broker_entries(provided, expected_entries, allowed_visibilities) do
+    matched_principal =
+      Enum.reduce(expected_entries, nil, fn {expected, principal}, acc ->
+        if Plug.Crypto.secure_compare(provided, expected), do: principal, else: acc
+      end)
+
+    case matched_principal do
+      principal when is_binary(principal) ->
+        {:ok, %{visibilities: allowed_visibilities, principal: principal}}
+
+      nil ->
+        :unauthorized
+    end
+  end
 
   defp parse_broker_principal(raw) when is_binary(raw) do
     case String.trim(raw) do

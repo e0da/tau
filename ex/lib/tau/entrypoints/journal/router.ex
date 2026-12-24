@@ -108,11 +108,12 @@ defmodule Tau.Entrypoints.Journal.Router do
          {:ok, policy} <- fetch_authority_policy(conn),
          :ok <- require_github_app_principal(policy, principal),
          {:ok, repo_visibility} <- authorize_repo_visibility(policy, repo, allowed),
+         capability = required_git_credential_capability(principal),
          :ok <-
            PrincipalAuthority.authorize_write(policy, %{
              principal: principal,
              repo: repo,
-             capability: :push_branch
+             capability: capability
            }),
          {:ok, minted} <- invoke_broker(conn, principal, repo),
          :ok <-
@@ -121,6 +122,7 @@ defmodule Tau.Entrypoints.Journal.Router do
              repo_visibility,
              principal,
              repo,
+             capability,
              minted.expires_at
            ) do
       send_json(conn, 200, %{
@@ -519,7 +521,10 @@ defmodule Tau.Entrypoints.Journal.Router do
     end
   end
 
-  defp record_broker_audit(db, visibility, principal, repo, expires_at) do
+  defp required_git_credential_capability("principal.review_app"), do: :post_review_check
+  defp required_git_credential_capability(_principal), do: :push_branch
+
+  defp record_broker_audit(db, visibility, principal, repo, capability, expires_at) do
     now_iso = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
     audit_id = "broker_cred_" <> Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
 
@@ -527,7 +532,7 @@ defmodule Tau.Entrypoints.Journal.Router do
       "event" => "broker.git_credential.minted",
       "principal" => principal,
       "repo" => repo,
-      "capability" => "push_branch",
+      "capability" => Atom.to_string(capability),
       "expires_at" => expires_at
     }
 
