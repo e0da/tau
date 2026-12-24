@@ -141,4 +141,332 @@ defmodule Tau.Adapters.GitHubApp.VaultTest do
                api_base: "http://127.0.0.1:1"
              )
   end
+
+  describe "host-vault manifest loading and build_broker_fn/2" do
+    setup do
+      root =
+        Path.join(
+          System.tmp_dir!(),
+          "tau_vault_test_#{System.unique_integer([:positive, :monotonic])}"
+        )
+
+      File.mkdir_p!(root)
+      on_exit(fn -> File.rm_rf!(root) end)
+      {:ok, tmp_root: root}
+    end
+
+    defp write_pem!(path, pem, mode) do
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, pem)
+      File.chmod!(path, mode)
+      path
+    end
+
+    defp write_manifest!(vault_dir, manifest) do
+      File.write!(Path.join(vault_dir, "apps.json"), JSON.encode!(manifest))
+    end
+
+    test "mints token when apps.json is keyed by principal ID with 0600 PEM and default permissions",
+         %{tmp_root: tmp_root, pem: pem} do
+      vault_dir = Path.join(tmp_root, "vault_by_principal")
+      File.mkdir_p!(vault_dir)
+      write_pem!(Path.join(vault_dir, "integrator.pem"), pem, 0o600)
+
+      write_manifest!(vault_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "integrator.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      parent = self()
+
+      mint_fn = fn app_id, loaded_pem, installation_id, repo, permissions ->
+        send(parent, {:minted, app_id, loaded_pem, installation_id, repo, permissions})
+        {:ok, %{token: "ghs_minted_1", expires_at: "2026-12-24T12:00:00Z"}}
+      end
+
+      assert {:ok, broker_fn} = Vault.build_broker_fn(vault_dir, mint_fn: mint_fn)
+
+      assert {:ok, %{token: "ghs_minted_1", expires_at: "2026-12-24T12:00:00Z"}} =
+               broker_fn.("principal.integrator_app", "example/repo")
+
+      assert_received {:minted, "12345", ^pem, "67890", "example/repo",
+                       %{"contents" => "write", "pull_requests" => "write"}}
+    end
+
+    test "mints token when apps.json is keyed by slug with explicit principal and custom permissions",
+         %{tmp_root: tmp_root, pem: pem} do
+      vault_dir = Path.join(tmp_root, "vault_by_slug")
+      File.mkdir_p!(vault_dir)
+      pem_abs = write_pem!(Path.join([vault_dir, "keys", "reviewer.pem"]), pem, 0o400)
+
+      write_manifest!(vault_dir, %{
+        "reviewer" => %{
+          "principal" => "principal.reviewer_app",
+          "app_id" => "54321",
+          "installation_id" => "98765",
+          "pem_path" => pem_abs,
+          "repos" => ["example/repo", "example/other"],
+          "permissions" => %{"checks" => "write", "contents" => "read"}
+        }
+      })
+
+      parent = self()
+
+      mint_fn = fn app_id, loaded_pem, installation_id, repo, permissions ->
+        send(parent, {:minted, app_id, loaded_pem, installation_id, repo, permissions})
+        {:ok, %{token: "ghs_minted_2", expires_at: "2026-12-24T13:00:00Z"}}
+      end
+
+      assert {:ok, broker_fn} = Vault.build_broker_fn(vault_dir, mint_fn: mint_fn)
+
+      assert {:ok, %{token: "ghs_minted_2", expires_at: "2026-12-24T13:00:00Z"}} =
+               broker_fn.("principal.reviewer_app", "example/other")
+
+      assert_received {:minted, "54321", ^pem, "98765", "example/other",
+                       %{"checks" => "write", "contents" => "read"}}
+    end
+
+    test "rejects unknown principal, disallowed repo, and malformed repo fail-closed", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      vault_dir = Path.join(tmp_root, "vault_allowlist")
+      File.mkdir_p!(vault_dir)
+      write_pem!(Path.join(vault_dir, "app.pem"), pem, 0o600)
+
+      write_manifest!(vault_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      never_called = fn _, _, _, _, _ -> flunk("mint_fn should not be invoked") end
+      assert {:ok, broker_fn} = Vault.build_broker_fn(vault_dir, mint_fn: never_called)
+
+      assert {:error, :unknown_principal} ==
+               broker_fn.("principal.other_app", "example/repo")
+
+      assert {:error, :repo_not_allowed} ==
+               broker_fn.("principal.integrator_app", "example/forbidden")
+
+      assert {:error, :invalid_repo} ==
+               broker_fn.("principal.integrator_app", "../escape")
+    end
+
+    test "rejects symlink vault_dir, apps.json, pem_path, and symlink intermediate directory", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      real_vault = Path.join(tmp_root, "real_vault")
+      File.mkdir_p!(real_vault)
+      write_pem!(Path.join(real_vault, "app.pem"), pem, 0o600)
+
+      write_manifest!(real_vault, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      # 1. Symlink vault_dir (with and without trailing slash)
+      link_vault = Path.join(tmp_root, "link_vault")
+      File.ln_s!(real_vault, link_vault)
+      assert {:error, :symlink_not_allowed} == Vault.load_manifest(link_vault)
+      assert {:error, :symlink_not_allowed} == Vault.load_manifest(link_vault <> "/")
+      assert {:error, :symlink_not_allowed} == Vault.load_manifest(link_vault <> "/.")
+
+      # 2. Symlink apps.json
+      sym_manifest_dir = Path.join(tmp_root, "sym_manifest")
+      File.mkdir_p!(sym_manifest_dir)
+      write_pem!(Path.join(sym_manifest_dir, "app.pem"), pem, 0o600)
+      File.ln_s!(Path.join(real_vault, "apps.json"), Path.join(sym_manifest_dir, "apps.json"))
+      assert {:error, :symlink_not_allowed} == Vault.load_manifest(sym_manifest_dir)
+
+      # 3. Symlink pem_path
+      sym_pem_dir = Path.join(tmp_root, "sym_pem")
+      File.mkdir_p!(sym_pem_dir)
+      File.ln_s!(Path.join(real_vault, "app.pem"), Path.join(sym_pem_dir, "app.pem"))
+
+      write_manifest!(sym_pem_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      assert {:error, :symlink_not_allowed} == Vault.load_manifest(sym_pem_dir)
+
+      # 4. Symlink intermediate directory inside vault_dir
+      sym_sub_dir = Path.join(tmp_root, "sym_sub")
+      File.mkdir_p!(sym_sub_dir)
+      File.ln_s!(real_vault, Path.join(sym_sub_dir, "keys"))
+
+      write_manifest!(sym_sub_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "keys/app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      assert {:error, :symlink_not_allowed} == Vault.load_manifest(sym_sub_dir)
+    end
+
+    test "rejects pem_path escaping vault_dir via .. or absolute path", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      outside_pem = write_pem!(Path.join(tmp_root, "outside.pem"), pem, 0o600)
+      vault_dir = Path.join(tmp_root, "vault_escape")
+      File.mkdir_p!(vault_dir)
+
+      for bad_path <- ["../outside.pem", "sub/../../outside.pem", outside_pem] do
+        write_manifest!(vault_dir, %{
+          "principal.integrator_app" => %{
+            "app_id" => "12345",
+            "installation_id" => "67890",
+            "pem_path" => bad_path,
+            "repos" => ["example/repo"]
+          }
+        })
+
+        assert {:error, :pem_path_escapes_vault} == Vault.load_manifest(vault_dir)
+      end
+    end
+
+    test "rejects group or world readable PEM permissions (0644, 0640, 0604)", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      vault_dir = Path.join(tmp_root, "vault_perms")
+      File.mkdir_p!(vault_dir)
+      pem_file = Path.join(vault_dir, "app.pem")
+
+      write_manifest!(vault_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      for mode <- [0o644, 0o640, 0o604] do
+        write_pem!(pem_file, pem, mode)
+        assert {:error, :insecure_pem_permissions} == Vault.load_manifest(vault_dir)
+      end
+    end
+
+    test "rejects missing apps.json, malformed JSON, and duplicate principal entries", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      missing_dir = Path.join(tmp_root, "missing_manifest")
+      File.mkdir_p!(missing_dir)
+      assert {:error, :manifest_unavailable} == Vault.load_manifest(missing_dir)
+
+      File.write!(Path.join(missing_dir, "apps.json"), "{not-json")
+      assert {:error, :invalid_manifest} == Vault.load_manifest(missing_dir)
+
+      write_pem!(Path.join(missing_dir, "app.pem"), pem, 0o600)
+
+      write_manifest!(missing_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        },
+        "integrator_alias" => %{
+          "principal" => "principal.integrator_app",
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      assert {:error, :duplicate_principal} == Vault.load_manifest(missing_dir)
+    end
+
+    test "rejects group or world writable vault_dir, intermediate directory, and apps.json", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      vault_dir = Path.join(tmp_root, "vault_writable")
+      File.mkdir_p!(Path.join(vault_dir, "keys"))
+      write_pem!(Path.join([vault_dir, "keys", "app.pem"]), pem, 0o600)
+
+      write_manifest!(vault_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "keys/app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      # Writable vault_dir (0777, 0775)
+      for mode <- [0o777, 0o775] do
+        File.chmod!(vault_dir, mode)
+        assert {:error, :insecure_vault_permissions} == Vault.load_manifest(vault_dir)
+      end
+
+      File.chmod!(vault_dir, 0o700)
+
+      # Writable apps.json (0666, 0664)
+      manifest_path = Path.join(vault_dir, "apps.json")
+
+      for mode <- [0o666, 0o664] do
+        File.chmod!(manifest_path, mode)
+        assert {:error, :insecure_manifest_permissions} == Vault.load_manifest(vault_dir)
+      end
+
+      File.chmod!(manifest_path, 0o644)
+
+      # Writable intermediate directory (0777)
+      keys_dir = Path.join(vault_dir, "keys")
+      File.chmod!(keys_dir, 0o777)
+      assert {:error, :insecure_vault_permissions} == Vault.load_manifest(vault_dir)
+
+      File.chmod!(keys_dir, 0o755)
+      assert {:ok, _} = Vault.load_manifest(vault_dir)
+    end
+
+    test "rejects corrupted or non-RSA PEM content at load_manifest/1 time", %{
+      tmp_root: tmp_root,
+      pub_pem: pub_pem,
+      ec_pem: ec_pem
+    } do
+      vault_dir = Path.join(tmp_root, "vault_bad_pem")
+      File.mkdir_p!(vault_dir)
+      pem_file = Path.join(vault_dir, "app.pem")
+
+      write_manifest!(vault_dir, %{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "app.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+
+      for bad_pem <- ["not-a-valid-pem", pub_pem, ec_pem] do
+        write_pem!(pem_file, bad_pem, 0o600)
+        assert {:error, :invalid_pem} == Vault.load_manifest(vault_dir)
+      end
+    end
+  end
 end

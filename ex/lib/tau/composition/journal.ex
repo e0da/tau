@@ -3,6 +3,7 @@ defmodule Tau.Composition.Journal do
   Composed journal actions wiring `Tau.Adapters.Journal` drivers into `Tau.App.Journal` (TEP-0004).
   """
 
+  alias Tau.Adapters.GitHubApp.Vault
   alias Tau.Adapters.Journal.{OutboxRelay, Postgres}
   alias Tau.App.Journal
 
@@ -20,6 +21,34 @@ defmodule Tau.Composition.Journal do
   def outbox_publisher(conn, pubsub), do: OutboxRelay.publisher(conn, pubsub)
 
   def authority_policy, do: Application.get_env(:tau, :journal_authority_policy)
+
+  @doc """
+  Builds a fail-closed GitHub App broker function from a host-vault directory (`#758`).
+
+  Returns `nil` when `vault_dir` is unset or blank (causing the router to respond with
+  `503 broker_unconfigured`). When `vault_dir` is configured but fails validation, returns
+  a fail-closed function returning `{:error, reason}`.
+  """
+  @spec broker_fn(String.t() | nil, keyword()) :: Vault.broker_fn() | nil
+  def broker_fn(vault_dir, opts \\ [])
+
+  def broker_fn(nil, _opts), do: nil
+
+  def broker_fn(vault_dir, opts) when is_binary(vault_dir) and is_list(opts) do
+    case String.trim(vault_dir) do
+      "" -> nil
+      trimmed -> build_fail_closed_broker(trimmed, opts)
+    end
+  end
+
+  def broker_fn(_, _opts), do: nil
+
+  defp build_fail_closed_broker(vault_dir, opts) do
+    case Vault.build_broker_fn(vault_dir, opts) do
+      {:ok, fun} -> fun
+      {:error, reason} -> fn _principal, _repo -> {:error, reason} end
+    end
+  end
 
   @spec migrate!(Postgrex.conn()) :: :ok
   def migrate!(conn), do: Journal.migrate!(Postgres, conn)
