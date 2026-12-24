@@ -14,6 +14,7 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   @github_api_base "https://api.github.com"
   @manifest_filename "apps.json"
   @default_permissions %{"contents" => "write", "pull_requests" => "write"}
+  @review_default_permissions %{"checks" => "write", "pull_requests" => "write"}
 
   @type vault_entry :: %{
           app_id: String.t(),
@@ -227,7 +228,7 @@ defmodule Tau.Adapters.GitHubApp.Vault do
          :ok <- validate_installation_id(installation_id),
          {:ok, pem_path} <- fetch_non_empty_string(raw_entry, "pem_path"),
          {:ok, repos} <- parse_repos(Map.get(raw_entry, "repos")),
-         {:ok, permissions} <- parse_permissions(raw_entry),
+         {:ok, permissions} <- parse_permissions(raw_entry, principal),
          {:ok, pem} <- read_secure_pem(vault_root, pem_path) do
       {:ok, principal,
        %{
@@ -267,13 +268,16 @@ defmodule Tau.Adapters.GitHubApp.Vault do
 
   defp parse_repos(_), do: {:error, :invalid_manifest}
 
-  defp parse_permissions(raw_entry) do
+  defp parse_permissions(raw_entry, principal) do
     if Map.has_key?(raw_entry, "permissions") do
       validate_permissions_map(Map.get(raw_entry, "permissions"))
     else
-      {:ok, @default_permissions}
+      {:ok, default_permissions_for_principal(principal)}
     end
   end
+
+  defp default_permissions_for_principal("principal.review_app"), do: @review_default_permissions
+  defp default_permissions_for_principal(_principal), do: @default_permissions
 
   defp validate_permissions_map(perms) when is_map(perms) and map_size(perms) > 0 do
     valid? =
