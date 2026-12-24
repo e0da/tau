@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import json
 from collections import Counter
 from collections.abc import Mapping
 from typing import Any, cast
@@ -9,6 +11,7 @@ from typing import Any, cast
 from tau.domain.pr_gate import REVIEW_CHECK_NAME
 
 DEFAULT_REQUIRED_CHECKS: tuple[str, ...] = ("ci / tau CI",)
+_MANAGED_RULE_TYPES = frozenset({"pull_request", "required_status_checks"})
 _FORBIDDEN_BYPASS_ACTOR_TYPES = frozenset(
     {"integration", "github_app", "app", "deploykey", "deploy_key"}
 )
@@ -262,6 +265,10 @@ def _normalize_rule(rule: Mapping[str, Any]) -> dict[str, Any]:
     return {"type": rule_type, "parameters": params}
 
 
+def _rule_sort_key(rule: Mapping[str, Any]) -> tuple[str, str]:
+    return (str(rule.get("type") or ""), json.dumps(rule, sort_keys=True))
+
+
 def _normalize_value(key: str, value: Any) -> Any:
     if key == "rules" and isinstance(value, list):
         normalized = [
@@ -269,9 +276,135 @@ def _normalize_value(key: str, value: Any) -> Any:
             for item in cast(list[object], value)
             if isinstance(item, Mapping)
         ]
-        normalized.sort(key=lambda item: str(item.get("type") or ""))
+        normalized.sort(key=_rule_sort_key)
         return normalized
     return value
+
+
+def _extract_status_checks(rules: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    checks: list[Mapping[str, Any]] = []
+    for rule in rules:
+        if rule.get("type") != "required_status_checks":
+            continue
+        params = rule.get("parameters")
+        if not isinstance(params, Mapping):
+            continue
+        raw_checks = cast(Mapping[str, Any], params).get("required_status_checks")
+        if not isinstance(raw_checks, list):
+            continue
+        checks.extend(
+            cast(Mapping[str, Any], item)
+            for item in cast(list[object], raw_checks)
+            if isinstance(item, Mapping)
+        )
+    return checks
+
+
+def _collect_existing_checks(
+    current_rules: list[Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    checks_by_context: dict[str, dict[str, Any]] = {}
+    for entry in _extract_status_checks(current_rules):
+        raw_context = entry.get("context")
+        cleaned = raw_context.strip() if isinstance(raw_context, str) else ""
+        if not cleaned:
+            continue
+        normalized = _normalize_status_check(
+            {"context": cleaned, "integration_id": entry.get("integration_id")}
+        )
+        existing = checks_by_context.get(cleaned)
+        if existing is None or (
+            "integration_id" in normalized and "integration_id" not in existing
+        ):
+            checks_by_context[cleaned] = normalized
+    return checks_by_context
+
+
+def _apply_desired_checks(
+    checks_by_context: dict[str, dict[str, Any]],
+    desired_checks: object,
+) -> None:
+    if not isinstance(desired_checks, list):
+        return
+    for item in cast(list[object], desired_checks):
+        if not isinstance(item, Mapping):
+            continue
+        entry = cast(Mapping[str, Any], item)
+        raw_context = entry.get("context")
+        cleaned = raw_context.strip() if isinstance(raw_context, str) else ""
+        if not cleaned:
+            continue
+        integration_id = entry.get("integration_id")
+        if cleaned == REVIEW_CHECK_NAME or integration_id is not None:
+            checks_by_context[cleaned] = _normalize_status_check(
+                {"context": cleaned, "integration_id": integration_id}
+            )
+        elif cleaned not in checks_by_context:
+            checks_by_context[cleaned] = {"context": cleaned}
+
+
+def _merge_required_status_checks_rule(
+    current_rules: list[Mapping[str, Any]],
+    desired_rule: Mapping[str, Any],
+) -> dict[str, Any]:
+    checks_by_context = _collect_existing_checks(current_rules)
+    desired_copy = copy.deepcopy(dict(desired_rule))
+    raw_params = desired_copy.get("parameters")
+    params: dict[str, Any] = (
+        dict(cast(Mapping[str, Any], raw_params)) if isinstance(raw_params, Mapping) else {}
+    )
+    _apply_desired_checks(checks_by_context, params.get("required_status_checks"))
+    params["required_status_checks"] = [checks_by_context[key] for key in sorted(checks_by_context)]
+    desired_copy["parameters"] = params
+    return desired_copy
+
+
+def merge_ruleset(
+    current: Mapping[str, Any] | None,
+    desired: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Merge desired rules into an existing ruleset, preserving other rules (#761)."""
+    merged = copy.deepcopy(dict(desired))
+    if current is None:
+        return merged
+
+    raw_current_rules = current.get("rules")
+    current_rules: list[Mapping[str, Any]] = (
+        [
+            cast(Mapping[str, Any], item)
+            for item in cast(list[object], raw_current_rules)
+            if isinstance(item, Mapping)
+        ]
+        if isinstance(raw_current_rules, list)
+        else []
+    )
+    preserved_rules: list[dict[str, Any]] = [
+        copy.deepcopy(dict(rule))
+        for rule in current_rules
+        if str(rule.get("type") or "") not in _MANAGED_RULE_TYPES
+    ]
+
+    raw_desired_rules = merged.get("rules")
+    desired_rules: list[dict[str, Any]] = (
+        [
+            cast(dict[str, Any], item)
+            for item in cast(list[object], raw_desired_rules)
+            if isinstance(item, dict)
+        ]
+        if isinstance(raw_desired_rules, list)
+        else []
+    )
+
+    combined_rules: list[dict[str, Any]] = []
+    for rule in desired_rules:
+        if rule.get("type") == "required_status_checks":
+            combined_rules.append(_merge_required_status_checks_rule(current_rules, rule))
+        else:
+            combined_rules.append(rule)
+    combined_rules.extend(preserved_rules)
+    combined_rules.sort(key=_rule_sort_key)
+    merged["rules"] = combined_rules
+    return merged
 
 
 def diff_ruleset(

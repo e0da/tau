@@ -10,6 +10,7 @@ from tau.domain.ruleset import (
     DEFAULT_REQUIRED_CHECKS,
     build_protect_main_ruleset,
     diff_ruleset,
+    merge_ruleset,
     validate_ruleset_invariants,
 )
 
@@ -34,15 +35,12 @@ def sync(  # noqa: PLR0913
     rulesets: Rulesets,
 ) -> dict[str, Any]:
     """Plan (or apply) the canonical `protect-main` branch ruleset for `repository`."""
-    desired = build_protect_main_ruleset(
+    base_desired = build_protect_main_ruleset(
         review_app_id=review_app_id,
         required_checks=required_checks,
         name=name,
         strict_status_checks=strict_status_checks,
     )
-    violations = validate_ruleset_invariants(desired)
-    if violations:
-        raise ValueError("Desired ruleset violates Model 0023 invariants: " + "; ".join(violations))
 
     existing_list = rulesets.list_rulesets(repository)
     matched = next((item for item in existing_list if item.get("name") == name), None)
@@ -55,6 +53,11 @@ def sync(  # noqa: PLR0913
     ):
         ruleset_id = int(matched["id"])
         current = rulesets.get_ruleset(repository, ruleset_id)
+
+    desired = merge_ruleset(current, base_desired)
+    violations = validate_ruleset_invariants(desired)
+    if violations:
+        raise ValueError("Desired ruleset violates Model 0023 invariants: " + "; ".join(violations))
 
     diff = diff_ruleset(current, desired)
     action = str(diff["action"])
