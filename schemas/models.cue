@@ -34,7 +34,8 @@ _vocab_names: {
 #ModelEntry: {
 	id:                  string & !=""
 	title:               string & !=""
-	doc:                 string & !=""
+	doc?:                string & !=""
+	adr?:                =~"^#[0-9]+$"
 	status:              #ModelStatus
 	qnt?:                string & !=""
 	defects_qnt?:        string & !=""
@@ -50,6 +51,9 @@ _vocab_names: {
 	parity?:             [...#ParityBinding]
 	failure_modes?:      [...#FailureMode]
 
+	if doc == _|_ {
+		adr!: =~"^#[0-9]+$"
+	}
 	if status == "prose-only" {
 		invariants: []
 	}
@@ -337,21 +341,21 @@ models: #ModelsRegistry & {
 		]
 	}
 	"0016": {
-		title:           "Decision Graph Composition Algebra"
-		doc:             "docs/models/0016-decision-graph.md"
-		status:          "verified"
-		qnt:             "models/decision_graph/algebra.qnt"
-		defects_qnt:     "models/decision_graph/algebra_defects.qnt"
-		modules:         ["models/decision_graph/types.qnt"]
-		schemas:         ["schemas/decision_graph.cue"]
+		title:       "Decision Graph Composition Algebra"
+		doc:         "docs/models/0016-decision-graph.md"
+		status:      "verified"
+		qnt:         "models/decision_graph/algebra.qnt"
+		defects_qnt: "models/decision_graph/algebra_defects.qnt"
+		modules:     ["models/decision_graph/types.qnt"]
+		schemas:     ["schemas/decision_graph.cue"]
 		implementations: [
 			"py/tau/domain/assurance_loop.py",
 			"py/tau/domain/attack_lenses.py",
 			"py/tau/domain/decision_graph.py",
 		]
-		itf_drivers:     ["py/tests/test_decision_graph_itf_replay.py"]
-		terms:           ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
-		ports:           []
+		itf_drivers: ["py/tests/test_decision_graph_itf_replay.py"]
+		terms:       ["Decision graph", "Decision node", "Decision leaf", "Decision combinator", "Decision edge"]
+		ports:       []
 		invariants: [
 			"inv_leaf_metadata",
 			"inv_law1_order_invariance",
@@ -680,19 +684,19 @@ models: #ModelsRegistry & {
 		invariants:      ["inv_idempotent_delivery", "inv_boundary_scoped_dispatch", "inv_pointer_advances_safely", "inv_all"]
 	}
 	"0025": {
-		title:           "Outside-In Durable Resolver & Signal-Join Core"
-		doc:             "docs/models/0025-durable-resolver.md"
-		status:          "simulated"
-		qnt:             "models/0025_durable_resolver/spec.qnt"
-		defects_qnt:     "models/0025_durable_resolver/spec_defects.qnt"
-		schemas:         []
+		title:       "Outside-In Durable Resolver & Signal-Join Core"
+		doc:         "docs/models/0025-durable-resolver.md"
+		status:      "simulated"
+		qnt:         "models/0025_durable_resolver/spec.qnt"
+		defects_qnt: "models/0025_durable_resolver/spec_defects.qnt"
+		schemas:     []
 		implementations: [
 			"py/tau/domain/durable_resolver.py",
 			"py/tau/domain/compute_strategy.py",
 		]
-		itf_drivers:     []
-		terms:           ["journal", "at_most_once_processing", "control_plane"]
-		ports:           ["recorder", "bus"]
+		itf_drivers: []
+		terms:       ["journal", "at_most_once_processing", "control_plane"]
+		ports:       ["recorder", "bus"]
 		invariants: [
 			"inv_bounded_recurrence",
 			"inv_join_soundness",
@@ -746,6 +750,83 @@ models: #ModelsRegistry & {
 				routing_guard:    "Idempotent replay filter skips already-journaled signal keys"
 				mitigated_action: "step_mitigated_duplicate_replay_effect"
 				progress_witness: "inv_progress_replay_idempotency"
+			},
+		]
+	}
+	"0026": {
+		title:       "Declarative PR Review Quorum Policy & Draft-PR Chronicle"
+		adr:         "#772"
+		status:      "simulated"
+		qnt:         "models/review_quorum_policy/review_quorum_policy.qnt"
+		defects_qnt: "models/review_quorum_policy/review_quorum_policy_defects.qnt"
+		schemas: [
+			"schemas/system_model_defs.cue",
+			"schemas/system_model.cue",
+		]
+		implementations: []
+		itf_drivers:     []
+		terms: [
+			"Review group",
+			"Review quorum",
+			"Transition policy",
+			"Fixup commit",
+			"Open feedback",
+		]
+		ports: []
+		invariants: [
+			"inv_draft_never_merges",
+			"inv_human_quorum_at_merge",
+			"inv_bot_quorum_at_ready_and_merge",
+			"inv_no_loose_threads_at_ready_or_merge",
+			"inv_no_self_approval",
+			"inv_reviewed_heads_retained",
+			"inv_all",
+		]
+		failure_modes: [
+			{
+				id:               "two_tier1_bots_bypass_human_quorum"
+				fault:            "Two tier-1 bots approve and attempt to merge without any tier-2 human approval"
+				defect_action:    "step_defect_two_tier1_bots_bypass_human_quorum"
+				broken_invariant: "inv_human_quorum_at_merge"
+				routing_guard:    "Ready-to-Merge requires >= 1 current-head human_sovereign tier-2 approval disjoint from tier-1"
+				mitigated_action: "step_mitigated_two_tier1_bots_bypass_human_quorum"
+				progress_witness: "inv_progress_human_quorum_at_merge"
+			},
+			{
+				id:               "two_tier2_humans_skip_tier1_quorum"
+				fault:            "Two tier-2 humans approve and bypass the tier-1 bot review quorum"
+				defect_action:    "step_defect_two_tier2_humans_skip_tier1_quorum"
+				broken_invariant: "inv_bot_quorum_at_ready_and_merge"
+				routing_guard:    "Draft-to-Ready and Ready-to-Merge both require >= 1 current-head tier-1 approval"
+				mitigated_action: "step_mitigated_two_tier2_humans_skip_tier1_quorum"
+				progress_witness: "inv_progress_bot_quorum_at_ready_and_merge"
+			},
+			{
+				id:               "open_thread_escapes_to_ready"
+				fault:            "PR advances from Draft to Ready while open review threads remain unresolved"
+				defect_action:    "step_defect_open_thread_escapes_to_ready"
+				broken_invariant: "inv_no_loose_threads_at_ready_or_merge"
+				routing_guard:    "Draft-to-Ready policy requires open_threads == 0, unresolved_decisions == 0, zero active REQUEST_CHANGES, and green CI"
+				mitigated_action: "step_mitigated_open_thread_escapes_to_ready"
+				progress_witness: "inv_progress_no_loose_threads_at_ready_or_merge"
+			},
+			{
+				id:               "author_self_approves_slot"
+				fault:            "PR author approves and credits itself toward a review quorum slot"
+				defect_action:    "step_defect_author_self_approves_slot"
+				broken_invariant: "inv_no_self_approval"
+				routing_guard:    "Quorum evaluator and review actions exclude PR author from all review slots"
+				mitigated_action: "step_mitigated_author_self_approves_slot"
+				progress_witness: "inv_progress_no_self_approval"
+			},
+			{
+				id:               "stale_approval_merges_after_fixup"
+				fault:            "PR merges using a stale approval from an older head_id after a fixup commit"
+				defect_action:    "step_defect_stale_approval_merges_after_fixup"
+				broken_invariant: "inv_human_quorum_at_merge"
+				routing_guard:    "Additive fixup commits advance head_id and invalidate prior-head approvals until re-approved on current head"
+				mitigated_action: "step_mitigated_stale_approval_merges_after_fixup"
+				progress_witness: "inv_progress_fresh_approval_after_fixup"
 			},
 		]
 	}

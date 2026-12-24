@@ -252,6 +252,11 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Support matrix** | Living table tracking which repo-wide invariants are enforced, deferred, or n/a across each runtime. |
 | **CI runner** | The GitHub Actions machine a workflow job runs on. Never a trigger runner. |
 | **Risk-proportionate effort** | Spending reasoning effort, execution scope and verification depth in proportion to risk: high at consequential boundaries, and fast external evidence over speculation. |
+| **Review group** | Typed named set of principals sharing a review role (`member_kind`, `trust_boundary`), declared independently of transition rules. |
+| **Review quorum** | Minimum count of distinct, non-author current-head approvals required from a review group to satisfy a policy slot. |
+| **Transition policy** | Declarative rule set specifying the review quorums and gates required to advance a pull request (`draft_to_ready` or `ready_to_merge`). |
+| **Fixup commit** | Additive commit pushed onto a Draft pull request branch to address review findings without amending away reviewed heads (#637, #772). |
+| **Open feedback** | Any unresolved review thread, active `CHANGES_REQUESTED` review, untracked finding, or unresolved decision-scorecard blocker that prevents a Draft pull request from advancing to Ready. |
 
 ## Classification and telemetry
 
