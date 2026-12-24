@@ -1609,7 +1609,6 @@ vocabulary: #Vocabulary & {
 		wip:                {parent: "pr", plural: "wip"}
 		review:             {parent: "pr"}
 		provenance:         {parent: "pr", plural: "provenance"}
-		decision:           {parent: "pr"}
 		trace:              {}
 		architecture:       {}
 		gate:               {}
