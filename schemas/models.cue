@@ -557,8 +557,8 @@ models: #ModelsRegistry & {
 		status:          "simulated"
 		qnt:             "models/stack_operations/stack_operations.qnt"
 		defects_qnt:     "models/stack_operations/stack_operations_defects.qnt"
-		schemas:         []
-		implementations: ["py/tau/domain/pr_readiness.py", "py/tau/domain/prepush_gate.py", "py/tau/domain/stack.py"]
+		schemas:         ["schemas/decision_provenance.cue"]
+		implementations: ["py/tau/domain/decision_scorecard.py", "py/tau/domain/pr_readiness.py", "py/tau/domain/prepush_gate.py", "py/tau/domain/stack.py"]
 		terms:           ["pr", "stack"]
 		ports:           ["forge", "git", "stack"]
 		invariants: [
