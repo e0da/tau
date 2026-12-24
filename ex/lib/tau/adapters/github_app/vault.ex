@@ -1,7 +1,7 @@
 defmodule Tau.Adapters.GitHubApp.Vault do
   @moduledoc """
-  Host-vault adapter for signing RS256 GitHub App JWTs and minting short-lived,
-  single-repository installation tokens (`#665`).
+  Host-vault adapter for loading GitHub App manifests, signing RS256 GitHub App JWTs,
+  and minting short-lived, single-repository installation tokens (`#665`, `#758`).
 
   Uses Erlang stdlib `:public_key` with zero extra Hex dependencies. Never logs
   private keys or minted installation tokens.
@@ -12,6 +12,40 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   @jwt_backdate_seconds 60
   @jwt_ttl_seconds 540
   @github_api_base "https://api.github.com"
+  @manifest_filename "apps.json"
+  @default_permissions %{"contents" => "write", "pull_requests" => "write"}
+
+  @type vault_entry :: %{
+          app_id: String.t(),
+          installation_id: String.t(),
+          pem: String.t(),
+          repos: [String.t()],
+          permissions: %{String.t() => String.t()}
+        }
+
+  @type broker_fn ::
+          (String.t(), String.t() ->
+             {:ok, Tau.Contracts.GitHubAppBroker.minted_token()} | {:error, term()})
+
+  @spec load_manifest(String.t()) ::
+          {:ok, %{optional(String.t()) => vault_entry()}} | {:error, atom()}
+  def load_manifest(vault_dir) when is_binary(vault_dir) do
+    with {:ok, vault_root} <- validate_vault_dir(vault_dir),
+         {:ok, raw_entries} <- read_manifest_json(vault_root) do
+      parse_manifest_entries(raw_entries, vault_root)
+    end
+  end
+
+  def load_manifest(_), do: {:error, :invalid_vault_dir}
+
+  @spec build_broker_fn(String.t(), keyword()) :: {:ok, broker_fn()} | {:error, atom()}
+  def build_broker_fn(vault_dir, opts \\ []) when is_list(opts) do
+    mint_fn = Keyword.get(opts, :mint_fn, &mint_installation_token/5)
+
+    with {:ok, entries} <- load_manifest(vault_dir) do
+      {:ok, fn principal, repo -> mint_from_vault(entries, principal, repo, mint_fn) end}
+    end
+  end
 
   @impl Tau.Contracts.GitHubAppBroker
   def sign_app_jwt(app_id, pem, now_unix)
@@ -80,6 +114,266 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   end
 
   def mint_installation_token(_, _, _, _, _, _), do: {:error, :invalid_mint_args}
+
+  defp mint_from_vault(entries, principal, repo, mint_fn)
+       when is_binary(principal) and principal != "" and is_binary(repo) do
+    with {:ok, entry} <- fetch_vault_entry(entries, principal),
+         {:ok, _repo_name} <- extract_repo_name(repo),
+         :ok <- verify_repo_allowed(entry.repos, repo) do
+      mint_fn.(entry.app_id, entry.pem, entry.installation_id, repo, entry.permissions)
+    end
+  end
+
+  defp mint_from_vault(_, _, _, _), do: {:error, :invalid_broker_request}
+
+  defp fetch_vault_entry(entries, principal) do
+    case Map.fetch(entries, principal) do
+      {:ok, entry} -> {:ok, entry}
+      :error -> {:error, :unknown_principal}
+    end
+  end
+
+  defp verify_repo_allowed(allowed_repos, repo) do
+    if repo in allowed_repos, do: :ok, else: {:error, :repo_not_allowed}
+  end
+
+  defp validate_vault_dir(vault_dir) do
+    clean = String.trim(vault_dir)
+
+    if clean == "" or String.contains?(clean, <<0>>) do
+      {:error, :invalid_vault_dir}
+    else
+      check_vault_dir_stat(Path.expand(clean))
+    end
+  end
+
+  defp check_vault_dir_stat(expanded) do
+    case File.lstat(expanded) do
+      {:ok, %File.Stat{type: :directory, mode: mode}} ->
+        if Bitwise.band(mode, 0o022) == 0,
+          do: {:ok, expanded},
+          else: {:error, :insecure_vault_permissions}
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        {:error, :symlink_not_allowed}
+
+      {:ok, _} ->
+        {:error, :invalid_vault_dir}
+
+      {:error, _} ->
+        {:error, :vault_dir_unavailable}
+    end
+  end
+
+  defp read_manifest_json(vault_root) do
+    manifest_path = Path.join(vault_root, @manifest_filename)
+
+    with :ok <- check_regular_file(manifest_path, :manifest_unavailable, :invalid_manifest),
+         {:ok, raw} <- File.read(manifest_path),
+         {:ok, decoded} when is_map(decoded) <- decode_json(raw) do
+      {:ok, decoded}
+    else
+      {:ok, _} -> {:error, :invalid_manifest}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp decode_json(raw) do
+    case JSON.decode(raw) do
+      {:ok, decoded} -> {:ok, decoded}
+      {:error, _} -> {:error, :invalid_manifest}
+    end
+  end
+
+  defp check_regular_file(path, missing_err, invalid_err) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :regular, mode: mode}} ->
+        if Bitwise.band(mode, 0o022) == 0,
+          do: :ok,
+          else: {:error, :insecure_manifest_permissions}
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        {:error, :symlink_not_allowed}
+
+      {:ok, _} ->
+        {:error, invalid_err}
+
+      {:error, _} ->
+        {:error, missing_err}
+    end
+  end
+
+  defp parse_manifest_entries(raw_entries, vault_root) do
+    Enum.reduce_while(raw_entries, {:ok, %{}}, fn {entry_key, raw_entry}, {:ok, acc} ->
+      put_manifest_entry(acc, entry_key, raw_entry, vault_root)
+    end)
+  end
+
+  defp put_manifest_entry(acc, entry_key, raw_entry, vault_root) do
+    with {:ok, principal, entry} <- parse_manifest_entry(entry_key, raw_entry, vault_root),
+         false <- Map.has_key?(acc, principal) do
+      {:cont, {:ok, Map.put(acc, principal, entry)}}
+    else
+      true -> {:halt, {:error, :duplicate_principal}}
+      {:error, reason} -> {:halt, {:error, reason}}
+    end
+  end
+
+  defp parse_manifest_entry(entry_key, raw_entry, vault_root)
+       when is_binary(entry_key) and entry_key != "" and is_map(raw_entry) do
+    with {:ok, principal} <- parse_principal(entry_key, raw_entry),
+         {:ok, app_id} <- fetch_non_empty_string(raw_entry, "app_id"),
+         {:ok, installation_id} <- fetch_non_empty_string(raw_entry, "installation_id"),
+         :ok <- validate_installation_id(installation_id),
+         {:ok, pem_path} <- fetch_non_empty_string(raw_entry, "pem_path"),
+         {:ok, repos} <- parse_repos(Map.get(raw_entry, "repos")),
+         {:ok, permissions} <- parse_permissions(raw_entry),
+         {:ok, pem} <- read_secure_pem(vault_root, pem_path) do
+      {:ok, principal,
+       %{
+         app_id: app_id,
+         installation_id: installation_id,
+         pem: pem,
+         repos: repos,
+         permissions: permissions
+       }}
+    end
+  end
+
+  defp parse_manifest_entry(_, _, _), do: {:error, :invalid_manifest}
+
+  defp parse_principal(entry_key, raw_entry) do
+    if Map.has_key?(raw_entry, "principal") do
+      fetch_non_empty_string(raw_entry, "principal")
+    else
+      {:ok, entry_key}
+    end
+  end
+
+  defp fetch_non_empty_string(map, key) do
+    case Map.get(map, key) do
+      val when is_binary(val) and val != "" -> {:ok, val}
+      _ -> {:error, :invalid_manifest}
+    end
+  end
+
+  defp parse_repos(repos) when is_list(repos) do
+    if Enum.all?(repos, &(is_binary(&1) and match?({:ok, _}, extract_repo_name(&1)))) do
+      {:ok, repos}
+    else
+      {:error, :invalid_manifest}
+    end
+  end
+
+  defp parse_repos(_), do: {:error, :invalid_manifest}
+
+  defp parse_permissions(raw_entry) do
+    if Map.has_key?(raw_entry, "permissions") do
+      validate_permissions_map(Map.get(raw_entry, "permissions"))
+    else
+      {:ok, @default_permissions}
+    end
+  end
+
+  defp validate_permissions_map(perms) when is_map(perms) and map_size(perms) > 0 do
+    valid? =
+      Enum.all?(perms, fn {k, v} ->
+        is_binary(k) and k != "" and is_binary(v) and v != ""
+      end)
+
+    if valid?, do: {:ok, perms}, else: {:error, :invalid_manifest}
+  end
+
+  defp validate_permissions_map(_), do: {:error, :invalid_manifest}
+
+  defp read_secure_pem(vault_root, pem_path) do
+    with {:ok, segments} <- resolve_contained_segments(vault_root, pem_path),
+         {:ok, full_path} <- verify_pem_path_segments(vault_root, segments),
+         {:ok, pem} when is_binary(pem) and byte_size(pem) > 0 <- File.read(full_path),
+         {:ok, _private_key} <- decode_private_key(pem) do
+      {:ok, pem}
+    else
+      {:ok, _} -> {:error, :invalid_pem}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp resolve_contained_segments(vault_root, pem_path) do
+    if String.contains?(pem_path, <<0>>) do
+      {:error, :pem_path_escapes_vault}
+    else
+      expanded = Path.expand(pem_path, vault_root)
+      rel = Path.relative_to(expanded, vault_root)
+      prefix = if vault_root == "/", do: "/", else: vault_root <> "/"
+      segments = Path.split(rel)
+
+      contained? =
+        Path.type(rel) == :relative and
+          rel != "." and
+          segments != [] and
+          not Enum.any?(segments, &(&1 in [".", ".."])) and
+          String.starts_with?(expanded, prefix)
+
+      if contained?, do: {:ok, segments}, else: {:error, :pem_path_escapes_vault}
+    end
+  end
+
+  defp verify_pem_path_segments(vault_root, segments) do
+    {dirs, [filename]} = Enum.split(segments, -1)
+
+    with {:ok, parent_dir} <- verify_intermediate_dirs(vault_root, dirs),
+         full_path = Path.join(parent_dir, filename),
+         :ok <- verify_pem_file_stat(full_path) do
+      {:ok, full_path}
+    end
+  end
+
+  defp verify_intermediate_dirs(vault_root, dirs) do
+    Enum.reduce_while(dirs, {:ok, vault_root}, fn dir, {:ok, acc} ->
+      case check_intermediate_dir(Path.join(acc, dir)) do
+        {:ok, next} -> {:cont, {:ok, next}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
+  defp check_intermediate_dir(path) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :directory, mode: mode}} ->
+        if Bitwise.band(mode, 0o022) == 0,
+          do: {:ok, path},
+          else: {:error, :insecure_vault_permissions}
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        {:error, :symlink_not_allowed}
+
+      {:ok, _} ->
+        {:error, :invalid_pem_file}
+
+      {:error, _} ->
+        {:error, :pem_unavailable}
+    end
+  end
+
+  defp verify_pem_file_stat(path) do
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :regular, mode: mode}} ->
+        if Bitwise.band(mode, 0o077) == 0 do
+          :ok
+        else
+          {:error, :insecure_pem_permissions}
+        end
+
+      {:ok, %File.Stat{type: :symlink}} ->
+        {:error, :symlink_not_allowed}
+
+      {:ok, _} ->
+        {:error, :invalid_pem_file}
+
+      {:error, _} ->
+        {:error, :pem_unavailable}
+    end
+  end
 
   defp decode_private_key(pem) do
     case :public_key.pem_decode(pem) do

@@ -136,6 +136,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
                 conn: Tau.Journal.Repo,
                 auth_fn: auth_fn,
                 authority_policy: Journal.authority_policy(),
+                broker_fn: Journal.broker_fn(Map.get(env, "TAU_BROKER_VAULT_DIR")),
                 github_webhook_verifier: webhook_verifier(Map.get(env, "GITHUB_WEBHOOK_SECRET"))},
              port: port,
              ip: {0, 0, 0, 0}}

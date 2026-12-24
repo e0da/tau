@@ -209,4 +209,88 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     url = "postgres://postgres@/postgres?host=#{URI.encode_www_form(cluster.socket_dir)}"
     assert :ok = Release.migrate!(%{"DATABASE_URL" => url})
   end
+
+  test "children_from_env leaves broker_fn nil when TAU_BROKER_VAULT_DIR is unset or blank" do
+    for env_override <- [%{}, %{"TAU_BROKER_VAULT_DIR" => ""}, %{"TAU_BROKER_VAULT_DIR" => "   "}] do
+      env =
+        Map.merge(
+          %{
+            "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+            "JOURNAL_BEARER_TOKEN" => "secret",
+            "TAU_DASHBOARD_ENABLED" => "false"
+          },
+          env_override
+        )
+
+      children = Runtime.children_from_env(env)
+      {Bandit, bandit_opts} = List.last(children)
+      {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+      assert Keyword.fetch!(plug_opts, :broker_fn) == nil
+    end
+  end
+
+  test "children_from_env wires host-vault broker_fn from TAU_BROKER_VAULT_DIR without leaking PEM" do
+    vault_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tau_runtime_vault_#{System.unique_integer([:positive, :monotonic])}"
+      )
+
+    File.mkdir_p!(vault_dir)
+    on_exit(fn -> File.rm_rf!(vault_dir) end)
+
+    rsa_key = :public_key.generate_key({:rsa, 2048, 65_537})
+    pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, rsa_key)])
+    pem_path = Path.join(vault_dir, "integrator.pem")
+    File.write!(pem_path, pem)
+    File.chmod!(pem_path, 0o600)
+
+    File.write!(
+      Path.join(vault_dir, "apps.json"),
+      JSON.encode!(%{
+        "principal.integrator_app" => %{
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "integrator.pem",
+          "repos" => ["example/repo"]
+        }
+      })
+    )
+
+    children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+        "JOURNAL_BEARER_TOKEN" => "secret",
+        "TAU_DASHBOARD_ENABLED" => "false",
+        "TAU_BROKER_VAULT_DIR" => vault_dir
+      })
+
+    {Bandit, bandit_opts} = List.last(children)
+    {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+    broker_fn = Keyword.fetch!(plug_opts, :broker_fn)
+
+    assert is_function(broker_fn, 2)
+    refute inspect(bandit_opts) =~ "BEGIN RSA PRIVATE KEY"
+    assert {:error, :unknown_principal} == broker_fn.("principal.unknown", "example/repo")
+    assert {:error, :repo_not_allowed} == broker_fn.("principal.integrator_app", "other/repo")
+  end
+
+  test "children_from_env fails closed without crashing when TAU_BROKER_VAULT_DIR is nonexistent" do
+    children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+        "JOURNAL_BEARER_TOKEN" => "secret",
+        "TAU_DASHBOARD_ENABLED" => "false",
+        "TAU_BROKER_VAULT_DIR" => "/nonexistent/tau/vault/dir"
+      })
+
+    {Bandit, bandit_opts} = List.last(children)
+    {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+    broker_fn = Keyword.fetch!(plug_opts, :broker_fn)
+
+    assert is_function(broker_fn, 2)
+
+    assert {:error, :vault_dir_unavailable} ==
+             broker_fn.("principal.integrator_app", "example/repo")
+  end
 end

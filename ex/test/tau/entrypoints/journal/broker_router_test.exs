@@ -369,4 +369,128 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     assert res3.status == 503
     assert JSON.decode!(res3.resp_body)["error"] == "audit_capture_failed"
   end
+
+  test "POST /v1/broker/git-credential integrates with host-vault Journal.broker_fn/2", %{
+    db: db
+  } do
+    # Unset vault dir -> broker_fn: nil -> 503 broker_unconfigured
+    unconfigured_opts =
+      Router.init(
+        conn: db,
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+        end,
+        authority_policy: @policy,
+        broker_fn: Journal.broker_fn(nil)
+      )
+
+    res_unconfigured =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> Router.call(unconfigured_opts)
+
+    assert res_unconfigured.status == 503
+    assert JSON.decode!(res_unconfigured.resp_body)["error"] == "broker_unconfigured"
+
+    # Valid host vault -> 200 with minted token via injected mint_fn
+    vault_dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tau_router_vault_#{System.unique_integer([:positive, :monotonic])}"
+      )
+
+    File.mkdir_p!(vault_dir)
+    on_exit(fn -> File.rm_rf!(vault_dir) end)
+
+    rsa_key = :public_key.generate_key({:rsa, 2048, 65_537})
+    pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, rsa_key)])
+    pem_path = Path.join(vault_dir, "integrator.pem")
+    File.write!(pem_path, pem)
+    File.chmod!(pem_path, 0o600)
+
+    File.write!(
+      Path.join(vault_dir, "apps.json"),
+      JSON.encode!(%{
+        "integrator" => %{
+          "principal" => "principal.integrator_app",
+          "app_id" => "12345",
+          "installation_id" => "67890",
+          "pem_path" => "integrator.pem",
+          "repos" => ["private/repo"]
+        }
+      })
+    )
+
+    vault_opts =
+      Router.init(
+        conn: db,
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public", "private:org"], principal: "principal.integrator_app"}}
+        end,
+        authority_policy: @policy,
+        broker_fn:
+          Journal.broker_fn(vault_dir,
+            mint_fn: fn "12345", ^pem, "67890", "private/repo", _perms ->
+              {:ok, %{token: "vault-secret-token", expires_at: "2026-12-24T14:00:00Z"}}
+            end
+          )
+      )
+
+    res_ok =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+      )
+      |> Router.call(vault_opts)
+
+    assert res_ok.status == 200
+    resp = JSON.decode!(res_ok.resp_body)
+    assert resp["username"] == "x-access-token"
+    assert resp["password"] == "vault-secret-token"
+    assert resp["expires_at"] == "2026-12-24T14:00:00Z"
+
+    records = Journal.query(db, ["private:org"], %{kind: "verdict"})
+    assert Enum.any?(records, &(&1["payload"]["expires_at"] == "2026-12-24T14:00:00Z"))
+    refute String.contains?(JSON.encode!(records), "vault-secret-token")
+
+    # Repo allowed by policy but NOT in vault repos allowlist -> 503 broker_unavailable
+    res_disallowed =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> Router.call(vault_opts)
+
+    assert res_disallowed.status == 503
+    assert JSON.decode!(res_disallowed.resp_body)["error"] == "broker_unavailable"
+
+    # Unsafe PEM permissions (0644) -> fail-closed 503 broker_unavailable
+    File.chmod!(pem_path, 0o644)
+
+    unsafe_opts =
+      Router.init(
+        conn: db,
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+        end,
+        authority_policy: @policy,
+        broker_fn: Journal.broker_fn(vault_dir)
+      )
+
+    res_unsafe =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+      )
+      |> Router.call(unsafe_opts)
+
+    assert res_unsafe.status == 503
+    assert JSON.decode!(res_unsafe.resp_body)["error"] == "broker_unavailable"
+  end
 end

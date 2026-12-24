@@ -7,6 +7,7 @@ defmodule Tau.Adapters do
     top_level?: true,
     deps: [Tau.Contracts, Tau.Domain],
     exports: [
+      GitHubApp.Vault,
       Journal.Postgres,
       Journal.OutboxRelay,
       SeatPool.Memory,
