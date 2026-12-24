@@ -2245,6 +2245,18 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         help="Print read-only A/B/C/Ready PR status table across any --repo (#725)",
     )
     check_parser.add_argument(
+        "--decision-scorecard",
+        action="store_true",
+        default=False,
+        help="Evaluate a span-level decision scorecard for PR readiness (#730)",
+    )
+    check_parser.add_argument(
+        "--scorecard-file",
+        type=Path,
+        default=None,
+        help="Path to a JSON or TOML decision scorecard file for --decision-scorecard",
+    )
+    check_parser.add_argument(
         "--author",
         default=None,
         help="Filter open PRs by author for --readiness-table (default: @me; pass '' for all)",
@@ -2857,6 +2869,38 @@ def _pr_check_readiness_flag_error(args: argparse.Namespace) -> str | None:
     return None
 
 
+def _pr_check_scorecard_flag_error(args: argparse.Namespace) -> str | None:
+    if args.scorecard_file is not None and not args.decision_scorecard:
+        return "--scorecard-file requires --decision-scorecard"
+    if args.decision_scorecard and args.scorecard_file is None:
+        return "--scorecard-file is required with --decision-scorecard"
+    if args.decision_scorecard and any(
+        (
+            args.pr_number is not None,
+            args.body is not None,
+            args.body_file is not None,
+            args.commit is not None,
+            args.authority_mode is not None,
+            args.base_branch is not None,
+        )
+    ):
+        return (
+            "--decision-scorecard cannot be combined with PR_NUMBER, --body, --body-file, "
+            "--commit, --authority-mode, or --base-branch"
+        )
+    return None
+
+
+def _cmd_pr_check_decision_scorecard(args: argparse.Namespace) -> int:
+    paths = tuple(str(p) for p in args.paths) if args.paths else None
+    return actions.pr_check(
+        decision_scorecard=True,
+        scorecard_file=args.scorecard_file,
+        paths=paths,
+        as_json=bool(args.as_json),
+    )
+
+
 def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
     active_modes = sum(
         1
@@ -2866,25 +2910,27 @@ def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
             args.ready_guard,
             args.attack_lenses,
             args.readiness_table,
+            args.decision_scorecard,
         )
         if active
     )
+    err: str | None = None
     if active_modes > 1:
-        return (
+        err = (
             "pass at most one mode flag among --fix-claim-file, --stack-membership, "
-            "--ready-guard, --attack-lenses, and --readiness-table"
+            "--ready-guard, --attack-lenses, --readiness-table, and --decision-scorecard"
         )
-    if not args.attack_lenses and any(
-        (
-            args.paths is not None,
-            args.author_harness is not None,
-            args.boundary is not None,
-        )
+    elif args.paths is not None and not (args.attack_lenses or args.decision_scorecard):
+        err = "--paths options require --attack-lenses or --decision-scorecard"
+    elif not args.attack_lenses and (args.author_harness is not None or args.boundary is not None):
+        err = "--author-harness and --boundary require --attack-lenses"
+    elif args.as_json and not (
+        args.attack_lenses or args.readiness_table or args.decision_scorecard
     ):
-        return "--paths, --author-harness, and --boundary require --attack-lenses"
-    if args.as_json and not (args.attack_lenses or args.readiness_table):
-        return "--json options require --attack-lenses or --readiness-table"
-    return _pr_check_readiness_flag_error(args)
+        err = "--json options require --attack-lenses, --readiness-table, or --decision-scorecard"
+    else:
+        err = _pr_check_readiness_flag_error(args) or _pr_check_scorecard_flag_error(args)
+    return err
 
 
 def _cmd_pr_check(args: argparse.Namespace) -> int:
@@ -2901,6 +2947,8 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
         rc = _cmd_pr_check_attack_lenses(args)
     elif args.readiness_table:
         rc = _cmd_pr_check_readiness_table(args)
+    elif args.decision_scorecard:
+        rc = _cmd_pr_check_decision_scorecard(args)
     else:
         rc = _cmd_pr_check_body(args)
     return rc
