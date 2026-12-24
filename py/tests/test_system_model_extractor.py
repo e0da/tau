@@ -48,6 +48,16 @@ def test_system_model_loads_principal_authority_entities() -> None:
     assert "repo_binding.primary_managed" in model.repo_authority_bindings
     assert "store.github_app_vault" in model.stores
     assert model.stores["store.github_app_vault"].hosted_by == "backing.host_vault"
+    assert "group.tier_1" in model.review_groups
+    assert model.review_groups["group.tier_1"].member_kind == "github_app"
+    assert "group.tier_2" in model.review_groups
+    assert model.review_groups["group.tier_2"].member_kind == "human_sovereign"
+    assert "review_policy.default_managed" in model.review_policies
+    default_policy = model.review_policies["review_policy.default_managed"]
+    assert default_policy.draft_to_ready.quorums[0].group == "group.tier_1"
+    assert default_policy.draft_to_ready.quorums[0].exclude_author is True
+    assert default_policy.ready_to_merge.quorums[0].group == "group.tier_2"
+    assert default_policy.ready_to_merge.quorums[0].allow_overlap is False
 
 
 @pytest.mark.parametrize(

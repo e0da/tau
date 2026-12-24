@@ -132,6 +132,7 @@ import "list"
 	"open_pr" |
 		"push_branch" |
 		"approve_pr" |
+		"post_pr_review" |
 		"post_review_check" |
 		"arm_auto_merge" |
 		"cut_release_tag" |
@@ -159,6 +160,48 @@ import "list"
 	review_principal?:   #SpineId
 	approver_principal?: #SpineId
 	authority_profile:   #AuthorityProfile
+}
+
+// Declarative role-and-group PR review quorum policy schemas (#772).
+#ReviewGroupMemberKind: "human_sovereign" | "github_app" | "any"
+
+#ReviewGroup: {
+	description:    string & !=""
+	trust_boundary: #SpineId
+	member_kind:    #ReviewGroupMemberKind
+	members:        [#SpineId, ...#SpineId] & list.UniqueItems()
+}
+
+#QuorumRequirement: {
+	group:          #SpineId
+	min_approvals:  int & >=1
+	exclude_author: true
+	allow_overlap:  *false | bool
+	path_globs?:    [string & !="", ...(string & !="")]
+}
+
+#MergeMethod: "merge" | "squash" | "rebase"
+
+#DraftToReadyPolicy: {
+	quorums:                           [#QuorumRequirement, ...#QuorumRequirement]
+	require_ci_green:                  true
+	require_zero_unresolved_threads:   true
+	require_zero_changes_requested:    true
+	require_zero_unresolved_decisions: *true | bool
+}
+
+#ReadyToMergePolicy: {
+	require_draft_to_ready:  true
+	quorums:                 [#QuorumRequirement, ...#QuorumRequirement]
+	stacked_merge_method:    "merge" | "rebase"
+	standalone_merge_method: #MergeMethod
+}
+
+#ReviewPolicy: {
+	description:    string & !=""
+	trust_boundary: #SpineId
+	draft_to_ready: #DraftToReadyPolicy
+	ready_to_merge: #ReadyToMergePolicy
 }
 
 #SystemModel: {
@@ -257,6 +300,109 @@ import "list"
 		}
 	}
 
+	review_groups?: [#SpineId]: #ReviewGroup & {
+		trust_boundary: or([for k, _ in trust_boundaries {k}])
+		member_kind:    #ReviewGroupMemberKind
+		members:        [...or([for k, _ in principals {k}])]
+
+		// Zero cross-boundary membership and strict member_kind enforcement (#772):
+		// A github_app principal can never enter a human_sovereign review group.
+		_member_checks: {
+			for i, m in members {
+				"\(i)": {
+					tb: principals[m].trust_boundary
+					tb: trust_boundary
+					if member_kind != "any" {
+						kind: principals[m].kind
+						kind: member_kind
+					}
+				}
+			}
+		}
+	}
+
+	review_policies?: [#SpineId]: #ReviewPolicy & {
+		trust_boundary: or([for k, _ in trust_boundaries {k}])
+		draft_to_ready: #DraftToReadyPolicy
+		ready_to_merge: #ReadyToMergePolicy
+
+		_draft_quorum_groups: [for q in draft_to_ready.quorums {q.group}] & list.UniqueItems()
+		_merge_quorum_groups: [for q in ready_to_merge.quorums {q.group}] & list.UniqueItems()
+
+		_draft_quorum_checks: {
+			for i, q in draft_to_ready.quorums {
+				"\(i)": {
+					group_exists: q.group & or([for k, _ in review_groups {k}])
+					tb:           review_groups[q.group].trust_boundary
+					tb:           trust_boundary
+					satisfiable:  true & (q.min_approvals <= len(review_groups[q.group].members))
+				}
+			}
+		}
+
+		_merge_quorum_checks: {
+			for i, q in ready_to_merge.quorums {
+				"\(i)": {
+					group_exists: q.group & or([for k, _ in review_groups {k}])
+					tb:           review_groups[q.group].trust_boundary
+					tb:           trust_boundary
+					satisfiable:  true & (q.min_approvals <= len(review_groups[q.group].members))
+				}
+			}
+		}
+
+		// Aggregate distinct-member satisfiability across unconditional allow_overlap: false quorums (#772).
+		_draft_disjoint_quorums: [
+			for q in draft_to_ready.quorums
+			if q.path_globs == _|_ && q.allow_overlap == false {
+				q
+			},
+		]
+		_draft_disjoint_min_sum: list.Sum([for q in _draft_disjoint_quorums {q.min_approvals}])
+		_draft_disjoint_member_set: {
+			for q in _draft_disjoint_quorums
+			for m in review_groups[q.group].members {
+				(m): true
+			}
+		}
+		_draft_disjoint_satisfiable: true & (_draft_disjoint_min_sum <= len(_draft_disjoint_member_set))
+
+		_merge_disjoint_quorums: [
+			for q in ready_to_merge.quorums
+			if q.path_globs == _|_ && q.allow_overlap == false {
+				q
+			},
+		]
+		_merge_disjoint_min_sum: list.Sum([for q in _merge_disjoint_quorums {q.min_approvals}])
+		_merge_disjoint_member_set: {
+			for q in _merge_disjoint_quorums
+			for m in review_groups[q.group].members {
+				(m): true
+			}
+		}
+		_merge_disjoint_satisfiable: true & (_merge_disjoint_min_sum <= len(_merge_disjoint_member_set))
+
+		_combined_disjoint_quorums: list.Concat([_draft_disjoint_quorums, _merge_disjoint_quorums])
+		_combined_disjoint_min_sum: list.Sum([for q in _combined_disjoint_quorums {q.min_approvals}])
+		_combined_disjoint_member_set: {
+			for q in _combined_disjoint_quorums
+			for m in review_groups[q.group].members {
+				(m): true
+			}
+		}
+		_combined_disjoint_satisfiable: true & (_combined_disjoint_min_sum <= len(_combined_disjoint_member_set))
+
+		// Human sovereignty at CUE compile time (#665, #772):
+		// ready_to_merge.quorums MUST include at least one unconditional human_sovereign group.
+		_human_quorums: [
+			for q in ready_to_merge.quorums
+			if review_groups[q.group].member_kind == "human_sovereign" && q.path_globs == _|_ {
+				q
+			},
+		]
+		_has_human_quorum: true & (len(_human_quorums) >= 1)
+	}
+
 	_surface_ids: {
 		for k, _ in surfaces {(k): true}
 	}
@@ -284,6 +430,12 @@ import "list"
 		for k, _ in trust_boundaries {(k): true}
 		for k, _ in principals {(k): true}
 		for k, _ in repo_authority_bindings {(k): true}
+		if review_groups != _|_ {
+			for k, _ in review_groups {(k): true}
+		}
+		if review_policies != _|_ {
+			for k, _ in review_policies {(k): true}
+		}
 		if transitional_store_adapters != _|_ {
 			for k, _ in transitional_store_adapters {(k): true}
 		}

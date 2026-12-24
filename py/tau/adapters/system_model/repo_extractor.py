@@ -14,10 +14,15 @@ from tau.contracts.system_model import (
     BackingServiceSpec,
     BehaviorSpec,
     ClaimSpec,
+    DraftToReadyPolicySpec,
     ExtractedFact,
     PrincipalSpec,
     ProcessSpec,
+    QuorumRequirementSpec,
+    ReadyToMergePolicySpec,
     RepoAuthorityBindingSpec,
+    ReviewGroupSpec,
+    ReviewPolicySpec,
     StoreSpec,
     SurfaceSpec,
     SystemModel,
@@ -190,6 +195,20 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         )
         for rbid, spec in raw.get("repo_authority_bindings", {}).items()
     }
+    review_groups = {
+        rgid: ReviewGroupSpec(
+            id=rgid,
+            description=spec["description"],
+            trust_boundary=spec["trust_boundary"],
+            member_kind=spec["member_kind"],
+            members=tuple(spec.get("members", ())),
+        )
+        for rgid, spec in raw.get("review_groups", {}).items()
+    }
+    review_policies = {
+        rpid: _parse_review_policy(rpid, spec)
+        for rpid, spec in raw.get("review_policies", {}).items()
+    }
     return SystemModel(
         processes=processes,
         backing_services=backing_services,
@@ -202,6 +221,43 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         trust_boundaries=trust_boundaries,
         principals=principals,
         repo_authority_bindings=repo_authority_bindings,
+        review_groups=review_groups,
+        review_policies=review_policies,
+    )
+
+
+def _parse_quorum_requirement(spec: dict[str, Any]) -> QuorumRequirementSpec:
+    return QuorumRequirementSpec(
+        group=spec["group"],
+        min_approvals=int(spec["min_approvals"]),
+        exclude_author=bool(spec.get("exclude_author", True)),
+        allow_overlap=bool(spec.get("allow_overlap", False)),
+        path_globs=tuple(spec.get("path_globs", ())),
+    )
+
+
+def _parse_review_policy(rpid: str, spec: dict[str, Any]) -> ReviewPolicySpec:
+    d2r = spec["draft_to_ready"]
+    r2m = spec["ready_to_merge"]
+    return ReviewPolicySpec(
+        id=rpid,
+        description=spec["description"],
+        trust_boundary=spec["trust_boundary"],
+        draft_to_ready=DraftToReadyPolicySpec(
+            quorums=tuple(_parse_quorum_requirement(q) for q in d2r.get("quorums", ())),
+            require_ci_green=bool(d2r.get("require_ci_green", True)),
+            require_zero_unresolved_threads=bool(d2r.get("require_zero_unresolved_threads", True)),
+            require_zero_changes_requested=bool(d2r.get("require_zero_changes_requested", True)),
+            require_zero_unresolved_decisions=bool(
+                d2r.get("require_zero_unresolved_decisions", True)
+            ),
+        ),
+        ready_to_merge=ReadyToMergePolicySpec(
+            require_draft_to_ready=bool(r2m.get("require_draft_to_ready", True)),
+            quorums=tuple(_parse_quorum_requirement(q) for q in r2m.get("quorums", ())),
+            stacked_merge_method=r2m["stacked_merge_method"],
+            standalone_merge_method=r2m["standalone_merge_method"],
+        ),
     )
 
 

@@ -7,14 +7,20 @@ from tau.contracts.system_model import (
     BackingServiceSpec,
     BehaviorSpec,
     ClaimSpec,
+    DraftToReadyPolicySpec,
     ExtractedFact,
     ProcessSpec,
+    QuorumRequirementSpec,
+    ReadyToMergePolicySpec,
+    ReviewGroupSpec,
+    ReviewPolicySpec,
     StoreSpec,
     SurfaceSpec,
     SystemModel,
 )
 from tau.domain.system_model import (
     audit_claims,
+    build_model_slice,
     compute_reflexion_drift,
     query_assumptions,
     query_impact,
@@ -396,3 +402,45 @@ def test_trace_target_segment_boundary_and_dotfile_normalization() -> None:
     dot_exact = trace_target(model, ".github/workflows/ci.yml")
     assert dot_exact.behaviors == ("behavior.ci_workflow",)
     assert query_where(model, "github/workflows") == ()
+
+
+def test_build_model_slice_includes_review_groups_and_policies() -> None:
+    model = SystemModel(
+        review_groups={
+            "group.tier_1": ReviewGroupSpec(
+                id="group.tier_1",
+                description="Bot reviewers",
+                trust_boundary="boundary.primary",
+                member_kind="github_app",
+                members=("principal.reviewer_app",),
+            ),
+            "group.tier_2": ReviewGroupSpec(
+                id="group.tier_2",
+                description="Human sovereigns",
+                trust_boundary="boundary.primary",
+                member_kind="human_sovereign",
+                members=("principal.human_sovereign",),
+            ),
+        },
+        review_policies={
+            "review_policy.default_managed": ReviewPolicySpec(
+                id="review_policy.default_managed",
+                description="Default review policy",
+                trust_boundary="boundary.primary",
+                draft_to_ready=DraftToReadyPolicySpec(
+                    quorums=(QuorumRequirementSpec(group="group.tier_1", min_approvals=1),),
+                ),
+                ready_to_merge=ReadyToMergePolicySpec(
+                    require_draft_to_ready=True,
+                    quorums=(QuorumRequirementSpec(group="group.tier_2", min_approvals=1),),
+                    stacked_merge_method="merge",
+                    standalone_merge_method="squash",
+                ),
+            ),
+        },
+    )
+
+    slice_payload = build_model_slice(model, "review_policy.default_managed")
+    assert "review_policy.default_managed" in slice_payload["included_ids"]
+    assert "group.tier_1" in slice_payload["included_ids"]
+    assert "group.tier_2" in slice_payload["included_ids"]
