@@ -361,6 +361,36 @@ def test_prose_only_model_count_ratchet() -> None:
             """,
         ),
         (
+            "adr_zero_rejected",
+            """
+            bad_adr_zero: #ModelEntry & {
+                id: "bad-adr-zero"
+                title: "ADR Zero"
+                adr: "#0"
+                status: "prose-only"
+                schemas: []
+                terms: []
+                ports: []
+                invariants: []
+            }
+            """,
+        ),
+        (
+            "adr_leading_zero_rejected",
+            """
+            bad_adr_leading_zero: #ModelEntry & {
+                id: "bad-adr-leading-zero"
+                title: "ADR Leading Zero"
+                adr: "#00772"
+                status: "prose-only"
+                schemas: []
+                terms: []
+                ports: []
+                invariants: []
+            }
+            """,
+        ),
+        (
             "prose_only_nonempty_invariants",
             """
             _bad_prose: #ModelEntry & {

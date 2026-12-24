@@ -175,9 +175,9 @@ import "list"
 #QuorumRequirement: {
 	group:          #SpineId
 	min_approvals:  int & >=1
-	exclude_author: *true | bool
+	exclude_author: true
 	allow_overlap:  *false | bool
-	path_globs?:    [...(string & !="")]
+	path_globs?:    [string & !="", ...(string & !="")]
 }
 
 #MergeMethod: "merge" | "squash" | "rebase"
@@ -326,6 +326,9 @@ import "list"
 		draft_to_ready: #DraftToReadyPolicy
 		ready_to_merge: #ReadyToMergePolicy
 
+		_draft_quorum_groups: [for q in draft_to_ready.quorums {q.group}] & list.UniqueItems()
+		_merge_quorum_groups: [for q in ready_to_merge.quorums {q.group}] & list.UniqueItems()
+
 		_draft_quorum_checks: {
 			for i, q in draft_to_ready.quorums {
 				"\(i)": {
@@ -348,11 +351,52 @@ import "list"
 			}
 		}
 
+		// Aggregate distinct-member satisfiability across unconditional allow_overlap: false quorums (#772).
+		_draft_disjoint_quorums: [
+			for q in draft_to_ready.quorums
+			if q.path_globs == _|_ && q.allow_overlap == false {
+				q
+			},
+		]
+		_draft_disjoint_min_sum: list.Sum([for q in _draft_disjoint_quorums {q.min_approvals}])
+		_draft_disjoint_member_set: {
+			for q in _draft_disjoint_quorums
+			for m in review_groups[q.group].members {
+				(m): true
+			}
+		}
+		_draft_disjoint_satisfiable: true & (_draft_disjoint_min_sum <= len(_draft_disjoint_member_set))
+
+		_merge_disjoint_quorums: [
+			for q in ready_to_merge.quorums
+			if q.path_globs == _|_ && q.allow_overlap == false {
+				q
+			},
+		]
+		_merge_disjoint_min_sum: list.Sum([for q in _merge_disjoint_quorums {q.min_approvals}])
+		_merge_disjoint_member_set: {
+			for q in _merge_disjoint_quorums
+			for m in review_groups[q.group].members {
+				(m): true
+			}
+		}
+		_merge_disjoint_satisfiable: true & (_merge_disjoint_min_sum <= len(_merge_disjoint_member_set))
+
+		_combined_disjoint_quorums: list.Concat([_draft_disjoint_quorums, _merge_disjoint_quorums])
+		_combined_disjoint_min_sum: list.Sum([for q in _combined_disjoint_quorums {q.min_approvals}])
+		_combined_disjoint_member_set: {
+			for q in _combined_disjoint_quorums
+			for m in review_groups[q.group].members {
+				(m): true
+			}
+		}
+		_combined_disjoint_satisfiable: true & (_combined_disjoint_min_sum <= len(_combined_disjoint_member_set))
+
 		// Human sovereignty at CUE compile time (#665, #772):
-		// ready_to_merge.quorums MUST include at least one human_sovereign group.
+		// ready_to_merge.quorums MUST include at least one unconditional human_sovereign group.
 		_human_quorums: [
 			for q in ready_to_merge.quorums
-			if review_groups[q.group].member_kind == "human_sovereign" {
+			if review_groups[q.group].member_kind == "human_sovereign" && q.path_globs == _|_ {
 				q
 			},
 		]

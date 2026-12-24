@@ -35,7 +35,7 @@ _vocab_names: {
 	id:                  string & !=""
 	title:               string & !=""
 	doc?:                string & !=""
-	adr?:                =~"^#[0-9]+$"
+	adr?:                =~"^#[1-9][0-9]*$"
 	status:              #ModelStatus
 	qnt?:                string & !=""
 	defects_qnt?:        string & !=""
@@ -52,7 +52,7 @@ _vocab_names: {
 	failure_modes?:      [...#FailureMode]
 
 	if doc == _|_ {
-		adr!: =~"^#[0-9]+$"
+		adr!: =~"^#[1-9][0-9]*$"
 	}
 	if status == "prose-only" {
 		invariants: []
@@ -780,6 +780,7 @@ models: #ModelsRegistry & {
 			"inv_no_loose_threads_at_ready_or_merge",
 			"inv_no_self_approval",
 			"inv_reviewed_heads_retained",
+			"inv_disjoint_quorum_slots",
 			"inv_all",
 		]
 		failure_modes: [
@@ -806,7 +807,7 @@ models: #ModelsRegistry & {
 				fault:            "PR advances from Draft to Ready while open review threads remain unresolved"
 				defect_action:    "step_defect_open_thread_escapes_to_ready"
 				broken_invariant: "inv_no_loose_threads_at_ready_or_merge"
-				routing_guard:    "Draft-to-Ready policy requires open_threads == 0, unresolved_decisions == 0, zero active REQUEST_CHANGES, and green CI"
+				routing_guard:    "Draft-to-Ready policy requires open_threads == 0, unresolved_decisions == 0, zero active CHANGES_REQUESTED, and green CI"
 				mitigated_action: "step_mitigated_open_thread_escapes_to_ready"
 				progress_witness: "inv_progress_no_loose_threads_at_ready_or_merge"
 			},
@@ -827,6 +828,15 @@ models: #ModelsRegistry & {
 				routing_guard:    "Additive fixup commits advance head_id and invalidate prior-head approvals until re-approved on current head"
 				mitigated_action: "step_mitigated_stale_approval_merges_after_fixup"
 				progress_witness: "inv_progress_fresh_approval_after_fixup"
+			},
+			{
+				id:               "overlapping_reviewer_double_counts"
+				fault:            "A single reviewer belonging to two allow_overlap: false groups double-counts to satisfy both tier-2 and security slots"
+				defect_action:    "step_defect_overlapping_reviewer_double_counts"
+				broken_invariant: "inv_disjoint_quorum_slots"
+				routing_guard:    "Exact bipartite disjoint slot matching requires distinct non-author approvers across allow_overlap: false groups"
+				mitigated_action: "step_mitigated_overlapping_reviewer_double_counts"
+				progress_witness: "inv_progress_disjoint_quorum_slots"
 			},
 		]
 	}

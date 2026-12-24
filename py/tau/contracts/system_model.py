@@ -14,6 +14,9 @@ IntentOwner = Literal["maintainer", "agent"]
 AssumptionStatus = Literal["verified", "monitored", "unverified"]
 AuthorityProfile = Literal["three_principal", "advisory"]
 PrincipalKind = Literal["human_sovereign", "github_app"]
+ReviewGroupMemberKind = Literal["human_sovereign", "github_app", "any"]
+MergeMethod = Literal["merge", "squash", "rebase"]
+StackedMergeMethod = Literal["merge", "rebase"]
 CapabilityName = Literal[
     "open_pr",
     "push_branch",
@@ -162,6 +165,50 @@ class RepoAuthorityBindingSpec:
 
 
 @dataclass(frozen=True)
+class ReviewGroupSpec:
+    id: str
+    description: str
+    trust_boundary: str
+    member_kind: ReviewGroupMemberKind
+    members: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class QuorumRequirementSpec:
+    group: str
+    min_approvals: int
+    exclude_author: bool = True
+    allow_overlap: bool = False
+    path_globs: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DraftToReadyPolicySpec:
+    quorums: tuple[QuorumRequirementSpec, ...]
+    require_ci_green: bool = True
+    require_zero_unresolved_threads: bool = True
+    require_zero_changes_requested: bool = True
+    require_zero_unresolved_decisions: bool = True
+
+
+@dataclass(frozen=True)
+class ReadyToMergePolicySpec:
+    require_draft_to_ready: bool
+    quorums: tuple[QuorumRequirementSpec, ...]
+    stacked_merge_method: StackedMergeMethod
+    standalone_merge_method: MergeMethod
+
+
+@dataclass(frozen=True)
+class ReviewPolicySpec:
+    id: str
+    description: str
+    trust_boundary: str
+    draft_to_ready: DraftToReadyPolicySpec
+    ready_to_merge: ReadyToMergePolicySpec
+
+
+@dataclass(frozen=True)
 class SystemModel:
     processes: dict[str, ProcessSpec] = field(default_factory=dict)
     backing_services: dict[str, BackingServiceSpec] = field(default_factory=dict)
@@ -176,6 +223,8 @@ class SystemModel:
     trust_boundaries: dict[str, TrustBoundarySpec] = field(default_factory=dict)
     principals: dict[str, PrincipalSpec] = field(default_factory=dict)
     repo_authority_bindings: dict[str, RepoAuthorityBindingSpec] = field(default_factory=dict)
+    review_groups: dict[str, ReviewGroupSpec] = field(default_factory=dict)
+    review_policies: dict[str, ReviewPolicySpec] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
