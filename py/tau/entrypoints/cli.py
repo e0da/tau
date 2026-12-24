@@ -85,6 +85,11 @@ def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
     create.add_argument("--kind", required=True)
     create.add_argument("--title", required=True)
     create.add_argument("--body-file", type=Path, required=True)
+    create.add_argument(
+        "--proposal-prefix",
+        default=None,
+        help="Optional project display prefix for --kind tep (ASCII alphanumeric, default: TEP)",
+    )
 
     list_cmd = actions.add_parser(
         "list",
@@ -904,7 +909,11 @@ def _cmd_issue(args: argparse.Namespace) -> int:
         return _cmd_issue_list(args)
     try:
         result = actions.issue_create(
-            args.repository, args.kind, args.title, issue_body(args.body_file)
+            args.repository,
+            args.kind,
+            args.title,
+            issue_body(args.body_file),
+            proposal_prefix=args.proposal_prefix,
         )
     except (IssueLabelError, ValueError) as err:
         print(f"ERROR: {err}", file=sys.stderr)

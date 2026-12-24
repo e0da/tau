@@ -16,7 +16,13 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, cast
 
-from tau.domain.issue import ISSUE_KINDS
+from tau.domain.issue import (
+    DEFAULT_PROPOSAL_PREFIX,
+    ISSUE_KINDS,
+    PROPOSAL_KIND,
+    proposal_title_prefixes,
+    validate_proposal_prefix,
+)
 
 Completeness = Literal["complete", "incomplete", "stale"]
 
@@ -84,10 +90,13 @@ class ProposalAliasPolicy:
 
     repo: str = "*"
     canonical_kind: str = "proposal"
-    proposal_labels: tuple[str, ...] = ("tep",)
+    proposal_labels: tuple[str, ...] = (PROPOSAL_KIND,)
     transitional_labels: tuple[str, ...] = ("enhancement",)
-    title_prefixes: tuple[str, ...] = ("TEP:", "TEP ")
-    display_prefix: str = "TEP"
+    title_prefixes: tuple[str, ...] = proposal_title_prefixes(DEFAULT_PROPOSAL_PREFIX)
+    display_prefix: str = DEFAULT_PROPOSAL_PREFIX
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "display_prefix", validate_proposal_prefix(self.display_prefix))
 
 
 @dataclass(frozen=True, slots=True)
@@ -494,15 +503,27 @@ def parse_proposal_alias_policies(
     """Parse a sequence of JSON mappings into ProposalAliasPolicy objects."""
     policies: list[ProposalAliasPolicy] = []
     for item in raw:
+        raw_display = item.get("display_prefix")
+        try:
+            display_prefix = (
+                validate_proposal_prefix(str(raw_display))
+                if raw_display is not None
+                else DEFAULT_PROPOSAL_PREFIX
+            )
+        except ValueError as err:
+            raise IssueViewError(str(err)) from err
+        title_prefixes = _as_str_tuple(item.get("title_prefixes")) or proposal_title_prefixes(
+            display_prefix
+        )
         policies.append(
             ProposalAliasPolicy(
                 repo=str(item.get("repo") or "*"),
                 canonical_kind=str(item.get("canonical_kind") or "proposal"),
-                proposal_labels=_as_str_tuple(item.get("proposal_labels")) or ("tep",),
+                proposal_labels=_as_str_tuple(item.get("proposal_labels")) or (PROPOSAL_KIND,),
                 transitional_labels=_as_str_tuple(item.get("transitional_labels"))
                 or ("enhancement",),
-                title_prefixes=_as_str_tuple(item.get("title_prefixes")) or ("TEP:", "TEP "),
-                display_prefix=str(item.get("display_prefix") or "TEP"),
+                title_prefixes=title_prefixes,
+                display_prefix=display_prefix,
             )
         )
     return tuple(policies)

@@ -493,8 +493,8 @@ def host_plan(target: str, *, host_driver: HostDriver, roles: Sequence[RoleSpec]
     return host.plan(target, host_driver=host_driver, roles=roles, options=options)
 
 
-def issue_create(repository: str, kind: str, title: str, body: str) -> IssueSnapshot:
-    return issue.create(repository, kind, title, body, forge=composition.forge())
+def issue_create(repository: str, kind: str, title: str, body: str, *, proposal_prefix: str | None = None) -> IssueSnapshot:
+    return issue.create(repository, kind, title, body, proposal_prefix=proposal_prefix, forge=composition.forge())
 
 
 def issue_list(repository: str, *, baseline: BaselineSnapshot, options: DeltaViewOptions, as_of: str | None = None, recorded_records: Sequence[IssueRecord] | None = None) -> BaselineDeltaView:
