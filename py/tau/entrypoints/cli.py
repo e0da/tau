@@ -947,7 +947,7 @@ def _cmd_repo_sync(args: argparse.Namespace) -> int:
     from tau import composition
     from tau.domain.ruleset import DEFAULT_REQUIRED_CHECKS
 
-    checks = tuple(args.checks) if args.checks else DEFAULT_REQUIRED_CHECKS
+    checks = (*DEFAULT_REQUIRED_CHECKS, *args.checks) if args.checks else DEFAULT_REQUIRED_CHECKS
     result = actions.repo_sync(
         str(args.repo),
         review_app_id=int(args.review_app_id),
