@@ -32,6 +32,7 @@ from tau.domain.attack_lenses import (
     select_cross_model_reviewers,
 )
 from tau.domain.decision_scorecard import (
+    DEFAULT_SCORECARD_RELATIVE_PATH,
     DecisionScorecardError,
     detect_scorecard_format,
     evaluate_decision_scorecard,
@@ -538,6 +539,7 @@ def check(  # noqa: PLR0913
     git: Git | None = None,
     stack_checker: StackMembership | None = None,
     system_model: SystemModelPort | None = None,
+    repo_root: Path | None = None,
 ) -> int:
     """Run a PR check mode (body, fix claim, stack, ready guard, lenses, or readiness table)."""
     _validate_check_mode(
@@ -599,8 +601,35 @@ def check(  # noqa: PLR0913
             as_json=as_json,
         )
     else:
-        rc = _check_body(pr_number, body=body, gh=gh)
+        rc = _check_body(pr_number, body=body, gh=gh, repo_root=repo_root)
     return rc
+
+
+def _check_auto_decision_scorecard(repo_root: Path | None) -> int:
+    """Auto-discover and enforce repo-local .tau/decision-scorecard.json when present."""
+    base = repo_root if repo_root is not None else Path.cwd()
+    scorecard_path = base / DEFAULT_SCORECARD_RELATIVE_PATH
+    if not scorecard_path.is_symlink() and not scorecard_path.exists():
+        return 0
+    try:
+        if scorecard_path.is_symlink():
+            raise DecisionScorecardError("scorecard path must not be a symlink")
+        if not scorecard_path.is_file():
+            raise DecisionScorecardError("path is not a file")
+        fmt = detect_scorecard_format(scorecard_path.name)
+        raw_text = scorecard_path.read_text(encoding="utf-8")
+        scorecard = parse_decision_scorecard(raw_text, fmt=fmt)
+        summary = evaluate_decision_scorecard(scorecard)
+    except (OSError, UnicodeDecodeError, DecisionScorecardError) as exc:
+        print(
+            f"ERROR: invalid decision scorecard ({scorecard_path}): {exc}",
+            file=sys.stderr,
+        )
+        return 2
+    if not summary.ready:
+        print(render_decision_scorecard_text(summary), file=sys.stderr)
+        return 1
+    return 0
 
 
 def _check_body(
@@ -608,6 +637,7 @@ def _check_body(
     *,
     body: str | None,
     gh: Forge | None,
+    repo_root: Path | None = None,
 ) -> int:
     changed_files: tuple[str, ...] = ()
     if body is None:
@@ -627,7 +657,7 @@ def _check_body(
             for err in errors:
                 print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    return 0
+    return _check_auto_decision_scorecard(repo_root)
 
 
 def _ready_errors(  # noqa: PLR0913
