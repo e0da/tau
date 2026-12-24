@@ -293,4 +293,146 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     assert {:error, :vault_dir_unavailable} ==
              broker_fn.("principal.integrator_app", "example/repo")
   end
+
+  test "build_broker_auth_fn enforces exact Bearer token match and binds principal" do
+    default_fn = Runtime.build_broker_auth_fn("broker-secret", ["public", "private:acme"])
+
+    ok_conn =
+      conn(:post, "/v1/broker/git-credential")
+      |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret")
+
+    assert {:ok,
+            %{visibilities: ["public", "private:acme"], principal: "principal.integrator_app"}} =
+             default_fn.(ok_conn)
+
+    custom_fn =
+      Runtime.build_broker_auth_fn("broker-secret", ["public"], "principal.custom_app")
+
+    assert {:ok, %{visibilities: ["public"], principal: "principal.custom_app"}} =
+             custom_fn.(ok_conn)
+
+    bad_conn =
+      conn(:post, "/v1/broker/git-credential")
+      |> Plug.Conn.put_req_header("authorization", "Bearer wrong")
+
+    assert :unauthorized == default_fn.(bad_conn)
+    assert :unauthorized == default_fn.(conn(:post, "/v1/broker/git-credential"))
+  end
+
+  test "children_from_env leaves broker_auth_fn nil when TAU_BROKER_BEARER_TOKEN is unset or blank" do
+    for env_override <- [
+          %{},
+          %{"TAU_BROKER_BEARER_TOKEN" => ""},
+          %{"TAU_BROKER_BEARER_TOKEN" => "   "}
+        ] do
+      env =
+        Map.merge(
+          %{
+            "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+            "JOURNAL_BEARER_TOKEN" => "journal-secret",
+            "TAU_DASHBOARD_ENABLED" => "false"
+          },
+          env_override
+        )
+
+      children = Runtime.children_from_env(env)
+      {Bandit, bandit_opts} = List.last(children)
+      {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+      assert Keyword.fetch!(plug_opts, :broker_auth_fn) == nil
+    end
+  end
+
+  test "children_from_env wires principal-bound broker_auth_fn without leaking token or accepting journal token" do
+    for principal_override <- [
+          %{},
+          %{"TAU_BROKER_PRINCIPAL" => ""},
+          %{"TAU_BROKER_PRINCIPAL" => "  "}
+        ] do
+      env =
+        Map.merge(
+          %{
+            "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+            "JOURNAL_BEARER_TOKEN" => "journal-secret",
+            "JOURNAL_ALLOWED_VISIBILITIES" => "public, private:ops",
+            "TAU_BROKER_BEARER_TOKEN" => "broker-secret-token",
+            "TAU_DASHBOARD_ENABLED" => "false"
+          },
+          principal_override
+        )
+
+      children = Runtime.children_from_env(env)
+      {Bandit, bandit_opts} = List.last(children)
+      {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+      broker_auth_fn = Keyword.fetch!(plug_opts, :broker_auth_fn)
+
+      assert is_function(broker_auth_fn, 1)
+      refute inspect(bandit_opts) =~ "broker-secret-token"
+
+      ok_conn =
+        conn(:post, "/v1/broker/git-credential")
+        |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret-token")
+
+      assert {:ok,
+              %{visibilities: ["public", "private:ops"], principal: "principal.integrator_app"}} =
+               broker_auth_fn.(ok_conn)
+
+      journal_conn =
+        conn(:post, "/v1/broker/git-credential")
+        |> Plug.Conn.put_req_header("authorization", "Bearer journal-secret")
+
+      assert :unauthorized == broker_auth_fn.(journal_conn)
+
+      wrong_conn =
+        conn(:post, "/v1/broker/git-credential")
+        |> Plug.Conn.put_req_header("authorization", "Bearer wrong-token")
+
+      assert :unauthorized == broker_auth_fn.(wrong_conn)
+    end
+
+    custom_children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+        "JOURNAL_BEARER_TOKEN" => "journal-secret",
+        "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+        "TAU_BROKER_BEARER_TOKEN" => "broker-secret-custom",
+        "TAU_BROKER_PRINCIPAL" => "  principal.release_app  ",
+        "TAU_DASHBOARD_ENABLED" => "false"
+      })
+
+    {Bandit, custom_bandit_opts} = List.last(custom_children)
+    {Tau.Entrypoints.Journal.Router, custom_plug_opts} = custom_bandit_opts[:plug]
+    custom_broker_auth_fn = Keyword.fetch!(custom_plug_opts, :broker_auth_fn)
+
+    refute inspect(custom_bandit_opts) =~ "broker-secret-custom"
+
+    ok_custom_conn =
+      conn(:post, "/v1/broker/git-credential")
+      |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret-custom")
+
+    assert {:ok, %{visibilities: ["public"], principal: "principal.release_app"}} =
+             custom_broker_auth_fn.(ok_custom_conn)
+  end
+
+  test "children_from_env fails closed without crashing when TAU_BROKER_BEARER_TOKEN matches JOURNAL_BEARER_TOKEN" do
+    children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+        "JOURNAL_BEARER_TOKEN" => "shared-secret",
+        "TAU_BROKER_BEARER_TOKEN" => "shared-secret",
+        "TAU_DASHBOARD_ENABLED" => "false"
+      })
+
+    {Bandit, bandit_opts} = List.last(children)
+    {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+    broker_auth_fn = Keyword.fetch!(plug_opts, :broker_auth_fn)
+
+    assert is_function(broker_auth_fn, 1)
+    refute inspect(bandit_opts) =~ "shared-secret"
+
+    req =
+      conn(:post, "/v1/broker/git-credential")
+      |> Plug.Conn.put_req_header("authorization", "Bearer shared-secret")
+
+    assert :unauthorized == broker_auth_fn.(req)
+  end
 end
