@@ -5,6 +5,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
   alias Tau.Composition.Journal
   alias Tau.Entrypoints.Journal.Release
+  alias Tau.Entrypoints.Journal.Router
   alias Tau.Entrypoints.Journal.Runtime
   alias Tau.Test.PgCluster
 
@@ -434,5 +435,277 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       |> Plug.Conn.put_req_header("authorization", "Bearer shared-secret")
 
     assert :unauthorized == broker_auth_fn.(req)
+  end
+
+  test "children_from_env falls back to Application env when TAU_AUTHORITY_POLICY_PATH is unset or blank" do
+    prev = Application.get_env(:tau, :journal_authority_policy)
+
+    on_exit(fn ->
+      if is_nil(prev) do
+        Application.delete_env(:tau, :journal_authority_policy)
+      else
+        Application.put_env(:tau, :journal_authority_policy, prev)
+      end
+    end)
+
+    fallback_policy = %{
+      principals: %{
+        "principal.integrator_app" => %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:push_branch, :read_repo]
+        }
+      },
+      repos: %{
+        "example/repo" => %{trust_boundary: "boundary.primary", visibility: "public"}
+      }
+    }
+
+    Application.put_env(:tau, :journal_authority_policy, fallback_policy)
+
+    for env_override <- [
+          %{},
+          %{"TAU_AUTHORITY_POLICY_PATH" => ""},
+          %{"TAU_AUTHORITY_POLICY_PATH" => "   "}
+        ] do
+      env =
+        Map.merge(
+          %{
+            "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+            "JOURNAL_BEARER_TOKEN" => "secret",
+            "TAU_DASHBOARD_ENABLED" => "false"
+          },
+          env_override
+        )
+
+      children = Runtime.children_from_env(env)
+      {Bandit, bandit_opts} = List.last(children)
+      {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+      assert Keyword.fetch!(plug_opts, :authority_policy) == fallback_policy
+    end
+  end
+
+  test "children_from_env loads TAU_AUTHORITY_POLICY_PATH and serves 200 git-credential with audit",
+       %{cluster: cluster} do
+    url = "postgres://postgres@/postgres?host=#{URI.encode_www_form(cluster.socket_dir)}"
+    Journal.migrate!(cluster.conn)
+
+    dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tau_runtime_policy_ok_#{System.unique_integer([:positive, :monotonic])}"
+      )
+
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    policy_path = Path.join(dir, "authority_policy.json")
+
+    File.write!(
+      policy_path,
+      JSON.encode!(%{
+        "principals" => %{
+          "principal.integrator_app" => %{
+            "kind" => "github_app",
+            "trust_boundary" => "boundary.primary",
+            "capabilities" => ["open_pr", "push_branch", "arm_auto_merge", "read_repo"]
+          }
+        },
+        "repos" => %{
+          "example/policy-e2e" => %{
+            "trust_boundary" => "boundary.primary",
+            "visibility" => "public"
+          }
+        }
+      })
+    )
+
+    File.chmod!(policy_path, 0o600)
+
+    children =
+      Runtime.children_from_env(%{
+        "DATABASE_URL" => url,
+        "JOURNAL_BEARER_TOKEN" => "journal-secret",
+        "TAU_BROKER_BEARER_TOKEN" => "broker-secret",
+        "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+        "TAU_AUTHORITY_POLICY_PATH" => policy_path,
+        "TAU_DASHBOARD_ENABLED" => "false"
+      })
+
+    {Bandit, bandit_opts} = List.last(children)
+    {Router, plug_opts} = bandit_opts[:plug]
+
+    assert Keyword.fetch!(plug_opts, :authority_policy) == %{
+             principals: %{
+               "principal.integrator_app" => %{
+                 kind: :github_app,
+                 trust_boundary: "boundary.primary",
+                 capabilities: [:open_pr, :push_branch, :arm_auto_merge, :read_repo]
+               }
+             },
+             repos: %{
+               "example/policy-e2e" => %{
+                 trust_boundary: "boundary.primary",
+                 visibility: "public"
+               }
+             }
+           }
+
+    router_opts =
+      plug_opts
+      |> Keyword.put(:conn, cluster.conn)
+      |> Keyword.put(:broker_fn, fn "principal.integrator_app", "example/policy-e2e" ->
+        {:ok, %{token: "minted-e2e-secret", expires_at: "2026-12-24T12:00:00Z"}}
+      end)
+      |> Router.init()
+
+    req =
+      conn(:post, "/v1/broker/git-credential", JSON.encode!(%{"repo" => "example/policy-e2e"}))
+      |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret")
+      |> Plug.Conn.put_req_header("content-type", "application/json")
+      |> Router.call(router_opts)
+
+    assert req.status == 200
+    resp = JSON.decode!(req.resp_body)
+    assert resp["username"] == "x-access-token"
+    assert resp["password"] == "minted-e2e-secret"
+    assert resp["expires_at"] == "2026-12-24T12:00:00Z"
+
+    records = Journal.query(cluster.conn, ["public"], %{kind: "verdict"})
+
+    assert Enum.any?(records, fn rec ->
+             rec["payload"]["event"] == "broker.git_credential.minted" and
+               rec["subject"]["repo"] == "example/policy-e2e"
+           end)
+
+    refute String.contains?(JSON.encode!(records), "minted-e2e-secret")
+  end
+
+  test "children_from_env fails closed (nil -> 503 broker_unconfigured) on invalid TAU_AUTHORITY_POLICY_PATH",
+       %{cluster: cluster} do
+    dir =
+      Path.join(
+        System.tmp_dir!(),
+        "tau_runtime_policy_bad_#{System.unique_integer([:positive, :monotonic])}"
+      )
+
+    File.mkdir_p!(dir)
+    on_exit(fn -> File.rm_rf!(dir) end)
+
+    valid_json =
+      JSON.encode!(%{
+        "principals" => %{
+          "principal.integrator_app" => %{
+            "kind" => "github_app",
+            "trust_boundary" => "boundary.primary",
+            "capabilities" => ["push_branch"]
+          }
+        },
+        "repos" => %{
+          "example/repo" => %{"trust_boundary" => "boundary.primary", "visibility" => "public"}
+        }
+      })
+
+    target_path = Path.join(dir, "target.json")
+    File.write!(target_path, valid_json)
+    File.chmod!(target_path, 0o600)
+
+    symlink_path = Path.join(dir, "symlink.json")
+    File.ln_s!(target_path, symlink_path)
+
+    world_writable_path = Path.join(dir, "world_writable.json")
+    File.write!(world_writable_path, valid_json)
+    File.chmod!(world_writable_path, 0o666)
+
+    malformed_path = Path.join(dir, "malformed.json")
+    File.write!(malformed_path, "{broken json")
+    File.chmod!(malformed_path, 0o600)
+
+    unknown_kind_path = Path.join(dir, "unknown_kind.json")
+
+    File.write!(
+      unknown_kind_path,
+      JSON.encode!(%{
+        "principals" => %{
+          "principal.integrator_app" => %{
+            "kind" => "unknown_kind_value",
+            "trust_boundary" => "boundary.primary",
+            "capabilities" => ["push_branch"]
+          }
+        },
+        "repos" => %{
+          "example/repo" => %{"trust_boundary" => "boundary.primary", "visibility" => "public"}
+        }
+      })
+    )
+
+    File.chmod!(unknown_kind_path, 0o600)
+
+    unknown_cap_path = Path.join(dir, "unknown_cap.json")
+
+    File.write!(
+      unknown_cap_path,
+      JSON.encode!(%{
+        "principals" => %{
+          "principal.integrator_app" => %{
+            "kind" => "github_app",
+            "trust_boundary" => "boundary.primary",
+            "capabilities" => ["unknown_cap_value"]
+          }
+        },
+        "repos" => %{
+          "example/repo" => %{"trust_boundary" => "boundary.primary", "visibility" => "public"}
+        }
+      })
+    )
+
+    File.chmod!(unknown_cap_path, 0o600)
+
+    missing_fields_path = Path.join(dir, "missing_fields.json")
+    File.write!(missing_fields_path, JSON.encode!(%{"principals" => %{}}))
+    File.chmod!(missing_fields_path, 0o600)
+
+    missing_file_path = Path.join(dir, "does_not_exist.json")
+
+    for bad_path <- [
+          symlink_path,
+          world_writable_path,
+          malformed_path,
+          unknown_kind_path,
+          unknown_cap_path,
+          missing_fields_path,
+          missing_file_path
+        ] do
+      children =
+        Runtime.children_from_env(%{
+          "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+          "JOURNAL_BEARER_TOKEN" => "journal-secret",
+          "TAU_BROKER_BEARER_TOKEN" => "broker-secret",
+          "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+          "TAU_AUTHORITY_POLICY_PATH" => bad_path,
+          "TAU_DASHBOARD_ENABLED" => "false"
+        })
+
+      {Bandit, bandit_opts} = List.last(children)
+      {Router, plug_opts} = bandit_opts[:plug]
+      assert Keyword.fetch!(plug_opts, :authority_policy) == nil
+
+      router_opts =
+        plug_opts
+        |> Keyword.put(:conn, cluster.conn)
+        |> Keyword.put(:broker_fn, fn _principal, _repo ->
+          {:ok, %{token: "should-not-mint", expires_at: "2026-12-24T12:00:00Z"}}
+        end)
+        |> Router.init()
+
+      req =
+        conn(:post, "/v1/broker/git-credential", JSON.encode!(%{"repo" => "example/repo"}))
+        |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret")
+        |> Plug.Conn.put_req_header("content-type", "application/json")
+        |> Router.call(router_opts)
+
+      assert req.status == 503
+      assert JSON.decode!(req.resp_body) == %{"error" => "broker_unconfigured"}
+    end
   end
 end
