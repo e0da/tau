@@ -34,6 +34,18 @@ Deterministic gates catch mechanical errors; AI review catches intent drift, bou
 6. **Human-on-the-Loop Escalation:** Escalate architectural trade-offs, irreversible changes, and unresolved blockers to the maintainer.
 7. **Corrective Actions for Misses:** When a review catches a recurring mechanical bug class, convert it into a lint, boundary, or `ast-grep` rule in a follow-up branch.
 
+## Causal Code Path Before Flake Fix
+
+Before writing the first flake fix (or reviewing a flake-fix PR), the author must read the code and name the exact **causal code path** — the specific file, function or symbol, and state-machine interleaving — and explain why it races to produce the bad state.
+
+- **No speculative first fixes:** Never guess with retries, arbitrary sleeps, or repeat-run counts as proof. Probabilistic passes do not prove a race is fixed.
+- **Deterministic Red→Green proof:** Pair the named causal code path with a deterministic forced-interleaving reproduction (Red without the fix, Green with the fix) and run it once, matching `FLAKE_FIX_PROOF_TEMPLATE` in `py/tau/domain/pr_gate.py`:
+  1. Classify the race.
+  2. Name the causal code path (file, function/symbol, and interleaving).
+  3. Force the interleaving with a deterministic Red→Green test.
+  4. Run once.
+- **Review gate:** If a flake-fix PR omits the named causal code path or substitutes retries, sleeps, or repeat-run counts for a deterministic forced-interleaving repro, issue `REQUEST_CHANGES` as a **Blocker**.
+
 ## Posting Verdicts as the Review App
 
 Reviewers submit verdicts through `tau pr review create`, which authenticates exclusively with the configured review App installation token and never falls back to personal `gh` credentials:
