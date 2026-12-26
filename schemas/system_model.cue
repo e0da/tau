@@ -459,6 +459,15 @@ system_model: #SystemModel & {
 			implemented_by: ["ex/lib/tau/domain/dashboard.ex"]
 			claims:         ["claim.rls_tenant_isolation"]
 		}
+		"behavior.review_quorum_evaluation": {
+			summary:           "Evaluate declarative Draft-to-Ready and Ready-to-Merge PR review quorum policies with exact bipartite disjoint slot matching."
+			inputs:            ["ReviewPolicySpec", "ReviewGroupSpec", "PrReviewSnapshot"]
+			outputs:           ["PolicyEvaluation"]
+			surfaces:          ["surface.cli"]
+			implemented_by:    ["py/tau/domain/review_policy.py"]
+			conformance_suite: "py/tests/test_review_policy_conformance.py"
+			claims:            ["claim.review_quorum_governance"]
+		}
 	}
 
 	claims: {
@@ -574,10 +583,10 @@ system_model: #SystemModel & {
 		"claim.review_quorum_governance": {
 			goal:               "Every Ready PR satisfies tier-1 review quorum with zero open feedback and green CI, and every merged PR satisfies both Draft-to-Ready and a disjoint human-sovereign tier-2 quorum on the current head."
 			property_class:     "safety"
-			subjects:           ["group.tier_1", "group.tier_2", "review_policy.default_managed", "principal.reviewer_app", "principal.human_sovereign"]
+			subjects:           ["group.tier_1", "group.tier_2", "review_policy.default_managed", "behavior.review_quorum_evaluation", "principal.reviewer_app", "principal.human_sovereign"]
 			required_evidence:  "simulated"
 			observed_evidence:  "simulated"
-			conformance_bridge: "models/review_quorum_policy/review_quorum_policy.qnt"
+			conformance_bridge: "py/tests/test_review_quorum_policy_itf_replay.py"
 			assumptions:        ["assumption.cue_single_source_of_truth"]
 			open_defeaters:     []
 		}
