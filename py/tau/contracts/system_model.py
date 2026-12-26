@@ -220,8 +220,8 @@ class RolloutTargetSpec:
     channel: RolloutChannel
     artifact_kind: RolloutArtifactKind
     trust_boundary: str
+    health_probe: str
     require_attestation: bool = True
-    health_probe: str = ""
 
 
 @dataclass(frozen=True)

@@ -19,6 +19,7 @@ from tau.contracts.system_model import (
     StoreSpec,
     SurfaceSpec,
     SystemModel,
+    TrustBoundarySpec,
 )
 from tau.domain.system_model import (
     audit_claims,
@@ -450,6 +451,14 @@ def test_build_model_slice_includes_review_groups_and_policies() -> None:
 
 def test_build_model_slice_includes_rollout_policies_and_targets() -> None:
     model = SystemModel(
+        trust_boundaries={
+            "boundary.primary": TrustBoundarySpec(
+                id="boundary.primary",
+                description="Primary trust boundary",
+                allowed_harnesses=("codex",),
+                authority_profile="three_principal",
+            ),
+        },
         rollout_policies={
             "rollout_policy.default_managed": RolloutPolicySpec(
                 id="rollout_policy.default_managed",
@@ -491,3 +500,9 @@ def test_build_model_slice_includes_rollout_policies_and_targets() -> None:
     target_slice = build_model_slice(model, "target.control_plane_journal")
     assert "target.control_plane_journal" in target_slice["included_ids"]
     assert "rollout_policy.default_managed" in target_slice["included_ids"]
+
+    boundary_slice = build_model_slice(model, "boundary.primary")
+    assert "boundary.primary" in boundary_slice["included_ids"]
+    assert "rollout_policy.default_managed" in boundary_slice["included_ids"]
+    assert "target.control_plane_journal" in boundary_slice["included_ids"]
+    assert "target.fleet_workstation_cli" in boundary_slice["included_ids"]

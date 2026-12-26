@@ -242,7 +242,6 @@ import "list"
 	quarantine_failed_release:   true
 	require_prior_stage_healthy: true
 	targets: [#SpineId]: #RolloutTarget
-
 }
 
 #SystemModel: {
@@ -469,6 +468,18 @@ import "list"
 			},
 		]
 		_has_stage1_control_plane: true & (len(_stage1_control_plane_targets) >= 1)
+
+		// Every rollout stage N > 1 MUST have at least one stage N-1 target (no stage gaps, #780).
+		_stage_contiguity: {
+			for tid, t in targets if t.stage > 1 {
+				(tid): true & (len([
+					for _, prev in targets
+					if prev.stage == t.stage - 1 {
+						prev
+					},
+				]) >= 1)
+			}
+		}
 	}
 
 	_surface_ids: {

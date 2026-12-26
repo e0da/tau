@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
+from tau.adapters.system_model.repo_extractor import (
+    RepoSystemModelExtractor,
+    _parse_rollout_target,  # pyright: ignore[reportPrivateUsage]
+)
 from tau.app import model as model_app
 from tau.composition import process as build_process
-from tau.contracts.system_model import BehaviorSpec, SystemModel
+from tau.contracts.system_model import BehaviorSpec, RolloutTargetSpec, SystemModel
 from tau.entrypoints.cli import main as cli_main
 from tau.testing.conformance.system_model import check_system_model_conformance
 from tau.testing.fakes.system_model import FakeSystemModelPort
@@ -347,3 +350,30 @@ def test_cue_vet_rejects_behavior_whitespace_and_duplicate_impls(
         check=False,
     )
     assert result.returncode != 0, f"expected CUE vet failure for {case_name}"
+
+
+def test_rollout_target_missing_health_probe_fails_closed() -> None:
+    with pytest.raises(TypeError):
+        RolloutTargetSpec(  # type: ignore[call-arg]
+            id="target.missing_probe",
+            description="Target missing required health_probe",
+            kind="control_plane",
+            stage=1,
+            channel="stable",
+            artifact_kind="container_image",
+            trust_boundary="boundary.primary",
+        )
+
+    with pytest.raises(KeyError, match="health_probe"):
+        _parse_rollout_target(
+            "target.missing_probe",
+            {
+                "description": "Target missing required health_probe",
+                "kind": "control_plane",
+                "stage": 1,
+                "channel": "stable",
+                "artifact_kind": "container_image",
+                "trust_boundary": "boundary.primary",
+                "require_attestation": True,
+            },
+        )

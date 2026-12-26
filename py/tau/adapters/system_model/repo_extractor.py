@@ -277,8 +277,8 @@ def _parse_rollout_target(tid: str, spec: dict[str, Any]) -> RolloutTargetSpec:
         channel=spec["channel"],
         artifact_kind=spec["artifact_kind"],
         trust_boundary=spec["trust_boundary"],
+        health_probe=spec["health_probe"],
         require_attestation=bool(spec.get("require_attestation", True)),
-        health_probe=spec.get("health_probe", ""),
     )
 
 

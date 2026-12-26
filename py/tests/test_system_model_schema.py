@@ -395,6 +395,42 @@ system_model: rollout_policies: "rollout_policy.no_rollback": {
 """,
             "conflicting values true and false",
         ),
+        (
+            "stage_gap_rejected",
+            """package schemas
+system_model: rollout_policies: "rollout_policy.stage_gap": {
+    description: "Rollout policy skipping stage 2 between stage 1 and stage 3"
+    trust_boundary: "boundary.primary"
+    require_monotonic_semver: true
+    auto_rollback_on_failure: true
+    quarantine_failed_release: true
+    require_prior_stage_healthy: true
+    targets: {
+        "target.cp_ok": {
+            description: "Valid stage-1 control plane"
+            kind: "control_plane"
+            stage: 1
+            channel: "stable"
+            artifact_kind: "container_image"
+            trust_boundary: "boundary.primary"
+            require_attestation: true
+            health_probe: "http_ready_ok"
+        }
+        "target.fleet_stage3": {
+            description: "Fleet host at stage 3 with no stage 2 target"
+            kind: "fleet_host"
+            stage: 3
+            channel: "stable"
+            artifact_kind: "cli_bundle"
+            trust_boundary: "boundary.primary"
+            require_attestation: true
+            health_probe: "cli_ok"
+        }
+    }
+}
+""",
+            "_stage_contiguity",
+        ),
     ],
 )
 def test_rollout_policy_rejects_hardening_violations(
