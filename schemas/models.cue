@@ -841,6 +841,92 @@ models: #ModelsRegistry & {
 			},
 		]
 	}
+	"0027": {
+		title:       "Push-Release to Pull-Reconciled Fleet Rollout with Health-Gated Rollback"
+		adr:         "#780"
+		status:      "simulated"
+		qnt:         "models/release_rollout/release_rollout.qnt"
+		defects_qnt: "models/release_rollout/release_rollout_defects.qnt"
+		schemas: [
+			"schemas/system_model_defs.cue",
+			"schemas/system_model.cue",
+		]
+		implementations: []
+		itf_drivers:     []
+		terms: [
+			"Rollout stage",
+			"Last known good",
+			"Release quarantine",
+			"Health-gated rollback",
+			"Rollout target",
+		]
+		ports: []
+		invariants: [
+			"inv_stage_gate_respected",
+			"inv_stable_channel_rejects_prerelease",
+			"inv_attestation_required",
+			"inv_failed_probe_restores_lkg",
+			"inv_quarantined_release_no_thrash",
+			"inv_monotonic_lkg",
+			"all_invariants",
+		]
+		failure_modes: [
+			{
+				id:               "prerelease_advances_stable_target"
+				fault:            "Stable-channel rollout target switches to a prerelease artifact"
+				defect_action:    "step_defect_prerelease_advances_stable_target"
+				broken_invariant: "inv_stable_channel_rejects_prerelease"
+				routing_guard:    "Pull reconciler filters out prerelease artifacts for channel: stable targets"
+				mitigated_action: "step_mitigated_prerelease_advances_stable_target"
+				progress_witness: "inv_progress_prerelease_advances_stable_target"
+			},
+			{
+				id:               "stage2_advances_before_stage1_healthy"
+				fault:            "Stage-2 fleet host advances to a new release before Stage-1 control plane is healthy on that release"
+				defect_action:    "step_defect_stage2_advances_before_stage1_healthy"
+				broken_invariant: "inv_stage_gate_respected"
+				routing_guard:    "Pull reconciler requires every prior stage to have committed LKG >= candidate version"
+				mitigated_action: "step_mitigated_stage2_advances_before_stage1_healthy"
+				progress_witness: "inv_progress_stage2_advances_before_stage1_healthy"
+			},
+			{
+				id:               "unattested_artifact_deployed"
+				fault:            "Target requiring attestation deploys an unattested release artifact"
+				defect_action:    "step_defect_unattested_artifact_deployed"
+				broken_invariant: "inv_attestation_required"
+				routing_guard:    "Pull reconciler verifies artifact attestation before atomic switch when require_attestation is true"
+				mitigated_action: "step_mitigated_unattested_artifact_deployed"
+				progress_witness: "inv_progress_unattested_artifact_deployed"
+			},
+			{
+				id:               "failed_probe_leaves_host_broken"
+				fault:            "Failed post-switch health probe leaves target unhealthy on broken candidate instead of restoring LKG"
+				defect_action:    "step_defect_failed_probe_leaves_host_broken"
+				broken_invariant: "inv_failed_probe_restores_lkg"
+				routing_guard:    "Health-gated rollback atomically restores active_version to lkg_version and marks target healthy"
+				mitigated_action: "step_mitigated_failed_probe_leaves_host_broken"
+				progress_witness: "inv_progress_failed_probe_restores_lkg"
+			},
+			{
+				id:               "quarantined_release_thrash_retry"
+				fault:            "Pull reconciler retries a failed release version that is already quarantined"
+				defect_action:    "step_defect_quarantined_release_thrash_retry"
+				broken_invariant: "inv_quarantined_release_no_thrash"
+				routing_guard:    "Pull reconciler excludes all quarantined versions until a newer release is published"
+				mitigated_action: "step_mitigated_quarantined_release_thrash_retry"
+				progress_witness: "inv_progress_quarantined_release_no_thrash"
+			},
+			{
+				id:               "silent_lkg_downgrade"
+				fault:            "Target silently downgrades committed LKG below its highest previously committed version"
+				defect_action:    "step_defect_silent_lkg_downgrade"
+				broken_invariant: "inv_monotonic_lkg"
+				routing_guard:    "Committed LKG advances strictly monotonically with SemVer and never regresses"
+				mitigated_action: "step_mitigated_silent_lkg_downgrade"
+				progress_witness: "inv_progress_monotonic_lkg"
+			},
+		]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

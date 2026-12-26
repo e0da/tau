@@ -17,6 +17,9 @@ PrincipalKind = Literal["human_sovereign", "github_app"]
 ReviewGroupMemberKind = Literal["human_sovereign", "github_app", "any"]
 MergeMethod = Literal["merge", "squash", "rebase"]
 StackedMergeMethod = Literal["merge", "rebase"]
+RolloutChannel = Literal["stable", "prerelease"]
+RolloutStageKind = Literal["control_plane", "fleet_host", "overlay_pin"]
+RolloutArtifactKind = Literal["container_image", "cli_bundle", "overlay_pin_pr"]
 CapabilityName = Literal[
     "open_pr",
     "push_branch",
@@ -209,6 +212,31 @@ class ReviewPolicySpec:
 
 
 @dataclass(frozen=True)
+class RolloutTargetSpec:
+    id: str
+    description: str
+    kind: RolloutStageKind
+    stage: int
+    channel: RolloutChannel
+    artifact_kind: RolloutArtifactKind
+    trust_boundary: str
+    health_probe: str
+    require_attestation: bool = True
+
+
+@dataclass(frozen=True)
+class RolloutPolicySpec:
+    id: str
+    description: str
+    trust_boundary: str
+    targets: dict[str, RolloutTargetSpec] = field(default_factory=dict)
+    require_monotonic_semver: bool = True
+    auto_rollback_on_failure: bool = True
+    quarantine_failed_release: bool = True
+    require_prior_stage_healthy: bool = True
+
+
+@dataclass(frozen=True)
 class SystemModel:
     processes: dict[str, ProcessSpec] = field(default_factory=dict)
     backing_services: dict[str, BackingServiceSpec] = field(default_factory=dict)
@@ -225,6 +253,7 @@ class SystemModel:
     repo_authority_bindings: dict[str, RepoAuthorityBindingSpec] = field(default_factory=dict)
     review_groups: dict[str, ReviewGroupSpec] = field(default_factory=dict)
     review_policies: dict[str, ReviewPolicySpec] = field(default_factory=dict)
+    rollout_policies: dict[str, RolloutPolicySpec] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

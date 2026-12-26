@@ -204,6 +204,46 @@ import "list"
 	ready_to_merge: #ReadyToMergePolicy
 }
 
+// Declarative push-release to pull-reconciled fleet rollout policy schemas (#780).
+#RolloutChannel:      "stable" | "prerelease"
+#RolloutStageKind:    "control_plane" | "fleet_host" | "overlay_pin"
+#RolloutArtifactKind: "container_image" | "cli_bundle" | "overlay_pin_pr"
+
+#RolloutTarget: {
+	description:         string & !=""
+	kind:                #RolloutStageKind
+	stage:               int & >=1
+	channel:             #RolloutChannel
+	artifact_kind:       #RolloutArtifactKind
+	trust_boundary:      #SpineId
+	require_attestation: *true | bool
+	health_probe:        string & !=""
+
+	// Stage placement invariants (#780):
+	// control_plane targets MUST run in stage 1; fleet_host and overlay_pin MUST run in stage >= 2.
+	if kind == "control_plane" {
+		stage: 1
+	}
+	if kind == "fleet_host" || kind == "overlay_pin" {
+		stage: >=2
+	}
+
+	// Stable release channel MUST enforce provenance attestation (#780).
+	if channel == "stable" {
+		require_attestation: true
+	}
+}
+
+#RolloutPolicy: {
+	description:                 string & !=""
+	trust_boundary:              #SpineId
+	require_monotonic_semver:    true
+	auto_rollback_on_failure:    true
+	quarantine_failed_release:   true
+	require_prior_stage_healthy: true
+	targets: [#SpineId]: #RolloutTarget
+}
+
 #SystemModel: {
 	traits: [#TraitId]: #Trait
 	_defined_traits: close({
@@ -403,6 +443,45 @@ import "list"
 		_has_human_quorum: true & (len(_human_quorums) >= 1)
 	}
 
+	rollout_policies?: [#SpineId]: #RolloutPolicy & {
+		trust_boundary: or([for k, _ in trust_boundaries {k}])
+		targets: [#SpineId]: #RolloutTarget
+
+		// Zero cross-boundary rollout targets (#780):
+		// every target must belong to a declared trust boundary matching its policy.
+		_target_checks: {
+			for tid, t in targets {
+				(tid): {
+					tb_exists: t.trust_boundary & or([for k, _ in trust_boundaries {k}])
+					tb:        t.trust_boundary
+					tb:        trust_boundary
+				}
+			}
+		}
+
+		// Every rollout policy MUST declare at least one target and at least one stage-1 control_plane target (#780).
+		_has_targets: true & (len(targets) >= 1)
+		_stage1_control_plane_targets: [
+			for tid, t in targets
+			if t.stage == 1 && t.kind == "control_plane" {
+				tid
+			},
+		]
+		_has_stage1_control_plane: true & (len(_stage1_control_plane_targets) >= 1)
+
+		// Every rollout stage N > 1 MUST have at least one stage N-1 target (no stage gaps, #780).
+		_stage_contiguity: {
+			for tid, t in targets if t.stage > 1 {
+				(tid): true & (len([
+					for _, prev in targets
+					if prev.stage == t.stage - 1 {
+						prev
+					},
+				]) >= 1)
+			}
+		}
+	}
+
 	_surface_ids: {
 		for k, _ in surfaces {(k): true}
 	}
@@ -435,6 +514,12 @@ import "list"
 		}
 		if review_policies != _|_ {
 			for k, _ in review_policies {(k): true}
+		}
+		if rollout_policies != _|_ {
+			for k, p in rollout_policies {
+				(k): true
+				for tk, _ in p.targets {(tk): true}
+			}
 		}
 		if transitional_store_adapters != _|_ {
 			for k, _ in transitional_store_adapters {(k): true}

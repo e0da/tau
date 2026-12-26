@@ -8,10 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
+from tau.adapters.system_model.repo_extractor import (
+    RepoSystemModelExtractor,
+    _parse_rollout_target,  # pyright: ignore[reportPrivateUsage]
+)
 from tau.app import model as model_app
 from tau.composition import process as build_process
-from tau.contracts.system_model import BehaviorSpec, SystemModel
+from tau.contracts.system_model import BehaviorSpec, RolloutTargetSpec, SystemModel
 from tau.entrypoints.cli import main as cli_main
 from tau.testing.conformance.system_model import check_system_model_conformance
 from tau.testing.fakes.system_model import FakeSystemModelPort
@@ -58,6 +61,19 @@ def test_system_model_loads_principal_authority_entities() -> None:
     assert default_policy.draft_to_ready.quorums[0].exclude_author is True
     assert default_policy.ready_to_merge.quorums[0].group == "group.tier_2"
     assert default_policy.ready_to_merge.quorums[0].allow_overlap is False
+    assert "store.rollout_state" in model.stores
+    assert model.stores["store.rollout_state"].hosted_by == "backing.postgres"
+    assert "behavior.release_rollout_reconciliation" in model.behaviors
+    assert "claim.release_rollout_safety" in model.claims
+    assert "rollout_policy.default_managed" in model.rollout_policies
+    rollout = model.rollout_policies["rollout_policy.default_managed"]
+    assert rollout.require_monotonic_semver is True
+    assert rollout.auto_rollback_on_failure is True
+    assert rollout.quarantine_failed_release is True
+    assert rollout.require_prior_stage_healthy is True
+    assert rollout.targets["target.control_plane_journal"].stage == 1
+    assert rollout.targets["target.fleet_workstation_cli"].stage == 2
+    assert rollout.targets["target.downstream_overlay_pin"].stage == 3
 
 
 @pytest.mark.parametrize(
@@ -334,3 +350,30 @@ def test_cue_vet_rejects_behavior_whitespace_and_duplicate_impls(
         check=False,
     )
     assert result.returncode != 0, f"expected CUE vet failure for {case_name}"
+
+
+def test_rollout_target_missing_health_probe_fails_closed() -> None:
+    with pytest.raises(TypeError):
+        RolloutTargetSpec(  # type: ignore[call-arg]
+            id="target.missing_probe",
+            description="Target missing required health_probe",
+            kind="control_plane",
+            stage=1,
+            channel="stable",
+            artifact_kind="container_image",
+            trust_boundary="boundary.primary",
+        )
+
+    with pytest.raises(KeyError, match="health_probe"):
+        _parse_rollout_target(
+            "target.missing_probe",
+            {
+                "description": "Target missing required health_probe",
+                "kind": "control_plane",
+                "stage": 1,
+                "channel": "stable",
+                "artifact_kind": "container_image",
+                "trust_boundary": "boundary.primary",
+                "require_attestation": True,
+            },
+        )

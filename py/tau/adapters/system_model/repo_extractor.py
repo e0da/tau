@@ -23,6 +23,8 @@ from tau.contracts.system_model import (
     RepoAuthorityBindingSpec,
     ReviewGroupSpec,
     ReviewPolicySpec,
+    RolloutPolicySpec,
+    RolloutTargetSpec,
     StoreSpec,
     SurfaceSpec,
     SystemModel,
@@ -209,6 +211,10 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         rpid: _parse_review_policy(rpid, spec)
         for rpid, spec in raw.get("review_policies", {}).items()
     }
+    rollout_policies = {
+        rpid: _parse_rollout_policy(rpid, spec)
+        for rpid, spec in raw.get("rollout_policies", {}).items()
+    }
     return SystemModel(
         processes=processes,
         backing_services=backing_services,
@@ -223,6 +229,7 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         repo_authority_bindings=repo_authority_bindings,
         review_groups=review_groups,
         review_policies=review_policies,
+        rollout_policies=rollout_policies,
     )
 
 
@@ -258,6 +265,36 @@ def _parse_review_policy(rpid: str, spec: dict[str, Any]) -> ReviewPolicySpec:
             stacked_merge_method=r2m["stacked_merge_method"],
             standalone_merge_method=r2m["standalone_merge_method"],
         ),
+    )
+
+
+def _parse_rollout_target(tid: str, spec: dict[str, Any]) -> RolloutTargetSpec:
+    return RolloutTargetSpec(
+        id=tid,
+        description=spec["description"],
+        kind=spec["kind"],
+        stage=int(spec["stage"]),
+        channel=spec["channel"],
+        artifact_kind=spec["artifact_kind"],
+        trust_boundary=spec["trust_boundary"],
+        health_probe=spec["health_probe"],
+        require_attestation=bool(spec.get("require_attestation", True)),
+    )
+
+
+def _parse_rollout_policy(rpid: str, spec: dict[str, Any]) -> RolloutPolicySpec:
+    targets = {
+        tid: _parse_rollout_target(tid, tspec) for tid, tspec in spec.get("targets", {}).items()
+    }
+    return RolloutPolicySpec(
+        id=rpid,
+        description=spec["description"],
+        trust_boundary=spec["trust_boundary"],
+        targets=targets,
+        require_monotonic_semver=bool(spec.get("require_monotonic_semver", True)),
+        auto_rollback_on_failure=bool(spec.get("auto_rollback_on_failure", True)),
+        quarantine_failed_release=bool(spec.get("quarantine_failed_release", True)),
+        require_prior_stage_healthy=bool(spec.get("require_prior_stage_healthy", True)),
     )
 
 

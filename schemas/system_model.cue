@@ -216,6 +216,15 @@ system_model: #SystemModel & {
 			bound_to:      ["ex/lib/tau/adapters/github_app/vault.ex"]
 			intent_owner:  "maintainer"
 		}
+		"store.rollout_state": {
+			archetype:     "archetype.fleet_owner_store"
+			role:          "owner"
+			scope:         "fleet"
+			hosted_by:     "backing.postgres"
+			owner_process: "process.tau_server"
+			bound_to:      ["models/release_rollout/release_rollout.qnt"]
+			intent_owner:  "maintainer"
+		}
 	}
 
 	transitional_store_adapters: {
@@ -416,6 +425,49 @@ system_model: #SystemModel & {
 		}
 	}
 
+	rollout_policies: {
+		"rollout_policy.default_managed": {
+			description:                 "Default staged push-release to pull-reconciled fleet rollout policy (#780)."
+			trust_boundary:              "boundary.primary"
+			require_monotonic_semver:    true
+			auto_rollback_on_failure:    true
+			quarantine_failed_release:   true
+			require_prior_stage_healthy: true
+			targets: {
+				"target.control_plane_journal": {
+					description:         "Stage-1 control-plane service hosting the fleet journal and rollout state store."
+					kind:                "control_plane"
+					stage:               1
+					channel:             "stable"
+					artifact_kind:       "container_image"
+					trust_boundary:      "boundary.primary"
+					require_attestation: true
+					health_probe:        "http_ready_and_journal_migrations_ok"
+				}
+				"target.fleet_workstation_cli": {
+					description:         "Stage-2 fleet workstation CLI bundle reconciled after stage-1 control plane is healthy."
+					kind:                "fleet_host"
+					stage:               2
+					channel:             "stable"
+					artifact_kind:       "cli_bundle"
+					trust_boundary:      "boundary.primary"
+					require_attestation: true
+					health_probe:        "cli_self_check_and_control_plane_ping_ok"
+				}
+				"target.downstream_overlay_pin": {
+					description:         "Stage-3 downstream overlay pin PR reconciled after stage-2 fleet hosts are healthy."
+					kind:                "overlay_pin"
+					stage:               3
+					channel:             "stable"
+					artifact_kind:       "overlay_pin_pr"
+					trust_boundary:      "boundary.primary"
+					require_attestation: true
+					health_probe:        "overlay_ci_and_smoke_probe_ok"
+				}
+			}
+		}
+	}
+
 	behaviors: {
 		"behavior.reflexion_drift_check": {
 			summary:        "Compute Reflexion convergences, divergences, absences, and claim audits against the system model."
@@ -468,6 +520,15 @@ system_model: #SystemModel & {
 			conformance_suite: "py/tests/test_review_policy_conformance.py"
 			claims:            ["claim.review_quorum_governance"]
 		}
+		"behavior.release_rollout_reconciliation": {
+			summary:           "Reconcile push-published attested releases across staged fleet targets with health-gated commit, automatic rollback to last known good, and release quarantine (#780)."
+			inputs:            ["RolloutPolicySpec", "ReleaseArtifact", "TargetHealthProbe"]
+			outputs:           ["RolloutTransition"]
+			surfaces:          ["surface.cli", "surface.journal_http"]
+			implemented_by:    ["models/release_rollout/release_rollout.qnt"]
+			conformance_suite: "py/tests/test_release_rollout_model.py"
+			claims:            ["claim.release_rollout_safety"]
+		}
 	}
 
 	claims: {
@@ -513,6 +574,7 @@ system_model: #SystemModel & {
 				"store.usage_metrics",
 				"store.ci_telemetry",
 				"store.agent_mail",
+				"store.rollout_state",
 			]
 			required_evidence:  "types"
 			observed_evidence:  "types"
@@ -587,6 +649,16 @@ system_model: #SystemModel & {
 			required_evidence:  "simulated"
 			observed_evidence:  "simulated"
 			conformance_bridge: "py/tests/test_review_quorum_policy_itf_replay.py"
+			assumptions:        ["assumption.cue_single_source_of_truth"]
+			open_defeaters:     []
+		}
+		"claim.release_rollout_safety": {
+			goal:               "Every staged fleet rollout enforces monotonic attested SemVer promotion, prior-stage health gating, automatic rollback to last known good on probe failure, and quarantine of failed releases without retry thrash."
+			property_class:     "safety"
+			subjects:           ["rollout_policy.default_managed", "target.control_plane_journal", "target.fleet_workstation_cli", "target.downstream_overlay_pin", "store.rollout_state", "behavior.release_rollout_reconciliation"]
+			required_evidence:  "simulated"
+			observed_evidence:  "simulated"
+			conformance_bridge: "models/release_rollout/release_rollout.qnt"
 			assumptions:        ["assumption.cue_single_source_of_truth"]
 			open_defeaters:     []
 		}
