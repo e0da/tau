@@ -18,7 +18,7 @@ defmodule Tau.Domain.PrincipalAuthorityTest do
       "principal.reviewer_app" => %{
         kind: :github_app,
         trust_boundary: "boundary.primary",
-        capabilities: [:post_review_check, :read_repo]
+        capabilities: [:post_pr_review, :post_review_check, :read_repo]
       },
       "principal.misconfigured_app" => %{
         kind: :github_app,
@@ -51,6 +51,29 @@ defmodule Tau.Domain.PrincipalAuthorityTest do
                  principal: "principal.human_sovereign",
                  repo: "example/repo",
                  capability: :approve_pr
+               })
+
+      assert :ok ==
+               PrincipalAuthority.authorize_write(@policy, %{
+                 principal: "principal.reviewer_app",
+                 repo: "example/repo",
+                 capability: :post_pr_review
+               })
+    end
+
+    test "denies post_pr_review when capability is missing or crosses trust boundary" do
+      assert {:error, :capability_denied} ==
+               PrincipalAuthority.authorize_write(@policy, %{
+                 principal: "principal.integrator_app",
+                 repo: "example/repo",
+                 capability: :post_pr_review
+               })
+
+      assert {:error, :cross_boundary_write_denied} ==
+               PrincipalAuthority.authorize_write(@policy, %{
+                 principal: "principal.reviewer_app",
+                 repo: "external/repo",
+                 capability: :post_pr_review
                })
     end
 

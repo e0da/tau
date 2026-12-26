@@ -104,11 +104,12 @@ defmodule Tau.Entrypoints.Journal.Router do
   post "/v1/broker/git-credential" do
     with {:ok, allowed, caller_principal} <- authenticate_broker(conn),
          {:ok, body, conn} <- read_json_body(conn),
-         {:ok, principal, repo} <- parse_git_credential_request(body, caller_principal),
+         {:ok, principal, repo, capability} <-
+           parse_git_credential_request(body, caller_principal),
          {:ok, policy} <- fetch_authority_policy(conn),
          :ok <- require_github_app_principal(policy, principal),
          {:ok, repo_visibility} <- authorize_repo_visibility(policy, repo, allowed),
-         capability = required_git_credential_capability(principal),
+         :ok <- authorize_credential_capability(principal, capability),
          :ok <-
            PrincipalAuthority.authorize_write(policy, %{
              principal: principal,
@@ -413,14 +414,59 @@ defmodule Tau.Entrypoints.Journal.Router do
     |> Plug.Conn.send_resp(status, JSON.encode!(payload))
   end
 
+  @broker_credential_capabilities %{
+    "push_branch" => :push_branch,
+    "post_review_check" => :post_review_check,
+    "post_pr_review" => :post_pr_review,
+    "approve_pr" => :approve_pr,
+    "bypass_protect_main" => :bypass_protect_main
+  }
+  @review_principals ["principal.review_app", "principal.reviewer_app"]
+
   defp parse_git_credential_request(%{"repo" => repo} = body, caller_principal)
        when is_binary(repo) and repo != "" do
-    with {:ok, principal} <- resolve_requested_principal(body, caller_principal) do
-      {:ok, principal, repo}
+    with {:ok, principal} <- resolve_requested_principal(body, caller_principal),
+         {:ok, capability} <- resolve_requested_capability(body, principal) do
+      {:ok, principal, repo, capability}
     end
   end
 
   defp parse_git_credential_request(_, _), do: {:error, :invalid_request}
+
+  defp resolve_requested_capability(%{"capability" => nil}, principal),
+    do: {:ok, default_git_credential_capability(principal)}
+
+  defp resolve_requested_capability(%{"capability" => raw}, _principal) when is_binary(raw) do
+    case Map.fetch(@broker_credential_capabilities, raw) do
+      {:ok, cap} -> {:ok, cap}
+      :error -> {:error, :invalid_request}
+    end
+  end
+
+  defp resolve_requested_capability(%{"capability" => _}, _principal),
+    do: {:error, :invalid_request}
+
+  defp resolve_requested_capability(_body, principal),
+    do: {:ok, default_git_credential_capability(principal)}
+
+  defp default_git_credential_capability(principal) when principal in @review_principals,
+    do: :post_review_check
+
+  defp default_git_credential_capability(_principal), do: :push_branch
+
+  defp authorize_credential_capability(_principal, cap)
+       when cap in [:approve_pr, :bypass_protect_main],
+       do: :ok
+
+  defp authorize_credential_capability(principal, cap)
+       when principal in @review_principals and cap in [:post_review_check, :post_pr_review],
+       do: :ok
+
+  defp authorize_credential_capability(principal, :push_branch)
+       when principal not in @review_principals,
+       do: :ok
+
+  defp authorize_credential_capability(_principal, _cap), do: {:error, :capability_denied}
 
   defp parse_auto_merge_check_request(
          %{
@@ -520,9 +566,6 @@ defmodule Tau.Entrypoints.Journal.Router do
         {:error, :broker_unconfigured}
     end
   end
-
-  defp required_git_credential_capability("principal.review_app"), do: :post_review_check
-  defp required_git_credential_capability(_principal), do: :push_branch
 
   defp record_broker_audit(db, visibility, principal, repo, capability, expires_at) do
     now_iso = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()

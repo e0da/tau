@@ -18,6 +18,7 @@ defmodule Tau.Adapters.Journal.AuthorityPolicy do
     "open_pr" => :open_pr,
     "push_branch" => :push_branch,
     "approve_pr" => :approve_pr,
+    "post_pr_review" => :post_pr_review,
     "post_review_check" => :post_review_check,
     "arm_auto_merge" => :arm_auto_merge,
     "cut_release_tag" => :cut_release_tag,
