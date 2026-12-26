@@ -1,0 +1,864 @@
+{
+  "schema_version": "1.0.0",
+  "derived_from": "models/review_quorum_policy/review_quorum_policy.qnt",
+  "default_principals": {
+    "integrator_bot": {
+      "kind": "github_app",
+      "trust_boundary": "boundary.primary",
+      "capabilities": ["open_pr", "push_branch", "read_repo"],
+      "description": "Integrator GitHub App authoring branches and PRs."
+    },
+    "bot_r1": {
+      "kind": "github_app",
+      "trust_boundary": "boundary.primary",
+      "capabilities": ["post_pr_review", "post_review_check", "read_repo"],
+      "description": "Tier-1 reviewer bot 1."
+    },
+    "bot_r2": {
+      "kind": "github_app",
+      "trust_boundary": "boundary.primary",
+      "capabilities": ["post_pr_review", "post_review_check", "read_repo"],
+      "description": "Tier-1 reviewer bot 2."
+    },
+    "human_1": {
+      "kind": "human_sovereign",
+      "trust_boundary": "boundary.primary",
+      "capabilities": ["approve_pr", "post_pr_review", "read_repo"],
+      "description": "Human sovereign reviewer 1 (also in security group)."
+    },
+    "human_2": {
+      "kind": "human_sovereign",
+      "trust_boundary": "boundary.primary",
+      "capabilities": ["approve_pr", "post_pr_review", "read_repo"],
+      "description": "Human sovereign reviewer 2."
+    },
+    "sec_1": {
+      "kind": "human_sovereign",
+      "trust_boundary": "boundary.primary",
+      "capabilities": ["approve_pr", "post_pr_review", "read_repo"],
+      "description": "Human sovereign security reviewer."
+    }
+  },
+  "default_review_groups": {
+    "group.tier_1": {
+      "description": "Automated tier-1 review group.",
+      "trust_boundary": "boundary.primary",
+      "member_kind": "github_app",
+      "members": ["bot_r1", "bot_r2"]
+    },
+    "group.tier_2": {
+      "description": "Human sovereign tier-2 approval group.",
+      "trust_boundary": "boundary.primary",
+      "member_kind": "human_sovereign",
+      "members": ["human_1", "human_2"]
+    },
+    "group.security": {
+      "description": "Human sovereign security review group.",
+      "trust_boundary": "boundary.primary",
+      "member_kind": "human_sovereign",
+      "members": ["human_1", "sec_1"]
+    }
+  },
+  "default_policy": {
+    "id": "review_policy.conformance_default",
+    "description": "Standard two-tier policy with conditional disjoint security quorum.",
+    "trust_boundary": "boundary.primary",
+    "draft_to_ready": {
+      "quorums": [
+        {
+          "group": "group.tier_1",
+          "min_approvals": 1,
+          "exclude_author": true,
+          "allow_overlap": false,
+          "path_globs": []
+        }
+      ],
+      "require_ci_green": true,
+      "require_zero_unresolved_threads": true,
+      "require_zero_changes_requested": true,
+      "require_zero_unresolved_decisions": true
+    },
+    "ready_to_merge": {
+      "require_draft_to_ready": true,
+      "quorums": [
+        {
+          "group": "group.tier_2",
+          "min_approvals": 1,
+          "exclude_author": true,
+          "allow_overlap": false,
+          "path_globs": []
+        },
+        {
+          "group": "group.security",
+          "min_approvals": 1,
+          "exclude_author": true,
+          "allow_overlap": false,
+          "path_globs": ["security/**", "**/auth/**"]
+        }
+      ],
+      "stacked_merge_method": "merge",
+      "standalone_merge_method": "squash"
+    }
+  },
+  "cases": [
+    {
+      "id": "happy_draft_to_ready",
+      "invariant": "inv_bot_quorum_at_ready_and_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"]
+      }
+    },
+    {
+      "id": "happy_ready_to_merge",
+      "invariant": "inv_human_quorum_at_merge",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"],
+        "stacked": false,
+        "merge_method": "squash"
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"],
+        "group.tier_2": ["human_1"]
+      },
+      "expect_inactive_groups": ["group.security"]
+    },
+    {
+      "id": "draft_never_merges",
+      "invariant": "inv_draft_never_merges",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["must be 'ready' before merge"]
+    },
+    {
+      "id": "two_tier1_bots_cannot_merge",
+      "invariant": "inv_human_quorum_at_merge",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "bot_r2", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["group.tier_2"]
+    },
+    {
+      "id": "two_tier2_humans_fail_draft_to_ready_without_tier1",
+      "invariant": "inv_bot_quorum_at_ready_and_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_2", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["group.tier_1"]
+    },
+    {
+      "id": "two_tier2_humans_fail_ready_to_merge_without_tier1",
+      "invariant": "inv_bot_quorum_at_ready_and_merge",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_2", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["group.tier_1"]
+    },
+    {
+      "id": "author_self_approval_rejected",
+      "invariant": "inv_no_self_approval",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "human_1",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["group.tier_2"]
+    },
+    {
+      "id": "overlapping_reviewer_alone_fails_disjoint",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["security/token_broker.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["disjoint quorum conflict"]
+    },
+    {
+      "id": "overlapping_reviewer_plus_sec1_passes",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2},
+          {"principal_id": "sec_1", "verdict": "APPROVED", "head_id": "h1", "seq": 3}
+        ],
+        "changed_files": ["security/token_broker.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"],
+        "group.tier_2": ["human_1"],
+        "group.security": ["sec_1"]
+      }
+    },
+    {
+      "id": "overlapping_reviewer_plus_human2_passes_via_augmenting_path",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2},
+          {"principal_id": "human_2", "verdict": "APPROVED", "head_id": "h1", "seq": 3}
+        ],
+        "changed_files": ["py/tau/auth/oauth.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"],
+        "group.tier_2": ["human_2"],
+        "group.security": ["human_1"]
+      }
+    },
+    {
+      "id": "three_group_hall_subset_greedy_killer_passes",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "principals": {
+        "author_bot": {
+          "kind": "github_app",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["open_pr"],
+          "description": "Author"
+        },
+        "a": {
+          "kind": "human_sovereign",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["approve_pr"],
+          "description": "Human A"
+        },
+        "b": {
+          "kind": "human_sovereign",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["approve_pr"],
+          "description": "Human B"
+        },
+        "c": {
+          "kind": "human_sovereign",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["approve_pr"],
+          "description": "Human C"
+        }
+      },
+      "review_groups": {
+        "group.g1": {
+          "description": "G1={a,b}",
+          "trust_boundary": "boundary.primary",
+          "member_kind": "human_sovereign",
+          "members": ["a", "b"]
+        },
+        "group.g2": {
+          "description": "G2={a}",
+          "trust_boundary": "boundary.primary",
+          "member_kind": "human_sovereign",
+          "members": ["a"]
+        },
+        "group.g3": {
+          "description": "G3={b,c}",
+          "trust_boundary": "boundary.primary",
+          "member_kind": "human_sovereign",
+          "members": ["b", "c"]
+        }
+      },
+      "policy": {
+        "id": "review_policy.greedy_killer",
+        "description": "3-group Hall subset where greedy a->G1 would fail G2 without augmenting path.",
+        "trust_boundary": "boundary.primary",
+        "draft_to_ready": {
+          "quorums": [
+            {
+              "group": "group.g1",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "require_ci_green": true,
+          "require_zero_unresolved_threads": true,
+          "require_zero_changes_requested": true,
+          "require_zero_unresolved_decisions": true
+        },
+        "ready_to_merge": {
+          "require_draft_to_ready": true,
+          "quorums": [
+            {
+              "group": "group.g2",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            },
+            {
+              "group": "group.g3",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "stacked_merge_method": "merge",
+          "standalone_merge_method": "squash"
+        }
+      },
+      "snapshot": {
+        "status": "ready",
+        "author": "author_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "a", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "b", "verdict": "APPROVED", "head_id": "h1", "seq": 2},
+          {"principal_id": "c", "verdict": "APPROVED", "head_id": "h1", "seq": 3}
+        ],
+        "changed_files": ["README.md"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.g1": ["b"],
+        "group.g2": ["a"],
+        "group.g3": ["c"]
+      }
+    },
+    {
+      "id": "three_group_hall_subset_shortfall_fails",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "principals": {
+        "author_bot": {
+          "kind": "github_app",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["open_pr"],
+          "description": "Author"
+        },
+        "a": {
+          "kind": "human_sovereign",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["approve_pr"],
+          "description": "Human A"
+        },
+        "b": {
+          "kind": "human_sovereign",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["approve_pr"],
+          "description": "Human B"
+        },
+        "c": {
+          "kind": "human_sovereign",
+          "trust_boundary": "boundary.primary",
+          "capabilities": ["approve_pr"],
+          "description": "Human C"
+        }
+      },
+      "review_groups": {
+        "group.g1": {
+          "description": "G1={a,b}",
+          "trust_boundary": "boundary.primary",
+          "member_kind": "human_sovereign",
+          "members": ["a", "b"]
+        },
+        "group.g2": {
+          "description": "G2={a}",
+          "trust_boundary": "boundary.primary",
+          "member_kind": "human_sovereign",
+          "members": ["a"]
+        },
+        "group.g3": {
+          "description": "G3={b,c}",
+          "trust_boundary": "boundary.primary",
+          "member_kind": "human_sovereign",
+          "members": ["b", "c"]
+        }
+      },
+      "policy": {
+        "id": "review_policy.greedy_killer",
+        "description": "3-group Hall subset violation when only {a,b} approve.",
+        "trust_boundary": "boundary.primary",
+        "draft_to_ready": {
+          "quorums": [
+            {
+              "group": "group.g1",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "require_ci_green": true,
+          "require_zero_unresolved_threads": true,
+          "require_zero_changes_requested": true,
+          "require_zero_unresolved_decisions": true
+        },
+        "ready_to_merge": {
+          "require_draft_to_ready": true,
+          "quorums": [
+            {
+              "group": "group.g2",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            },
+            {
+              "group": "group.g3",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "stacked_merge_method": "merge",
+          "standalone_merge_method": "squash"
+        }
+      },
+      "snapshot": {
+        "status": "ready",
+        "author": "author_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "a", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "b", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["README.md"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["disjoint quorum conflict"]
+    },
+    {
+      "id": "stale_approval_on_older_head_fails",
+      "invariant": "inv_bot_quorum_at_ready_and_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h2",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["group.tier_1"]
+    },
+    {
+      "id": "same_change_head_approval_passes",
+      "invariant": "inv_bot_quorum_at_ready_and_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h2",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1}
+        ],
+        "same_change_heads": ["h1"],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"]
+      }
+    },
+    {
+      "id": "active_changes_requested_persists_after_fixup",
+      "invariant": "inv_no_loose_threads_at_ready_or_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h2",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "CHANGES_REQUESTED", "head_id": "h1", "seq": 1},
+          {"principal_id": "bot_r2", "verdict": "APPROVED", "head_id": "h2", "seq": 2}
+        ],
+        "head_order": {"h1": 1, "h2": 2},
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["active CHANGES_REQUESTED from: bot_r1"]
+    },
+    {
+      "id": "changes_requested_not_cleared_by_same_head_approval",
+      "invariant": "inv_no_loose_threads_at_ready_or_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "CHANGES_REQUESTED", "head_id": "h1", "seq": 1},
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "head_order": {"h1": 1},
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["active CHANGES_REQUESTED from: bot_r1"]
+    },
+    {
+      "id": "changes_requested_cleared_by_strictly_later_head_approval",
+      "invariant": "inv_no_loose_threads_at_ready_or_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h2",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "CHANGES_REQUESTED", "head_id": "h1", "seq": 1},
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h2", "seq": 2}
+        ],
+        "head_order": {"h1": 1, "h2": 2},
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"]
+      }
+    },
+    {
+      "id": "open_threads_block_draft_to_ready",
+      "invariant": "inv_no_loose_threads_at_ready_or_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 1,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["1 unresolved review thread(s)"]
+    },
+    {
+      "id": "unresolved_decisions_block_draft_to_ready",
+      "invariant": "inv_no_loose_threads_at_ready_or_merge",
+      "transition": "draft_to_ready",
+      "snapshot": {
+        "status": "draft",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 2,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["2 unresolved decision(s)"]
+    },
+    {
+      "id": "conditional_path_globs_inactive_when_unmatched",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["README.md", "py/tau/domain/unrelated.py"]
+      },
+      "expect_passed": true,
+      "expect_inactive_groups": ["group.security"]
+    },
+    {
+      "id": "stacked_squash_merge_rejected",
+      "invariant": "policy_merge_method_constraint",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"],
+        "stacked": true,
+        "merge_method": "squash"
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["merge_method 'squash' rejected for stacked PR"]
+    },
+    {
+      "id": "stacked_merge_method_accepted",
+      "invariant": "policy_merge_method_constraint",
+      "transition": "ready_to_merge",
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"],
+        "stacked": true,
+        "merge_method": "merge"
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"],
+        "group.tier_2": ["human_1"]
+      }
+    },
+    {
+      "id": "multi_approval_slot_shortfall_fails",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "policy": {
+        "id": "review_policy.multi_approval_tier2",
+        "description": "Requires 2 distinct tier-2 human approvals for ready_to_merge.",
+        "trust_boundary": "boundary.primary",
+        "draft_to_ready": {
+          "quorums": [
+            {
+              "group": "group.tier_1",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "require_ci_green": true,
+          "require_zero_unresolved_threads": true,
+          "require_zero_changes_requested": true,
+          "require_zero_unresolved_decisions": true
+        },
+        "ready_to_merge": {
+          "require_draft_to_ready": true,
+          "quorums": [
+            {
+              "group": "group.tier_2",
+              "min_approvals": 2,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "stacked_merge_method": "merge",
+          "standalone_merge_method": "squash"
+        }
+      },
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["requires 2 approval(s) from group.tier_2, found 1 eligible"]
+    },
+    {
+      "id": "multi_approval_slot_satisfied_passes",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "policy": {
+        "id": "review_policy.multi_approval_tier2",
+        "description": "Requires 2 distinct tier-2 human approvals for ready_to_merge.",
+        "trust_boundary": "boundary.primary",
+        "draft_to_ready": {
+          "quorums": [
+            {
+              "group": "group.tier_1",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "require_ci_green": true,
+          "require_zero_unresolved_threads": true,
+          "require_zero_changes_requested": true,
+          "require_zero_unresolved_decisions": true
+        },
+        "ready_to_merge": {
+          "require_draft_to_ready": true,
+          "quorums": [
+            {
+              "group": "group.tier_2",
+              "min_approvals": 2,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "stacked_merge_method": "merge",
+          "standalone_merge_method": "squash"
+        }
+      },
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2},
+          {"principal_id": "human_2", "verdict": "APPROVED", "head_id": "h1", "seq": 3}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"],
+        "group.tier_2": ["human_1", "human_2"]
+      }
+    }
+  ]
+}

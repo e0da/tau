@@ -763,8 +763,9 @@ models: #ModelsRegistry & {
 			"schemas/system_model_defs.cue",
 			"schemas/system_model.cue",
 		]
-		implementations: []
-		itf_drivers:     []
+		implementations:    ["py/tau/domain/review_policy.py"]
+		itf_drivers:        ["py/tests/test_review_quorum_policy_itf_replay.py"]
+		conformance_bridge: "py/tests/test_review_policy_conformance.py"
 		terms: [
 			"Review group",
 			"Review quorum",
