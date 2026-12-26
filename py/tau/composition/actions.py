@@ -615,12 +615,12 @@ def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, allow_parallel_reason:
     return pr.create(spec, cap=cap, allow_parallel_reason=allow_parallel_reason, pulls=pulls, creator=creator)
 
 
-def pr_merge(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy') -> int:
-    return pr.merge(pr_number, gh=gh, authority_mode=authority_mode, git=composition.git())
+def pr_merge(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
+    return pr.merge(pr_number, gh=gh, authority_mode=authority_mode, system_model=system_model, policy_id=policy_id, principal_map=principal_map, git=composition.git())
 
 
-def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] | None = None, repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None, authority_mode: str = 'legacy') -> int:
-    return pr.ready(pr_number, gh=gh, request_reviewer=request_reviewer, arm_auto_merge=arm_auto_merge, armed_prs=armed_prs, repo=repo, principal=principal, auto_merge_checker=auto_merge_checker, authority_mode=authority_mode, git=composition.git())
+def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] | None = None, repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None, authority_mode: str = 'legacy', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
+    return pr.ready(pr_number, gh=gh, request_reviewer=request_reviewer, arm_auto_merge=arm_auto_merge, armed_prs=armed_prs, repo=repo, principal=principal, auto_merge_checker=auto_merge_checker, authority_mode=authority_mode, system_model=system_model, policy_id=policy_id, principal_map=principal_map, git=composition.git())
 
 
 def pr_sync(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy') -> int:

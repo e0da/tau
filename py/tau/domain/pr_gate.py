@@ -30,7 +30,8 @@ REVIEW_APP = "e0da-review[bot]"
 REVIEW_CHECK_NAME = "tau / review"
 POLICY_CHECK_NAME = "tau / policy"
 DEFAULT_REVIEW_POLICY_ID = "review_policy.default_managed"
-_SELF_REFERENTIAL_CHECKS = frozenset({POLICY_CHECK_NAME, "pr-ready-guard", REVIEW_CHECK_NAME})
+_APP_SELF_REFERENTIAL_CHECKS = frozenset({POLICY_CHECK_NAME, REVIEW_CHECK_NAME})
+_WORKFLOW_SELF_REFERENTIAL_CHECKS = frozenset({"pr-ready-guard"})
 VALID_AUTHORITY_MODES = frozenset({"legacy", "three_principal", "review_quorum"})
 VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -420,10 +421,28 @@ def _check_key(check: dict[str, object]) -> tuple[str, str]:
     return str(check.get("workflowName") or ""), name
 
 
+def _is_status_context(check: dict[str, object]) -> bool:
+    return str(check.get("__typename") or "") == "StatusContext" or (
+        "state" in check and "status" not in check
+    )
+
+
+def _is_self_referential_check(check: dict[str, object]) -> bool:
+    if _is_status_context(check):
+        return False
+    name = str(check.get("name") or "").strip()
+    has_workflow = bool(str(check.get("workflowName") or "").strip())
+    if name in _APP_SELF_REFERENTIAL_CHECKS:
+        return not has_workflow
+    if name in _WORKFLOW_SELF_REFERENTIAL_CHECKS:
+        return has_workflow
+    return False
+
+
 def _check_error(check: dict[str, object]) -> tuple[str | None, bool]:
     """Return `(error, ran_ok)` for one CheckRun or StatusContext entry."""
     name = _check_key(check)[1]
-    if "state" in check and "status" not in check:
+    if _is_status_context(check):
         state = str(check.get("state") or "").upper()
         ok = state == "SUCCESS"
         return (None if ok else f"CI check {name!r} is {state or 'PENDING'}."), ok
@@ -595,8 +614,11 @@ def parse_principal_map(entries: Sequence[str] | None) -> dict[str, str]:
 
 
 def _snapshot_status(pr: PullRequest) -> PrLifecycleStatus:
-    if pr.state.strip().upper() == "MERGED":
+    state = pr.state.strip().upper()
+    if state == "MERGED":
         return "merged"
+    if state == "CLOSED":
+        return "unopened"
     return "draft" if pr.is_draft else "ready"
 
 
@@ -604,7 +626,7 @@ def _failed_check_errors_for_list(checks: Sequence[dict[str, object]]) -> list[s
     errors: list[str] = []
     for check in checks:
         name = _check_key(check)[1]
-        if "state" in check and "status" not in check:
+        if _is_status_context(check):
             state = str(check.get("state") or "").upper()
             if state in {"FAILURE", "ERROR"}:
                 errors.append(f"CI check {name!r} is {state}.")
@@ -616,6 +638,33 @@ def _failed_check_errors_for_list(checks: Sequence[dict[str, object]]) -> list[s
     return errors
 
 
+def _classify_check_for_ready_guard(check: dict[str, object]) -> tuple[bool, bool, bool]:
+    """Return `(failed, passed, in_progress)` for one check entry."""
+    if _is_status_context(check):
+        state = str(check.get("state") or "").upper()
+        failed = state in {"FAILURE", "ERROR"}
+        passed = state == "SUCCESS"
+        return failed, passed, not failed and not passed
+    status = str(check.get("status") or "").upper()
+    conclusion = str(check.get("conclusion") or "").upper()
+    if status != "COMPLETED":
+        return False, False, True
+    failed = conclusion not in _OK_CONCLUSIONS
+    return failed, not failed and conclusion != "SKIPPED", False
+
+
+def _is_ci_green_ignoring_in_progress(checks: Sequence[dict[str, object]]) -> bool:
+    has_passed = False
+    has_in_progress = False
+    for check in checks:
+        failed, passed, in_progress = _classify_check_for_ready_guard(check)
+        if failed:
+            return False
+        has_passed = has_passed or passed
+        has_in_progress = has_in_progress or in_progress
+    return not checks or has_passed or has_in_progress
+
+
 def _is_ci_green_for_snapshot(
     pr: PullRequest,
     *,
@@ -624,10 +673,10 @@ def _is_ci_green_for_snapshot(
     checks = [
         check
         for check in latest_runs(list(pr.status_check_rollup))
-        if _check_key(check)[1].strip() not in _SELF_REFERENTIAL_CHECKS
+        if not _is_self_referential_check(check)
     ]
     if ignore_in_progress:
-        return not _failed_check_errors_for_list(checks)
+        return _is_ci_green_ignoring_in_progress(checks)
     if not checks:
         return False
     ran_ok = False

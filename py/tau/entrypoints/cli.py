@@ -2215,6 +2215,21 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 }
 
 
+def _add_review_quorum_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--policy-id",
+        default=None,
+        help="Review policy ID in SystemModel for review_quorum mode",
+    )
+    parser.add_argument(
+        "--principal-map",
+        action="append",
+        default=None,
+        metavar="LOGIN=PRINCIPAL_ID",
+        help="Map a GitHub login to a SystemModel principal ID (repeatable)",
+    )
+
+
 def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
     merge_parser = pr_sub.add_parser(
@@ -2222,6 +2237,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         help="Merge a stack whose every layer is approved, green and ready",
     )
     merge_parser.add_argument("pr_number", type=int)
+    _add_review_quorum_args(merge_parser)
     check_parser = pr_sub.add_parser(
         "check",
         help="Validate a PR body against the user-story opener and required template sections",
@@ -2347,6 +2363,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         default=False,
         help="Arm GitHub auto-merge (base=main only, enforced by Model 0023)",
     )
+    _add_review_quorum_args(ready_p)
     pr_sub.add_parser(
         "sync", help="Carry the review App's approval to every layer a restack left unchanged"
     ).add_argument("pr_number", type=int)
@@ -3075,10 +3092,31 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
 
 def _cmd_pr_ready(args: argparse.Namespace) -> int:
     from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
     gh_port = composition.pr_forge(repo=args.repo, authority_mode=mode)
     checker = composition.auto_merge_checker() if args.arm_auto_merge else None
+    if mode == "review_quorum":
+        try:
+            principal_map = parse_principal_map(args.principal_map)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
+        return actions.pr_ready(
+            int(args.pr_number),
+            gh=gh_port,
+            repo=args.repo,
+            request_reviewer=args.request_reviewer,
+            arm_auto_merge=bool(args.arm_auto_merge),
+            principal=composition.pr_integrator_principal(),
+            auto_merge_checker=checker,
+            authority_mode=mode,
+            system_model=composition.system_model(),
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
     return actions.pr_ready(
         int(args.pr_number),
         gh=gh_port,
@@ -3093,6 +3131,7 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
 
 def _cmd_pr_merge(args: argparse.Namespace) -> int:
     from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
     forge = (
@@ -3100,6 +3139,21 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
         if mode in ("three_principal", "review_quorum")
         else None
     )
+    if mode == "review_quorum":
+        try:
+            principal_map = parse_principal_map(args.principal_map)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
+        return actions.pr_merge(
+            int(args.pr_number),
+            gh=forge,
+            authority_mode=mode,
+            system_model=composition.system_model(),
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
     return actions.pr_merge(int(args.pr_number), gh=forge, authority_mode=mode)
 
 

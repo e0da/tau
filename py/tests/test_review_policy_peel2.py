@@ -168,6 +168,8 @@ class _FakeForge:
         self._pr = pr
         self._slug = slug
         self._error = error
+        self.marked_ready: list[int] = []
+        self.merged: list[tuple[int, str]] = []
 
     def repo_slug(self) -> str:
         return self._slug
@@ -191,11 +193,11 @@ class _FakeForge:
         return 0
 
     def mark_ready(self, pr_number: int) -> int:
-        _ = pr_number
+        self.marked_ready.append(pr_number)
         return 0
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
-        _ = (pr_number, head_sha)
+        self.merged.append((pr_number, head_sha))
         return 0
 
 
@@ -1153,3 +1155,426 @@ def test_app_pr_check_review_policy_error_paths(capsys: pytest.CaptureFixture[st
     )
     assert rc_no_head == 1
     assert "head SHA is missing" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------------------
+# 5. Cold Red-Team Pass 1 Fixup Regressions (#779)
+# ---------------------------------------------------------------------------
+
+
+def test_ruleset_merge_prunes_stale_pinned_check_during_mode_migration() -> None:
+    unmanaged_rules: list[dict[str, Any]] = [
+        {"type": "deletion"},
+        {"type": "non_fast_forward"},
+        {
+            "type": "code_scanning",
+            "parameters": {
+                "code_scanning_tools": [
+                    {
+                        "alerts_threshold": "errors",
+                        "security_alerts_threshold": "high_or_higher",
+                        "tool": "CodeQL",
+                    }
+                ]
+            },
+        },
+    ]
+
+    # three_principal -> review_quorum: prunes stale `tau / review`, pins `tau / policy`
+    tp_base = build_protect_main_ruleset(review_app_id=111111, authority_mode="three_principal")
+    tp_existing = {
+        **tp_base,
+        "id": 91,
+        "rules": [
+            *unmanaged_rules,
+            next(r for r in tp_base["rules"] if r["type"] == "pull_request"),
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": False,
+                    "required_status_checks": [
+                        {"context": "Analyze (python)", "integration_id": 15368},
+                        {"context": "ci / tau CI"},
+                        {"context": REVIEW_CHECK_NAME, "integration_id": 111111},
+                    ],
+                },
+            },
+        ],
+    }
+    rq_desired = build_protect_main_ruleset(review_app_id=424242, authority_mode="review_quorum")
+    migrated_to_rq = merge_ruleset(tp_existing, rq_desired)
+    assert validate_ruleset_invariants(migrated_to_rq, authority_mode="review_quorum") == []
+    rq_rule_types = [r["type"] for r in migrated_to_rq["rules"]]
+    assert {"deletion", "non_fast_forward", "code_scanning"}.issubset(set(rq_rule_types))
+    rq_chk = next(r for r in migrated_to_rq["rules"] if r["type"] == "required_status_checks")
+    assert rq_chk["parameters"]["required_status_checks"] == [
+        {"context": "Analyze (python)", "integration_id": 15368},
+        {"context": "ci / tau CI"},
+        {"context": POLICY_CHECK_NAME, "integration_id": 424242},
+    ]
+    assert all(
+        c["context"] != REVIEW_CHECK_NAME for c in rq_chk["parameters"]["required_status_checks"]
+    )
+
+    # review_quorum -> three_principal: prunes stale `tau / policy`, pins `tau / review`
+    tp_desired = build_protect_main_ruleset(review_app_id=777777, authority_mode="three_principal")
+    migrated_to_tp = merge_ruleset(migrated_to_rq, tp_desired)
+    assert validate_ruleset_invariants(migrated_to_tp, authority_mode="three_principal") == []
+    tp_rule_types = [r["type"] for r in migrated_to_tp["rules"]]
+    assert {"deletion", "non_fast_forward", "code_scanning"}.issubset(set(tp_rule_types))
+    tp_chk = next(r for r in migrated_to_tp["rules"] if r["type"] == "required_status_checks")
+    assert tp_chk["parameters"]["required_status_checks"] == [
+        {"context": "Analyze (python)", "integration_id": 15368},
+        {"context": "ci / tau CI"},
+        {"context": REVIEW_CHECK_NAME, "integration_id": 777777},
+    ]
+    assert all(
+        c["context"] != POLICY_CHECK_NAME for c in tp_chk["parameters"]["required_status_checks"]
+    )
+
+
+def test_pr_to_review_snapshot_blocks_spoofed_checks_all_skipped_and_closed_state() -> None:
+    passing_ci = _check_run("ci / tau CI", status="COMPLETED", conclusion="SUCCESS", workflow="CI")
+
+    # Spoofed workflow CheckRuns and StatusContexts named after self-referential checks fail closed
+    spoof_cases: list[dict[str, object]] = [
+        _check_run(POLICY_CHECK_NAME, status="COMPLETED", conclusion="FAILURE", workflow="Spoof"),
+        _check_run(REVIEW_CHECK_NAME, status="COMPLETED", conclusion="FAILURE", workflow="Spoof"),
+        {"__typename": "StatusContext", "context": POLICY_CHECK_NAME, "state": "FAILURE"},
+        {"context": POLICY_CHECK_NAME, "state": "FAILURE"},
+        {"context": REVIEW_CHECK_NAME, "state": "ERROR"},
+        {"__typename": "StatusContext", "context": "pr-ready-guard", "state": "FAILURE"},
+        _check_run("pr-ready-guard", status="COMPLETED", conclusion="FAILURE", workflow=""),
+    ]
+    for spoof in spoof_cases:
+        pr = PullRequest(
+            author_login="alice",
+            base_ref_name="main",
+            head_ref_oid=HEAD_SHA,
+            is_draft=False,
+            status_check_rollup=(passing_ci, spoof),
+        )
+        assert pr_to_review_snapshot(pr, ignore_in_progress=False).ci_green is False, spoof
+        assert pr_to_review_snapshot(pr, ignore_in_progress=True).ci_green is False, spoof
+
+    # Genuine App CheckRuns (no workflowName) for tau / policy and tau / review + workflow
+    # pr-ready-guard ARE excluded
+    genuine_pr = PullRequest(
+        author_login="alice",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        status_check_rollup=(
+            passing_ci,
+            {
+                "__typename": "CheckRun",
+                "name": POLICY_CHECK_NAME,
+                "workflowName": None,
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "startedAt": "2026-12-26T10:00:00Z",
+            },
+            _check_run(REVIEW_CHECK_NAME, status="COMPLETED", conclusion="FAILURE", workflow=""),
+            _check_run(
+                "pr-ready-guard", status="IN_PROGRESS", conclusion="", workflow="Ready Guard"
+            ),
+        ),
+    )
+    assert pr_to_review_snapshot(genuine_pr, ignore_in_progress=False).ci_green is True
+    assert pr_to_review_snapshot(genuine_pr, ignore_in_progress=True).ci_green is True
+
+    # Under ignore_in_progress=True, all-SKIPPED completed rollups fail closed
+    all_skipped_pr = PullRequest(
+        author_login="alice",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        status_check_rollup=(
+            _check_run("ci / docs", status="COMPLETED", conclusion="SKIPPED"),
+            _check_run("ci / ui", status="COMPLETED", conclusion="SKIPPED"),
+        ),
+    )
+    assert pr_to_review_snapshot(all_skipped_pr, ignore_in_progress=True).ci_green is False
+    assert pr_to_review_snapshot(all_skipped_pr, ignore_in_progress=False).ci_green is False
+
+    # SKIPPED + IN_PROGRESS still passes under ignore_in_progress=True
+    skipped_and_running_pr = PullRequest(
+        author_login="alice",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        status_check_rollup=(
+            _check_run("ci / docs", status="COMPLETED", conclusion="SKIPPED"),
+            _check_run("ci / tau CI", status="IN_PROGRESS", conclusion=""),
+        ),
+    )
+    assert pr_to_review_snapshot(skipped_and_running_pr, ignore_in_progress=True).ci_green is True
+
+    # Clean Note: state="CLOSED" maps to "unopened"
+    closed_pr = PullRequest(
+        author_login="alice",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        state="CLOSED",
+    )
+    assert pr_to_review_snapshot(closed_pr).status == "unopened"
+
+
+def test_cli_and_app_pr_ready_and_merge_review_quorum_e2e(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    live_model_port = composition.system_model()
+    pmap_flags = [
+        "--principal-map",
+        "e0da-tau[bot]=principal.integrator_app",
+        "--principal-map",
+        "e0da-review[bot]=principal.reviewer_app",
+        "--principal-map",
+        "maintainer=principal.human_sovereign",
+    ]
+    ci_ok = (_check_run("ci / tau CI", status="COMPLETED", conclusion="SUCCESS"),)
+
+    draft_ready_pass = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=True,
+        state="OPEN",
+        merge_state_status="CLEAN",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        status_check_rollup=ci_ok,
+    )
+    draft_ready_fail = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=True,
+        state="OPEN",
+        merge_state_status="CLEAN",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        reviews=(),
+        status_check_rollup=ci_ok,
+    )
+    merge_pass = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        state="OPEN",
+        merge_state_status="CLEAN",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        reviews=(
+            _review("e0da-review[bot]", "APPROVED", submitted_at="2026-12-26T10:00:00Z"),
+            _review("maintainer", "APPROVED", submitted_at="2026-12-26T10:05:00Z"),
+        ),
+        status_check_rollup=ci_ok,
+    )
+    merge_fail = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        state="OPEN",
+        merge_state_status="CLEAN",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        status_check_rollup=ci_ok,
+    )
+
+    def _run_cli(argv: list[str]) -> int:
+        with pytest.raises(SystemExit) as exc:
+            cli_main(argv)
+        assert isinstance(exc.value.code, int)
+        return exc.value.code
+
+    active_forge: list[_FakeForge] = []
+
+    def _fake_pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _FakeForge:
+        _ = (repo, authority_mode)
+        return active_forge[0]
+
+    monkeypatch.setattr(composition, "pr_authority_mode", lambda: "review_quorum")
+    monkeypatch.setattr(composition, "system_model", lambda: live_model_port)
+    monkeypatch.setattr(composition, "git", lambda: FakeGit(()))
+    monkeypatch.setattr(composition, "pr_forge", _fake_pr_forge)
+
+    # tau pr ready — PASS
+    forge_ready_pass = _FakeForge(draft_ready_pass)
+    active_forge[:] = [forge_ready_pass]
+    assert _run_cli(["pr", "ready", "772", "--repo", "e0da/tau", *pmap_flags]) == 0
+    assert forge_ready_pass.marked_ready == [772]
+
+    # tau pr ready — FAIL (missing tier-1 approval)
+    forge_ready_fail = _FakeForge(draft_ready_fail)
+    active_forge[:] = [forge_ready_fail]
+    assert _run_cli(["pr", "ready", "772", "--repo", "e0da/tau", *pmap_flags]) == 1
+    assert forge_ready_fail.marked_ready == []
+    assert "group.tier_1" in capsys.readouterr().err
+
+    # tau pr ready — malformed --principal-map returns exit 2
+    assert _run_cli(["pr", "ready", "772", "--principal-map", "badformat"]) == 2
+    assert "Invalid principal mapping" in capsys.readouterr().err
+
+    # tau pr merge — PASS (both tier-1 and tier-2 approvals)
+    forge_merge_pass = _FakeForge(merge_pass)
+    active_forge[:] = [forge_merge_pass]
+    assert _run_cli(["pr", "merge", "772", *pmap_flags]) == 0
+    assert forge_merge_pass.merged == [(772, HEAD_SHA)]
+
+    # tau pr merge — FAIL (missing tier-2 human approval)
+    forge_merge_fail = _FakeForge(merge_fail)
+    active_forge[:] = [forge_merge_fail]
+    assert _run_cli(["pr", "merge", "772", *pmap_flags]) == 1
+    assert forge_merge_fail.merged == []
+    assert "group.tier_2" in capsys.readouterr().err
+
+    # tau pr merge — malformed --principal-map returns exit 2
+    assert _run_cli(["pr", "merge", "772", "--principal-map", "badformat"]) == 2
+    assert "Invalid principal mapping" in capsys.readouterr().err
+
+    # App-level fail-closed checks when system_model is omitted or policy is unknown
+    assert (
+        pr_app.ready(
+            772,
+            gh=_FakeForge(draft_ready_pass),
+            git=FakeGit(()),
+            authority_mode="review_quorum",
+            system_model=None,
+        )
+        == 1
+    )
+    assert "system_model port is required" in capsys.readouterr().err
+    assert (
+        pr_app.merge(
+            772,
+            gh=_FakeForge(merge_pass),
+            git=FakeGit(()),
+            authority_mode="review_quorum",
+            system_model=live_model_port,
+            policy_id="review_policy.unknown",
+            principal_map=_PRINCIPAL_MAP,
+        )
+        == 1
+    )
+    assert "unknown review policy" in capsys.readouterr().err
+
+
+def test_pr_review_ports_resolves_origin_repo_slug(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tau.adapters import gh_app
+
+    seen_repos: list[str | None] = []
+
+    def _fake_review_token(repo: str | None = None) -> str:
+        seen_repos.append(repo)
+        return f"tok:{repo}"
+
+    monkeypatch.setattr(composition, "origin_repo_slug", lambda: "e0da/tau")
+    monkeypatch.setattr(gh_app, "review_token", _fake_review_token)
+
+    default_ports = composition.pr_review_ports()
+    assert default_ports.token() == "tok:e0da/tau"
+    assert seen_repos == ["e0da/tau"]
+
+    explicit_ports = composition.pr_review_ports(repo="other/repo")
+    assert explicit_ports.token() == "tok:other/repo"
+    assert seen_repos == ["e0da/tau", "other/repo"]
+
+
+def test_app_pr_check_review_policy_post_check_guards_and_immediate_rc(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_port = _FakeSystemModelPort()
+
+    # Empty / whitespace head_ref_oid fails closed BEFORE calling checks.create(...)
+    blank_head_pr = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid="   ",
+        is_draft=False,
+    )
+    blank_checks = _FakeChecks()
+    rc_blank = pr_app.check(
+        772,
+        review_policy=True,
+        transition="draft_to_ready",
+        post_check=True,
+        as_json=True,
+        repo="e0da/tau",
+        gh=_FakeForge(blank_head_pr),
+        git=FakeGit(()),
+        system_model=model_port,
+        checks=blank_checks,
+        token=lambda: "tok",
+    )
+    assert rc_blank == 1
+    assert blank_checks.calls == []
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "head SHA is missing" in captured.err
+
+    # Non-zero checks.create(...) returns rc immediately without emitting policy output
+    valid_pr = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=HEAD_SHA,
+        is_draft=False,
+        unresolved_threads=0,
+        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        status_check_rollup=(_check_run("ci / tau CI", status="COMPLETED", conclusion="SUCCESS"),),
+    )
+    failing_checks = _FakeChecks(rc=7)
+    rc_fail_post = pr_app.check(
+        772,
+        review_policy=True,
+        transition="draft_to_ready",
+        post_check=True,
+        principal_map=_PRINCIPAL_MAP,
+        as_json=True,
+        repo="e0da/tau",
+        gh=_FakeForge(valid_pr),
+        git=FakeGit(()),
+        system_model=model_port,
+        checks=failing_checks,
+        token=lambda: "tok",
+    )
+    assert rc_fail_post == 7
+    assert len(failing_checks.calls) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_repo_ruleset_sync_error_cites_model_0026_or_0023(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau.app import repo as repo_app
+
+    def _synthetic_violations(
+        ruleset: Mapping[str, Any],
+        *,
+        authority_mode: str = "three_principal",
+        required_approvals: int | None = None,
+    ) -> list[str]:
+        _ = (ruleset, authority_mode, required_approvals)
+        return ["synthetic violation"]
+
+    monkeypatch.setattr(repo_app, "validate_ruleset_invariants", _synthetic_violations)
+    with pytest.raises(ValueError, match="Desired ruleset violates Model 0026 invariants"):
+        repo_ruleset_sync(
+            "e0da/tau",
+            review_app_id=424242,
+            authority_mode="review_quorum",
+            rulesets=_FakeRulesets(),
+        )
+    with pytest.raises(ValueError, match="Desired ruleset violates Model 0023 invariants"):
+        repo_ruleset_sync(
+            "e0da/tau",
+            review_app_id=424242,
+            authority_mode="three_principal",
+            rulesets=_FakeRulesets(),
+        )

@@ -201,18 +201,38 @@ def sync(
     return FAILED if FAILED in codes else NEEDS_REVIEW if NEEDS_REVIEW in codes else 0
 
 
-def _evaluate(
+def _evaluate(  # noqa: PLR0913
     pr: PullRequest,
     git: Git,
     *,
     allow_draft: bool,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> list[str]:
+    same_change = _same_change(pr, git)
+    if authority_mode != "review_quorum":
+        return evaluate_pr(
+            pr,
+            allow_draft=allow_draft,
+            same_change=same_change,
+            authority_mode=authority_mode,
+        )
+    if system_model is None:
+        return ["Model 0026 (review_quorum): system_model port is required."]
+    model, load_err = _load_review_policy_from_model(system_model, policy_id)
+    if load_err is not None or model is None:
+        return [load_err or "failed to load review policy"]
     return evaluate_pr(
         pr,
         allow_draft=allow_draft,
-        same_change=_same_change(pr, git),
+        same_change=same_change,
         authority_mode=authority_mode,
+        review_policy=model.review_policies[policy_id],
+        review_groups=model.review_groups,
+        principals=model.principals,
+        principal_map=principal_map,
     )
 
 
@@ -535,6 +555,38 @@ def _emit_policy_output(  # noqa: PLR0913
         print(summary)
 
 
+def _maybe_post_policy_check(  # noqa: PLR0913
+    *,
+    pr_number: int,
+    post_check: bool,
+    head_sha: str,
+    checks: CheckRuns | None,
+    token: Callable[[], str | None] | None,
+    port: Forge,
+    repo: str | None,
+    evaluation: PolicyEvaluation,
+    summary: str,
+    as_json: bool,
+) -> tuple[int, bool | None, str | None]:
+    if not post_check:
+        return 0, None, None
+    if not head_sha:
+        _report(pr_number, ["PR head SHA is missing; cannot post policy check run."])
+        return 1, None, None
+    post_rc, conclusion = _post_policy_check_run(
+        checks=checks,
+        token=token,
+        repo=_resolve_repo_slug(port, repo),
+        head_sha=head_sha,
+        evaluation=evaluation,
+        summary=summary,
+        as_json=as_json,
+    )
+    if post_rc != 0:
+        return post_rc, None, None
+    return 0, True, conclusion or None
+
+
 def _check_review_policy(  # noqa: PLR0913
     pr_number: int | None,
     *,
@@ -584,21 +636,20 @@ def _check_review_policy(  # noqa: PLR0913
     summary = render_policy_summary(evaluation)
     head_sha = pr.head_ref_oid.strip()
 
-    check_posted: bool | None = None
-    check_conclusion: str | None = None
-    post_rc = 0
-    if post_check:
-        post_rc, conclusion = _post_policy_check_run(
-            checks=checks,
-            token=token,
-            repo=_resolve_repo_slug(port, repo),
-            head_sha=head_sha,
-            evaluation=evaluation,
-            summary=summary,
-            as_json=as_json,
-        )
-        check_posted = post_rc == 0
-        check_conclusion = conclusion or None
+    post_rc, check_posted, check_conclusion = _maybe_post_policy_check(
+        pr_number=pr_number,
+        post_check=post_check,
+        head_sha=head_sha,
+        checks=checks,
+        token=token,
+        port=port,
+        repo=repo,
+        evaluation=evaluation,
+        summary=summary,
+        as_json=as_json,
+    )
+    if post_rc != 0:
+        return post_rc
 
     _emit_policy_output(
         pr_number=pr_number,
@@ -610,7 +661,7 @@ def _check_review_policy(  # noqa: PLR0913
         check_posted=check_posted,
         check_conclusion=check_conclusion,
     )
-    return post_rc if post_rc != 0 else (0 if evaluation.passed else 1)
+    return 0 if evaluation.passed else 1
 
 
 def _resolve_attack_lens_paths(
@@ -971,11 +1022,22 @@ def _ready_errors(  # noqa: PLR0913
     arm_auto_merge: bool,
     armed_prs: tuple[int, ...],
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> list[str]:
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
         print(f"WARNING: PR #{pr_number}: {gate_c.warning}", file=sys.stderr)
-    errors = _evaluate(target, git, allow_draft=True, authority_mode=authority_mode)
+    errors = _evaluate(
+        target,
+        git,
+        allow_draft=True,
+        authority_mode=authority_mode,
+        system_model=system_model,
+        policy_id=policy_id,
+        principal_map=principal_map,
+    )
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
     if (err := merge_state_error(target, allow_draft_state=True)) is not None:
@@ -1046,6 +1108,9 @@ def ready(  # noqa: PLR0911, PLR0913
     principal: str = "principal.integrator_app",
     auto_merge_checker: AutoMergeChecker | None = None,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> int:
     """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
     try:
@@ -1068,6 +1133,9 @@ def ready(  # noqa: PLR0911, PLR0913
             arm_auto_merge=arm_auto_merge,
             armed_prs=effective_armed,
             authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
         )
         if errors:
             _report(pr_number, errors)
@@ -1126,12 +1194,15 @@ def create(
     )
 
 
-def merge(
+def merge(  # noqa: PLR0913
     pr_number: int,
     *,
     gh: Forge | None = None,
     git: Git,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
@@ -1149,7 +1220,15 @@ def merge(
         if authority_mode not in _BROKER_AUTHORITY_MODES:
             _carry(num, port, git)
         pr = port.view_pr(num)
-        errors = _evaluate(pr, git, allow_draft=False, authority_mode=authority_mode)
+        errors = _evaluate(
+            pr,
+            git,
+            allow_draft=False,
+            authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
         _report(num, errors)
         failed = failed or bool(errors)
         pinned.append((num, pr.head_ref_oid))

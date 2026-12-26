@@ -456,7 +456,7 @@ defmodule Tau.Entrypoints.Journal.Router do
 
   defp authorize_credential_capability(_principal, cap)
        when cap in [:approve_pr, :bypass_protect_main],
-       do: :ok
+       do: {:error, :human_sovereignty_violation}
 
   defp authorize_credential_capability(principal, cap)
        when principal in @review_principals and cap in [:post_review_check, :post_pr_review],

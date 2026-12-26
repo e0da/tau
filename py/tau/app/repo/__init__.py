@@ -65,7 +65,10 @@ def sync(  # noqa: PLR0913
         required_approvals=required_approvals,
     )
     if violations:
-        raise ValueError("Desired ruleset violates Model 0023 invariants: " + "; ".join(violations))
+        model_ref = "Model 0026" if authority_mode == "review_quorum" else "Model 0023"
+        raise ValueError(
+            f"Desired ruleset violates {model_ref} invariants: " + "; ".join(violations)
+        )
 
     diff = diff_ruleset(current, desired)
     action = str(diff["action"])

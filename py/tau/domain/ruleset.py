@@ -381,27 +381,40 @@ def _collect_existing_checks(
     return checks_by_context
 
 
+def _apply_desired_check_entry(
+    checks_by_context: dict[str, dict[str, Any]],
+    entry: Mapping[str, Any],
+) -> str | None:
+    raw_context = entry.get("context")
+    cleaned = raw_context.strip() if isinstance(raw_context, str) else ""
+    if not cleaned:
+        return None
+    integration_id = entry.get("integration_id")
+    is_pinned = cleaned in _PINNED_CHECK_NAMES
+    if is_pinned or integration_id is not None:
+        checks_by_context[cleaned] = _normalize_status_check(
+            {"context": cleaned, "integration_id": integration_id}
+        )
+    elif cleaned not in checks_by_context:
+        checks_by_context[cleaned] = {"context": cleaned}
+    return cleaned if is_pinned else None
+
+
 def _apply_desired_checks(
     checks_by_context: dict[str, dict[str, Any]],
     desired_checks: object,
 ) -> None:
     if not isinstance(desired_checks, list):
         return
+    desired_pinned: set[str] = set()
     for item in cast(list[object], desired_checks):
-        if not isinstance(item, Mapping):
-            continue
-        entry = cast(Mapping[str, Any], item)
-        raw_context = entry.get("context")
-        cleaned = raw_context.strip() if isinstance(raw_context, str) else ""
-        if not cleaned:
-            continue
-        integration_id = entry.get("integration_id")
-        if cleaned in _PINNED_CHECK_NAMES or integration_id is not None:
-            checks_by_context[cleaned] = _normalize_status_check(
-                {"context": cleaned, "integration_id": integration_id}
-            )
-        elif cleaned not in checks_by_context:
-            checks_by_context[cleaned] = {"context": cleaned}
+        if isinstance(item, Mapping):
+            pinned = _apply_desired_check_entry(checks_by_context, cast(Mapping[str, Any], item))
+            if pinned is not None:
+                desired_pinned.add(pinned)
+    if desired_pinned:
+        for stale_pinned in _PINNED_CHECK_NAMES - desired_pinned:
+            checks_by_context.pop(stale_pinned, None)
 
 
 def _merge_required_status_checks_rule(
