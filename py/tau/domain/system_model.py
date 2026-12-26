@@ -439,6 +439,8 @@ def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | No
         model.trust_boundaries,
         model.principals,
         model.repo_authority_bindings,
+        model.review_groups,
+        model.review_policies,
     ):
         if element_id in collection:
             return asdict(collection[element_id])
@@ -458,6 +460,8 @@ def _all_model_ids(model: SystemModel) -> set[str]:
         | set(model.trust_boundaries)
         | set(model.principals)
         | set(model.repo_authority_bindings)
+        | set(model.review_groups)
+        | set(model.review_policies)
     )
 
 
@@ -494,6 +498,31 @@ def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
         if principal.trust_boundary == element_id:
             related.add(principal.id)
     related.update(_binding_neighbors(model, element_id))
+    related.update(_review_neighbors(model, element_id))
+    return related
+
+
+def _review_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.review_groups:
+        group = model.review_groups[element_id]
+        related.add(group.trust_boundary)
+        related.update(group.members)
+    for group in model.review_groups.values():
+        if element_id == group.trust_boundary or element_id in group.members:
+            related.add(group.id)
+    if element_id in model.review_policies:
+        policy = model.review_policies[element_id]
+        related.add(policy.trust_boundary)
+        related.update(q.group for q in policy.draft_to_ready.quorums)
+        related.update(q.group for q in policy.ready_to_merge.quorums)
+    for policy in model.review_policies.values():
+        policy_groups = {
+            *(q.group for q in policy.draft_to_ready.quorums),
+            *(q.group for q in policy.ready_to_merge.quorums),
+        }
+        if element_id == policy.trust_boundary or element_id in policy_groups:
+            related.add(policy.id)
     return related
 
 

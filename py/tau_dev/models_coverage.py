@@ -47,15 +47,20 @@ def _format_code_list(items: list[str]) -> str:
 
 
 def _format_artifacts(entry: dict[str, Any]) -> str:
-    doc_rel: str = entry["doc"]
-    links = [f"[doc](../{doc_rel})"]
+    links: list[str] = []
+    doc_rel: str | None = entry.get("doc")
+    if doc_rel:
+        links.append(f"[doc](../{doc_rel})")
+    adr_ref: str | None = entry.get("adr")
+    if adr_ref:
+        links.append(adr_ref)
     qnt_rel: str | None = entry.get("qnt")
     if qnt_rel:
         rel_from_models = (
             qnt_rel.removeprefix("models/") if qnt_rel.startswith("models/") else f"../{qnt_rel}"
         )
         links.append(f"[qnt]({rel_from_models})")
-    return " · ".join(links)
+    return " · ".join(links) if links else "—"
 
 
 def _unmodeled_counts(models: dict[str, dict[str, Any]], root: Path) -> tuple[int, int, int]:

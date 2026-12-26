@@ -1505,6 +1505,46 @@ vocabulary: #Vocabulary & {
 			head:          "domain"
 			group:         "Process, modeling and verification"
 		}
+		review_group: {
+			pref_label:   "Review group"
+			definition:   "Typed named set of principals sharing a review role (`member_kind`, `trust_boundary`), declared independently of transition rules."
+			source:       ["e0da/tau#772"]
+			history_note: ["Added in v2.2 (#772) for declarative role-and-group PR review quorum policy."]
+			head:         "registry"
+			group:        "Process, modeling and verification"
+		}
+		review_quorum: {
+			pref_label:   "Review quorum"
+			definition:   "Minimum count of distinct, non-author current-head approvals required from a review group to satisfy a policy slot."
+			source:       ["e0da/tau#772"]
+			history_note: ["Added in v2.2 (#772) for declarative PR review quorum slots."]
+			head:         "gate"
+			group:        "Process, modeling and verification"
+		}
+		transition_policy: {
+			pref_label:   "Transition policy"
+			definition:   "Declarative rule set specifying the review quorums and gates required to advance a pull request (`draft_to_ready` or `ready_to_merge`)."
+			source:       ["e0da/tau#772"]
+			history_note: ["Added in v2.2 (#772) for Draft-to-Ready and Ready-to-Merge transition policies."]
+			head:         "gate"
+			group:        "Process, modeling and verification"
+		}
+		fixup_commit: {
+			pref_label:   "Fixup commit"
+			definition:   "Additive commit pushed onto a Draft pull request branch to address review findings without amending away reviewed heads (#637, #772)."
+			source:       ["e0da/tau#637", "e0da/tau#772"]
+			history_note: ["Added in v2.2 (#772) for additive Draft-PR fixup commits."]
+			head:         "record"
+			group:        "Process, modeling and verification"
+		}
+		open_feedback: {
+			pref_label:   "Open feedback"
+			definition:   "Any unresolved review thread, active `CHANGES_REQUESTED` review, untracked finding, or unresolved decision-scorecard blocker that prevents a Draft pull request from advancing to Ready."
+			source:       ["e0da/tau#730", "e0da/tau#772"]
+			history_note: ["Added in v2.2 (#772) for Draft-to-Ready open-feedback gating."]
+			head:         "check"
+			group:        "Process, modeling and verification"
+		}
 	}
 	verbs: {
 		get:            {kind: "standard", semantics: "Fetch one resource by exact id or key; raise NotFound if absent."}
@@ -1550,16 +1590,16 @@ vocabulary: #Vocabulary & {
 		eval:           {kind: "registered", semantics: "Evaluate a declarative classifier task against labeled fixtures and report precision/recall calibration."}
 		harvest:        {kind: "registered", semantics: "Fetch external ground-truth outcomes (e.g., GitHub PR review and test signals) and append them to the telemetry store."}
 		harvest_rework: {kind: "registered", semantics: "Batch-fetch GitHub PR rework signals (pre-fix blocker fixes, post-merge fixes/reverts, linked miss issues, and matured clean merges) and append them to the telemetry store."}
-		record: {kind: "registered", semantics: "Append a manual ground-truth outcome record to the telemetry store."}
-		promote_cases: {kind: "registered", semantics: "Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance."}
-		calibrate: {kind: "registered", semantics: "Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples."}
-		drift: {kind: "registered", semantics: "Evaluate agreement and abstention drift between two model runs over shared artifacts."}
-		explain: {kind: "registered", semantics: "Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling."}
-		onto: {kind: "registered", semantics: "Plan or rebase a stack branch onto a new target base after checking preconditions."}
-		after_merge: {kind: "registered", semantics: "Plan or run local-only retarget sync for upstack branches after a downstack PR merges."}
-		merge_point: {kind: "registered", semantics: "Select the highest PR in a stack whose entire downstack is green, approved, and shippable."}
-		link:   {kind: "registered", semantics: "Register or display parent-child branch linkage within a stack."}
-		submit: {kind: "registered", semantics: "Submit a stack branch as a PR through the single-stack guard."}
+		record:         {kind: "registered", semantics: "Append a manual ground-truth outcome record to the telemetry store."}
+		promote_cases:  {kind: "registered", semantics: "Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance."}
+		calibrate:      {kind: "registered", semantics: "Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples."}
+		drift:          {kind: "registered", semantics: "Evaluate agreement and abstention drift between two model runs over shared artifacts."}
+		explain:        {kind: "registered", semantics: "Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling."}
+		onto:           {kind: "registered", semantics: "Plan or rebase a stack branch onto a new target base after checking preconditions."}
+		after_merge:    {kind: "registered", semantics: "Plan or run local-only retarget sync for upstack branches after a downstack PR merges."}
+		merge_point:    {kind: "registered", semantics: "Select the highest PR in a stack whose entire downstack is green, approved, and shippable."}
+		link:           {kind: "registered", semantics: "Register or display parent-child branch linkage within a stack."}
+		submit:         {kind: "registered", semantics: "Submit a stack branch as a PR through the single-stack guard."}
 	}
 	resources: {
 		bus:                {plural: "buses"}
