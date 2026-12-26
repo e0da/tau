@@ -12,6 +12,7 @@ defmodule Tau.Domain.PrincipalAuthority do
           :open_pr
           | :push_branch
           | :approve_pr
+          | :post_pr_review
           | :post_review_check
           | :arm_auto_merge
           | :cut_release_tag

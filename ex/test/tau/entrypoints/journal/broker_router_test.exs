@@ -952,4 +952,160 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       assert JSON.decode!(res_dup.resp_body)["error"] == "unauthorized"
     end
   end
+
+  test "POST /v1/broker/git-credential supports :post_pr_review for review_app while blocking forbidden capabilities",
+       %{db: db, opts: opts} do
+    review_policy =
+      put_in(
+        @policy,
+        [:principals, "principal.review_app", :capabilities],
+        [:post_pr_review, :post_review_check, :read_repo]
+      )
+      |> put_in(
+        [:principals, "principal.misconfigured_review_app"],
+        %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:approve_pr, :bypass_protect_main, :post_pr_review]
+        }
+      )
+
+    review_opts =
+      Router.init(
+        conn: db,
+        auth_fn: fn conn ->
+          case get_req_header(conn, "authorization") do
+            ["Bearer review-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.review_app"}}
+
+            ["Bearer misconf-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.misconfigured_review_app"}}
+
+            ["Bearer integrator-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+
+            _ ->
+              :error
+          end
+        end,
+        authority_policy: review_policy,
+        broker_fn: fn _principal, _repo ->
+          {:ok, %{token: "review-pr-secret", expires_at: "2026-12-26T20:00:00Z"}}
+        end
+      )
+
+    # review_app requesting post_pr_review succeeds and audits capability=post_pr_review
+    ok_res =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{
+          "principal" => "principal.review_app",
+          "repo" => "example/repo",
+          "capability" => "post_pr_review"
+        })
+      )
+      |> put_req_header("authorization", "Bearer review-token")
+      |> Router.call(review_opts)
+
+    assert ok_res.status == 200
+    assert JSON.decode!(ok_res.resp_body)["password"] == "review-pr-secret"
+
+    records = Journal.query(db, ["public"], %{kind: "verdict"})
+
+    assert Enum.any?(records, fn rec ->
+             rec["payload"]["event"] == "broker.git_credential.minted" and
+               rec["payload"]["principal"] == "principal.review_app" and
+               rec["payload"]["capability"] == "post_pr_review"
+           end)
+
+    refute String.contains?(JSON.encode!(records), "review-pr-secret")
+
+    # review_app without :post_pr_review in @policy -> 403 capability_denied
+    missing_cap =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{
+          "principal" => "principal.review_app",
+          "repo" => "example/repo",
+          "capability" => "post_pr_review"
+        })
+      )
+      |> put_req_header("authorization", "Bearer review-token")
+      |> Router.call(opts)
+
+    assert missing_cap.status == 403
+    assert JSON.decode!(missing_cap.resp_body)["error"] == "capability_denied"
+
+    # review_app requesting push_branch -> 403 capability_denied
+    wrong_cap_review =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{
+          "principal" => "principal.review_app",
+          "repo" => "example/repo",
+          "capability" => "push_branch"
+        })
+      )
+      |> put_req_header("authorization", "Bearer review-token")
+      |> Router.call(review_opts)
+
+    assert wrong_cap_review.status == 403
+    assert JSON.decode!(wrong_cap_review.resp_body)["error"] == "capability_denied"
+
+    # integrator_app requesting post_pr_review -> 403 capability_denied
+    wrong_cap_integrator =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{
+          "principal" => "principal.integrator_app",
+          "repo" => "example/repo",
+          "capability" => "post_pr_review"
+        })
+      )
+      |> put_req_header("authorization", "Bearer integrator-token")
+      |> Router.call(review_opts)
+
+    assert wrong_cap_integrator.status == 403
+    assert JSON.decode!(wrong_cap_integrator.resp_body)["error"] == "capability_denied"
+
+    # approve_pr and bypass_protect_main remain strictly forbidden (403 human_sovereignty_violation)
+    for forbidden <- ["approve_pr", "bypass_protect_main"] do
+      forbidden_res =
+        conn(
+          :post,
+          "/v1/broker/git-credential",
+          JSON.encode!(%{
+            "principal" => "principal.misconfigured_review_app",
+            "repo" => "example/repo",
+            "capability" => forbidden
+          })
+        )
+        |> put_req_header("authorization", "Bearer misconf-token")
+        |> Router.call(review_opts)
+
+      assert forbidden_res.status == 403
+      assert JSON.decode!(forbidden_res.resp_body)["error"] == "human_sovereignty_violation"
+    end
+
+    # Unknown capability -> 422 invalid_request (no dynamic atom creation)
+    unknown_cap =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{
+          "principal" => "principal.review_app",
+          "repo" => "example/repo",
+          "capability" => "never_create_atom_cap"
+        })
+      )
+      |> put_req_header("authorization", "Bearer review-token")
+      |> Router.call(review_opts)
+
+    assert unknown_cap.status == 422
+    assert JSON.decode!(unknown_cap.resp_body)["error"] == "invalid_request"
+  end
 end
