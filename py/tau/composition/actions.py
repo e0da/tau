@@ -93,6 +93,7 @@ from tau.contracts.chatgpt import ConversationSummary
 from tau.contracts.chatgpt import ExportRequest
 from tau.contracts.chatgpt import ExportResult
 from tau.contracts.chatgpt import SessionConfig
+from tau.contracts.ci import CheckRuns
 from tau.contracts.classification import BundleClassifierPort
 from tau.contracts.classification import CacheScope
 from tau.contracts.classification import CalibrationReport
@@ -179,6 +180,7 @@ from tau.domain.journal import DEFAULT_REPO
 from tau.domain.maturity import ComponentMaturity
 from tau.domain.maturity import MaturityCheckResult
 from tau.domain.mutation import MutationReport
+from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID
 from tau.domain.pr_gate import PROTECTED_BASE
 from tau.domain.pr_provenance import FlowReport
 from tau.domain.pr_provenance import PRProvenanceRecord
@@ -605,20 +607,20 @@ def overlay_pin_sync(*, sha: str | None = None, tag: str | None = None, root: Pa
     return overlay_pin.sync(sha=sha, tag=tag, root=root, dry_run=dry_run, process=composition.process())
 
 
-def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, ready_guard: bool = False, attack_lenses: bool = False, readiness_table: bool = False, decision_scorecard: bool = False, scorecard_file: Path | None = None, author: str | None = '@me', paths: Sequence[str] | None = None, as_json: bool = False, author_harness: str | None = None, boundary: str | None = None, authority_mode: str = 'legacy', base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None, system_model: SystemModelPort | None = None) -> int:
-    return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, stack_membership=stack_membership, ready_guard=ready_guard, attack_lenses=attack_lenses, readiness_table=readiness_table, decision_scorecard=decision_scorecard, scorecard_file=scorecard_file, author=author, paths=paths, as_json=as_json, author_harness=author_harness, boundary=boundary, authority_mode=authority_mode, base_branch=base_branch, default_branch=default_branch, repo=repo, gh=gh, stack_checker=stack_checker, system_model=system_model, git=composition.git())
+def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, ready_guard: bool = False, attack_lenses: bool = False, readiness_table: bool = False, decision_scorecard: bool = False, review_policy: bool = False, policy_id: str = DEFAULT_REVIEW_POLICY_ID, transition: str = 'ready_to_merge', post_check: bool = False, principal_map: Mapping[str, str] | None = None, scorecard_file: Path | None = None, author: str | None = '@me', paths: Sequence[str] | None = None, as_json: bool = False, author_harness: str | None = None, boundary: str | None = None, authority_mode: str = 'legacy', base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None, system_model: SystemModelPort | None = None, checks: CheckRuns | None = None, token: Callable[[], str | None] | None = None) -> int:
+    return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, stack_membership=stack_membership, ready_guard=ready_guard, attack_lenses=attack_lenses, readiness_table=readiness_table, decision_scorecard=decision_scorecard, review_policy=review_policy, policy_id=policy_id, transition=transition, post_check=post_check, principal_map=principal_map, scorecard_file=scorecard_file, author=author, paths=paths, as_json=as_json, author_harness=author_harness, boundary=boundary, authority_mode=authority_mode, base_branch=base_branch, default_branch=default_branch, repo=repo, gh=gh, stack_checker=stack_checker, system_model=system_model, checks=checks, token=token, git=composition.git())
 
 
 def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, allow_parallel_reason: str | None = None, pulls: Pulls | None = None, creator: PRCreator | None = None) -> int:
     return pr.create(spec, cap=cap, allow_parallel_reason=allow_parallel_reason, pulls=pulls, creator=creator)
 
 
-def pr_merge(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy') -> int:
-    return pr.merge(pr_number, gh=gh, authority_mode=authority_mode, git=composition.git())
+def pr_merge(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
+    return pr.merge(pr_number, gh=gh, authority_mode=authority_mode, system_model=system_model, policy_id=policy_id, principal_map=principal_map, git=composition.git())
 
 
-def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] | None = None, repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None, authority_mode: str = 'legacy') -> int:
-    return pr.ready(pr_number, gh=gh, request_reviewer=request_reviewer, arm_auto_merge=arm_auto_merge, armed_prs=armed_prs, repo=repo, principal=principal, auto_merge_checker=auto_merge_checker, authority_mode=authority_mode, git=composition.git())
+def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] | None = None, repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None, authority_mode: str = 'legacy', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
+    return pr.ready(pr_number, gh=gh, request_reviewer=request_reviewer, arm_auto_merge=arm_auto_merge, armed_prs=armed_prs, repo=repo, principal=principal, auto_merge_checker=auto_merge_checker, authority_mode=authority_mode, system_model=system_model, policy_id=policy_id, principal_map=principal_map, git=composition.git())
 
 
 def pr_sync(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy') -> int:
@@ -689,8 +691,8 @@ def repo_get(start: Path | None = None) -> Path:
     return repo.get(start)
 
 
-def repo_sync(repository: str, *, review_app_id: int, required_checks: tuple[str, ...] = DEFAULT_REQUIRED_CHECKS, name: str = 'protect-main', strict_status_checks: bool = False, apply: bool = False, rulesets: Rulesets) -> dict[str, Any]:
-    return repo.sync(repository, review_app_id=review_app_id, required_checks=required_checks, name=name, strict_status_checks=strict_status_checks, apply=apply, rulesets=rulesets)
+def repo_sync(repository: str, *, review_app_id: int, required_checks: tuple[str, ...] = DEFAULT_REQUIRED_CHECKS, name: str = 'protect-main', strict_status_checks: bool = False, authority_mode: str = 'three_principal', required_approvals: int | None = None, apply: bool = False, rulesets: Rulesets) -> dict[str, Any]:
+    return repo.sync(repository, review_app_id=review_app_id, required_checks=required_checks, name=name, strict_status_checks=strict_status_checks, authority_mode=authority_mode, required_approvals=required_approvals, apply=apply, rulesets=rulesets)
 
 
 def repo_git_hook_run(name: str, argv: Sequence[str], *, command: CommandPort | None = None, site: SitePort | None = None) -> GitHookRun:

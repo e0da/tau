@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
+from tau.contracts.ci import CheckRuns
 from tau.contracts.git import Git, GitError
 from tau.contracts.pr import (
     DraftRequiredError,
@@ -40,6 +41,8 @@ from tau.domain.decision_scorecard import (
     render_decision_scorecard_text,
 )
 from tau.domain.pr_gate import (
+    DEFAULT_REVIEW_POLICY_ID,
+    POLICY_CHECK_NAME,
     PROTECTED_BASE,
     approved_commits,
     carried_review_body,
@@ -48,11 +51,18 @@ from tau.domain.pr_gate import (
     evaluate_ready_guard,
     merge_state_error,
     pr_body_errors,
+    pr_to_review_snapshot,
     require_draft_pr,
     verify_fix_claim,
 )
 from tau.domain.pr_readiness import evaluate_readiness_table, format_readiness_table
 from tau.domain.pr_state import DEFAULT_WIP_CAP, wip_status
+from tau.domain.review_policy import (
+    PolicyEvaluation,
+    evaluate_draft_to_ready,
+    evaluate_ready_to_merge,
+    render_policy_summary,
+)
 from tau.domain.spine_gate import evaluate_gate_c
 from tau.domain.stack import (
     check_single_stack,
@@ -66,9 +76,14 @@ NEEDS_REVIEW = 2
 """`pr sync` found a layer whose own change differs from what was approved: review its head."""
 
 
+_AUTH_REQUIRED_EXIT = 6
+_VALID_POLICY_TRANSITIONS = frozenset({"draft_to_ready", "ready_to_merge"})
+_BROKER_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
+
+
 def _forge_for_authority(gh: Forge | None, authority_mode: str) -> Forge:
-    if gh is None and authority_mode == "three_principal":
-        raise RuntimeError("The integrator forge is required in three_principal mode.")
+    if gh is None and authority_mode in _BROKER_AUTHORITY_MODES:
+        raise RuntimeError(f"The integrator forge is required in {authority_mode} mode.")
     return gh or SubprocessGh()
 
 
@@ -179,25 +194,45 @@ def sync(
     Exit 0 when every layer was carried or had nothing to carry, `NEEDS_REVIEW` when a layer's
     change differs from what was approved, and `FAILED` when a layer could not be decided.
     """
-    if authority_mode == "three_principal":
+    if authority_mode in _BROKER_AUTHORITY_MODES:
         return 0
     port = gh or SubprocessGh()
     codes = {_carry(num, port, git) for num in port.stack_prs(pr_number)}
     return FAILED if FAILED in codes else NEEDS_REVIEW if NEEDS_REVIEW in codes else 0
 
 
-def _evaluate(
+def _evaluate(  # noqa: PLR0913
     pr: PullRequest,
     git: Git,
     *,
     allow_draft: bool,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> list[str]:
+    same_change = _same_change(pr, git)
+    if authority_mode != "review_quorum":
+        return evaluate_pr(
+            pr,
+            allow_draft=allow_draft,
+            same_change=same_change,
+            authority_mode=authority_mode,
+        )
+    if system_model is None:
+        return ["Model 0026 (review_quorum): system_model port is required."]
+    model, load_err = _load_review_policy_from_model(system_model, policy_id)
+    if load_err is not None or model is None:
+        return [load_err or "failed to load review policy"]
     return evaluate_pr(
         pr,
         allow_draft=allow_draft,
-        same_change=_same_change(pr, git),
+        same_change=same_change,
         authority_mode=authority_mode,
+        review_policy=model.review_policies[policy_id],
+        review_groups=model.review_groups,
+        principals=model.principals,
+        principal_map=principal_map,
     )
 
 
@@ -289,13 +324,57 @@ def _check_stack_membership(
     return 1 if err is not None else 0
 
 
-def _check_ready_guard(
+def _load_review_policy_from_model(
+    system_model: SystemModelPort,
+    policy_id: str,
+) -> tuple[SystemModel | None, str | None]:
+    try:
+        model = system_model.load_model()
+    except Exception as exc:
+        return None, f"failed to load system model: {exc}"
+    if policy_id not in model.review_policies:
+        available = ", ".join(sorted(model.review_policies)) or "none"
+        return None, f"unknown review policy {policy_id!r} (available: {available})"
+    return model, None
+
+
+def _ready_guard_errors(
+    pr: PullRequest,
+    *,
+    same_change: frozenset[str],
+    authority_mode: str,
+    system_model: SystemModelPort | None,
+    policy_id: str,
+    principal_map: Mapping[str, str] | None,
+) -> list[str]:
+    if authority_mode != "review_quorum":
+        return evaluate_ready_guard(pr, same_change=same_change, authority_mode=authority_mode)
+    if system_model is None:
+        return ["Model 0026 (review_quorum): system_model port is required for --ready-guard."]
+    model, load_err = _load_review_policy_from_model(system_model, policy_id)
+    if load_err is not None or model is None:
+        return [load_err or "failed to load review policy"]
+    return evaluate_ready_guard(
+        pr,
+        same_change=same_change,
+        authority_mode=authority_mode,
+        review_policy=model.review_policies[policy_id],
+        review_groups=model.review_groups,
+        principals=model.principals,
+        principal_map=principal_map,
+    )
+
+
+def _check_ready_guard(  # noqa: PLR0913
     pr_number: int | None,
     *,
     repo: str | None = None,
     gh: Forge | None = None,
     git: Git | None = None,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> int:
     if pr_number is None:
         raise ValueError("pass pr_number when checking PR ready guard")
@@ -307,11 +386,282 @@ def _check_ready_guard(
         _report(pr_number, [f"failed to inspect PR readiness state: {detail}"])
         return 1
     same_change: frozenset[str] = _same_change(pr, git) if git is not None else frozenset()
-    errors = evaluate_ready_guard(pr, same_change=same_change, authority_mode=authority_mode)
+    errors = _ready_guard_errors(
+        pr,
+        same_change=same_change,
+        authority_mode=authority_mode,
+        system_model=system_model,
+        policy_id=policy_id,
+        principal_map=principal_map,
+    )
     if errors:
         _report(pr_number, errors)
         return 1
     return 0
+
+
+def _policy_eval_payload(  # noqa: PLR0913
+    *,
+    pr_number: int,
+    policy_id: str,
+    head_sha: str,
+    evaluation: PolicyEvaluation,
+    summary: str,
+    check_posted: bool | None = None,
+    check_conclusion: str | None = None,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "pr_number": pr_number,
+        "policy_id": policy_id,
+        "transition": evaluation.transition,
+        "head_sha": head_sha,
+        "passed": evaluation.passed,
+        "slots": [
+            {
+                "stage": slot.stage,
+                "group": slot.group,
+                "min_approvals": slot.min_approvals,
+                "active": slot.active,
+                "allow_overlap": slot.allow_overlap,
+                "eligible_approvers": list(slot.eligible_approvers),
+                "assigned_approvers": list(slot.assigned_approvers),
+                "satisfied": slot.satisfied,
+                "reason": slot.reason,
+            }
+            for slot in evaluation.slots
+        ],
+        "errors": list(evaluation.errors),
+        "summary": summary,
+    }
+    if check_posted is not None:
+        payload["check_posted"] = check_posted
+    if check_conclusion is not None:
+        payload["check_conclusion"] = check_conclusion
+    return payload
+
+
+def _validate_post_check_inputs(
+    *,
+    checks: CheckRuns | None,
+    token: Callable[[], str | None] | None,
+    repo: str,
+    head_sha: str,
+) -> tuple[str | None, int]:
+    error: str | None = None
+    code = 1
+    secret: str | None = None
+    if checks is None:
+        error = "CheckRuns port is not configured for --post-check."
+    elif not repo.strip():
+        error = "repository slug is required for --post-check."
+    elif not head_sha.strip():
+        error = "PR head SHA is missing; cannot post policy check run."
+    else:
+        secret = token() if token is not None else None
+        if not secret:
+            error = (
+                "review App token is unavailable (broker and pr.review_token_command unset); "
+                "refusing to fall back to personal credentials."
+            )
+            code = _AUTH_REQUIRED_EXIT
+    if error is not None:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return None, code
+    return secret, 0
+
+
+def _post_policy_check_run(  # noqa: PLR0913
+    *,
+    checks: CheckRuns | None,
+    token: Callable[[], str | None] | None,
+    repo: str,
+    head_sha: str,
+    evaluation: PolicyEvaluation,
+    summary: str,
+    as_json: bool,
+) -> tuple[int, str]:
+    secret, err_rc = _validate_post_check_inputs(
+        checks=checks, token=token, repo=repo, head_sha=head_sha
+    )
+    if secret is None or checks is None:
+        return err_rc, ""
+    conclusion = "success" if evaluation.passed else "failure"
+    fields = {
+        "head_sha": head_sha,
+        "name": POLICY_CHECK_NAME,
+        "status": "completed",
+        "conclusion": conclusion,
+        "output[title]": f"{POLICY_CHECK_NAME}: {conclusion}",
+        "output[summary]": summary,
+    }
+    rc = checks.create(repo, token=secret, fields=fields)
+    if rc == 0 and not as_json:
+        print(
+            f"Posted check-run '{POLICY_CHECK_NAME}' (conclusion={conclusion}) "
+            f"on {repo}@{head_sha[:12]}"
+        )
+    return rc, conclusion
+
+
+def _evaluate_model_policy(
+    model: SystemModel,
+    *,
+    policy_id: str,
+    transition: str,
+    pr: PullRequest,
+    git: Git | None,
+    principal_map: Mapping[str, str] | None,
+) -> PolicyEvaluation:
+    same_change: frozenset[str] = _same_change(pr, git) if git is not None else frozenset()
+    snapshot = pr_to_review_snapshot(
+        pr,
+        principal_map=principal_map,
+        same_change_heads=same_change,
+        ignore_in_progress=False,
+    )
+    policy = model.review_policies[policy_id]
+    if transition == "draft_to_ready":
+        return evaluate_draft_to_ready(
+            policy, model.review_groups, snapshot, principals=model.principals
+        )
+    return evaluate_ready_to_merge(
+        policy, model.review_groups, snapshot, principals=model.principals
+    )
+
+
+def _emit_policy_output(  # noqa: PLR0913
+    *,
+    pr_number: int,
+    policy_id: str,
+    head_sha: str,
+    evaluation: PolicyEvaluation,
+    summary: str,
+    as_json: bool,
+    check_posted: bool | None,
+    check_conclusion: str | None,
+) -> None:
+    if as_json:
+        payload = _policy_eval_payload(
+            pr_number=pr_number,
+            policy_id=policy_id,
+            head_sha=head_sha,
+            evaluation=evaluation,
+            summary=summary,
+            check_posted=check_posted,
+            check_conclusion=check_conclusion,
+        )
+        print(json.dumps(payload, indent=2))
+    else:
+        print(summary)
+
+
+def _maybe_post_policy_check(  # noqa: PLR0913
+    *,
+    pr_number: int,
+    post_check: bool,
+    head_sha: str,
+    checks: CheckRuns | None,
+    token: Callable[[], str | None] | None,
+    port: Forge,
+    repo: str | None,
+    evaluation: PolicyEvaluation,
+    summary: str,
+    as_json: bool,
+) -> tuple[int, bool | None, str | None]:
+    if not post_check:
+        return 0, None, None
+    if not head_sha:
+        _report(pr_number, ["PR head SHA is missing; cannot post policy check run."])
+        return 1, None, None
+    post_rc, conclusion = _post_policy_check_run(
+        checks=checks,
+        token=token,
+        repo=_resolve_repo_slug(port, repo),
+        head_sha=head_sha,
+        evaluation=evaluation,
+        summary=summary,
+        as_json=as_json,
+    )
+    if post_rc != 0:
+        return post_rc, None, None
+    return 0, True, conclusion or None
+
+
+def _check_review_policy(  # noqa: PLR0913
+    pr_number: int | None,
+    *,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    transition: str = "ready_to_merge",
+    post_check: bool = False,
+    principal_map: Mapping[str, str] | None = None,
+    as_json: bool = False,
+    repo: str | None = None,
+    gh: Forge | None = None,
+    git: Git | None = None,
+    system_model: SystemModelPort | None = None,
+    checks: CheckRuns | None = None,
+    token: Callable[[], str | None] | None = None,
+) -> int:
+    if pr_number is None:
+        raise ValueError("pass pr_number when checking review policy")
+    if transition not in _VALID_POLICY_TRANSITIONS:
+        raise ValueError(
+            f"Unsupported policy transition {transition!r}; "
+            f"expected one of {sorted(_VALID_POLICY_TRANSITIONS)}"
+        )
+    if system_model is None:
+        raise ValueError("pass system_model when checking review policy")
+
+    port = gh or SubprocessGh(repo=repo)
+    try:
+        pr = port.view_pr(pr_number)
+    except Exception as exc:
+        detail = _format_stack_check_error(exc)
+        _report(pr_number, [f"failed to inspect PR state for review policy: {detail}"])
+        return 1
+
+    model, load_err = _load_review_policy_from_model(system_model, policy_id)
+    if load_err is not None or model is None:
+        print(f"ERROR: {load_err}", file=sys.stderr)
+        return 1
+
+    evaluation = _evaluate_model_policy(
+        model,
+        policy_id=policy_id,
+        transition=transition,
+        pr=pr,
+        git=git,
+        principal_map=principal_map,
+    )
+    summary = render_policy_summary(evaluation)
+    head_sha = pr.head_ref_oid.strip()
+
+    post_rc, check_posted, check_conclusion = _maybe_post_policy_check(
+        pr_number=pr_number,
+        post_check=post_check,
+        head_sha=head_sha,
+        checks=checks,
+        token=token,
+        port=port,
+        repo=repo,
+        evaluation=evaluation,
+        summary=summary,
+        as_json=as_json,
+    )
+    if post_rc != 0:
+        return post_rc
+
+    _emit_policy_output(
+        pr_number=pr_number,
+        policy_id=policy_id,
+        head_sha=head_sha,
+        evaluation=evaluation,
+        summary=summary,
+        as_json=as_json,
+        check_posted=check_posted,
+        check_conclusion=check_conclusion,
+    )
+    return 0 if evaluation.passed else 1
 
 
 def _resolve_attack_lens_paths(
@@ -476,6 +826,8 @@ def _validate_check_mode(  # noqa: PLR0913
     attack_lenses: bool,
     readiness_table: bool,
     decision_scorecard: bool,
+    review_policy: bool,
+    post_check: bool,
     scorecard_file: Path | None,
     paths: Sequence[str] | None,
     as_json: bool,
@@ -491,6 +843,7 @@ def _validate_check_mode(  # noqa: PLR0913
             attack_lenses,
             readiness_table,
             decision_scorecard,
+            review_policy,
         )
         if active
     )
@@ -498,18 +851,20 @@ def _validate_check_mode(  # noqa: PLR0913
         raise ValueError(
             "pass at most one check mode "
             "(fix_claim, stack_membership, ready_guard, attack_lenses, "
-            "readiness_table, decision_scorecard)"
+            "readiness_table, decision_scorecard, review_policy)"
         )
     if scorecard_file is not None and not decision_scorecard:
         raise ValueError("scorecard_file requires decision_scorecard=True")
+    if post_check and not review_policy:
+        raise ValueError("post_check requires review_policy=True")
     if paths is not None and not (attack_lenses or decision_scorecard):
         raise ValueError("paths options require attack_lenses=True or decision_scorecard=True")
     if not attack_lenses and any((author_harness is not None, boundary is not None)):
         raise ValueError("author_harness and boundary require attack_lenses=True")
-    if as_json and not (attack_lenses or readiness_table or decision_scorecard):
+    if as_json and not (attack_lenses or readiness_table or decision_scorecard or review_policy):
         raise ValueError(
             "as_json options require attack_lenses=True, readiness_table=True, "
-            "or decision_scorecard=True"
+            "decision_scorecard=True, or review_policy=True"
         )
 
 
@@ -524,6 +879,11 @@ def check(  # noqa: PLR0913
     attack_lenses: bool = False,
     readiness_table: bool = False,
     decision_scorecard: bool = False,
+    review_policy: bool = False,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    transition: str = "ready_to_merge",
+    post_check: bool = False,
+    principal_map: Mapping[str, str] | None = None,
     scorecard_file: Path | None = None,
     author: str | None = "@me",
     paths: Sequence[str] | None = None,
@@ -538,8 +898,10 @@ def check(  # noqa: PLR0913
     git: Git | None = None,
     stack_checker: StackMembership | None = None,
     system_model: SystemModelPort | None = None,
+    checks: CheckRuns | None = None,
+    token: Callable[[], str | None] | None = None,
 ) -> int:
-    """Run a PR check mode (body, fix claim, stack, ready guard, lenses, or readiness table)."""
+    """Run a PR check mode (body, fix claim, stack, ready guard, lenses, table, or policy)."""
     _validate_check_mode(
         fix_claim=fix_claim,
         stack_membership=stack_membership,
@@ -547,6 +909,8 @@ def check(  # noqa: PLR0913
         attack_lenses=attack_lenses,
         readiness_table=readiness_table,
         decision_scorecard=decision_scorecard,
+        review_policy=review_policy,
+        post_check=post_check,
         scorecard_file=scorecard_file,
         paths=paths,
         as_json=as_json,
@@ -571,6 +935,9 @@ def check(  # noqa: PLR0913
             gh=gh,
             git=git,
             authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
         )
     elif attack_lenses:
         rc = _check_attack_lenses(
@@ -597,6 +964,21 @@ def check(  # noqa: PLR0913
             scorecard_file,
             paths=paths,
             as_json=as_json,
+        )
+    elif review_policy:
+        rc = _check_review_policy(
+            pr_number,
+            policy_id=policy_id,
+            transition=transition,
+            post_check=post_check,
+            principal_map=principal_map,
+            as_json=as_json,
+            repo=repo,
+            gh=gh,
+            git=git,
+            system_model=system_model,
+            checks=checks,
+            token=token,
         )
     else:
         rc = _check_body(pr_number, body=body, gh=gh)
@@ -640,11 +1022,22 @@ def _ready_errors(  # noqa: PLR0913
     arm_auto_merge: bool,
     armed_prs: tuple[int, ...],
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> list[str]:
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
         print(f"WARNING: PR #{pr_number}: {gate_c.warning}", file=sys.stderr)
-    errors = _evaluate(target, git, allow_draft=True, authority_mode=authority_mode)
+    errors = _evaluate(
+        target,
+        git,
+        allow_draft=True,
+        authority_mode=authority_mode,
+        system_model=system_model,
+        policy_id=policy_id,
+        principal_map=principal_map,
+    )
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
     if (err := merge_state_error(target, allow_draft_state=True)) is not None:
@@ -715,6 +1108,9 @@ def ready(  # noqa: PLR0911, PLR0913
     principal: str = "principal.integrator_app",
     auto_merge_checker: AutoMergeChecker | None = None,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> int:
     """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
     try:
@@ -724,7 +1120,7 @@ def ready(  # noqa: PLR0911, PLR0913
         _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
         return 1
     try:
-        if authority_mode != "three_principal":
+        if authority_mode not in _BROKER_AUTHORITY_MODES:
             _carry(pr_number, port, git)
         target = port.view_pr(pr_number)
         effective_armed = _resolve_armed_prs(port, armed_prs) if arm_auto_merge else ()
@@ -737,6 +1133,9 @@ def ready(  # noqa: PLR0911, PLR0913
             arm_auto_merge=arm_auto_merge,
             armed_prs=effective_armed,
             authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
         )
         if errors:
             _report(pr_number, errors)
@@ -795,12 +1194,15 @@ def create(
     )
 
 
-def merge(
+def merge(  # noqa: PLR0913
     pr_number: int,
     *,
     gh: Forge | None = None,
     git: Git,
     authority_mode: str = "legacy",
+    system_model: SystemModelPort | None = None,
+    policy_id: str = DEFAULT_REVIEW_POLICY_ID,
+    principal_map: Mapping[str, str] | None = None,
 ) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
@@ -815,10 +1217,18 @@ def merge(
     pinned: list[tuple[int, str]] = []
     failed = False
     for num in prs:
-        if authority_mode != "three_principal":
+        if authority_mode not in _BROKER_AUTHORITY_MODES:
             _carry(num, port, git)
         pr = port.view_pr(num)
-        errors = _evaluate(pr, git, allow_draft=False, authority_mode=authority_mode)
+        errors = _evaluate(
+            pr,
+            git,
+            allow_draft=False,
+            authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
         _report(num, errors)
         failed = failed or bool(errors)
         pinned.append((num, pr.head_ref_oid))

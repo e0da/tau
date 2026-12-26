@@ -3,18 +3,36 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from typing import cast
+from collections.abc import Mapping, Sequence
+from typing import Literal, cast
 
 from tau.contracts.classification import LadderReport
 from tau.contracts.pr import PullRequest, Review
+from tau.contracts.system_model import (
+    MergeMethod,
+    PrincipalSpec,
+    ReviewGroupSpec,
+    ReviewPolicySpec,
+)
 from tau.domain.ladder import ladder_freshness_error
 from tau.domain.pr_state import latest_runs
+from tau.domain.review_policy import (
+    PrincipalReview,
+    PrLifecycleStatus,
+    PrReviewSnapshot,
+    ReviewVerdict,
+    evaluate_draft_to_ready,
+    evaluate_ready_to_merge,
+)
 
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
 REVIEW_CHECK_NAME = "tau / review"
-VALID_AUTHORITY_MODES = frozenset({"legacy", "three_principal"})
+POLICY_CHECK_NAME = "tau / policy"
+DEFAULT_REVIEW_POLICY_ID = "review_policy.default_managed"
+_APP_SELF_REFERENTIAL_CHECKS = frozenset({POLICY_CHECK_NAME, REVIEW_CHECK_NAME})
+_WORKFLOW_SELF_REFERENTIAL_CHECKS = frozenset({"pr-ready-guard"})
+VALID_AUTHORITY_MODES = frozenset({"legacy", "three_principal", "review_quorum"})
 VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
@@ -403,10 +421,28 @@ def _check_key(check: dict[str, object]) -> tuple[str, str]:
     return str(check.get("workflowName") or ""), name
 
 
+def _is_status_context(check: dict[str, object]) -> bool:
+    return str(check.get("__typename") or "") == "StatusContext" or (
+        "state" in check and "status" not in check
+    )
+
+
+def _is_self_referential_check(check: dict[str, object]) -> bool:
+    if _is_status_context(check):
+        return False
+    name = str(check.get("name") or "").strip()
+    has_workflow = bool(str(check.get("workflowName") or "").strip())
+    if name in _APP_SELF_REFERENTIAL_CHECKS:
+        return not has_workflow
+    if name in _WORKFLOW_SELF_REFERENTIAL_CHECKS:
+        return has_workflow
+    return False
+
+
 def _check_error(check: dict[str, object]) -> tuple[str | None, bool]:
     """Return `(error, ran_ok)` for one CheckRun or StatusContext entry."""
     name = _check_key(check)[1]
-    if "state" in check and "status" not in check:
+    if _is_status_context(check):
         state = str(check.get("state") or "").upper()
         ok = state == "SUCCESS"
         return (None if ok else f"CI check {name!r} is {state or 'PENDING'}."), ok
@@ -533,7 +569,15 @@ def check_review_authority(
     authority_mode: str,
     as_check_run: bool = False,
 ) -> str | None:
-    """Enforce Model 0023 `inv_human_sovereignty` for automated PR reviews."""
+    """Enforce review authority across legacy, three_principal, and review_quorum modes.
+
+    In ``three_principal`` mode (Model 0023), github_app review principals cannot post native
+    ``APPROVE`` PR reviews and must post the ``tau / review`` Check Run instead.
+    In ``review_quorum`` mode (Model 0026, #772), github_app review principals may post native
+    GitHub PR reviews (``APPROVE``, ``REQUEST_CHANGES``, ``COMMENT``) as ``group.tier_1``
+    reviewers in Draft as well as Check Runs, because ``tau / policy`` and GitHub's
+    ``required_approving_review_count >= 2`` jointly enforce human merge sovereignty.
+    """
     if authority_mode not in VALID_AUTHORITY_MODES:
         return (
             f"Invalid authority_mode {authority_mode!r}; "
@@ -548,6 +592,209 @@ def check_review_authority(
             "Check Run with --check-run instead."
         )
     return None
+
+
+def parse_principal_map(entries: Sequence[str] | None) -> dict[str, str]:
+    """Parse repeatable `login=principal_id` CLI mappings deterministically."""
+    mapping: dict[str, str] = {}
+    if not entries:
+        return mapping
+    for raw in entries:
+        if "=" not in raw:
+            raise ValueError(f"Invalid principal mapping {raw!r}; expected LOGIN=PRINCIPAL_ID.")
+        lhs, rhs = raw.split("=", 1)
+        login = lhs.strip()
+        principal_id = rhs.strip()
+        if not login or not principal_id:
+            raise ValueError(
+                f"Invalid principal mapping {raw!r}; expected non-empty LOGIN=PRINCIPAL_ID."
+            )
+        mapping[login] = principal_id
+    return mapping
+
+
+def _snapshot_status(pr: PullRequest) -> PrLifecycleStatus:
+    state = pr.state.strip().upper()
+    if state == "MERGED":
+        return "merged"
+    if state == "CLOSED":
+        return "unopened"
+    return "draft" if pr.is_draft else "ready"
+
+
+def _failed_check_errors_for_list(checks: Sequence[dict[str, object]]) -> list[str]:
+    errors: list[str] = []
+    for check in checks:
+        name = _check_key(check)[1]
+        if _is_status_context(check):
+            state = str(check.get("state") or "").upper()
+            if state in {"FAILURE", "ERROR"}:
+                errors.append(f"CI check {name!r} is {state}.")
+            continue
+        status = str(check.get("status") or "").upper()
+        conclusion = str(check.get("conclusion") or "").upper()
+        if status == "COMPLETED" and conclusion not in _OK_CONCLUSIONS:
+            errors.append(f"CI check {name!r} finished with {conclusion or 'UNKNOWN'}.")
+    return errors
+
+
+def _classify_check_for_ready_guard(check: dict[str, object]) -> tuple[bool, bool, bool]:
+    """Return `(failed, passed, in_progress)` for one check entry."""
+    if _is_status_context(check):
+        state = str(check.get("state") or "").upper()
+        failed = state in {"FAILURE", "ERROR"}
+        passed = state == "SUCCESS"
+        return failed, passed, not failed and not passed
+    status = str(check.get("status") or "").upper()
+    conclusion = str(check.get("conclusion") or "").upper()
+    if status != "COMPLETED":
+        return False, False, True
+    failed = conclusion not in _OK_CONCLUSIONS
+    return failed, not failed and conclusion != "SKIPPED", False
+
+
+def _is_ci_green_ignoring_in_progress(checks: Sequence[dict[str, object]]) -> bool:
+    has_passed = False
+    has_in_progress = False
+    for check in checks:
+        failed, passed, in_progress = _classify_check_for_ready_guard(check)
+        if failed:
+            return False
+        has_passed = has_passed or passed
+        has_in_progress = has_in_progress or in_progress
+    return not checks or has_passed or has_in_progress
+
+
+def _is_ci_green_for_snapshot(
+    pr: PullRequest,
+    *,
+    ignore_in_progress: bool,
+) -> bool:
+    checks = [
+        check
+        for check in latest_runs(list(pr.status_check_rollup))
+        if not _is_self_referential_check(check)
+    ]
+    if ignore_in_progress:
+        return _is_ci_green_ignoring_in_progress(checks)
+    if not checks:
+        return False
+    ran_ok = False
+    for check in checks:
+        err, ok = _check_error(check)
+        if err is not None:
+            return False
+        ran_ok = ran_ok or ok
+    return ran_ok
+
+
+def _extract_principal_reviews(
+    pr: PullRequest,
+    principal_map: Mapping[str, str],
+) -> tuple[PrincipalReview, ...]:
+    decisive: list[tuple[str, int, str, str, ReviewVerdict]] = []
+    for item in pr.reviews:
+        state = str(item.get("state") or "").upper()
+        if state not in ("APPROVED", "CHANGES_REQUESTED"):
+            continue
+        login = author_login(item).strip()
+        if not login:
+            continue
+        commit = item.get("commit")
+        head_id = (
+            str(cast(dict[str, object], commit).get("oid") or "").strip()
+            if isinstance(commit, dict)
+            else ""
+        )
+        submitted_at = str(item.get("submittedAt") or "")
+        verdict: ReviewVerdict = "APPROVED" if state == "APPROVED" else "CHANGES_REQUESTED"
+        tie_rank = 1 if verdict == "CHANGES_REQUESTED" else 0
+        mapped_principal = principal_map.get(login, login)
+        decisive.append((submitted_at, tie_rank, mapped_principal, head_id, verdict))
+    decisive.sort(key=lambda entry: (entry[0], entry[1], entry[2], entry[3]))
+    return tuple(
+        PrincipalReview(
+            principal_id=mapped_principal,
+            verdict=verdict,
+            head_id=head_id,
+            seq=seq,
+        )
+        for seq, (_, _, mapped_principal, head_id, verdict) in enumerate(decisive, start=1)
+    )
+
+
+def pr_to_review_snapshot(  # noqa: PLR0913
+    pr: PullRequest,
+    *,
+    principal_map: Mapping[str, str] | None = None,
+    same_change_heads: frozenset[str] = frozenset(),
+    changed_files: Sequence[str] | None = None,
+    unresolved_decisions: int = 0,
+    merge_method: MergeMethod | None = None,
+    head_order: Mapping[str, int] | None = None,
+    ignore_in_progress: bool = False,
+) -> PrReviewSnapshot:
+    """Bridge a GitHub `PullRequest` snapshot into a pure `PrReviewSnapshot` (#772)."""
+    mapping = principal_map or {}
+    raw_author = pr.author_login.strip()
+    mapped_author = mapping.get(raw_author, raw_author)
+    files = (
+        tuple(changed_files)
+        if changed_files is not None
+        else tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
+    )
+    open_threads = (
+        pr.unresolved_threads
+        if isinstance(pr.unresolved_threads, int) and not isinstance(pr.unresolved_threads, bool)
+        else -1
+    )
+    return PrReviewSnapshot(
+        status=_snapshot_status(pr),
+        author=mapped_author,
+        head_id=pr.head_ref_oid.strip(),
+        ci_green=_is_ci_green_for_snapshot(pr, ignore_in_progress=ignore_in_progress),
+        open_threads=open_threads,
+        unresolved_decisions=unresolved_decisions,
+        reviews=_extract_principal_reviews(pr, mapping),
+        changed_files=files,
+        same_change_heads=same_change_heads,
+        stacked=pr.base_ref_name != PROTECTED_BASE,
+        merge_method=merge_method,
+        head_order=head_order,
+    )
+
+
+def _evaluate_review_quorum(  # noqa: PLR0913
+    pr: PullRequest,
+    *,
+    transition: Literal["draft_to_ready", "ready_to_merge"],
+    review_policy: ReviewPolicySpec,
+    review_groups: Mapping[str, ReviewGroupSpec],
+    principals: Mapping[str, PrincipalSpec] | None,
+    principal_map: Mapping[str, str] | None,
+    same_change: frozenset[str],
+    changed_files: Sequence[str] | None,
+    unresolved_decisions: int,
+    merge_method: MergeMethod | None,
+    head_order: Mapping[str, int] | None,
+    ignore_in_progress: bool,
+) -> list[str]:
+    snapshot = pr_to_review_snapshot(
+        pr,
+        principal_map=principal_map,
+        same_change_heads=same_change,
+        changed_files=changed_files,
+        unresolved_decisions=unresolved_decisions,
+        merge_method=merge_method,
+        head_order=head_order,
+        ignore_in_progress=ignore_in_progress,
+    )
+    evaluation = (
+        evaluate_draft_to_ready(review_policy, review_groups, snapshot, principals=principals)
+        if transition == "draft_to_ready"
+        else evaluate_ready_to_merge(review_policy, review_groups, snapshot, principals=principals)
+    )
+    return list(evaluation.errors)
 
 
 def _is_review_app_check_run(check: dict[str, object]) -> bool:
@@ -616,7 +863,31 @@ def _review_gate_errors(
     return errors
 
 
-def evaluate_pr(
+def _evaluate_standard_pr(
+    pr: PullRequest,
+    *,
+    head: str,
+    same_change: frozenset[str],
+    allow_draft: bool,
+    authority_mode: str,
+) -> list[str]:
+    errors = _review_gate_errors(
+        pr,
+        head=head,
+        same_change=same_change,
+        allow_draft=allow_draft,
+        authority_mode=authority_mode,
+    )
+    threads = pr.unresolved_threads
+    if not isinstance(threads, int) or threads:
+        errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
+    errors.extend(_check_errors(pr))
+    if not allow_draft and pr.is_draft:
+        errors.append("PR is still a draft; mark it ready for review before merging.")
+    return errors
+
+
+def evaluate_pr(  # noqa: PLR0913
     pr: PullRequest,
     *,
     allow_draft: bool,
@@ -624,6 +895,13 @@ def evaluate_pr(
     ladder_report: LadderReport | None = None,
     changed_files: Sequence[str] | None = None,
     authority_mode: str = "legacy",
+    review_policy: ReviewPolicySpec | None = None,
+    review_groups: Mapping[str, ReviewGroupSpec] | None = None,
+    principals: Mapping[str, PrincipalSpec] | None = None,
+    principal_map: Mapping[str, str] | None = None,
+    unresolved_decisions: int = 0,
+    merge_method: MergeMethod | None = None,
+    head_order: Mapping[str, int] | None = None,
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -641,29 +919,43 @@ def evaluate_pr(
     head = pr.head_ref_oid.strip()
     if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]
-    errors = _review_gate_errors(
-        pr,
-        head=head,
-        same_change=same_change,
-        allow_draft=allow_draft,
-        authority_mode=authority_mode,
-    )
-    threads = pr.unresolved_threads
-    if not isinstance(threads, int) or threads:
-        errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
-    errors.extend(_check_errors(pr))
+    if authority_mode == "review_quorum" and (review_policy is None or review_groups is None):
+        return ["Model 0026 (review_quorum): review_policy and review_groups are required."]
     files = (
         tuple(changed_files)
         if changed_files is not None
         else tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
     )
+    if (
+        authority_mode == "review_quorum"
+        and review_policy is not None
+        and review_groups is not None
+    ):
+        errors = _evaluate_review_quorum(
+            pr,
+            transition="draft_to_ready" if allow_draft else "ready_to_merge",
+            review_policy=review_policy,
+            review_groups=review_groups,
+            principals=principals,
+            principal_map=principal_map,
+            same_change=same_change,
+            changed_files=files,
+            unresolved_decisions=unresolved_decisions,
+            merge_method=merge_method,
+            head_order=head_order,
+            ignore_in_progress=False,
+        )
+    else:
+        errors = _evaluate_standard_pr(
+            pr,
+            head=head,
+            same_change=same_change,
+            allow_draft=allow_draft,
+            authority_mode=authority_mode,
+        )
     errors.extend(pr_body_errors(pr.body, changed_files=files))
-    if not allow_draft and pr.is_draft:
-        errors.append("PR is still a draft; mark it ready for review before merging.")
-    if ladder_report is not None:
-        ladder_err = ladder_freshness_error(ladder_report, head)
-        if ladder_err is not None:
-            errors.append(ladder_err)
+    if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
+        errors.append(ladder_err)
     return errors
 
 
@@ -679,44 +971,16 @@ def require_draft_pr(draft: bool) -> str | None:
 
 def _failed_check_errors(pr: PullRequest) -> list[str]:
     """Return errors for completed CI checks that failed on head (ignoring in-progress runs)."""
-    errors: list[str] = []
-    for check in latest_runs(list(pr.status_check_rollup)):
-        name = _check_key(check)[1]
-        if "state" in check and "status" not in check:
-            state = str(check.get("state") or "").upper()
-            if state in {"FAILURE", "ERROR"}:
-                errors.append(f"CI check {name!r} is {state}.")
-            continue
-        status = str(check.get("status") or "").upper()
-        conclusion = str(check.get("conclusion") or "").upper()
-        if status == "COMPLETED" and conclusion not in _OK_CONCLUSIONS:
-            errors.append(f"CI check {name!r} finished with {conclusion or 'UNKNOWN'}.")
-    return errors
+    return _failed_check_errors_for_list(latest_runs(list(pr.status_check_rollup)))
 
 
-def evaluate_ready_guard(
+def _evaluate_standard_ready_guard(
     pr: PullRequest,
     *,
-    same_change: frozenset[str] = frozenset(),
-    authority_mode: str = "legacy",
+    head: str,
+    same_change: frozenset[str],
+    authority_mode: str,
 ) -> list[str]:
-    """Fail closed when a non-draft PR lacks required review approval or has failing CI (#594).
-
-    Draft PRs pass immediately. Non-draft PRs must have a current review approval (or passing
-    `tau / review` Check Run in `three_principal` mode), zero unresolved threads, and no
-    completed failing CI checks. In-progress checks are ignored so the CI job never deadlocks
-    on itself or sibling jobs.
-    """
-    if authority_mode not in VALID_AUTHORITY_MODES:
-        return [
-            f"Unsupported authority_mode {authority_mode!r}; "
-            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
-        ]
-    if pr.is_draft:
-        return []
-    head = pr.head_ref_oid.strip()
-    if not head:
-        return ["PR payload has no head SHA; cannot verify non-draft PR readiness."]
     errors = _review_gate_errors(
         pr,
         head=head,
@@ -728,6 +992,86 @@ def evaluate_ready_guard(
     if not isinstance(threads, int) or threads:
         errors.append(f"PR has {threads} unresolved review thread(s); resolve them first.")
     errors.extend(_failed_check_errors(pr))
+    return errors
+
+
+def _ready_guard_precheck(
+    pr: PullRequest,
+    *,
+    authority_mode: str,
+    review_policy: ReviewPolicySpec | None,
+    review_groups: Mapping[str, ReviewGroupSpec] | None,
+) -> list[str] | None:
+    result: list[str] | None = None
+    if authority_mode not in VALID_AUTHORITY_MODES:
+        result = [
+            f"Unsupported authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        ]
+    elif pr.is_draft:
+        result = []
+    elif not pr.head_ref_oid.strip():
+        result = ["PR payload has no head SHA; cannot verify non-draft PR readiness."]
+    elif authority_mode == "review_quorum" and (review_policy is None or review_groups is None):
+        result = ["Model 0026 (review_quorum): review_policy and review_groups are required."]
+    return result
+
+
+def evaluate_ready_guard(  # noqa: PLR0913
+    pr: PullRequest,
+    *,
+    same_change: frozenset[str] = frozenset(),
+    authority_mode: str = "legacy",
+    review_policy: ReviewPolicySpec | None = None,
+    review_groups: Mapping[str, ReviewGroupSpec] | None = None,
+    principals: Mapping[str, PrincipalSpec] | None = None,
+    principal_map: Mapping[str, str] | None = None,
+    unresolved_decisions: int = 0,
+    changed_files: Sequence[str] | None = None,
+    head_order: Mapping[str, int] | None = None,
+) -> list[str]:
+    """Fail closed when a non-draft PR lacks required review approval or has failing CI (#594).
+
+    Draft PRs pass immediately. Non-draft PRs must have a current review approval (or passing
+    `tau / review` Check Run in `three_principal` mode, or satisfied `draft_to_ready` quorums
+    in `review_quorum` mode), zero unresolved threads, and no completed failing CI checks.
+    In-progress checks are ignored so the CI job never deadlocks on itself or sibling jobs.
+    """
+    precheck = _ready_guard_precheck(
+        pr,
+        authority_mode=authority_mode,
+        review_policy=review_policy,
+        review_groups=review_groups,
+    )
+    if precheck is not None:
+        return precheck
+    head = pr.head_ref_oid.strip()
+    if (
+        authority_mode == "review_quorum"
+        and review_policy is not None
+        and review_groups is not None
+    ):
+        errors = _evaluate_review_quorum(
+            pr,
+            transition="draft_to_ready",
+            review_policy=review_policy,
+            review_groups=review_groups,
+            principals=principals,
+            principal_map=principal_map,
+            same_change=same_change,
+            changed_files=changed_files,
+            unresolved_decisions=unresolved_decisions,
+            merge_method=None,
+            head_order=head_order,
+            ignore_in_progress=True,
+        )
+    else:
+        errors = _evaluate_standard_ready_guard(
+            pr,
+            head=head,
+            same_change=same_change,
+            authority_mode=authority_mode,
+        )
     if errors:
         errors.append(
             "Non-draft PR is not ready for review; convert back to draft "

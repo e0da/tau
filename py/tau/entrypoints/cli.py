@@ -168,6 +168,21 @@ def _add_repo_parser(repo_parser: argparse.ArgumentParser) -> None:
         help="Additional required status check context (repeatable)",
     )
     repo_sync.add_argument(
+        "--authority-mode",
+        choices=("three_principal", "review_quorum"),
+        default="three_principal",
+        help="Ruleset authority mode (three_principal or review_quorum)",
+    )
+    repo_sync.add_argument(
+        "--required-approvals",
+        type=int,
+        default=None,
+        help=(
+            "Minimum required approving review count "
+            "(default: 1 for three_principal, 2 for review_quorum)"
+        ),
+    )
+    repo_sync.add_argument(
         "--apply",
         action="store_true",
         default=False,
@@ -952,6 +967,8 @@ def _cmd_repo_sync(args: argparse.Namespace) -> int:
         str(args.repo),
         review_app_id=int(args.review_app_id),
         required_checks=checks,
+        authority_mode=str(args.authority_mode),
+        required_approvals=args.required_approvals,
         apply=bool(args.apply),
         rulesets=composition.rulesets(),
     )
@@ -2198,6 +2215,21 @@ _COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
 }
 
 
+def _add_review_quorum_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--policy-id",
+        default=None,
+        help="Review policy ID in SystemModel for review_quorum mode",
+    )
+    parser.add_argument(
+        "--principal-map",
+        action="append",
+        default=None,
+        metavar="LOGIN=PRINCIPAL_ID",
+        help="Map a GitHub login to a SystemModel principal ID (repeatable)",
+    )
+
+
 def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     pr_sub = pr_parser.add_subparsers(dest="pr_action", required=True)
     merge_parser = pr_sub.add_parser(
@@ -2205,6 +2237,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         help="Merge a stack whose every layer is approved, green and ready",
     )
     merge_parser.add_argument("pr_number", type=int)
+    _add_review_quorum_args(merge_parser)
     check_parser = pr_sub.add_parser(
         "check",
         help="Validate a PR body against the user-story opener and required template sections",
@@ -2228,9 +2261,39 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     )
     check_parser.add_argument(
         "--authority-mode",
-        choices=("legacy", "three_principal"),
+        choices=("legacy", "three_principal", "review_quorum"),
         default=None,
         help="Override pr.authority_mode for --ready-guard",
+    )
+    check_parser.add_argument(
+        "--review-policy",
+        action="store_true",
+        default=False,
+        help="Evaluate declarative PR review quorum policy from schemas/system_model.cue (#772)",
+    )
+    check_parser.add_argument(
+        "--policy-id",
+        default=None,
+        help="Review policy ID in SystemModel (default: review_policy.default_managed)",
+    )
+    check_parser.add_argument(
+        "--transition",
+        choices=("draft_to_ready", "ready_to_merge"),
+        default=None,
+        help="Policy transition to evaluate with --review-policy (default: ready_to_merge)",
+    )
+    check_parser.add_argument(
+        "--post-check",
+        action="store_true",
+        default=False,
+        help="Post pinned `tau / policy` Check Run via review App token (requires --review-policy)",
+    )
+    check_parser.add_argument(
+        "--principal-map",
+        action="append",
+        default=None,
+        metavar="LOGIN=PRINCIPAL_ID",
+        help="Map a GitHub login to a SystemModel principal ID (repeatable)",
     )
     check_parser.add_argument(
         "--attack-lenses",
@@ -2300,6 +2363,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         default=False,
         help="Arm GitHub auto-merge (base=main only, enforced by Model 0023)",
     )
+    _add_review_quorum_args(ready_p)
     pr_sub.add_parser(
         "sync", help="Carry the review App's approval to every layer a restack left unchanged"
     ).add_argument("pr_number", type=int)
@@ -2350,9 +2414,9 @@ def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
     )
     create.add_argument(
         "--authority-mode",
-        choices=("legacy", "three_principal"),
+        choices=("legacy", "three_principal", "review_quorum"),
         default=None,
-        help="Override pr.authority_mode (legacy or three_principal)",
+        help="Override pr.authority_mode (legacy, three_principal, or review_quorum)",
     )
 
 
@@ -2784,6 +2848,7 @@ def _cmd_pr_check_body(args: argparse.Namespace) -> int:
 
 def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
     from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     if args.pr_number is None:
         print("error: PR_NUMBER is required with --ready-guard", file=sys.stderr)
@@ -2793,11 +2858,62 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
         if args.authority_mode is not None
         else composition.pr_authority_mode()
     )
+    if authority_mode == "review_quorum":
+        try:
+            principal_map = parse_principal_map(args.principal_map)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
+        return actions.pr_check(
+            int(args.pr_number),
+            ready_guard=True,
+            authority_mode=authority_mode,
+            repo=args.repo,
+            system_model=composition.system_model(),
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
     return actions.pr_check(
         int(args.pr_number),
         ready_guard=True,
         authority_mode=authority_mode,
         repo=args.repo,
+    )
+
+
+def _cmd_pr_check_review_policy(args: argparse.Namespace) -> int:
+    from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
+
+    if args.pr_number is None:
+        print("error: PR_NUMBER is required with --review-policy", file=sys.stderr)
+        return 2
+    try:
+        principal_map = parse_principal_map(args.principal_map)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
+    transition = str(args.transition) if args.transition is not None else "ready_to_merge"
+    checks_port = None
+    token_provider = None
+    if args.post_check:
+        review_ports = composition.pr_review_ports(repo=args.repo)
+        checks_port = review_ports.checks
+        token_provider = review_ports.token
+    return actions.pr_check(
+        int(args.pr_number),
+        review_policy=True,
+        policy_id=policy_id,
+        transition=transition,
+        post_check=bool(args.post_check),
+        principal_map=principal_map,
+        as_json=bool(args.as_json),
+        repo=args.repo,
+        system_model=composition.system_model(),
+        checks=checks_port,
+        token=token_provider,
     )
 
 
@@ -2901,6 +3017,19 @@ def _cmd_pr_check_decision_scorecard(args: argparse.Namespace) -> int:
     )
 
 
+def _pr_check_review_policy_flag_error(args: argparse.Namespace) -> str | None:
+    err: str | None = None
+    if args.post_check and not args.review_policy:
+        err = "--post-check requires --review-policy"
+    elif args.transition is not None and not args.review_policy:
+        err = "--transition requires --review-policy"
+    elif args.policy_id is not None and not (args.review_policy or args.ready_guard):
+        err = "--policy-id requires --review-policy or --ready-guard"
+    elif args.principal_map is not None and not (args.review_policy or args.ready_guard):
+        err = "--principal-map requires --review-policy or --ready-guard"
+    return err
+
+
 def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
     active_modes = sum(
         1
@@ -2911,6 +3040,7 @@ def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
             args.attack_lenses,
             args.readiness_table,
             args.decision_scorecard,
+            args.review_policy,
         )
         if active
     )
@@ -2918,18 +3048,26 @@ def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
     if active_modes > 1:
         err = (
             "pass at most one mode flag among --fix-claim-file, --stack-membership, "
-            "--ready-guard, --attack-lenses, --readiness-table, and --decision-scorecard"
+            "--ready-guard, --attack-lenses, --readiness-table, --decision-scorecard, "
+            "and --review-policy"
         )
     elif args.paths is not None and not (args.attack_lenses or args.decision_scorecard):
         err = "--paths options require --attack-lenses or --decision-scorecard"
     elif not args.attack_lenses and (args.author_harness is not None or args.boundary is not None):
         err = "--author-harness and --boundary require --attack-lenses"
     elif args.as_json and not (
-        args.attack_lenses or args.readiness_table or args.decision_scorecard
+        args.attack_lenses or args.readiness_table or args.decision_scorecard or args.review_policy
     ):
-        err = "--json options require --attack-lenses, --readiness-table, or --decision-scorecard"
+        err = (
+            "--json options require --attack-lenses, --readiness-table, "
+            "--decision-scorecard, or --review-policy"
+        )
     else:
-        err = _pr_check_readiness_flag_error(args) or _pr_check_scorecard_flag_error(args)
+        err = (
+            _pr_check_readiness_flag_error(args)
+            or _pr_check_scorecard_flag_error(args)
+            or _pr_check_review_policy_flag_error(args)
+        )
     return err
 
 
@@ -2937,29 +3075,48 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
     if (mode_err := _pr_check_mode_error(args)) is not None:
         print(f"error: {mode_err}", file=sys.stderr)
         return 2
-    if args.fix_claim_file is not None:
-        rc = _cmd_pr_check_fix_claim(args)
-    elif args.stack_membership:
-        rc = _cmd_pr_check_stack_membership(args)
-    elif args.ready_guard:
-        rc = _cmd_pr_check_ready_guard(args)
-    elif args.attack_lenses:
-        rc = _cmd_pr_check_attack_lenses(args)
-    elif args.readiness_table:
-        rc = _cmd_pr_check_readiness_table(args)
-    elif args.decision_scorecard:
-        rc = _cmd_pr_check_decision_scorecard(args)
-    else:
-        rc = _cmd_pr_check_body(args)
-    return rc
+    mode_handlers: tuple[tuple[bool, Callable[[argparse.Namespace], int]], ...] = (
+        (args.fix_claim_file is not None, _cmd_pr_check_fix_claim),
+        (bool(args.stack_membership), _cmd_pr_check_stack_membership),
+        (bool(args.ready_guard), _cmd_pr_check_ready_guard),
+        (bool(args.attack_lenses), _cmd_pr_check_attack_lenses),
+        (bool(args.readiness_table), _cmd_pr_check_readiness_table),
+        (bool(args.decision_scorecard), _cmd_pr_check_decision_scorecard),
+        (bool(args.review_policy), _cmd_pr_check_review_policy),
+    )
+    for active, handler in mode_handlers:
+        if active:
+            return handler(args)
+    return _cmd_pr_check_body(args)
 
 
 def _cmd_pr_ready(args: argparse.Namespace) -> int:
     from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
     gh_port = composition.pr_forge(repo=args.repo, authority_mode=mode)
     checker = composition.auto_merge_checker() if args.arm_auto_merge else None
+    if mode == "review_quorum":
+        try:
+            principal_map = parse_principal_map(args.principal_map)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
+        return actions.pr_ready(
+            int(args.pr_number),
+            gh=gh_port,
+            repo=args.repo,
+            request_reviewer=args.request_reviewer,
+            arm_auto_merge=bool(args.arm_auto_merge),
+            principal=composition.pr_integrator_principal(),
+            auto_merge_checker=checker,
+            authority_mode=mode,
+            system_model=composition.system_model(),
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
     return actions.pr_ready(
         int(args.pr_number),
         gh=gh_port,
@@ -2974,9 +3131,29 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
 
 def _cmd_pr_merge(args: argparse.Namespace) -> int:
     from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
-    forge = composition.pr_forge(authority_mode=mode) if mode == "three_principal" else None
+    forge = (
+        composition.pr_forge(authority_mode=mode)
+        if mode in ("three_principal", "review_quorum")
+        else None
+    )
+    if mode == "review_quorum":
+        try:
+            principal_map = parse_principal_map(args.principal_map)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
+        return actions.pr_merge(
+            int(args.pr_number),
+            gh=forge,
+            authority_mode=mode,
+            system_model=composition.system_model(),
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
     return actions.pr_merge(int(args.pr_number), gh=forge, authority_mode=mode)
 
 

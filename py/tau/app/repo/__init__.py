@@ -31,6 +31,8 @@ def sync(  # noqa: PLR0913
     required_checks: tuple[str, ...] = DEFAULT_REQUIRED_CHECKS,
     name: str = "protect-main",
     strict_status_checks: bool = False,
+    authority_mode: str = "three_principal",
+    required_approvals: int | None = None,
     apply: bool = False,
     rulesets: Rulesets,
 ) -> dict[str, Any]:
@@ -40,6 +42,8 @@ def sync(  # noqa: PLR0913
         required_checks=required_checks,
         name=name,
         strict_status_checks=strict_status_checks,
+        authority_mode=authority_mode,
+        required_approvals=required_approvals,
     )
 
     existing_list = rulesets.list_rulesets(repository)
@@ -55,9 +59,16 @@ def sync(  # noqa: PLR0913
         current = rulesets.get_ruleset(repository, ruleset_id)
 
     desired = merge_ruleset(current, base_desired)
-    violations = validate_ruleset_invariants(desired)
+    violations = validate_ruleset_invariants(
+        desired,
+        authority_mode=authority_mode,
+        required_approvals=required_approvals,
+    )
     if violations:
-        raise ValueError("Desired ruleset violates Model 0023 invariants: " + "; ".join(violations))
+        model_ref = "Model 0026" if authority_mode == "review_quorum" else "Model 0023"
+        raise ValueError(
+            f"Desired ruleset violates {model_ref} invariants: " + "; ".join(violations)
+        )
 
     diff = diff_ruleset(current, desired)
     action = str(diff["action"])

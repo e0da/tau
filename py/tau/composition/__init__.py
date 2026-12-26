@@ -358,9 +358,10 @@ def pr_review_ports(*, repo: str | None = None) -> ReviewPorts:
     from tau.adapters.gh_app import review_token
     from tau.adapters.gh_check_run import GhCheckRuns
 
+    resolved_repo = repo or origin_repo_slug()
     return ReviewPorts(
         reviews=GhPrReviews(),
-        token=lambda: review_token(repo),
+        token=lambda: review_token(resolved_repo),
         checks=GhCheckRuns(),
     )
 

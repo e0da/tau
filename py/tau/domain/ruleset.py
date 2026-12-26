@@ -8,9 +8,12 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any, cast
 
-from tau.domain.pr_gate import REVIEW_CHECK_NAME
+from tau.domain.pr_gate import POLICY_CHECK_NAME, REVIEW_CHECK_NAME
 
 DEFAULT_REQUIRED_CHECKS: tuple[str, ...] = ("ci / tau CI",)
+VALID_RULESET_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
+_MIN_REVIEW_QUORUM_APPROVALS = 2
+_PINNED_CHECK_NAMES = frozenset({REVIEW_CHECK_NAME, POLICY_CHECK_NAME})
 _MANAGED_RULE_TYPES = frozenset({"pull_request", "required_status_checks"})
 _FORBIDDEN_BYPASS_ACTOR_TYPES = frozenset(
     {"integration", "github_app", "app", "deploykey", "deploy_key"}
@@ -30,21 +33,51 @@ def _is_positive_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
+def _resolve_ruleset_policy(
+    *,
+    authority_mode: str,
+    required_approvals: int | None,
+) -> tuple[int, str]:
+    if authority_mode not in VALID_RULESET_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported ruleset authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_RULESET_AUTHORITY_MODES)}"
+        )
+    if authority_mode == "review_quorum":
+        count = _MIN_REVIEW_QUORUM_APPROVALS if required_approvals is None else required_approvals
+        if not _is_positive_int(count) or count < _MIN_REVIEW_QUORUM_APPROVALS:
+            raise ValueError(
+                f"review_quorum mode requires required_approvals >= "
+                f"{_MIN_REVIEW_QUORUM_APPROVALS}, got {count!r}"
+            )
+        return count, POLICY_CHECK_NAME
+    count = 1 if required_approvals is None else required_approvals
+    if not _is_positive_int(count):
+        raise ValueError(f"required_approvals must be >= 1, got {count!r}")
+    return count, REVIEW_CHECK_NAME
+
+
 def build_protect_main_ruleset(
     *,
     review_app_id: int,
     required_checks: tuple[str, ...] = DEFAULT_REQUIRED_CHECKS,
     name: str = "protect-main",
     strict_status_checks: bool = False,
+    authority_mode: str = "three_principal",
+    required_approvals: int | None = None,
 ) -> dict[str, Any]:
     """Build canonical GitHub Branch Ruleset JSON for protecting `main`."""
     if not _is_positive_int(review_app_id):
         raise ValueError(f"review_app_id must be a positive integer, got {review_app_id!r}")
     if not name.strip():
         raise ValueError("ruleset name must be non-empty")
+    approval_count, pinned_check = _resolve_ruleset_policy(
+        authority_mode=authority_mode,
+        required_approvals=required_approvals,
+    )
 
     checks_by_context: dict[str, dict[str, Any]] = {
-        REVIEW_CHECK_NAME: {"context": REVIEW_CHECK_NAME, "integration_id": review_app_id}
+        pinned_check: {"context": pinned_check, "integration_id": review_app_id}
     }
     for ctx in required_checks:
         cleaned = ctx.strip()
@@ -68,7 +101,7 @@ def build_protect_main_ruleset(
             {
                 "type": "pull_request",
                 "parameters": {
-                    "required_approving_review_count": 1,
+                    "required_approving_review_count": approval_count,
                     "dismiss_stale_reviews_on_push": True,
                     "required_review_thread_resolution": True,
                     "require_code_owner_review": False,
@@ -133,7 +166,12 @@ def _check_conditions(ruleset: Mapping[str, Any]) -> list[str]:
     return errors
 
 
-def _check_pr_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
+def _check_pr_rule(
+    rules_list: list[Mapping[str, Any]],
+    *,
+    min_approvals: int,
+    authority_mode: str,
+) -> list[str]:
     pr_rules = [r for r in rules_list if r.get("type") == "pull_request"]
     if not pr_rules:
         return ["Ruleset is missing required 'pull_request' rule."]
@@ -145,10 +183,14 @@ def _check_pr_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
     params = cast(Mapping[str, Any], pr_params)
     errors: list[str] = []
     count = params.get("required_approving_review_count")
-    if not _is_positive_int(count):
+    if not _is_positive_int(count) or cast(int, count) < min_approvals:
+        label = (
+            "Model 0026 (review_quorum)"
+            if authority_mode == "review_quorum"
+            else "Model 0023 (inv_human_sovereignty)"
+        )
         errors.append(
-            "Model 0023 (inv_human_sovereignty): required_approving_review_count must be >= 1, "
-            f"got {count!r}."
+            f"{label}: required_approving_review_count must be >= {min_approvals}, got {count!r}."
         )
     if params.get("dismiss_stale_reviews_on_push") is not True:
         errors.append(
@@ -161,7 +203,11 @@ def _check_pr_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
     return errors
 
 
-def _check_status_checks_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
+def _check_status_checks_rule(
+    rules_list: list[Mapping[str, Any]],
+    *,
+    pinned_check: str,
+) -> list[str]:
     checks_rules = [r for r in rules_list if r.get("type") == "required_status_checks"]
     if not checks_rules:
         return ["Ruleset is missing required 'required_status_checks' rule."]
@@ -185,7 +231,7 @@ def _check_status_checks_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
         if isinstance(raw_checks, list)
         else []
     )
-    review_entries = [c for c in check_entries if c.get("context") == REVIEW_CHECK_NAME]
+    pinned_entries = [c for c in check_entries if c.get("context") == pinned_check]
     contexts = Counter(
         context for entry in check_entries if isinstance(context := entry.get("context"), str)
     )
@@ -194,20 +240,33 @@ def _check_status_checks_rule(rules_list: list[Mapping[str, Any]]) -> list[str]:
         for context, count in contexts.items()
         if count > 1
     ]
-    if not review_entries:
-        errors.append(f"Ruleset required_status_checks must include {REVIEW_CHECK_NAME!r}.")
-    for entry in review_entries:
+    if not pinned_entries:
+        errors.append(f"Ruleset required_status_checks must include {pinned_check!r}.")
+    for entry in pinned_entries:
         integration_id = entry.get("integration_id")
         if not _is_positive_int(integration_id):
             errors.append(
-                f"Ruleset check {REVIEW_CHECK_NAME!r} must pin a positive integration_id, "
+                f"Ruleset check {pinned_check!r} must pin a positive integration_id, "
                 f"got {integration_id!r}."
             )
     return errors
 
 
-def validate_ruleset_invariants(ruleset: Mapping[str, Any]) -> list[str]:
-    """Validate Model 0023 invariants on a GitHub Branch Ruleset payload."""
+def validate_ruleset_invariants(
+    ruleset: Mapping[str, Any],
+    *,
+    authority_mode: str = "three_principal",
+    required_approvals: int | None = None,
+) -> list[str]:
+    """Validate Model 0023 / Model 0026 invariants on a GitHub Branch Ruleset payload."""
+    try:
+        min_approvals, pinned_check = _resolve_ruleset_policy(
+            authority_mode=authority_mode,
+            required_approvals=required_approvals,
+        )
+    except ValueError as err:
+        return [str(err)]
+
     errors: list[str] = []
     if ruleset.get("target") != "branch":
         errors.append(f"Ruleset target must be 'branch', got {ruleset.get('target')!r}.")
@@ -225,8 +284,10 @@ def validate_ruleset_invariants(ruleset: Mapping[str, Any]) -> list[str]:
         if isinstance(raw_rules, list)
         else []
     )
-    errors.extend(_check_pr_rule(rules_list))
-    errors.extend(_check_status_checks_rule(rules_list))
+    errors.extend(
+        _check_pr_rule(rules_list, min_approvals=min_approvals, authority_mode=authority_mode)
+    )
+    errors.extend(_check_status_checks_rule(rules_list, pinned_check=pinned_check))
     return errors
 
 
@@ -320,27 +381,40 @@ def _collect_existing_checks(
     return checks_by_context
 
 
+def _apply_desired_check_entry(
+    checks_by_context: dict[str, dict[str, Any]],
+    entry: Mapping[str, Any],
+) -> str | None:
+    raw_context = entry.get("context")
+    cleaned = raw_context.strip() if isinstance(raw_context, str) else ""
+    if not cleaned:
+        return None
+    integration_id = entry.get("integration_id")
+    is_pinned = cleaned in _PINNED_CHECK_NAMES
+    if is_pinned or integration_id is not None:
+        checks_by_context[cleaned] = _normalize_status_check(
+            {"context": cleaned, "integration_id": integration_id}
+        )
+    elif cleaned not in checks_by_context:
+        checks_by_context[cleaned] = {"context": cleaned}
+    return cleaned if is_pinned else None
+
+
 def _apply_desired_checks(
     checks_by_context: dict[str, dict[str, Any]],
     desired_checks: object,
 ) -> None:
     if not isinstance(desired_checks, list):
         return
+    desired_pinned: set[str] = set()
     for item in cast(list[object], desired_checks):
-        if not isinstance(item, Mapping):
-            continue
-        entry = cast(Mapping[str, Any], item)
-        raw_context = entry.get("context")
-        cleaned = raw_context.strip() if isinstance(raw_context, str) else ""
-        if not cleaned:
-            continue
-        integration_id = entry.get("integration_id")
-        if cleaned == REVIEW_CHECK_NAME or integration_id is not None:
-            checks_by_context[cleaned] = _normalize_status_check(
-                {"context": cleaned, "integration_id": integration_id}
-            )
-        elif cleaned not in checks_by_context:
-            checks_by_context[cleaned] = {"context": cleaned}
+        if isinstance(item, Mapping):
+            pinned = _apply_desired_check_entry(checks_by_context, cast(Mapping[str, Any], item))
+            if pinned is not None:
+                desired_pinned.add(pinned)
+    if desired_pinned:
+        for stale_pinned in _PINNED_CHECK_NAMES - desired_pinned:
+            checks_by_context.pop(stale_pinned, None)
 
 
 def _merge_required_status_checks_rule(
