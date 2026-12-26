@@ -4,13 +4,13 @@
 
 ## Summary
 
-- **Total models:** 30
+- **Total models:** 31
 - **Verified:** 17
-- **Simulated:** 7
+- **Simulated:** 8
 - **Prose-only:** 6
-- **Total invariants:** 146
+- **Total invariants:** 153
 - **Total parity bindings:** 6
-- **Failure-mode containment proofs:** 24
+- **Failure-mode containment proofs:** 30
 - **Bound implementation files:** 46
 - **Registered ITF drivers:** 5
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
@@ -46,6 +46,7 @@
 | `0024` | Formal Model of the GitHub Event Loop | `simulated` | `schemas/journal.cue` | `ex/lib/tau/domain/github_event.ex`, `ex/lib/tau/adapters/journal/outbox_relay.ex` | 0 | `journal`, `Trust boundary`, `Auto-merge pointer` | — | 4 | 0 | [doc](../docs/models/0024-github-event-loop.md) · [qnt](github_event_loop/github_event_loop.qnt) |
 | `0025` | Outside-In Durable Resolver & Signal-Join Core | `simulated` | — | `py/tau/domain/durable_resolver.py`, `py/tau/domain/compute_strategy.py` | 0 | `journal`, `at_most_once_processing`, `control_plane` | `recorder`, `bus` | 6 | 0 | [doc](../docs/models/0025-durable-resolver.md) · [qnt](0025_durable_resolver/spec.qnt) |
 | `0026` | Declarative PR Review Quorum Policy & Draft-PR Chronicle | `simulated` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | `py/tau/domain/review_policy.py` | 1 | `Review group`, `Review quorum`, `Transition policy`, `Fixup commit`, `Open feedback` | — | 8 | 0 | #772 · [qnt](review_quorum_policy/review_quorum_policy.qnt) |
+| `0027` | Push-Release to Pull-Reconciled Fleet Rollout with Health-Gated Rollback | `simulated` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | — | 0 | `Rollout stage`, `Last known good`, `Release quarantine`, `Health-gated rollback`, `Rollout target` | — | 7 | 0 | #780 · [qnt](release_rollout/release_rollout.qnt) |
 | `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py`, `py/tau/domain/issue_views.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
@@ -78,3 +79,9 @@
 | `0026` | `author_self_approves_slot` | PR author approves and credits itself toward a review quorum slot | `inv_no_self_approval` | Quorum evaluator and review actions exclude PR author from all review slots | `step_defect_author_self_approves_slot` / `step_mitigated_author_self_approves_slot` / `inv_progress_no_self_approval` |
 | `0026` | `stale_approval_merges_after_fixup` | PR merges using a stale approval from an older head_id after a fixup commit | `inv_human_quorum_at_merge` | Additive fixup commits advance head_id and invalidate prior-head approvals until re-approved on current head | `step_defect_stale_approval_merges_after_fixup` / `step_mitigated_stale_approval_merges_after_fixup` / `inv_progress_fresh_approval_after_fixup` |
 | `0026` | `overlapping_reviewer_double_counts` | A single reviewer belonging to two allow_overlap: false groups double-counts to satisfy both tier-2 and security slots | `inv_disjoint_quorum_slots` | Exact bipartite disjoint slot matching requires distinct non-author approvers across allow_overlap: false groups | `step_defect_overlapping_reviewer_double_counts` / `step_mitigated_overlapping_reviewer_double_counts` / `inv_progress_disjoint_quorum_slots` |
+| `0027` | `prerelease_advances_stable_target` | Stable-channel rollout target switches to a prerelease artifact | `inv_stable_channel_rejects_prerelease` | Pull reconciler filters out prerelease artifacts for channel: stable targets | `step_defect_prerelease_advances_stable_target` / `step_mitigated_prerelease_advances_stable_target` / `inv_progress_prerelease_advances_stable_target` |
+| `0027` | `stage2_advances_before_stage1_healthy` | Stage-2 fleet host advances to a new release before Stage-1 control plane is healthy on that release | `inv_stage_gate_respected` | Pull reconciler requires every prior stage to have committed LKG >= candidate version | `step_defect_stage2_advances_before_stage1_healthy` / `step_mitigated_stage2_advances_before_stage1_healthy` / `inv_progress_stage2_advances_before_stage1_healthy` |
+| `0027` | `unattested_artifact_deployed` | Target requiring attestation deploys an unattested release artifact | `inv_attestation_required` | Pull reconciler verifies artifact attestation before atomic switch when require_attestation is true | `step_defect_unattested_artifact_deployed` / `step_mitigated_unattested_artifact_deployed` / `inv_progress_unattested_artifact_deployed` |
+| `0027` | `failed_probe_leaves_host_broken` | Failed post-switch health probe leaves target unhealthy on broken candidate instead of restoring LKG | `inv_failed_probe_restores_lkg` | Health-gated rollback atomically restores active_version to lkg_version and marks target healthy | `step_defect_failed_probe_leaves_host_broken` / `step_mitigated_failed_probe_leaves_host_broken` / `inv_progress_failed_probe_restores_lkg` |
+| `0027` | `quarantined_release_thrash_retry` | Pull reconciler retries a failed release version that is already quarantined | `inv_quarantined_release_no_thrash` | Pull reconciler excludes all quarantined versions until a newer release is published | `step_defect_quarantined_release_thrash_retry` / `step_mitigated_quarantined_release_thrash_retry` / `inv_progress_quarantined_release_no_thrash` |
+| `0027` | `silent_lkg_downgrade` | Target silently downgrades committed LKG below its highest previously committed version | `inv_monotonic_lkg` | Committed LKG advances strictly monotonically with SemVer and never regresses | `step_defect_silent_lkg_downgrade` / `step_mitigated_silent_lkg_downgrade` / `inv_progress_monotonic_lkg` |

@@ -257,6 +257,11 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Transition policy** | Declarative rule set specifying the review quorums and gates required to advance a pull request (`draft_to_ready` or `ready_to_merge`). |
 | **Fixup commit** | Additive commit pushed onto a Draft pull request branch to address review findings without amending away reviewed heads (#637, #772). |
 | **Open feedback** | Any unresolved review thread, active `CHANGES_REQUESTED` review, untracked finding, or unresolved decision-scorecard blocker that prevents a Draft pull request from advancing to Ready. |
+| **Rollout stage** | Ordered deployment wave (such as stage 1 control plane, stage 2 fleet hosts, or stage 3 downstream overlay pins) whose targets may advance only after every prior stage is healthy on the same release (#780). |
+| **Last known good** | The highest-versioned attested release that passed a target health probe and was committed as the safe rollback anchor (#780). |
+| **Release quarantine** | Durable blocklist entry recorded for a release version after a failed health probe so pull reconcilers refuse to retry that version until a newer release is published (#780). |
+| **Health-gated rollback** | Automatic restoration of a rollout target to its last known good version whenever the post-switch health probe fails for a candidate release (#780). |
+| **Rollout target** | Declared fleet component (control plane, fleet host, or downstream overlay pin) assigned to a rollout stage, channel, artifact kind, trust boundary, and health probe (#780). |
 
 ## Classification and telemetry
 

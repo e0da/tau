@@ -1545,6 +1545,46 @@ vocabulary: #Vocabulary & {
 			head:         "check"
 			group:        "Process, modeling and verification"
 		}
+		rollout_stage: {
+			pref_label:   "Rollout stage"
+			definition:   "Ordered deployment wave (such as stage 1 control plane, stage 2 fleet hosts, or stage 3 downstream overlay pins) whose targets may advance only after every prior stage is healthy on the same release (#780)."
+			source:       ["e0da/tau#780"]
+			history_note: ["Added in v2.3 (#780) for staged push-release to pull-reconciled fleet rollouts."]
+			head:         "gate"
+			group:        "Process, modeling and verification"
+		}
+		last_known_good: {
+			pref_label:   "Last known good"
+			definition:   "The highest-versioned attested release that passed a target health probe and was committed as the safe rollback anchor (#780)."
+			source:       ["e0da/tau#780"]
+			history_note: ["Added in v2.3 (#780) for monotonic health-gated rollout anchors."]
+			head:         "record"
+			group:        "Process, modeling and verification"
+		}
+		release_quarantine: {
+			pref_label:   "Release quarantine"
+			definition:   "Durable blocklist entry recorded for a release version after a failed health probe so pull reconcilers refuse to retry that version until a newer release is published (#780)."
+			source:       ["e0da/tau#780"]
+			history_note: ["Added in v2.3 (#780) to prevent failed-release retry thrash."]
+			head:         "record"
+			group:        "Process, modeling and verification"
+		}
+		health_gated_rollback: {
+			pref_label:   "Health-gated rollback"
+			definition:   "Automatic restoration of a rollout target to its last known good version whenever the post-switch health probe fails for a candidate release (#780)."
+			source:       ["e0da/tau#780"]
+			history_note: ["Added in v2.3 (#780) for automatic post-probe recovery."]
+			head:         "gate"
+			group:        "Process, modeling and verification"
+		}
+		rollout_target: {
+			pref_label:   "Rollout target"
+			definition:   "Declared fleet component (control plane, fleet host, or downstream overlay pin) assigned to a rollout stage, channel, artifact kind, trust boundary, and health probe (#780)."
+			source:       ["e0da/tau#780"]
+			history_note: ["Added in v2.3 (#780) for declarative fleet rollout targets."]
+			head:         "subject"
+			group:        "Process, modeling and verification"
+		}
 	}
 	verbs: {
 		get:            {kind: "standard", semantics: "Fetch one resource by exact id or key; raise NotFound if absent."}

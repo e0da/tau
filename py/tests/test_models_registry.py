@@ -589,3 +589,15 @@ def test_models_coverage_matrix_is_up_to_date() -> None:
     expected = render_models_coverage(_export_models_registry())
     actual = coverage_path.read_text(encoding="utf-8")
     assert actual == expected, "models/COVERAGE.md is stale; run `mise run models:coverage`"
+
+
+def test_model_0027_release_rollout_registered() -> None:
+    models = _export_models_registry()
+    assert "0027" in models
+    entry = models["0027"]
+    assert entry["adr"] == "#780"
+    assert "doc" not in entry
+    assert entry["qnt"] == "models/release_rollout/release_rollout.qnt"
+    assert entry["defects_qnt"] == "models/release_rollout/release_rollout_defects.qnt"
+    assert len(entry["failure_modes"]) == 6
+    assert "all_invariants" in entry["invariants"]

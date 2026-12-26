@@ -58,6 +58,19 @@ def test_system_model_loads_principal_authority_entities() -> None:
     assert default_policy.draft_to_ready.quorums[0].exclude_author is True
     assert default_policy.ready_to_merge.quorums[0].group == "group.tier_2"
     assert default_policy.ready_to_merge.quorums[0].allow_overlap is False
+    assert "store.rollout_state" in model.stores
+    assert model.stores["store.rollout_state"].hosted_by == "backing.postgres"
+    assert "behavior.release_rollout_reconciliation" in model.behaviors
+    assert "claim.release_rollout_safety" in model.claims
+    assert "rollout_policy.default_managed" in model.rollout_policies
+    rollout = model.rollout_policies["rollout_policy.default_managed"]
+    assert rollout.require_monotonic_semver is True
+    assert rollout.auto_rollback_on_failure is True
+    assert rollout.quarantine_failed_release is True
+    assert rollout.require_prior_stage_healthy is True
+    assert rollout.targets["target.control_plane_journal"].stage == 1
+    assert rollout.targets["target.fleet_workstation_cli"].stage == 2
+    assert rollout.targets["target.downstream_overlay_pin"].stage == 3
 
 
 @pytest.mark.parametrize(

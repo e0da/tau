@@ -441,9 +441,13 @@ def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | No
         model.repo_authority_bindings,
         model.review_groups,
         model.review_policies,
+        model.rollout_policies,
     ):
         if element_id in collection:
             return asdict(collection[element_id])
+    for policy in model.rollout_policies.values():
+        if element_id in policy.targets:
+            return asdict(policy.targets[element_id])
     return None
 
 
@@ -462,6 +466,8 @@ def _all_model_ids(model: SystemModel) -> set[str]:
         | set(model.repo_authority_bindings)
         | set(model.review_groups)
         | set(model.review_policies)
+        | set(model.rollout_policies)
+        | {tid for policy in model.rollout_policies.values() for tid in policy.targets}
     )
 
 
@@ -499,6 +505,7 @@ def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
             related.add(principal.id)
     related.update(_binding_neighbors(model, element_id))
     related.update(_review_neighbors(model, element_id))
+    related.update(_rollout_neighbors(model, element_id))
     return related
 
 
@@ -523,6 +530,22 @@ def _review_neighbors(model: SystemModel, element_id: str) -> set[str]:
         }
         if element_id == policy.trust_boundary or element_id in policy_groups:
             related.add(policy.id)
+    return related
+
+
+def _rollout_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.rollout_policies:
+        policy = model.rollout_policies[element_id]
+        related.add(policy.trust_boundary)
+        related.update(policy.targets)
+    for policy in model.rollout_policies.values():
+        if element_id == policy.trust_boundary or element_id in policy.targets:
+            related.add(policy.id)
+        if element_id in policy.targets:
+            related.add(policy.targets[element_id].trust_boundary)
+        elif element_id == policy.trust_boundary:
+            related.update(policy.targets)
     return related
 
 

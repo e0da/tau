@@ -14,6 +14,8 @@ from tau.contracts.system_model import (
     ReadyToMergePolicySpec,
     ReviewGroupSpec,
     ReviewPolicySpec,
+    RolloutPolicySpec,
+    RolloutTargetSpec,
     StoreSpec,
     SurfaceSpec,
     SystemModel,
@@ -444,3 +446,48 @@ def test_build_model_slice_includes_review_groups_and_policies() -> None:
     assert "review_policy.default_managed" in slice_payload["included_ids"]
     assert "group.tier_1" in slice_payload["included_ids"]
     assert "group.tier_2" in slice_payload["included_ids"]
+
+
+def test_build_model_slice_includes_rollout_policies_and_targets() -> None:
+    model = SystemModel(
+        rollout_policies={
+            "rollout_policy.default_managed": RolloutPolicySpec(
+                id="rollout_policy.default_managed",
+                description="Default staged fleet rollout policy",
+                trust_boundary="boundary.primary",
+                targets={
+                    "target.control_plane_journal": RolloutTargetSpec(
+                        id="target.control_plane_journal",
+                        description="Stage-1 control plane",
+                        kind="control_plane",
+                        stage=1,
+                        channel="stable",
+                        artifact_kind="container_image",
+                        trust_boundary="boundary.primary",
+                        require_attestation=True,
+                        health_probe="http_ready_ok",
+                    ),
+                    "target.fleet_workstation_cli": RolloutTargetSpec(
+                        id="target.fleet_workstation_cli",
+                        description="Stage-2 fleet host",
+                        kind="fleet_host",
+                        stage=2,
+                        channel="stable",
+                        artifact_kind="cli_bundle",
+                        trust_boundary="boundary.primary",
+                        require_attestation=True,
+                        health_probe="cli_ok",
+                    ),
+                },
+            ),
+        },
+    )
+
+    policy_slice = build_model_slice(model, "rollout_policy.default_managed")
+    assert "rollout_policy.default_managed" in policy_slice["included_ids"]
+    assert "target.control_plane_journal" in policy_slice["included_ids"]
+    assert "target.fleet_workstation_cli" in policy_slice["included_ids"]
+
+    target_slice = build_model_slice(model, "target.control_plane_journal")
+    assert "target.control_plane_journal" in target_slice["included_ids"]
+    assert "rollout_policy.default_managed" in target_slice["included_ids"]
