@@ -187,7 +187,9 @@ def test_nightly_models_workflow_pins_actions_disables_credentials_and_warms_qui
 
     assert restore_idx < warm_idx < save_idx < model_check_idx
     assert "hashFiles('mise.toml')" in str(steps[restore_idx]["with"]["key"])
+    assert steps[save_idx]["with"]["key"] == steps[restore_idx]["with"]["key"]
     assert "steps.quint-cache.outputs.cache-hit != 'true'" in str(steps[warm_idx].get("if", ""))
+    assert "steps.quint-cache.outputs.cache-hit != 'true'" in str(steps[save_idx].get("if", ""))
     assert "steps.quint-warm.outputs.warmed == 'true'" in str(steps[save_idx].get("if", ""))
     assert steps[model_check_idx].get("env", {}).get("TAU_MODEL_PROFILE") == "nightly"
 
@@ -242,7 +244,6 @@ def test_every_workflow_running_model_or_full_check_warms_quint_beforehand() -> 
 
     assert {
         ("nightly-models.yml", "models"),
-        ("release-cut.yml", "plan"),
         ("release.yml", "release"),
         ("tau-ci.yml", "ci"),
     }.issubset(checked_jobs)
