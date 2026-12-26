@@ -398,7 +398,7 @@ def test_review_quorum_policy_itf_replay_covers_rc_clear_and_demote() -> None:
 def test_review_quorum_policy_itf_replay_fails_loudly_on_mutated_state() -> None:
     trace = _run_quint_witness_itf('pr.status != "merged"', seed=38)
     mutated = [copy.deepcopy(s) for s in trace.states]
-    # Corrupt the pre-merge state so status is "draft" while transition claims merge.
+    # Corrupt the pre-merge state with an unresolved review thread while the trace claims merge.
     for idx in range(len(mutated) - 1):
         if mutated[idx]["pr"]["status"] == "ready" and mutated[idx + 1]["pr"]["status"] == "merged":
             mutated[idx]["pr"]["open_threads"] = 1

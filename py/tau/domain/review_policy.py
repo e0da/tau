@@ -26,6 +26,10 @@ ReviewVerdict = Literal["APPROVED", "CHANGES_REQUESTED"]
 PrLifecycleStatus = Literal["unopened", "draft", "ready", "merged"]
 PolicyTransition = Literal["draft_to_ready", "ready_to_merge"]
 
+_VALID_REVIEW_VERDICTS: frozenset[str] = frozenset({"APPROVED", "CHANGES_REQUESTED"})
+_VALID_STACKED_MERGE_METHODS: frozenset[str] = frozenset({"merge", "rebase"})
+_VALID_STANDALONE_MERGE_METHODS: frozenset[str] = frozenset({"merge", "squash", "rebase"})
+
 
 @dataclass(frozen=True)
 class PrincipalReview:
@@ -88,11 +92,15 @@ class _SlotCandidate:
     eligible_approvers: tuple[str, ...]
 
 
-def _split_posix_path(raw: str) -> tuple[str, ...]:
-    normalized = raw.replace("\\", "/")
-    while normalized.startswith("./"):
-        normalized = normalized[2:]
-    return tuple(part for part in normalized.strip("/").split("/") if part)
+def _split_posix_path(raw: str) -> tuple[str, ...] | None:
+    parts: list[str] = []
+    for part in raw.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            return None
+        parts.append(part)
+    return tuple(parts)
 
 
 def _advance_glob_segment(
@@ -112,10 +120,13 @@ def _advance_glob_segment(
 
 def glob_matches_path(pattern: str, path: str) -> bool:
     """Match a POSIX path against a glob pattern with recursive ``**`` support."""
-    pat_parts = _split_posix_path(pattern)
+    normalized_pattern = pattern.replace("\\", "/")
+    pat_parts = _split_posix_path(normalized_pattern)
     path_parts = _split_posix_path(path)
     if not pat_parts or not path_parts:
         return False
+    if normalized_pattern.endswith("/") and pat_parts[-1] != "**":
+        pat_parts = (*pat_parts, "**")
 
     reachable: set[int] = {0}
     last_idx = len(pat_parts) - 1
@@ -140,15 +151,17 @@ def _is_quorum_active(quorum: QuorumRequirementSpec, changed_files: Sequence[str
 
 
 def _is_strictly_later_head(
-    later_head: str,
     earlier_head: str,
+    later_head: str,
     head_order: Mapping[str, int] | None,
+    *,
+    current_head: str,
 ) -> bool:
     if head_order is None:
-        return later_head != earlier_head
-    later_rank = head_order.get(later_head)
+        return later_head == current_head and earlier_head != current_head
     earlier_rank = head_order.get(earlier_head)
-    if later_rank is None or earlier_rank is None:
+    later_rank = head_order.get(later_head)
+    if earlier_rank is None or later_rank is None:
         return False
     return later_rank > earlier_rank
 
@@ -156,29 +169,34 @@ def _is_strictly_later_head(
 def _resolve_reviewer_state(
     reviews: Sequence[PrincipalReview],
     head_order: Mapping[str, int] | None,
+    *,
+    current_head: str,
 ) -> tuple[PrincipalReview | None, bool]:
     """Compute a single reviewer's latest effective review and active RC flag.
 
     Ties on ``seq`` break fail-closed so ``CHANGES_REQUESTED`` wins over
-    ``APPROVED``. Once ``CHANGES_REQUESTED`` is posted on ``h_rc``, a later
-    ``APPROVED`` clears it only if posted on a strictly later head (#637).
+    ``APPROVED``. All active ``CHANGES_REQUESTED`` heads are tracked so an
+    older ``CHANGES_REQUESTED`` cannot downgrade a newer watermark; a later
+    ``APPROVED`` clears them only if strictly later than every active RC head
+    (#637).
     """
     ordered = sorted(
         reviews,
         key=lambda r: (r.seq, 1 if r.verdict == "CHANGES_REQUESTED" else 0, r.head_id),
     )
-    blocking_rc_head: str | None = None
+    active_rc_heads: set[str] = set()
     latest: PrincipalReview | None = None
     for rev in ordered:
         if rev.verdict == "CHANGES_REQUESTED":
-            blocking_rc_head = rev.head_id
+            active_rc_heads.add(rev.head_id)
             latest = rev
-        elif blocking_rc_head is None or _is_strictly_later_head(
-            rev.head_id, blocking_rc_head, head_order
+        elif rev.verdict == "APPROVED" and all(
+            _is_strictly_later_head(rc_head, rev.head_id, head_order, current_head=current_head)
+            for rc_head in active_rc_heads
         ):
-            blocking_rc_head = None
+            active_rc_heads.clear()
             latest = rev
-    return latest, blocking_rc_head is not None
+    return latest, bool(active_rc_heads)
 
 
 def _summarize_reviews(
@@ -191,7 +209,11 @@ def _summarize_reviews(
     approvals: dict[str, PrincipalReview] = {}
     active_rc: list[str] = []
     for principal_id in sorted(by_principal):
-        latest, has_rc = _resolve_reviewer_state(by_principal[principal_id], snapshot.head_order)
+        latest, has_rc = _resolve_reviewer_state(
+            by_principal[principal_id],
+            snapshot.head_order,
+            current_head=snapshot.head_id,
+        )
         if has_rc:
             active_rc.append(principal_id)
         elif latest is not None and latest.verdict == "APPROVED":
@@ -199,17 +221,30 @@ def _summarize_reviews(
     return approvals, tuple(active_rc)
 
 
+def _validate_snapshot_reviews(reviews: Sequence[PrincipalReview]) -> list[str]:
+    errors: list[str] = []
+    for idx, rev in enumerate(reviews):
+        if not rev.principal_id.strip() or not rev.head_id.strip():
+            errors.append(f"snapshot review[{idx}] must have non-empty principal_id and head_id")
+        if rev.verdict not in _VALID_REVIEW_VERDICTS:
+            errors.append(
+                f"snapshot review[{idx}] verdict {rev.verdict!r} "
+                "must be 'APPROVED' or 'CHANGES_REQUESTED'"
+            )
+    return errors
+
+
 def _validate_snapshot(snapshot: PrReviewSnapshot) -> list[str]:
     errors: list[str] = []
+    if not snapshot.author.strip():
+        errors.append("snapshot author must be non-empty")
     if not snapshot.head_id.strip():
         errors.append("snapshot head_id must be non-empty")
     if snapshot.open_threads < 0:
         errors.append("snapshot open_threads must be non-negative")
     if snapshot.unresolved_decisions < 0:
         errors.append("snapshot unresolved_decisions must be non-negative")
-    for idx, rev in enumerate(snapshot.reviews):
-        if not rev.principal_id.strip() or not rev.head_id.strip():
-            errors.append(f"snapshot review[{idx}] must have non-empty principal_id and head_id")
+    errors.extend(_validate_snapshot_reviews(snapshot.reviews))
     return errors
 
 
@@ -236,6 +271,14 @@ def _validate_group_principals(
     return errors
 
 
+def _validate_quorum_globs(quorum: QuorumRequirementSpec) -> list[str]:
+    return [
+        f"quorum {quorum.group!r} path_globs[{idx}] must be non-empty"
+        for idx, glob in enumerate(quorum.path_globs)
+        if not glob.strip()
+    ]
+
+
 def _validate_single_quorum(
     quorum: QuorumRequirementSpec,
     policy: ReviewPolicySpec,
@@ -247,6 +290,7 @@ def _validate_single_quorum(
         errors.append(f"quorum {quorum.group!r} min_approvals must be >= 1")
     if not quorum.exclude_author:
         errors.append(f"quorum {quorum.group!r} must enforce exclude_author=True")
+    errors.extend(_validate_quorum_globs(quorum))
     group = review_groups.get(quorum.group)
     if group is None:
         errors.append(f"unknown review group {quorum.group!r}")
@@ -321,6 +365,16 @@ def _validate_merge_policy(
     r2m = policy.ready_to_merge
     if not r2m.require_draft_to_ready:
         errors.append("ready_to_merge must set require_draft_to_ready=True")
+    if r2m.stacked_merge_method not in _VALID_STACKED_MERGE_METHODS:
+        errors.append(
+            f"ready_to_merge stacked_merge_method {r2m.stacked_merge_method!r} "
+            "must be 'merge' or 'rebase'"
+        )
+    if r2m.standalone_merge_method not in _VALID_STANDALONE_MERGE_METHODS:
+        errors.append(
+            f"ready_to_merge standalone_merge_method {r2m.standalone_merge_method!r} "
+            "must be 'merge', 'squash', or 'rebase'"
+        )
     errors.extend(
         _validate_stage_quorums("ready_to_merge", r2m.quorums, policy, review_groups, principals)
     )

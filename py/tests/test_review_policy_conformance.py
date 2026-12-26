@@ -22,10 +22,13 @@ from tau.contracts.system_model import (
     StackedMergeMethod,
 )
 from tau.domain.review_policy import (
+    PolicyTransition,
     PrincipalReview,
     PrLifecycleStatus,
     PrReviewSnapshot,
+    QuorumSlotResult,
     ReviewVerdict,
+    _resolve_reviewer_state,  # pyright: ignore[reportPrivateUsage]
     evaluate_draft_to_ready,
     evaluate_ready_to_merge,
     glob_matches_path,
@@ -157,15 +160,28 @@ def test_review_policy_golden_conformance_cases(case: dict[str, Any]) -> None:
         f"[{case['id']}] expected passed={case['expect_passed']}, got {result}"
     )
 
-    by_group = {slot.group: slot for slot in result.slots}
-    for group_id, expected_assigned in case.get("expect_assigned", {}).items():
-        assert group_id in by_group, f"missing slot {group_id}"
-        assert list(by_group[group_id].assigned_approvers) == expected_assigned
+    by_slot: dict[tuple[PolicyTransition, str], QuorumSlotResult] = {
+        (slot.stage, slot.group): slot for slot in result.slots
+    }
+    assert len(by_slot) == len(result.slots), f"[{case['id']}] duplicate (stage, group) slot"
 
-    for group_id in case.get("expect_inactive_groups", ()):
-        assert group_id in by_group
-        assert not by_group[group_id].active
-        assert by_group[group_id].satisfied
+    def _resolve_slot(key: str) -> QuorumSlotResult:
+        if "/" in key:
+            stage_raw, group_id = key.split("/", 1)
+            slot_key = (cast(PolicyTransition, stage_raw), group_id)
+            assert slot_key in by_slot, f"missing slot {slot_key}"
+            return by_slot[slot_key]
+        matches = [slot for (_, grp), slot in by_slot.items() if grp == key]
+        assert len(matches) == 1, f"expected unique slot for {key!r}, found {len(matches)}"
+        return matches[0]
+
+    for slot_key, expected_assigned in case.get("expect_assigned", {}).items():
+        assert list(_resolve_slot(slot_key).assigned_approvers) == expected_assigned
+
+    for slot_key in case.get("expect_inactive_groups", ()):
+        slot = _resolve_slot(slot_key)
+        assert not slot.active
+        assert slot.satisfied
 
     joined_errors = "\n".join(result.errors)
     for expected_sub in case.get("expect_error_substrings", ()):
@@ -191,6 +207,16 @@ def test_review_policy_golden_conformance_cases(case: dict[str, Any]) -> None:
         ("auth/*.py", "auth/sub/login.py", False),
         ("py/tau/domain/pr_?.py", "py/tau/domain/pr_1.py", True),
         ("./schemas/*.cue", "./schemas/models.cue", True),
+        ("security/**", "/./security/a.py", True),
+        ("security/**", "security/./a.py", True),
+        ("security/**", "../security/a.py", False),
+        ("security/**", "security/../a.py", False),
+        ("../security/**", "security/a.py", False),
+        ("security/", "security", False),
+        ("security/", "security/a.py", True),
+        ("security/", "security/sub/a.py", True),
+        ("security/**/", "security", False),
+        ("security/**/", "security/a.py", True),
         ("", "a/b.py", False),
         ("schemas/**", "", False),
         ("**", "README.md", True),
@@ -249,9 +275,9 @@ def test_allow_overlap_quorum_reuses_approver_without_consuming_disjoint_slot() 
     )
     res = evaluate_ready_to_merge(overlap_policy, groups, snap, principals=principals)
     assert res.passed
-    by_group = {s.group: s for s in res.slots}
-    assert by_group["group.tier_2"].assigned_approvers == ("human_1",)
-    assert by_group["group.security"].assigned_approvers == ("human_1",)
+    by_slot = {(s.stage, s.group): s for s in res.slots}
+    assert by_slot[("ready_to_merge", "group.tier_2")].assigned_approvers == ("human_1",)
+    assert by_slot[("ready_to_merge", "group.security")].assigned_approvers == ("human_1",)
 
 
 def test_duplicate_seq_breaks_tie_fail_closed_for_changes_requested() -> None:
@@ -329,6 +355,68 @@ def test_changes_requested_head_order_edge_cases() -> None:
     assert not evaluate_draft_to_ready(
         policy, groups, snap_older_head, principals=principals
     ).passed
+
+    # Without head_order: RC on current_head ("h2") followed by APPROVED on "h1" stays BLOCKED.
+    snap_rc_current_approved_old = PrReviewSnapshot(
+        status="draft",
+        author="integrator_bot",
+        head_id="h2",
+        ci_green=True,
+        open_threads=0,
+        unresolved_decisions=0,
+        reviews=(
+            PrincipalReview("bot_r1", "CHANGES_REQUESTED", "h2", 1),
+            PrincipalReview("bot_r1", "APPROVED", "h1", 2),
+        ),
+        head_order=None,
+    )
+    res_rc_current = evaluate_draft_to_ready(
+        policy, groups, snap_rc_current_approved_old, principals=principals
+    )
+    assert not res_rc_current.passed
+    assert any("active CHANGES_REQUESTED from: bot_r1" in e for e in res_rc_current.errors)
+
+    # Without head_order: APPROVED on a non-current head ("h3") never clears RC on "h1".
+    snap_non_current_approval = PrReviewSnapshot(
+        status="draft",
+        author="integrator_bot",
+        head_id="h2",
+        ci_green=True,
+        open_threads=0,
+        unresolved_decisions=0,
+        reviews=(
+            PrincipalReview("bot_r1", "CHANGES_REQUESTED", "h1", 1),
+            PrincipalReview("bot_r1", "APPROVED", "h3", 2),
+        ),
+        same_change_heads=frozenset({"h3"}),
+        head_order=None,
+    )
+    res_non_current = evaluate_draft_to_ready(
+        policy, groups, snap_non_current_approval, principals=principals
+    )
+    assert not res_non_current.passed
+    assert any("active CHANGES_REQUESTED from: bot_r1" in e for e in res_non_current.errors)
+
+    # Multi-RC watermark: RC on h3 then RC on older h1 cannot be cleared by APPROVED on h2.
+    snap_multi_rc_watermark = PrReviewSnapshot(
+        status="draft",
+        author="integrator_bot",
+        head_id="h2",
+        ci_green=True,
+        open_threads=0,
+        unresolved_decisions=0,
+        reviews=(
+            PrincipalReview("bot_r1", "CHANGES_REQUESTED", "h3", 1),
+            PrincipalReview("bot_r1", "CHANGES_REQUESTED", "h1", 2),
+            PrincipalReview("bot_r1", "APPROVED", "h2", 3),
+        ),
+        head_order={"h1": 1, "h2": 2, "h3": 3},
+    )
+    res_multi_rc = evaluate_draft_to_ready(
+        policy, groups, snap_multi_rc_watermark, principals=principals
+    )
+    assert not res_multi_rc.passed
+    assert any("active CHANGES_REQUESTED from: bot_r1" in e for e in res_multi_rc.errors)
 
 
 def test_status_and_ci_and_optional_decision_gates() -> None:
@@ -546,3 +634,105 @@ def test_render_policy_summary_covers_pass_fail_skip_and_errors() -> None:
     summary_bad = render_policy_summary(ev_bad)
     assert "### Review Policy: `draft_to_ready` — FAIL" in summary_bad
     assert "- snapshot head_id must be non-empty" in summary_bad
+
+
+@pytest.mark.parametrize("bad_verdict", ["COMMENTED", "DISMISSED"])
+def test_invalid_review_verdict_fails_closed_and_never_clears_rc(bad_verdict: str) -> None:
+    policy, groups, principals = _default_fixtures()
+    reviews = (
+        PrincipalReview("bot_r1", "CHANGES_REQUESTED", "h1", 1),
+        PrincipalReview("bot_r1", cast(ReviewVerdict, bad_verdict), "h2", 2),
+    )
+    snap = PrReviewSnapshot(
+        status="draft",
+        author="integrator_bot",
+        head_id="h2",
+        ci_green=True,
+        open_threads=0,
+        unresolved_decisions=0,
+        reviews=reviews,
+        head_order={"h1": 1, "h2": 2},
+    )
+    res = evaluate_draft_to_ready(policy, groups, snap, principals=principals)
+    assert not res.passed
+    assert res.slots == ()
+    assert any("must be 'APPROVED' or 'CHANGES_REQUESTED'" in e for e in res.errors)
+
+    # Defense-in-depth: even bypassing validation, _resolve_reviewer_state never clears RC.
+    latest, has_rc = _resolve_reviewer_state(reviews, {"h1": 1, "h2": 2}, current_head="h2")
+    assert has_rc is True
+    assert latest is not None
+    assert latest.verdict == "CHANGES_REQUESTED"
+
+
+@pytest.mark.parametrize("bad_author", ["", "   "])
+def test_empty_snapshot_author_fails_closed(bad_author: str) -> None:
+    policy, groups, principals = _default_fixtures()
+    snap = PrReviewSnapshot(
+        status="draft",
+        author=bad_author,
+        head_id="h1",
+        ci_green=True,
+        open_threads=0,
+        unresolved_decisions=0,
+        reviews=(PrincipalReview("bot_r1", "APPROVED", "h1", 1),),
+    )
+    res = evaluate_draft_to_ready(policy, groups, snap, principals=principals)
+    assert not res.passed
+    assert res.slots == ()
+    assert "snapshot author must be non-empty" in res.errors
+
+
+def test_cue_parity_merge_methods_and_empty_path_globs_fail_closed() -> None:
+    _policy, groups, principals = _default_fixtures()
+    snap = PrReviewSnapshot(
+        status="ready",
+        author="integrator_bot",
+        head_id="h1",
+        ci_green=True,
+        open_threads=0,
+        unresolved_decisions=0,
+        reviews=(
+            PrincipalReview("bot_r1", "APPROVED", "h1", 1),
+            PrincipalReview("human_1", "APPROVED", "h1", 2),
+        ),
+    )
+    bad_policy = ReviewPolicySpec(
+        id="review_policy.bad_cue_parity",
+        description="Invalid merge methods and empty path_globs",
+        trust_boundary="boundary.primary",
+        draft_to_ready=DraftToReadyPolicySpec(
+            quorums=(
+                QuorumRequirementSpec(
+                    group="group.tier_1",
+                    min_approvals=1,
+                    path_globs=("py/**", "   "),
+                ),
+            )
+        ),
+        ready_to_merge=ReadyToMergePolicySpec(
+            require_draft_to_ready=True,
+            quorums=(
+                QuorumRequirementSpec(
+                    group="group.tier_2",
+                    min_approvals=1,
+                    path_globs=(),
+                ),
+                QuorumRequirementSpec(
+                    group="group.security",
+                    min_approvals=1,
+                    path_globs=("",),
+                ),
+            ),
+            stacked_merge_method=cast(StackedMergeMethod, "squash"),
+            standalone_merge_method=cast(MergeMethod, "fast-forward"),
+        ),
+    )
+    res = evaluate_ready_to_merge(bad_policy, groups, snap, principals=principals)
+    assert not res.passed
+    assert res.slots == ()
+    joined = "\n".join(res.errors)
+    assert "stacked_merge_method 'squash' must be 'merge' or 'rebase'" in joined
+    assert "standalone_merge_method 'fast-forward' must be 'merge', 'squash', or 'rebase'" in joined
+    assert "quorum 'group.tier_1' path_globs[1] must be non-empty" in joined
+    assert "quorum 'group.security' path_globs[0] must be non-empty" in joined

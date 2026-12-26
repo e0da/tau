@@ -747,6 +747,118 @@
         "group.tier_1": ["bot_r1"],
         "group.tier_2": ["human_1"]
       }
+    },
+    {
+      "id": "multi_approval_slot_shortfall_fails",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "policy": {
+        "id": "review_policy.multi_approval_tier2",
+        "description": "Requires 2 distinct tier-2 human approvals for ready_to_merge.",
+        "trust_boundary": "boundary.primary",
+        "draft_to_ready": {
+          "quorums": [
+            {
+              "group": "group.tier_1",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "require_ci_green": true,
+          "require_zero_unresolved_threads": true,
+          "require_zero_changes_requested": true,
+          "require_zero_unresolved_decisions": true
+        },
+        "ready_to_merge": {
+          "require_draft_to_ready": true,
+          "quorums": [
+            {
+              "group": "group.tier_2",
+              "min_approvals": 2,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "stacked_merge_method": "merge",
+          "standalone_merge_method": "squash"
+        }
+      },
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": false,
+      "expect_error_substrings": ["requires 2 approval(s) from group.tier_2, found 1 eligible"]
+    },
+    {
+      "id": "multi_approval_slot_satisfied_passes",
+      "invariant": "inv_disjoint_quorum_slots",
+      "transition": "ready_to_merge",
+      "policy": {
+        "id": "review_policy.multi_approval_tier2",
+        "description": "Requires 2 distinct tier-2 human approvals for ready_to_merge.",
+        "trust_boundary": "boundary.primary",
+        "draft_to_ready": {
+          "quorums": [
+            {
+              "group": "group.tier_1",
+              "min_approvals": 1,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "require_ci_green": true,
+          "require_zero_unresolved_threads": true,
+          "require_zero_changes_requested": true,
+          "require_zero_unresolved_decisions": true
+        },
+        "ready_to_merge": {
+          "require_draft_to_ready": true,
+          "quorums": [
+            {
+              "group": "group.tier_2",
+              "min_approvals": 2,
+              "exclude_author": true,
+              "allow_overlap": false,
+              "path_globs": []
+            }
+          ],
+          "stacked_merge_method": "merge",
+          "standalone_merge_method": "squash"
+        }
+      },
+      "snapshot": {
+        "status": "ready",
+        "author": "integrator_bot",
+        "head_id": "h1",
+        "ci_green": true,
+        "open_threads": 0,
+        "unresolved_decisions": 0,
+        "reviews": [
+          {"principal_id": "bot_r1", "verdict": "APPROVED", "head_id": "h1", "seq": 1},
+          {"principal_id": "human_1", "verdict": "APPROVED", "head_id": "h1", "seq": 2},
+          {"principal_id": "human_2", "verdict": "APPROVED", "head_id": "h1", "seq": 3}
+        ],
+        "changed_files": ["py/tau/domain/example.py"]
+      },
+      "expect_passed": true,
+      "expect_assigned": {
+        "group.tier_1": ["bot_r1"],
+        "group.tier_2": ["human_1", "human_2"]
+      }
     }
   ]
 }
