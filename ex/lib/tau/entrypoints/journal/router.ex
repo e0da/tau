@@ -11,6 +11,7 @@ defmodule Tau.Entrypoints.Journal.Router do
 
   alias Tau.Composition.Journal
   alias Tau.Domain.PrincipalAuthority
+  alias Tau.Entrypoints.Journal.EventStream
 
   plug(:match)
   plug(:dispatch)
@@ -23,7 +24,8 @@ defmodule Tau.Entrypoints.Journal.Router do
       broker_auth_fn: Keyword.get(opts, :broker_auth_fn),
       broker_fn: Keyword.get(opts, :broker_fn),
       github_webhook_verifier: Keyword.get(opts, :github_webhook_verifier),
-      authority_policy: Keyword.get(opts, :authority_policy)
+      authority_policy: Keyword.get(opts, :authority_policy),
+      pubsub: Keyword.get(opts, :pubsub)
     }
   end
 
@@ -34,7 +36,8 @@ defmodule Tau.Entrypoints.Journal.Router do
         broker_auth_fn: broker_auth_fn,
         broker_fn: broker_fn,
         github_webhook_verifier: github_webhook_verifier,
-        authority_policy: authority_policy
+        authority_policy: authority_policy,
+        pubsub: pubsub
       }) do
     conn
     |> Plug.Conn.put_private(:tau_db, db)
@@ -43,6 +46,7 @@ defmodule Tau.Entrypoints.Journal.Router do
     |> Plug.Conn.put_private(:tau_broker_fn, broker_fn)
     |> Plug.Conn.put_private(:tau_authority_policy, authority_policy)
     |> Plug.Conn.put_private(:tau_github_webhook_verifier, github_webhook_verifier)
+    |> Plug.Conn.put_private(:tau_pubsub, pubsub)
     |> super([])
   end
 
@@ -62,6 +66,10 @@ defmodule Tau.Entrypoints.Journal.Router do
 
   post "/v1/webhooks/github" do
     github_webhook(conn)
+  end
+
+  get "/v1/events/stream" do
+    EventStream.call(conn)
   end
 
   post "/v1/journal/records" do

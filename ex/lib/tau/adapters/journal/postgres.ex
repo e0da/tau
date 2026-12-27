@@ -190,6 +190,7 @@ defmodule Tau.Adapters.Journal.Postgres do
     {clauses, params} =
       {[], []}
       |> maybe_add_filter(Map.get(filters, :kind), fn idx -> "kind = $#{idx}" end)
+      |> maybe_add_filter(Map.get(filters, :repo), fn idx -> "repo = $#{idx}" end)
       |> maybe_add_filter(Map.get(filters, :subject_id), fn idx -> "external_id = $#{idx}" end)
       |> maybe_add_filter(since_seq, fn idx -> "journal_seq > $#{idx}" end)
 
