@@ -30,6 +30,8 @@ _SUBJECT_KINDS = frozenset(
         "gate_ladder",
         "usage_metric",
         "agent_mail",
+        "github_event",
+        "rollout_state",
     }
 )
 _SUBJECT_KEYS = frozenset({"visibility", "repo", "kind", "external_id"})

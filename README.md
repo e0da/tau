@@ -80,6 +80,7 @@ mise run docs:generate
 | `tau pr` | Guarded pull request operations |
 | `tau release` | Plan SemVer releases and changelog rollups |
 | `tau repo` | Operate on this repository |
+| `tau rollout` | Staged pull-reconciled fleet rollout (#780) |
 | `tau spine` | Model-to-ship spine substance checks (#584) |
 | `tau stack` | Stacked PR operations and single-stack guard |
 | `tau usage` | Read and project local plan utilization |

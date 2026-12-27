@@ -54,6 +54,12 @@ from tau.adapters.lane_store.bus import BusLaneStore
 from tau.adapters.peel_git.cli import CliGitPeel
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.adapters.quota_source.local import LocalQuotaSource
+from tau.adapters.rollout_journal import JournalRolloutStore
+from tau.adapters.rollout_runner import (
+    CommandRolloutExecutor,
+    DryRunRolloutExecutor,
+    GhReleaseSource,
+)
 from tau.adapters.source_tree.fs import FsSourceTree
 from tau.adapters.stack.gh_stack import GhStackTool
 from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
@@ -95,6 +101,7 @@ from tau.contracts.peel_git import GitPeelPort
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
 from tau.contracts.process import Process
 from tau.contracts.quota_source import QuotaSource
+from tau.contracts.rollout import ReleaseSource, RolloutExecutor, RolloutStore
 from tau.contracts.ruleset import Rulesets
 from tau.contracts.source_tree import SourceTree
 from tau.contracts.system_model import SystemModelPort
@@ -530,6 +537,23 @@ def stack() -> GhStackTool:
 def system_model() -> SystemModelPort:
     """Wire the repository extractor for the federated system model spine."""
     return RepoSystemModelExtractor(process=process())
+
+
+def rollout_store() -> RolloutStore:
+    """Wire the central journal-backed rollout state store (`store.rollout_state`)."""
+    return JournalRolloutStore()
+
+
+def release_source() -> ReleaseSource:
+    """Wire the GitHub CLI release and attestation source."""
+    return GhReleaseSource()
+
+
+def rollout_executor(*, dry_run: bool = False) -> RolloutExecutor:
+    """Wire the rollout stage executor (dry-run or fail-closed command executor)."""
+    if dry_run:
+        return DryRunRolloutExecutor()
+    return CommandRolloutExecutor(apply_commands={}, probe_commands={}, rollback_commands={})
 
 
 def exec_tau_git(subcommand: str, argv: list[str]) -> int:

@@ -35,6 +35,7 @@ VALID_SUBJECT_KINDS = frozenset(
         "usage_metric",
         "agent_mail",
         "github_event",
+        "rollout_state",
     }
 )
 
