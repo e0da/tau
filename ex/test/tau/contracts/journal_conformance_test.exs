@@ -50,6 +50,36 @@ defmodule Tau.Contracts.JournalConformanceTest do
     assert length(visible) == case_data["expect_visible_count"]
   end
 
+  test "accepts rollout_state as a valid journal subject kind" do
+    subject = %{
+      "visibility" => "public",
+      "repo" => "e0da/tau",
+      "kind" => "rollout_state",
+      "external_id" => "rollout:rollout_policy.default_managed:target.control_plane_journal"
+    }
+
+    assert Journal.valid_subject?(subject)
+
+    record = %{
+      "schema_version" => "1.0.0",
+      "journal_seq" => 1,
+      "record_id" => "jrec_rollout_state_001",
+      "subject" => subject,
+      "content_hash" => String.duplicate("a", 64),
+      "source_updated_at" => "2026-12-27T00:00:00Z",
+      "observed_at" => "2026-12-27T00:00:00Z",
+      "payload" => %{
+        "target_id" => "target.control_plane_journal",
+        "current_release" => "1.0.0",
+        "last_known_good" => "1.0.0",
+        "healthy" => true,
+        "quarantined_releases" => []
+      }
+    }
+
+    assert Journal.valid_record?(record)
+  end
+
   test "rejects malformed non-map inputs cleanly" do
     refute Journal.valid_visibility?(123)
     refute Journal.valid_subject?("not-a-map")

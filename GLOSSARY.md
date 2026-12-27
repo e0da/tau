@@ -361,6 +361,7 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | `outcome` | `classify` | `outcomes` |
 | `stack` | — | `stacks` |
 | `model` | — | `models` |
+| `rollout` | — | `rollouts` |
 
 ## Verbs
 

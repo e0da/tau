@@ -54,6 +54,7 @@ import tau.app.release.formula as release_formula
 import tau.app.repo as repo
 import tau.app.repo.git_hook as repo_git_hook
 import tau.app.repo.issue_label as repo_issue_label
+import tau.app.rollout as rollout
 import tau.app.spine as spine
 import tau.app.stack as stack
 import tau.app.usage as usage
@@ -153,6 +154,9 @@ from tau.contracts.pr import Pulls
 from tau.contracts.pr import ReviewContext
 from tau.contracts.pr import StackMembership
 from tau.contracts.pr import Thread
+from tau.contracts.rollout import ReleaseArtifact
+from tau.contracts.rollout import RolloutExecutor
+from tau.contracts.rollout import RolloutStore
 from tau.contracts.ruleset import Rulesets
 from tau.contracts.stack import StackPlan
 from tau.contracts.stack import StackStatus
@@ -709,6 +713,22 @@ def repo_issue_label_plan(repository: str, declared: tuple[IssueLabel, ...]) -> 
 
 def repo_issue_label_sync(repository: str, declared: tuple[IssueLabel, ...], *, check: bool = False) -> IssueLabelPlan:
     return repo_issue_label.sync(repository, declared, check=check, forge=composition.forge())
+
+
+def rollout_create(policy_id: str, target_id: str, version: str, *, system_model: SystemModelPort, store: RolloutStore, as_json: bool = False) -> int:
+    return rollout.create(policy_id, target_id, version, system_model=system_model, store=store, as_json=as_json)
+
+
+def rollout_plan(policy_id: str, release: ReleaseArtifact, *, system_model: SystemModelPort, store: RolloutStore, as_json: bool = False) -> int:
+    return rollout.plan(policy_id, release, system_model=system_model, store=store, as_json=as_json)
+
+
+def rollout_status(policy_id: str, *, system_model: SystemModelPort, store: RolloutStore, as_json: bool = False) -> int:
+    return rollout.status(policy_id, system_model=system_model, store=store, as_json=as_json)
+
+
+def rollout_sync(policy_id: str, release: ReleaseArtifact, *, system_model: SystemModelPort, store: RolloutStore, executor: RolloutExecutor, dry_run: bool = False, as_json: bool = False) -> int:
+    return rollout.sync(policy_id, release, system_model=system_model, store=store, executor=executor, dry_run=dry_run, as_json=as_json)
 
 
 def spine_check(spec_text: str, feature_text: str) -> StageSubstanceResult:

@@ -1702,6 +1702,7 @@ vocabulary: #Vocabulary & {
 		outcome:            {parent: "classify"}
 		stack:              {}
 		model:              {}
+		rollout:            {}
 	}
 	events: {
 		created: semantics:   "A resource was made."

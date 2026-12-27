@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
@@ -35,6 +36,7 @@ from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError,
 from tau.contracts.forge import IssueLabelError
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import DraftRequiredError, NewPR, PRContextError, WipCapError
+from tau.contracts.rollout import ReleaseArtifact, RolloutError
 from tau.contracts.stack import SingleStackViolation, StackError
 from tau.contracts.system_model import SystemModelPort, TraceReport
 from tau.contracts.usage import Harness, Reading
@@ -618,6 +620,9 @@ def build_parser() -> argparse.ArgumentParser:
     build_parser.add_argument("--notes-out", default="release-notes.md")
     build_parser.add_argument("--repo", default="e0da/tau")
     _add_deck_parser(sub.add_parser("deck", help="Inspect, validate, add, and answer deck cards"))
+    _add_rollout_parser(
+        sub.add_parser("rollout", help="Staged pull-reconciled fleet rollout (#780)")
+    )
     return parser
 
 
@@ -3568,6 +3573,146 @@ def _cmd_model_query(args: argparse.Namespace, *, port: SystemModelPort, sub: st
     return rc
 
 
+_DEFAULT_ROLLOUT_POLICY = "rollout_policy.default_managed"
+_ROLLOUT_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
+
+
+def _add_rollout_release_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--policy",
+        default=_DEFAULT_ROLLOUT_POLICY,
+        help="Rollout policy ID in schemas/system_model.cue",
+    )
+    parser.add_argument("--repo", default="e0da/tau", help="GitHub repository slug (owner/name)")
+    parser.add_argument("--version", default=None, help="Release tag or SemVer version")
+    parser.add_argument(
+        "--include-prerelease",
+        action="store_true",
+        help="Allow prerelease artifacts when resolving from GitHub",
+    )
+    parser.add_argument(
+        "--digest",
+        default=None,
+        help="Explicit artifact digest (skips GitHub fetch when combined with --version)",
+    )
+    parser.add_argument(
+        "--attested",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Attestation status when using explicit --version + --digest (default: False)",
+    )
+    parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
+
+def _add_rollout_parser(parser: argparse.ArgumentParser) -> None:
+    sub = parser.add_subparsers(dest="rollout_cmd", required=True)
+
+    status_p = sub.add_parser("status", help="Show current rollout state for all targets")
+    status_p.add_argument("--policy", default=_DEFAULT_ROLLOUT_POLICY)
+    status_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
+    plan_p = sub.add_parser("plan", help="Preview staged rollout decisions without mutating state")
+    _add_rollout_release_args(plan_p)
+
+    create_p = sub.add_parser("create", help="Seed initial healthy rollout state for a target")
+    create_p.add_argument("--policy", default=_DEFAULT_ROLLOUT_POLICY)
+    create_p.add_argument(
+        "--target", required=True, help="Target ID declared in the rollout policy"
+    )
+    create_p.add_argument("--version", required=True, help="Initial healthy SemVer version")
+    create_p.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
+
+    sync_p = sub.add_parser(
+        "sync", help="Reconcile staged fleet rollout with health-gated rollback"
+    )
+    _add_rollout_release_args(sync_p)
+    sync_p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Evaluate stages without invoking target executors or mutating store.rollout_state",
+    )
+
+
+def _resolve_rollout_release(args: argparse.Namespace) -> ReleaseArtifact:
+    from tau.composition import release_source as build_release_source
+    from tau.domain.release_rollout import build_release_artifact
+
+    if args.digest is not None:
+        if not args.version:
+            raise RolloutError("--digest requires --version")
+        digest = str(args.digest)
+        if not _ROLLOUT_DIGEST_RE.fullmatch(digest):
+            raise RolloutError(
+                f"Invalid --digest {digest!r}: expected 'sha256:<64 lowercase hex chars>'"
+            )
+        return build_release_artifact(
+            str(args.version),
+            attested=bool(args.attested),
+            digest=digest,
+        )
+    return build_release_source().fetch_release(
+        str(args.repo),
+        version=str(args.version) if args.version else None,
+        include_prerelease=bool(args.include_prerelease),
+    )
+
+
+def _cmd_rollout(args: argparse.Namespace) -> int:
+    from tau.composition import (
+        rollout_executor as build_rollout_executor,
+    )
+    from tau.composition import (
+        rollout_store as build_rollout_store,
+    )
+    from tau.composition import (
+        system_model as build_system_model,
+    )
+
+    model_port = build_system_model()
+    store = build_rollout_store()
+    sub = str(args.rollout_cmd)
+    if sub == "status":
+        return actions.rollout_status(
+            str(args.policy),
+            system_model=model_port,
+            store=store,
+            as_json=bool(args.as_json),
+        )
+    if sub == "create":
+        return actions.rollout_create(
+            str(args.policy),
+            str(args.target),
+            str(args.version),
+            system_model=model_port,
+            store=store,
+            as_json=bool(args.as_json),
+        )
+    try:
+        release = _resolve_rollout_release(args)
+    except (RolloutError, ValueError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    if sub == "plan":
+        rc = actions.rollout_plan(
+            str(args.policy),
+            release,
+            system_model=model_port,
+            store=store,
+            as_json=bool(args.as_json),
+        )
+    else:
+        rc = actions.rollout_sync(
+            str(args.policy),
+            release,
+            system_model=model_port,
+            store=store,
+            executor=build_rollout_executor(dry_run=bool(args.dry_run)),
+            dry_run=bool(args.dry_run),
+            as_json=bool(args.as_json),
+        )
+    return rc
+
+
 def _cmd_model(args: argparse.Namespace) -> int:
     from tau.composition import system_model as build_system_model
 
@@ -3612,6 +3757,7 @@ def main(argv: list[str] | None = None) -> None:
         "spine",
         "assurance",
         "model",
+        "rollout",
     ):
         handlers = {
             "mail": _cmd_mail,
@@ -3623,6 +3769,7 @@ def main(argv: list[str] | None = None) -> None:
             "spine": _cmd_spine,
             "assurance": _cmd_assurance,
             "model": _cmd_model,
+            "rollout": _cmd_rollout,
         }
         raise SystemExit(handlers[args.command](args))
     if args.command == "release":

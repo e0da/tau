@@ -22,6 +22,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from tau.contracts.rollout import (
+    ReleaseArtifact as ReleaseArtifact,
+)
+from tau.contracts.rollout import (
+    TargetRolloutState as TargetRolloutState,
+)
 from tau.contracts.system_model import RolloutPolicySpec, RolloutTargetSpec
 
 RolloutAction = Literal["noop", "advance", "hold", "rollback", "skip_quarantined", "reject"]
@@ -45,28 +51,6 @@ class ParsedReleaseVersion:
     semver: tuple[int, int, int]
     prerelease: bool
     prerelease_identifiers: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class ReleaseArtifact:
-    """Immutable push-published release artifact candidate."""
-
-    version: str
-    semver: tuple[int, int, int]
-    prerelease: bool
-    attested: bool
-    digest: str
-
-
-@dataclass(frozen=True)
-class TargetRolloutState:
-    """Observed rollout state for a single fleet target."""
-
-    target_id: str
-    current_release: str
-    last_known_good: str
-    healthy: bool
-    quarantined_releases: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

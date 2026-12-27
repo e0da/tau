@@ -222,7 +222,7 @@ system_model: #SystemModel & {
 			scope:         "fleet"
 			hosted_by:     "backing.postgres"
 			owner_process: "process.tau_server"
-			bound_to:      ["models/release_rollout/release_rollout.qnt"]
+			bound_to:      ["py/tau/adapters/rollout_journal.py", "py/tau/app/rollout/__init__.py"]
 			intent_owner:  "maintainer"
 		}
 	}
