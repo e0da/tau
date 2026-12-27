@@ -851,8 +851,9 @@ models: #ModelsRegistry & {
 			"schemas/system_model_defs.cue",
 			"schemas/system_model.cue",
 		]
-		implementations: []
-		itf_drivers:     []
+		implementations:    ["py/tau/domain/release_rollout.py"]
+		itf_drivers:        ["py/tests/test_release_rollout_itf_replay.py"]
+		conformance_bridge: "py/tests/test_release_rollout.py"
 		terms: [
 			"Rollout stage",
 			"Last known good",
