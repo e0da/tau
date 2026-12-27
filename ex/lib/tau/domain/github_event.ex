@@ -6,7 +6,8 @@ defmodule Tau.Domain.GithubEvent do
   @events ~w(pull_request pull_request_review pull_request_review_comment check_suite release workflow_run)
   @slug ~r/\A[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/[A-Za-z0-9_.-]+\z/
   @delivery ~r/\A[a-zA-Z0-9][a-zA-Z0-9-]{0,127}\z/
-  @release_tag ~r/\A[A-Za-z0-9._\/+-]{1,128}\z/
+  @release_tag ~r/\A[A-Za-z0-9][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9][A-Za-z0-9._+-]*)*\z/
+  @max_bigint 9_223_372_036_854_775_807
 
   def verify_signature(secret, raw, "sha256=" <> hex)
       when is_binary(secret) and secret != "" and is_binary(raw) and byte_size(hex) == 64 do
@@ -135,7 +136,7 @@ defmodule Tau.Domain.GithubEvent do
         "action" => "completed",
         "workflow_run" => %{"conclusion" => conclusion}
       })
-      when conclusion in ~w(failure timed_out action_required cancelled),
+      when conclusion in ~w(failure timed_out action_required cancelled startup_failure),
       do: :workflow_failed
 
   def wake(_, _), do: :observe
@@ -145,7 +146,7 @@ defmodule Tau.Domain.GithubEvent do
   end
 
   defp subject_external_id("workflow_run", repo, %{"workflow_run" => %{"id" => run_id}})
-       when is_integer(run_id) and run_id > 0 do
+       when is_integer(run_id) and run_id > 0 and run_id <= @max_bigint do
     {:ok, "workflow_run:#{repo}##{run_id}"}
   end
 
@@ -156,8 +157,10 @@ defmodule Tau.Domain.GithubEvent do
     end
   end
 
-  defp valid_release_tag?(tag) when is_binary(tag) do
-    Regex.match?(@release_tag, tag) and tag != "." and not String.contains?(tag, "..")
+  defp valid_release_tag?(tag) when is_binary(tag) and byte_size(tag) <= 128 do
+    Regex.match?(@release_tag, tag) and
+      not String.contains?(tag, "..") and
+      not String.ends_with?(tag, ".")
   end
 
   defp valid_release_tag?(_), do: false

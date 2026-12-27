@@ -3,6 +3,7 @@ defmodule Tau.Domain.GithubEventTest do
 
   alias Tau.Domain.GithubEvent
 
+  @max_bigint 9_223_372_036_854_775_807
   @policy %{repos: %{"example/repo" => %{visibility: "private:ring", trust_boundary: "ring"}}}
   @body %{
     "action" => "closed",
@@ -119,6 +120,15 @@ defmodule Tau.Domain.GithubEventTest do
           "../v1.0.0",
           "v1..0",
           "release/../main",
+          "/",
+          "/v1.2.3",
+          "v1.2.3/",
+          "release//v1.2.3",
+          "./v1.2.3",
+          "release/./v1.2.3",
+          "-v1.2.3",
+          ".v1.2.3",
+          "v1.2.3.",
           "v1.0.0 ",
           "v1 0",
           "v1.0.0\n",
@@ -160,7 +170,7 @@ defmodule Tau.Domain.GithubEventTest do
     assert GithubEvent.topic("example/repo", "workflow_run") ==
              "github:workflow:example/repo:workflow_run"
 
-    for bad_id <- [0, -1, -42, "42", nil, 1.5] do
+    for bad_id <- [0, -1, -42, "42", nil, 1.5, true, false, @max_bigint + 1] do
       body = put_in(@workflow_body, ["workflow_run", "id"], bad_id)
 
       assert {:error, :invalid_payload} =
@@ -182,12 +192,26 @@ defmodule Tau.Domain.GithubEventTest do
           {"pull_request", @body},
           {"release", @release_body},
           {"workflow_run", @workflow_body}
-        ],
-        repo <- ["elsewhere/repo", "example/repo/extra", "example/.."] do
-      body = %{template | "repository" => %{"full_name" => repo}}
+        ] do
+      public_claimed =
+        template
+        |> Map.put("visibility", "public")
+        |> put_in(["repository", "visibility"], "public")
 
-      assert {:error, :invalid_payload} =
-               GithubEvent.normalize("delivery-3", type, body, @policy, "now")
+      assert {:ok, record} =
+               GithubEvent.normalize("delivery-3-valid", type, public_claimed, @policy, "now")
+
+      assert record["subject"]["visibility"] == "private:ring"
+
+      for repo <- ["elsewhere/repo", "example/repo/extra", "example/.."] do
+        body =
+          template
+          |> Map.put("visibility", "public")
+          |> Map.put("repository", %{"full_name" => repo, "visibility" => "public"})
+
+        assert {:error, :invalid_payload} =
+                 GithubEvent.normalize("delivery-3", type, body, @policy, "now")
+      end
     end
   end
 
@@ -258,15 +282,18 @@ defmodule Tau.Domain.GithubEventTest do
     for non_stable <- [
           put_in(@release_body, ["release", "draft"], true),
           put_in(@release_body, ["release", "prerelease"], true),
+          update_in(@release_body, ["release"], &Map.delete(&1, "draft")),
+          update_in(@release_body, ["release"], &Map.delete(&1, "prerelease")),
           %{@release_body | "action" => "created"},
-          %{@release_body | "action" => "edited"}
+          %{@release_body | "action" => "edited"},
+          %{@release_body | "action" => "deleted"}
         ] do
       assert GithubEvent.wake("release", non_stable) == :observe
     end
 
     assert GithubEvent.wake("workflow_run", @workflow_body) == :workflow_completed
 
-    for conclusion <- ~w(failure timed_out action_required cancelled) do
+    for conclusion <- ~w(failure timed_out action_required cancelled startup_failure) do
       body = put_in(@workflow_body, ["workflow_run", "conclusion"], conclusion)
       assert GithubEvent.wake("workflow_run", body) == :workflow_failed
     end
