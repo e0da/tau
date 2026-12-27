@@ -49,22 +49,45 @@ defmodule Tau.Domain.GithubEvent do
 
   def sse_frame(wake, %{"journal_seq" => seq} = record)
       when is_atom(wake) and is_integer(seq) do
-    "id: #{seq}\nevent: #{Atom.to_string(wake)}\ndata: #{JSON.encode!(record)}\n\n"
+    event_name = Atom.to_string(wake)
+
+    if String.contains?(event_name, ["\r", "\n"]) do
+      raise ArgumentError, "invalid SSE event name: #{inspect(wake)}"
+    end
+
+    "id: #{seq}\nevent: #{event_name}\ndata: #{JSON.encode!(record)}\n\n"
   end
 
   def matches_subscription?(
         %{
-          "subject" => %{"kind" => "github_event", "repo" => record_repo},
-          "payload" => %{"event_type" => type}
+          "subject" => %{
+            "kind" => "github_event",
+            "repo" => record_repo,
+            "visibility" => record_visibility
+          },
+          "payload" => %{"event_type" => type} = payload
         },
         repo,
-        events
+        events,
+        repo_visibility,
+        repo_boundary
       )
-      when is_binary(record_repo) and is_binary(type) and is_binary(repo) and is_list(events) do
-    String.downcase(record_repo) == repo and type in events
+      when is_binary(record_repo) and is_binary(repo) and is_list(events) do
+    record_visibility == repo_visibility and
+      boundary_matches?(payload, repo_visibility, repo_boundary) and
+      String.downcase(record_repo) == repo and
+      type in events
   end
 
-  def matches_subscription?(_, _, _), do: false
+  def matches_subscription?(_, _, _, _, _), do: false
+
+  defp boundary_matches?(_payload, "public", _repo_boundary), do: true
+
+  defp boundary_matches?(%{"trust_boundary" => boundary}, _visibility, repo_boundary)
+       when is_binary(boundary) and is_binary(repo_boundary),
+       do: boundary == repo_boundary
+
+  defp boundary_matches?(_, _, _), do: false
 
   def normalize(id, type, body, policy, observed_at) when type in @events do
     with true <- valid_delivery?(id),

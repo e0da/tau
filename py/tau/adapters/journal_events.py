@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -10,6 +11,9 @@ from collections.abc import Iterable, Iterator, Sequence
 from typing import Any, cast
 
 from tau.contracts.journal import GithubWakeEvent, JournalError
+
+_MAX_TIMEOUT_MS = 300_000
+_MAX_EVENTS_LIMIT = 1_000
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -161,15 +165,58 @@ def stream_github_events(  # noqa: PLR0913
         req.add_unredirected_header("Authorization", f"Bearer {token}")
 
     socket_timeout = max((timeout_ms / 1000.0) + 5.0, 10.0)
+    deadline = time.monotonic() + socket_timeout
     try:
         with _OPENER.open(req, timeout=socket_timeout) as resp:
-            yield from _iter_response_events(resp)
+            _verify_event_stream_content_type(resp)
+            yield from _iter_response_events(resp, deadline=deadline, max_events=max_events)
     except urllib.error.HTTPError as err:
         raw_err = _read_error_body(err)
         code = _extract_error_code(raw_err)
         raise JournalError(err.code, code, raw_err) from err
     except (urllib.error.URLError, TimeoutError, OSError) as err:
         raise JournalError(0, "connection_error", str(err)) from err
+
+
+def _validate_query_params(
+    *,
+    repo: object,
+    events: object,
+    since_seq: object,
+    timeout_ms: object,
+    max_events: object,
+) -> None:
+    if not isinstance(repo, str) or not repo.strip():
+        raise JournalError(0, "invalid_query_params", "repo must be a non-empty string")
+    if events is not None:
+        if isinstance(events, (str, bytes)) or not isinstance(events, Sequence) or not events:
+            raise JournalError(
+                0, "invalid_query_params", "events must be a non-empty sequence of strings"
+            )
+        if any(
+            not isinstance(item, str) or not item.strip() for item in cast(Sequence[object], events)
+        ):
+            raise JournalError(0, "invalid_query_params", "events items must be non-empty strings")
+    if since_seq is not None and (
+        isinstance(since_seq, bool) or not isinstance(since_seq, int) or since_seq < 0
+    ):
+        raise JournalError(0, "invalid_query_params", "since_seq must be a non-negative integer")
+    if (
+        isinstance(timeout_ms, bool)
+        or not isinstance(timeout_ms, int)
+        or not (1 <= timeout_ms <= _MAX_TIMEOUT_MS)
+    ):
+        raise JournalError(
+            0, "invalid_query_params", f"timeout_ms must be an integer in 1..{_MAX_TIMEOUT_MS}"
+        )
+    if max_events is not None and (
+        isinstance(max_events, bool)
+        or not isinstance(max_events, int)
+        or not (1 <= max_events <= _MAX_EVENTS_LIMIT)
+    ):
+        raise JournalError(
+            0, "invalid_query_params", f"max_events must be an integer in 1..{_MAX_EVENTS_LIMIT}"
+        )
 
 
 def _build_stream_url(
@@ -182,8 +229,22 @@ def _build_stream_url(
     max_events: int | None,
 ) -> str:
     parsed = urllib.parse.urlsplit(base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise JournalError(0, "invalid_base_url", f"Expected http(s) URL, got {base_url!r}")
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise JournalError(
+            0, "invalid_base_url", f"Expected http(s) URL without query/fragment, got {base_url!r}"
+        )
+    _validate_query_params(
+        repo=repo,
+        events=events,
+        since_seq=since_seq,
+        timeout_ms=timeout_ms,
+        max_events=max_events,
+    )
     params: dict[str, str] = {"repo": repo, "timeout_ms": str(timeout_ms)}
     if events is not None:
         params["events"] = ",".join(events)
@@ -194,11 +255,34 @@ def _build_stream_url(
     return f"{base_url.rstrip('/')}/v1/events/stream?{urllib.parse.urlencode(params)}"
 
 
+def _verify_event_stream_content_type(resp: Any) -> None:
+    headers = getattr(resp, "headers", None)
+    content_type: str | None = None
+    if headers is not None:
+        if hasattr(headers, "get_content_type"):
+            content_type = headers.get_content_type()
+        elif hasattr(headers, "get"):
+            raw = headers.get("Content-Type") or headers.get("content-type")
+            if isinstance(raw, str):
+                content_type = raw
+    media_type = (
+        content_type.split(";", 1)[0].strip().lower() if isinstance(content_type, str) else ""
+    )
+    if media_type != "text/event-stream":
+        raise JournalError(
+            500,
+            "invalid_content_type",
+            f"Expected text/event-stream response, got {content_type!r}",
+        )
+
+
 def _read_error_body(err: urllib.error.HTTPError) -> str:
     try:
         return err.read().decode("utf-8", errors="replace")
     except (TimeoutError, OSError):
         return ""
+    finally:
+        err.close()
 
 
 def _extract_error_code(raw: str) -> str:
@@ -213,9 +297,36 @@ def _extract_error_code(raw: str) -> str:
     return "http_error"
 
 
-def _iter_response_events(resp: Iterable[bytes]) -> Iterator[GithubWakeEvent]:
-    decoded_lines = (raw.decode("utf-8") for raw in resp)
-    for event_name, data, event_id in parse_sse_lines(decoded_lines):
+def _decode_utf8_lines(
+    resp: Iterable[bytes],
+    *,
+    deadline: float | None = None,
+) -> Iterator[str]:
+    for raw in resp:
+        if deadline is not None and time.monotonic() >= deadline:
+            return
+        try:
+            yield raw.decode("utf-8")
+        except UnicodeDecodeError as err:
+            raise JournalError(
+                500, "invalid_event", f"Malformed UTF-8 in SSE stream: {err}"
+            ) from err
+
+
+def _iter_response_events(
+    resp: Iterable[bytes],
+    *,
+    deadline: float | None = None,
+    max_events: int | None = None,
+) -> Iterator[GithubWakeEvent]:
+    for yielded, (event_name, data, event_id) in enumerate(
+        parse_sse_lines(_decode_utf8_lines(resp, deadline=deadline)),
+        start=1,
+    ):
+        if deadline is not None and time.monotonic() >= deadline:
+            return
         if event_name == "timeout":
             return
         yield decode_github_wake_event(event_name, data, event_id)
+        if max_events is not None and yielded >= max_events:
+            return

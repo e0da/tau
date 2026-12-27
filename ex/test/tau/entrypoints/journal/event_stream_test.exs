@@ -13,6 +13,7 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
   @local_token "local-stream-token"
   @foreign_token "foreign-stream-token"
   @no_principal_token "no-principal-token"
+  @no_read_token "no-read-stream-token"
 
   @policy %{
     repos: %{
@@ -52,6 +53,8 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
       )
 
     server = start_supervised!({relay, opts})
+    # Drain any pending outbox entries left by prior tests in the shared PgCluster
+    _ = Journal.sweep_outbox(server)
     {:ok, pubsub: pubsub, relay: server}
   end
 
@@ -65,7 +68,7 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
     assert JSON.decode!(wrong.resp_body) == %{"error" => "unauthorized"}
   end
 
-  test "fails closed with 403 for missing principal, missing policy, or cross-boundary access",
+  test "fails closed with 403 for missing principal, missing policy, missing read_repo, or cross-boundary access",
        %{db: db, pubsub: pubsub} do
     no_principal =
       get_stream(db, pubsub, "/v1/events/stream?repo=example/private-repo",
@@ -86,6 +89,12 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
 
     assert foreign_private.status == 403
     assert JSON.decode!(foreign_private.resp_body) == %{"error" => "forbidden_subscription"}
+
+    no_read =
+      get_stream(db, pubsub, "/v1/events/stream?repo=example/private-repo", token: @no_read_token)
+
+    assert no_read.status == 403
+    assert JSON.decode!(no_read.resp_body) == %{"error" => "forbidden_subscription"}
   end
 
   test "validates query parameters strictly and fails closed with 400", %{
@@ -267,7 +276,151 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
     assert Enum.map(frames, & &1.event) == ["check_ready", "check_ready"]
   end
 
-  test "emits timeout frame cleanly when deadline_exceeded", %{db: db, pubsub: pubsub} do
+  test "replay satisfying max_events returns immediately without waiting for timeout", %{
+    db: db,
+    pubsub: pubsub
+  } do
+    id1 = "stream-max-1-#{System.unique_integer([:positive])}"
+    id2 = "stream-max-2-#{System.unique_integer([:positive])}"
+    body2 = String.replace(@review_approved_body, ~s("number":17), ~s("number":21))
+
+    assert %{status: 201, resp_body: r1} =
+             post_webhook(db, id: id1, type: "pull_request_review", body: @review_approved_body)
+
+    assert %{status: 201, resp_body: _r2} =
+             post_webhook(db, id: id2, type: "pull_request_review", body: body2)
+
+    assert %{"journal_seq" => seq1} = JSON.decode!(r1)
+
+    started_ms = System.monotonic_time(:millisecond)
+
+    resp =
+      get_stream(
+        db,
+        pubsub,
+        "/v1/events/stream?repo=example/private-repo&events=pull_request_review&since_seq=#{seq1 - 1}&max_events=1&timeout_ms=5000"
+      )
+
+    elapsed_ms = System.monotonic_time(:millisecond) - started_ms
+    assert resp.status == 200
+    assert elapsed_ms < 2_000
+
+    [frame] = parse_sse_frames(resp.resp_body)
+    assert frame.id == Integer.to_string(seq1)
+    assert frame.event == "check_ready"
+  end
+
+  test "paginates replay across multiple pages and advances cursor past filtered records", %{
+    db: db,
+    pubsub: pubsub
+  } do
+    suffix = System.unique_integer([:positive])
+
+    # Capture 5 records: 3 pull_request_review interleaved with 2 release events
+    entries = [
+      {"pull_request_review",
+       String.replace(@review_approved_body, ~s("number":17), ~s("number":31))},
+      {"release", String.replace(@release_published_body, "v2.1.0", "v3.0.1-#{suffix}")},
+      {"pull_request_review",
+       String.replace(@review_approved_body, ~s("number":17), ~s("number":32))},
+      {"release", String.replace(@release_published_body, "v2.1.0", "v3.0.2-#{suffix}")},
+      {"pull_request_review",
+       String.replace(@review_approved_body, ~s("number":17), ~s("number":33))}
+    ]
+
+    seqs =
+      for {{type, body}, idx} <- Enum.with_index(entries, 1) do
+        assert %{status: 201, resp_body: resp_body} =
+                 post_webhook(db, id: "stream-page-#{suffix}-#{idx}", type: type, body: body)
+
+        %{"journal_seq" => seq} = JSON.decode!(resp_body)
+        {type, seq}
+      end
+
+    first_seq = seqs |> hd() |> elem(1)
+    expected_review_seqs = for {"pull_request_review", s} <- seqs, do: Integer.to_string(s)
+
+    resp =
+      get_stream(
+        db,
+        pubsub,
+        "/v1/events/stream?repo=example/private-repo&events=pull_request_review&since_seq=#{first_seq - 1}&max_events=3&timeout_ms=5000",
+        replay_page_size: 2
+      )
+
+    assert resp.status == 200
+    frames = parse_sse_frames(resp.resp_body)
+    assert Enum.map(frames, & &1.id) == expected_review_seqs
+    assert Enum.all?(frames, &(&1.event == "check_ready"))
+  end
+
+  test "isolates replay to the subscribed repo visibility and trust boundary", %{
+    db: db,
+    pubsub: pubsub
+  } do
+    suffix = System.unique_integer([:positive])
+    now_iso = DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+
+    # 1. Record with same repo slug but "public" visibility (caller has both public and private:ring)
+    public_record =
+      raw_github_record(
+        id: "iso-pub-#{suffix}",
+        visibility: "public",
+        trust_boundary: "ring",
+        repo: "example/private-repo",
+        pr_number: 41,
+        now_iso: now_iso
+      )
+
+    assert {:ok, :captured, pub_seq} = Journal.capture(db, public_record)
+
+    # 2. Record with same repo and visibility but a different trust_boundary
+    wrong_boundary_record =
+      raw_github_record(
+        id: "iso-other-boundary-#{suffix}",
+        visibility: "private:ring",
+        trust_boundary: "other-ring",
+        repo: "example/private-repo",
+        pr_number: 42,
+        now_iso: now_iso
+      )
+
+    assert {:ok, :captured, _wrong_boundary_seq} = Journal.capture(db, wrong_boundary_record)
+
+    # 3. Legitimate record matching both visibility "private:ring" and trust_boundary "ring"
+    valid_record =
+      raw_github_record(
+        id: "iso-valid-#{suffix}",
+        visibility: "private:ring",
+        trust_boundary: "ring",
+        repo: "example/private-repo",
+        pr_number: 43,
+        now_iso: now_iso
+      )
+
+    assert {:ok, :captured, valid_seq} = Journal.capture(db, valid_record)
+
+    resp =
+      get_stream(
+        db,
+        pubsub,
+        "/v1/events/stream?repo=example/private-repo&events=pull_request_review&since_seq=#{pub_seq - 1}&timeout_ms=80"
+      )
+
+    assert resp.status == 200
+    frames = parse_sse_frames(resp.resp_body)
+    event_frames = Enum.reject(frames, &(&1.event == "timeout"))
+    assert length(event_frames) == 1
+    assert hd(event_frames).id == Integer.to_string(valid_seq)
+  end
+
+  test "emits timeout frame cleanly when deadline_exceeded and unsubscribes on exit", %{
+    db: db,
+    pubsub: pubsub
+  } do
+    {:ok, release_topic} =
+      GithubEvent.subscription_topic(@policy, "local", "example/private-repo", "release")
+
     resp =
       get_stream(
         db,
@@ -280,6 +433,54 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
     assert frame.id == nil
     assert frame.event == "timeout"
     assert JSON.decode!(frame.data) == %{"reason" => "deadline_exceeded"}
+
+    # after block must have unsubscribed the handler process from PubSub
+    assert Registry.lookup(pubsub, release_topic) == []
+  end
+
+  test "GithubEvent.sse_frame/2 rejects carriage returns and newlines in wake names" do
+    record = %{"journal_seq" => 1}
+    bad_lf = String.to_atom("bad\nevent")
+    bad_cr = String.to_atom("bad\revent")
+
+    assert_raise ArgumentError, fn -> GithubEvent.sse_frame(bad_lf, record) end
+    assert_raise ArgumentError, fn -> GithubEvent.sse_frame(bad_cr, record) end
+  end
+
+  defp raw_github_record(opts) do
+    id = Keyword.fetch!(opts, :id)
+    visibility = Keyword.fetch!(opts, :visibility)
+    trust_boundary = Keyword.fetch!(opts, :trust_boundary)
+    repo = Keyword.fetch!(opts, :repo)
+    pr_number = Keyword.fetch!(opts, :pr_number)
+    now_iso = Keyword.fetch!(opts, :now_iso)
+    hash = :crypto.hash(:sha256, id) |> Base.encode16(case: :lower)
+
+    %{
+      "schema_version" => "1.0.0",
+      "journal_seq" => 1,
+      "record_id" => "github-" <> hash,
+      "subject" => %{
+        "visibility" => visibility,
+        "repo" => repo,
+        "kind" => "github_event",
+        "external_id" => "pr:#{repo}##{pr_number}"
+      },
+      "content_hash" => hash,
+      "source_updated_at" => now_iso,
+      "observed_at" => now_iso,
+      "delivery_id" => id,
+      "payload" => %{
+        "event_type" => "pull_request_review",
+        "body" => %{
+          "action" => "submitted",
+          "repository" => %{"full_name" => repo},
+          "pull_request" => %{"number" => pr_number},
+          "review" => %{"state" => "approved"}
+        },
+        "trust_boundary" => trust_boundary
+      }
+    }
   end
 
   defp wait_for_subscriber!(pubsub, topic, attempts \\ 50) do
@@ -315,6 +516,7 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
   defp get_stream(db, pubsub, path, opts \\ []) do
     token = Keyword.get(opts, :token, @local_token)
     policy = Keyword.get(opts, :policy, @policy)
+    replay_page_size = Keyword.get(opts, :replay_page_size)
 
     router =
       Router.init(
@@ -326,6 +528,13 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
       )
 
     req = conn(:get, path)
+
+    req =
+      if is_integer(replay_page_size) do
+        put_private(req, :tau_replay_page_size, replay_page_size)
+      else
+        req
+      end
 
     req =
       if is_binary(token) do
@@ -344,6 +553,9 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
 
       ["Bearer " <> @foreign_token] ->
         {:ok, %{visibilities: ["public", "private:ring"], principal: "foreign"}}
+
+      ["Bearer " <> @no_read_token] ->
+        {:ok, %{visibilities: ["public", "private:ring"], principal: "no_read"}}
 
       ["Bearer " <> @no_principal_token] ->
         {:ok, ["public", "private:ring"]}

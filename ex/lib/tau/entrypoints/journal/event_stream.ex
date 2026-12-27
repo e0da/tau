@@ -10,6 +10,7 @@ defmodule Tau.Entrypoints.Journal.EventStream do
   @default_timeout_ms 30_000
   @max_timeout_ms 300_000
   @max_events_limit 1_000
+  @default_replay_page_size 1_000
   @heartbeat_ms 15_000
   @timeout_frame ~s(event: timeout\ndata: {"reason":"deadline_exceeded"}\n\n)
   @keepalive_frame ": keepalive\n\n"
@@ -20,9 +21,10 @@ defmodule Tau.Entrypoints.Journal.EventStream do
 
     with {:ok, allowed, principal} <- authenticate(conn),
          {:ok, params} <- parse_params(conn.query_params),
-         {:ok, topics} <- authorize_subscription(conn, allowed, principal, params),
+         {:ok, repo_visibility, repo_boundary, topics} <-
+           authorize_subscription(conn, allowed, principal, params),
          {:ok, pubsub} <- fetch_pubsub(conn) do
-      stream(conn, pubsub, allowed, params, topics)
+      stream(conn, pubsub, {repo_visibility, repo_boundary}, params, topics)
     else
       :unauthorized ->
         send_json(conn, 401, %{"error" => "unauthorized"})
@@ -132,8 +134,9 @@ defmodule Tau.Entrypoints.Journal.EventStream do
     policy = conn.private.tau_authority_policy
 
     with true <- is_map(policy),
-         :ok <- authorize_repo_visibility(policy, repo, allowed) do
-      authorize_topics(policy, principal, repo, events)
+         {:ok, repo_visibility, repo_boundary} <- authorize_repo_visibility(policy, repo, allowed),
+         {:ok, topics} <- authorize_topics(policy, principal, repo, events) do
+      {:ok, repo_visibility, repo_boundary, topics}
     else
       _ -> {:error, :forbidden_subscription}
     end
@@ -141,8 +144,13 @@ defmodule Tau.Entrypoints.Journal.EventStream do
 
   defp authorize_repo_visibility(%{repos: repos}, repo, allowed) when is_map(repos) do
     case Map.fetch(repos, repo) do
-      {:ok, %{visibility: vis}} when is_binary(vis) and vis != "" ->
-        if vis in allowed, do: :ok, else: {:error, :forbidden_subscription}
+      {:ok, %{visibility: vis, trust_boundary: boundary}}
+      when is_binary(vis) and vis != "" and is_binary(boundary) and boundary != "" ->
+        if vis in allowed do
+          {:ok, vis, boundary}
+        else
+          {:error, :forbidden_subscription}
+        end
 
       _ ->
         {:error, :forbidden_subscription}
@@ -172,45 +180,105 @@ defmodule Tau.Entrypoints.Journal.EventStream do
     end
   end
 
-  defp stream(conn, pubsub, allowed, params, topics) do
+  defp stream(conn, pubsub, scope, params, topics) do
     Enum.each(topics, &Phoenix.PubSub.subscribe(pubsub, &1))
 
-    try do
-      conn =
+    conn =
+      conn
+      |> Plug.Conn.put_resp_header("content-type", "text/event-stream; charset=utf-8")
+      |> Plug.Conn.put_resp_header("cache-control", "no-cache")
+      |> Plug.Conn.send_chunked(200)
+
+    state = %{
+      last_seq: params.since_seq || 0,
+      sent_count: 0,
+      max_events: params.max_events,
+      deadline_ms: System.monotonic_time(:millisecond) + params.timeout_ms
+    }
+
+    case replay(conn, scope, params, state) do
+      {:continue, conn, next_state} ->
+        receive_loop(conn, next_state)
+
+      {:stop, conn} ->
         conn
-        |> Plug.Conn.put_resp_header("content-type", "text/event-stream; charset=utf-8")
-        |> Plug.Conn.put_resp_header("cache-control", "no-cache")
-        |> Plug.Conn.send_chunked(200)
+    end
+  after
+    Enum.each(topics, &Phoenix.PubSub.unsubscribe(pubsub, &1))
+  end
 
-      state = %{
-        last_seq: params.since_seq || 0,
-        sent_count: 0,
-        max_events: params.max_events,
-        deadline_ms: System.monotonic_time(:millisecond) + params.timeout_ms
-      }
+  defp replay(conn, _scope, %{since_seq: nil}, state), do: {:continue, conn, state}
 
-      case replay(conn, allowed, params, state) do
-        {:continue, conn, next_state} ->
-          receive_loop(conn, next_state)
+  defp replay(conn, scope, %{since_seq: since_seq} = params, state) do
+    replay_page(conn, scope, params, state, since_seq, replay_page_size(conn))
+  end
 
-        {:stop, conn} ->
-          conn
-      end
-    after
-      Enum.each(topics, &Phoenix.PubSub.unsubscribe(pubsub, &1))
+  defp replay_page(conn, scope, params, state, cursor_seq, page_size) do
+    if state.deadline_ms - System.monotonic_time(:millisecond) <= 0 do
+      {:stop, emit_timeout(conn)}
+    else
+      fetch_and_emit_page(conn, scope, params, state, cursor_seq, page_size)
     end
   end
 
-  defp replay(conn, _allowed, %{since_seq: nil}, state), do: {:continue, conn, state}
+  defp fetch_and_emit_page(
+         conn,
+         {repo_visibility, repo_boundary} = scope,
+         %{repo: repo, events: events} = params,
+         state,
+         cursor_seq,
+         page_size
+       ) do
+    batch =
+      Journal.query(conn.private.tau_db, [repo_visibility], %{
+        kind: "github_event",
+        repo: repo,
+        since_seq: cursor_seq,
+        limit: page_size
+      })
 
-  defp replay(conn, allowed, %{repo: repo, events: events, since_seq: since_seq}, state) do
-    conn.private.tau_db
-    |> Journal.query(allowed, %{kind: "github_event", repo: repo, since_seq: since_seq})
-    |> Enum.filter(&Journal.github_matches_subscription?(&1, repo, events))
+    case emit_replay_batch(conn, batch, repo, events, repo_visibility, repo_boundary, state) do
+      {:stop, next_conn} ->
+        {:stop, next_conn}
+
+      {:continue, next_conn, next_state} ->
+        maybe_next_page(next_conn, scope, params, next_state, batch, cursor_seq, page_size)
+    end
+  end
+
+  defp maybe_next_page(conn, scope, params, state, batch, cursor_seq, page_size) do
+    next_cursor = batch_max_seq(batch, cursor_seq)
+
+    if length(batch) < page_size or next_cursor <= cursor_seq do
+      {:continue, conn, state}
+    else
+      replay_page(conn, scope, params, state, next_cursor, page_size)
+    end
+  end
+
+  defp emit_replay_batch(conn, batch, repo, events, repo_visibility, repo_boundary, state) do
+    batch
+    |> Enum.filter(
+      &Journal.github_matches_subscription?(&1, repo, events, repo_visibility, repo_boundary)
+    )
     |> Enum.reduce_while({:continue, conn, state}, fn record, {:continue, acc_conn, acc_state} ->
       wake = Journal.github_wake_for_record(record)
       emit_record(acc_conn, wake, record, acc_state)
     end)
+  end
+
+  defp batch_max_seq(batch, fallback) do
+    Enum.reduce(batch, fallback, fn
+      %{"journal_seq" => seq}, acc when is_integer(seq) -> max(acc, seq)
+      _, acc -> acc
+    end)
+  end
+
+  defp replay_page_size(conn) do
+    case Map.get(conn.private, :tau_replay_page_size) do
+      n when is_integer(n) and n > 0 -> min(n, @default_replay_page_size)
+      _ -> @default_replay_page_size
+    end
   end
 
   defp receive_loop(conn, %{max_events: max, sent_count: sent})

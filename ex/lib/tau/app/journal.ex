@@ -24,8 +24,8 @@ defmodule Tau.App.Journal do
 
   def github_sse_frame(wake, record), do: GithubEvent.sse_frame(wake, record)
 
-  def github_matches_subscription?(record, repo, events),
-    do: GithubEvent.matches_subscription?(record, repo, events)
+  def github_matches_subscription?(record, repo, events, repo_visibility, repo_boundary),
+    do: GithubEvent.matches_subscription?(record, repo, events, repo_visibility, repo_boundary)
 
   @spec migrate!(module(), Postgrex.conn()) :: :ok
   def migrate!(store, conn), do: store.migrate!(conn)

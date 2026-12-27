@@ -16,7 +16,9 @@ defmodule Tau.Composition.Journal do
   defdelegate normalize_github_repo(slug), to: Journal
   defdelegate github_wake_for_record(record), to: Journal
   defdelegate github_sse_frame(wake, record), to: Journal
-  defdelegate github_matches_subscription?(record, repo, events), to: Journal
+
+  defdelegate github_matches_subscription?(record, repo, events, repo_visibility, repo_boundary),
+    to: Journal
 
   @doc "Subscribes the calling coordinator using its authenticated principal and repository policy."
   def subscribe_github(pubsub, policy, principal, repo, type) do
