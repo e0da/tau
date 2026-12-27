@@ -677,7 +677,7 @@ models: #ModelsRegistry & {
 		status:          "simulated"
 		qnt:             "models/github_event_loop/github_event_loop.qnt"
 		schemas:         ["schemas/journal.cue"]
-		implementations: ["ex/lib/tau/domain/github_event.ex", "ex/lib/tau/adapters/journal/outbox_relay.ex"]
+		implementations: ["ex/lib/tau/domain/github_event.ex", "ex/lib/tau/adapters/journal/outbox_relay.ex", "py/tau/domain/event_watch.py"]
 		itf_drivers:     []
 		terms:           ["journal", "Trust boundary", "Auto-merge pointer"]
 		ports:           []

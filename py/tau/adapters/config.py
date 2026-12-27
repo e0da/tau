@@ -37,6 +37,7 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
 _BROKER_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("url", "TAU_BROKER_URL"),
     ("bearer_token", "TAU_BROKER_TOKEN"),
+    ("bearer_token", "TAU_BROKER_BEARER_TOKEN"),
     ("review_bearer_token", "TAU_BROKER_REVIEW_TOKEN"),
 )
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)

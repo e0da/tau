@@ -134,6 +134,7 @@ from tau.contracts.host import HostPlan
 from tau.contracts.host import IssueReporter
 from tau.contracts.host import RoleSpec
 from tau.contracts.journal import CaptureResult
+from tau.contracts.journal import EventStreamFn
 from tau.contracts.journal import JournalClient
 from tau.contracts.lane import WipPolicy
 from tau.contracts.lane_store import LaneStore
@@ -631,6 +632,10 @@ def pr_sync(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'l
     return pr.sync(pr_number, gh=gh, authority_mode=authority_mode, git=composition.git())
 
 
+def pr_watch(*, repo: str, pr_number: int | None = None, wakes: Sequence[str] | None = None, since_seq: int | None = None, timeout_ms: int = 30000, max_events: int | None = None, once: bool = False, post_check: bool = False, as_json: bool = False, stream_fn: EventStreamFn | None = None, check_fn: Callable[[int], int] | None = None) -> int:
+    return pr.watch(repo=repo, pr_number=pr_number, wakes=wakes, since_seq=since_seq, timeout_ms=timeout_ms, max_events=max_events, once=once, post_check=post_check, as_json=as_json, stream_fn=stream_fn, check_fn=check_fn)
+
+
 def pr_bookkeeping_render(*, coverage_file: Path | None = None, diff_file: Path | None = None, mutation_file: Path | None = None, base_file: Path | None = None, run_url: str = '') -> str:
     return pr_bookkeeping.render(coverage_file=coverage_file, diff_file=diff_file, mutation_file=mutation_file, base_file=base_file, run_url=run_url)
 
@@ -729,6 +734,10 @@ def rollout_status(policy_id: str, *, system_model: SystemModelPort, store: Roll
 
 def rollout_sync(policy_id: str, release: ReleaseArtifact, *, system_model: SystemModelPort, store: RolloutStore, executor: RolloutExecutor, dry_run: bool = False, as_json: bool = False) -> int:
     return rollout.sync(policy_id, release, system_model=system_model, store=store, executor=executor, dry_run=dry_run, as_json=as_json)
+
+
+def rollout_watch(*, repo: str, wakes: Sequence[str] | None = None, since_seq: int | None = None, timeout_ms: int = 30000, max_events: int | None = None, once: bool = False, plan: bool = False, as_json: bool = False, stream_fn: EventStreamFn | None = None, plan_fn: Callable[[str], int] | None = None) -> int:
+    return rollout.watch(repo=repo, wakes=wakes, since_seq=since_seq, timeout_ms=timeout_ms, max_events=max_events, once=once, plan=plan, as_json=as_json, stream_fn=stream_fn, plan_fn=plan_fn)
 
 
 def spine_check(spec_text: str, feature_text: str) -> StageSubstanceResult:

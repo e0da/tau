@@ -2372,7 +2372,30 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     pr_sub.add_parser(
         "sync", help="Carry the review App's approval to every layer a restack left unchanged"
     ).add_argument("pr_number", type=int)
-    create_p = pr_sub.add_parser("create", help="Open a draft PR if open WIP units are below cap")
+    _add_pr_create_parser(
+        pr_sub.add_parser("create", help="Open a draft PR if open WIP units are below cap")
+    )
+    wip_check = (
+        pr_sub.add_parser("wip", help="Open PR units waiting on human review")
+        .add_subparsers(dest="wip_action", required=True)
+        .add_parser("check", help="Count open PR units (each stack counts once) against the cap")
+    )
+    wip_check.add_argument("--repo", default=None)
+    wip_check.add_argument("--cap", type=int, default=None)
+    _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
+    _add_context_parser(pr_sub.add_parser("context", help="Unfiltered pull request review context"))
+    _add_pr_review_parser(
+        pr_sub.add_parser("review", help="Post a PR review as the configured review App")
+    )
+    _add_pr_watch_parser(
+        pr_sub.add_parser(
+            "watch",
+            help="Watch PR SSE wake events; exit 0 on event, 3 on timeout (#786)",
+        )
+    )
+
+
+def _add_pr_create_parser(create_p: argparse.ArgumentParser) -> None:
     create_p.add_argument("--title", required=True)
     create_p.add_argument("--body", default="")
     create_p.add_argument("--base", default="")
@@ -2388,17 +2411,69 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Explicit reason to bypass the single-stack guard for a parallel base=main PR",
     )
-    wip_check = (
-        pr_sub.add_parser("wip", help="Open PR units waiting on human review")
-        .add_subparsers(dest="wip_action", required=True)
-        .add_parser("check", help="Count open PR units (each stack counts once) against the cap")
+
+
+def _add_common_watch_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--repo", required=True, help="GitHub repository slug (owner/repo)")
+    parser.add_argument(
+        "--wake",
+        action="append",
+        default=None,
+        dest="wakes",
+        help="Filter to a wake event name (repeatable)",
     )
-    wip_check.add_argument("--repo", default=None)
-    wip_check.add_argument("--cap", type=int, default=None)
-    _add_bookkeeping_parser(pr_sub.add_parser("bookkeeping", help="The PR's bookkeeping comment"))
-    _add_context_parser(pr_sub.add_parser("context", help="Unfiltered pull request review context"))
-    _add_pr_review_parser(
-        pr_sub.add_parser("review", help="Post a PR review as the configured review App")
+    parser.add_argument(
+        "--since-seq",
+        type=int,
+        default=None,
+        help="Replay events strictly after this journal sequence",
+    )
+    parser.add_argument(
+        "--timeout-ms",
+        type=int,
+        default=30_000,
+        help="SSE stream deadline in milliseconds (1..300000)",
+    )
+    parser.add_argument(
+        "--max-events",
+        type=int,
+        default=None,
+        help="Stop after receiving N matching events",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        default=False,
+        help="Stop immediately after the first matching event",
+    )
+    parser.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit NDJSON event objects",
+    )
+
+
+def _add_pr_watch_parser(parser: argparse.ArgumentParser) -> None:
+    _add_common_watch_args(parser)
+    parser.add_argument(
+        "--pr",
+        dest="pr_number",
+        type=int,
+        default=None,
+        help="Filter events to a single PR number",
+    )
+    parser.add_argument(
+        "--post-check",
+        action="store_true",
+        default=False,
+        help="Run `tau pr check --review-policy --post-check` on matching check_ready events",
+    )
+    parser.add_argument(
+        "--policy",
+        default=None,
+        help="Review policy ID for --post-check (default: review_policy.default_managed)",
     )
 
 
@@ -3162,6 +3237,54 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     return actions.pr_merge(int(args.pr_number), gh=forge, authority_mode=mode)
 
 
+def _cmd_pr_watch(args: argparse.Namespace) -> int:
+    from tau import composition
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID
+
+    try:
+        stream_fn = composition.github_event_stream()
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    check_fn: Callable[[int], int] | None = None
+    if args.post_check:
+        policy_id = str(args.policy) if args.policy is not None else DEFAULT_REVIEW_POLICY_ID
+        repo_slug = str(args.repo)
+        as_json = bool(args.as_json)
+
+        def _check_pr(pr_num: int) -> int:
+            review_ports = composition.pr_review_ports(repo=repo_slug)
+            return actions.pr_check(
+                pr_num,
+                review_policy=True,
+                policy_id=policy_id,
+                transition="ready_to_merge",
+                post_check=True,
+                as_json=as_json,
+                repo=repo_slug,
+                system_model=composition.system_model(),
+                checks=review_ports.checks,
+                token=review_ports.token,
+            )
+
+        check_fn = _check_pr
+
+    return actions.pr_watch(
+        repo=str(args.repo),
+        pr_number=args.pr_number,
+        wakes=args.wakes,
+        since_seq=args.since_seq,
+        timeout_ms=int(args.timeout_ms),
+        max_events=args.max_events,
+        once=bool(args.once),
+        post_check=bool(args.post_check),
+        as_json=bool(args.as_json),
+        stream_fn=stream_fn,
+        check_fn=check_fn,
+    )
+
+
 def _cmd_pr(args: argparse.Namespace) -> int:
     from tau import composition
 
@@ -3177,6 +3300,7 @@ def _cmd_pr(args: argparse.Namespace) -> int:
         "wip": _cmd_pr_wip,
         "bookkeeping": _cmd_bookkeeping,
         "review": _cmd_pr_review,
+        "watch": _cmd_pr_watch,
     }
     try:
         return handlers[str(args.pr_action)](args)
@@ -3632,6 +3756,19 @@ def _add_rollout_parser(parser: argparse.ArgumentParser) -> None:
         help="Evaluate stages without invoking target executors or mutating store.rollout_state",
     )
 
+    watch_p = sub.add_parser(
+        "watch",
+        help="Watch release/workflow SSE wake events; exit 0 on event, 3 on timeout (#786)",
+    )
+    _add_common_watch_args(watch_p)
+    watch_p.add_argument("--policy", default=_DEFAULT_ROLLOUT_POLICY)
+    watch_p.add_argument(
+        "--plan",
+        action="store_true",
+        default=False,
+        help="Invoke rollout planning on matching reconcile_release_rollout events",
+    )
+
 
 def _resolve_rollout_release(args: argparse.Namespace) -> ReleaseArtifact:
     from tau.composition import release_source as build_release_source
@@ -3657,6 +3794,49 @@ def _resolve_rollout_release(args: argparse.Namespace) -> ReleaseArtifact:
     )
 
 
+def _cmd_rollout_watch(args: argparse.Namespace) -> int:
+    from tau import composition
+
+    try:
+        stream_fn = composition.github_event_stream()
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+    plan_fn: Callable[[str], int] | None = None
+    if args.plan:
+        policy_id = str(args.policy)
+        repo_slug = str(args.repo)
+        as_json = bool(args.as_json)
+        model_port = composition.system_model()
+        store = composition.rollout_store()
+
+        def _plan_release(version: str) -> int:
+            release = composition.release_source().fetch_release(repo_slug, version=version)
+            return actions.rollout_plan(
+                policy_id,
+                release,
+                system_model=model_port,
+                store=store,
+                as_json=as_json,
+            )
+
+        plan_fn = _plan_release
+
+    return actions.rollout_watch(
+        repo=str(args.repo),
+        wakes=args.wakes,
+        since_seq=args.since_seq,
+        timeout_ms=int(args.timeout_ms),
+        max_events=args.max_events,
+        once=bool(args.once),
+        plan=bool(args.plan),
+        as_json=bool(args.as_json),
+        stream_fn=stream_fn,
+        plan_fn=plan_fn,
+    )
+
+
 def _cmd_rollout(args: argparse.Namespace) -> int:
     from tau.composition import (
         rollout_executor as build_rollout_executor,
@@ -3668,24 +3848,28 @@ def _cmd_rollout(args: argparse.Namespace) -> int:
         system_model as build_system_model,
     )
 
+    sub = str(args.rollout_cmd)
+    if sub == "watch":
+        return _cmd_rollout_watch(args)
     model_port = build_system_model()
     store = build_rollout_store()
-    sub = str(args.rollout_cmd)
-    if sub == "status":
-        return actions.rollout_status(
-            str(args.policy),
-            system_model=model_port,
-            store=store,
-            as_json=bool(args.as_json),
-        )
-    if sub == "create":
-        return actions.rollout_create(
-            str(args.policy),
-            str(args.target),
-            str(args.version),
-            system_model=model_port,
-            store=store,
-            as_json=bool(args.as_json),
+    if sub in ("status", "create"):
+        return (
+            actions.rollout_status(
+                str(args.policy),
+                system_model=model_port,
+                store=store,
+                as_json=bool(args.as_json),
+            )
+            if sub == "status"
+            else actions.rollout_create(
+                str(args.policy),
+                str(args.target),
+                str(args.version),
+                system_model=model_port,
+                store=store,
+                as_json=bool(args.as_json),
+            )
         )
     try:
         release = _resolve_rollout_release(args)

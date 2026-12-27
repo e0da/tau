@@ -6,6 +6,7 @@ returns an async context manager is entered with `async with` around the action.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from contextlib import AbstractAsyncContextManager
 from pathlib import Path
 
@@ -96,6 +97,7 @@ from tau.contracts.git import Git
 from tau.contracts.harness import Harness
 from tau.contracts.host import HostDriver
 from tau.contracts.import_graph import ImportGraph
+from tau.contracts.journal import EventStreamFn, GithubWakeEvent
 from tau.contracts.lane import WipPolicy
 from tau.contracts.peel_git import GitPeelPort
 from tau.contracts.pr import PRCreator, Pulls, ReviewContext, Thread
@@ -573,3 +575,42 @@ def exec_tau_git(subcommand: str, argv: list[str]) -> int:
     if done.stderr:
         sys.stderr.buffer.write(done.stderr)
     return done.status
+
+
+def github_event_stream() -> EventStreamFn:
+    """Wire the authorized SSE event stream using principal-bound broker credentials."""
+    from tau.adapters.config import config, journal_url
+    from tau.adapters.journal_events import stream_github_events
+
+    base_url = str(config.get("broker.url") or "").strip() or (journal_url() or "").strip()
+    if not base_url:
+        raise ValueError(
+            "control-plane journal URL is not configured "
+            "(set TAU_BROKER_URL, TAU_JOURNAL_URL, or broker.url)"
+        )
+    token = str(config.get("broker.bearer_token") or "").strip()
+    if not token:
+        raise ValueError(
+            "principal-bound broker token is not configured "
+            "(set TAU_BROKER_BEARER_TOKEN, TAU_BROKER_TOKEN, or broker.bearer_token)"
+        )
+
+    def _stream(
+        *,
+        repo: str,
+        events: Sequence[str] | None = None,
+        since_seq: int | None = None,
+        timeout_ms: int = 30_000,
+        max_events: int | None = None,
+    ) -> Iterator[GithubWakeEvent]:
+        return stream_github_events(
+            base_url,
+            token=token,
+            repo=repo,
+            events=events,
+            since_seq=since_seq,
+            timeout_ms=timeout_ms,
+            max_events=max_events,
+        )
+
+    return _stream

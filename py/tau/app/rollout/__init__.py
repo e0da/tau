@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable, Sequence
 from typing import Any
 
+from tau.contracts.journal import EventStreamFn, GithubWakeEvent, JournalError
 from tau.contracts.rollout import (
     ReleaseArtifact,
     RolloutError,
@@ -14,6 +16,16 @@ from tau.contracts.rollout import (
     TargetRolloutState,
 )
 from tau.contracts.system_model import RolloutPolicySpec, SystemModelPort
+from tau.domain.event_watch import (
+    ROLLOUT_WATCH_EVENT_TYPES,
+    WATCH_TIMEOUT_EXIT,
+    extract_release_tag,
+    format_watch_event_line,
+    format_watch_event_payload,
+    matches_watch_filter,
+    normalize_watch_wakes,
+    validate_watch_args,
+)
 from tau.domain.release_rollout import (
     RolloutDecision,
     apply_probe_outcome,
@@ -270,3 +282,105 @@ def sync(  # noqa: PLR0913
     if dry_run:
         return 1 if any(d.action == "reject" for d in decisions) else 0
     return 0 if all(d.action in ("advance", "noop") for d in decisions) else 1
+
+
+def _emit_rollout_watch_event(
+    event: GithubWakeEvent,
+    *,
+    reaction: dict[str, object] | None,
+    as_json: bool,
+) -> None:
+    if as_json:
+        print(json.dumps(format_watch_event_payload(event, reaction=reaction)), flush=True)
+    else:
+        print(format_watch_event_line(event, reaction=reaction), flush=True)
+
+
+def _rollout_watch_reaction(
+    event: GithubWakeEvent,
+    *,
+    plan_fn: Callable[[str], int] | None,
+) -> tuple[dict[str, object] | None, bool]:
+    if plan_fn is None or event.wake != "reconcile_release_rollout":
+        return None, True
+    tag = extract_release_tag(event)
+    if tag is None:
+        return None, True
+    rc = plan_fn(tag)
+    return {"version": tag, "rc": rc}, rc == 0
+
+
+def _consume_rollout_watch_stream(  # noqa: PLR0913
+    *,
+    stream_fn: EventStreamFn,
+    repo: str,
+    wake_filter: frozenset[str] | None,
+    since_seq: int | None,
+    timeout_ms: int,
+    limit: int | None,
+    as_json: bool,
+    plan_fn: Callable[[str], int] | None,
+) -> int:
+    stream_max = None if wake_filter is not None else limit
+    matched = 0
+    had_failure = False
+    for event in stream_fn(
+        repo=repo,
+        events=ROLLOUT_WATCH_EVENT_TYPES,
+        since_seq=since_seq,
+        timeout_ms=timeout_ms,
+        max_events=stream_max,
+    ):
+        if not matches_watch_filter(event, wakes=wake_filter):
+            continue
+        reaction, ok = _rollout_watch_reaction(event, plan_fn=plan_fn)
+        had_failure = had_failure or not ok
+        _emit_rollout_watch_event(event, reaction=reaction, as_json=as_json)
+        matched += 1
+        if limit is not None and matched >= limit:
+            break
+    if matched == 0:
+        return WATCH_TIMEOUT_EXIT
+    return 1 if had_failure else 0
+
+
+def watch(  # noqa: PLR0913
+    *,
+    repo: str,
+    wakes: Sequence[str] | None = None,
+    since_seq: int | None = None,
+    timeout_ms: int = 30_000,
+    max_events: int | None = None,
+    once: bool = False,
+    plan: bool = False,
+    as_json: bool = False,
+    stream_fn: EventStreamFn | None = None,
+    plan_fn: Callable[[str], int] | None = None,
+) -> int:
+    """Watch release/workflow SSE events and optionally trigger rollout planning (#786)."""
+    try:
+        cleaned_repo = validate_watch_args(
+            repo=repo,
+            pr_number=None,
+            since_seq=since_seq,
+            timeout_ms=timeout_ms,
+            max_events=max_events,
+        )
+        wake_filter = normalize_watch_wakes(wakes)
+        if stream_fn is None:
+            raise ValueError("event stream is not configured")
+        if plan and plan_fn is None:
+            raise ValueError("plan_fn is required when plan is enabled")
+        return _consume_rollout_watch_stream(
+            stream_fn=stream_fn,
+            repo=cleaned_repo,
+            wake_filter=wake_filter,
+            since_seq=since_seq,
+            timeout_ms=timeout_ms,
+            limit=1 if once else max_events,
+            as_json=as_json,
+            plan_fn=plan_fn if plan else None,
+        )
+    except (JournalError, ValueError, RuntimeError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
