@@ -525,8 +525,8 @@ system_model: #SystemModel & {
 			inputs:            ["RolloutPolicySpec", "ReleaseArtifact", "TargetHealthProbe"]
 			outputs:           ["RolloutTransition"]
 			surfaces:          ["surface.cli", "surface.journal_http"]
-			implemented_by:    ["models/release_rollout/release_rollout.qnt"]
-			conformance_suite: "py/tests/test_release_rollout_model.py"
+			implemented_by:    ["py/tau/domain/release_rollout.py"]
+			conformance_suite: "py/tests/test_release_rollout.py"
 			claims:            ["claim.release_rollout_safety"]
 		}
 	}
@@ -658,7 +658,7 @@ system_model: #SystemModel & {
 			subjects:           ["rollout_policy.default_managed", "target.control_plane_journal", "target.fleet_workstation_cli", "target.downstream_overlay_pin", "store.rollout_state", "behavior.release_rollout_reconciliation"]
 			required_evidence:  "simulated"
 			observed_evidence:  "simulated"
-			conformance_bridge: "models/release_rollout/release_rollout.qnt"
+			conformance_bridge: "py/tests/test_release_rollout_itf_replay.py"
 			assumptions:        ["assumption.cue_single_source_of_truth"]
 			open_defeaters:     []
 		}
