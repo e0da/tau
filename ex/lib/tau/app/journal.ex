@@ -16,6 +16,17 @@ defmodule Tau.App.Journal do
   def github_subscription_topic(policy, principal, repo, type),
     do: GithubEvent.subscription_topic(policy, principal, repo, type)
 
+  def github_supported_events, do: GithubEvent.supported_events()
+
+  def normalize_github_repo(slug), do: GithubEvent.normalize_repo(slug)
+
+  def github_wake_for_record(record), do: GithubEvent.wake_for_record(record)
+
+  def github_sse_frame(wake, record), do: GithubEvent.sse_frame(wake, record)
+
+  def github_matches_subscription?(record, repo, events),
+    do: GithubEvent.matches_subscription?(record, repo, events)
+
   @spec migrate!(module(), Postgrex.conn()) :: :ok
   def migrate!(store, conn), do: store.migrate!(conn)
 

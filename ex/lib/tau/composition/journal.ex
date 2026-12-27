@@ -11,6 +11,12 @@ defmodule Tau.Composition.Journal do
   defdelegate verify_github_signature(secret, raw, signature), to: Journal
   defdelegate valid_github_delivery?(id), to: Journal
   defdelegate github_record(id, type, body, policy, observed_at), to: Journal
+  defdelegate github_subscription_topic(policy, principal, repo, type), to: Journal
+  defdelegate github_supported_events(), to: Journal
+  defdelegate normalize_github_repo(slug), to: Journal
+  defdelegate github_wake_for_record(record), to: Journal
+  defdelegate github_sse_frame(wake, record), to: Journal
+  defdelegate github_matches_subscription?(record, repo, events), to: Journal
 
   @doc "Subscribes the calling coordinator using its authenticated principal and repository policy."
   def subscribe_github(pubsub, policy, principal, repo, type) do

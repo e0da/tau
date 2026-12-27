@@ -26,6 +26,46 @@ defmodule Tau.Domain.GithubEvent do
 
   def valid_delivery?(_), do: false
 
+  def supported_events, do: @events
+
+  def normalize_repo(slug) when is_binary(slug) do
+    with true <- Regex.match?(@slug, slug),
+         repo = String.downcase(slug),
+         [_, name] when name not in [".", ".."] <- String.split(repo, "/") do
+      {:ok, repo}
+    else
+      _ -> :error
+    end
+  end
+
+  def normalize_repo(_), do: :error
+
+  def wake_for_record(%{"payload" => %{"event_type" => type, "body" => body}})
+      when is_binary(type) and is_map(body) do
+    wake(type, body)
+  end
+
+  def wake_for_record(_), do: :observe
+
+  def sse_frame(wake, %{"journal_seq" => seq} = record)
+      when is_atom(wake) and is_integer(seq) do
+    "id: #{seq}\nevent: #{Atom.to_string(wake)}\ndata: #{JSON.encode!(record)}\n\n"
+  end
+
+  def matches_subscription?(
+        %{
+          "subject" => %{"kind" => "github_event", "repo" => record_repo},
+          "payload" => %{"event_type" => type}
+        },
+        repo,
+        events
+      )
+      when is_binary(record_repo) and is_binary(type) and is_binary(repo) and is_list(events) do
+    String.downcase(record_repo) == repo and type in events
+  end
+
+  def matches_subscription?(_, _, _), do: false
+
   def normalize(id, type, body, policy, observed_at) when type in @events do
     with true <- valid_delivery?(id),
          %{"repository" => %{"full_name" => slug}, "action" => action}

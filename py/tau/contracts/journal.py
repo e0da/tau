@@ -29,6 +29,16 @@ class OutboxFlushResult:
     remaining: int
 
 
+@dataclass(frozen=True, slots=True)
+class GithubWakeEvent:
+    seq: int
+    wake: str
+    event_type: str
+    repo: str
+    external_id: str
+    record: dict[str, Any]
+
+
 class JournalClient(Protocol):
     """Outbound port for talking to the tau journal service."""
 
