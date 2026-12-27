@@ -18,6 +18,8 @@ defmodule Tau.Entrypoints.Journal.WebhookRouterTest do
     }
   }
   @body ~s({ "action": "closed", "number": 4, "repository": {"full_name":"example/repo"}, "pull_request": {"merged":true} })
+  @release_body ~s({"action":"published","repository":{"full_name":"example/repo"},"release":{"tag_name":"v1.2.3","draft":false,"prerelease":false}})
+  @workflow_body ~s({"action":"completed","repository":{"full_name":"example/repo"},"workflow_run":{"id":42,"conclusion":"success"}})
 
   setup_all do
     cluster = PgCluster.start!()
@@ -166,6 +168,103 @@ defmodule Tau.Entrypoints.Journal.WebhookRouterTest do
     server = start_supervised!({relay, opts})
     assert [^seq] = Journal.sweep_outbox(server)
     assert_receive {:github_event, :advance_auto_merge_pointer, %{"journal_seq" => ^seq}}
+  end
+
+  test "captures signed release and workflow_run deliveries and broadcasts scoped wake directives",
+       %{db: db} do
+    pubsub = Tau.WebhookTest.PubSub
+    start_supervised!({Phoenix.PubSub, name: pubsub})
+
+    policy = %{
+      @policy
+      | repos: %{"example/repo" => %{visibility: "private:release", trust_boundary: "ring"}}
+    }
+
+    {relay, opts} =
+      Journal.relay_child_spec(
+        name: Tau.WebhookTest.Relay,
+        conn: db,
+        publish_fn: Journal.outbox_publisher(db, pubsub),
+        sweep_interval_ms: 60_000
+      )
+
+    server = start_supervised!({relay, opts})
+
+    for type <- ["release", "workflow_run"] do
+      public_topic = GithubEvent.topic("example/repo", type)
+      foreign_topic = GithubEvent.scoped_topic("private:release", "foreign", "example/repo", type)
+      Phoenix.PubSub.subscribe(pubsub, public_topic)
+      Phoenix.PubSub.subscribe(pubsub, foreign_topic)
+
+      assert {:error, :forbidden_subscription} =
+               Journal.subscribe_github(pubsub, policy, "foreign", "example/repo", type)
+    end
+
+    parent = self()
+
+    listener =
+      spawn_link(fn ->
+        :ok = Journal.subscribe_github(pubsub, policy, "local", "example/repo", "release")
+        :ok = Journal.subscribe_github(pubsub, policy, "local", "example/repo", "workflow_run")
+        send(parent, :subscribed)
+        forward_events(parent)
+      end)
+
+    assert_receive :subscribed
+
+    assert %{status: 201, resp_body: rel_resp} =
+             post(db, id: "rel-1", type: "release", body: @release_body, policy: policy)
+
+    assert %{"journal_seq" => rel_seq, "status" => "captured"} = JSON.decode!(rel_resp)
+    assert [^rel_seq] = Journal.sweep_outbox(server)
+
+    assert_receive {:private_event, {:github_event, :reconcile_release_rollout, rel_record}}
+    assert rel_record["subject"]["external_id"] == "release:example/repo:v1.2.3"
+    assert rel_record["journal_seq"] == rel_seq
+
+    failed_workflow =
+      String.replace(@workflow_body, ~s("conclusion":"success"), ~s("conclusion":"failure"))
+
+    assert %{status: 201, resp_body: wf_ok_resp} =
+             post(db, id: "wf-1", type: "workflow_run", body: @workflow_body, policy: policy)
+
+    assert %{"journal_seq" => wf_ok_seq, "status" => "captured"} = JSON.decode!(wf_ok_resp)
+
+    assert %{status: 201, resp_body: wf_fail_resp} =
+             post(db, id: "wf-2", type: "workflow_run", body: failed_workflow, policy: policy)
+
+    assert %{"journal_seq" => wf_fail_seq, "status" => "captured"} = JSON.decode!(wf_fail_resp)
+    assert [^wf_ok_seq, ^wf_fail_seq] = Journal.sweep_outbox(server)
+
+    assert_receive {:private_event, {:github_event, :workflow_completed, wf_ok_record}}
+    assert wf_ok_record["subject"]["external_id"] == "workflow_run:example/repo#42"
+    assert wf_ok_record["journal_seq"] == wf_ok_seq
+
+    assert_receive {:private_event, {:github_event, :workflow_failed, wf_fail_record}}
+    assert wf_fail_record["subject"]["external_id"] == "workflow_run:example/repo#42"
+    assert wf_fail_record["journal_seq"] == wf_fail_seq
+
+    refute_received {:github_event, _, _}
+    send(listener, :stop)
+  end
+
+  test "rejects invalid signatures, unknown repos, and malformed payloads for release and workflow_run",
+       %{db: db} do
+    for {idx, {type, body}} <-
+          Enum.with_index([{"release", @release_body}, {"workflow_run", @workflow_body}], 1) do
+      assert post(db, id: "bad-sig-#{idx}", type: type, body: body, signing_secret: "wrong").status ==
+               401
+
+      unknown_repo_body = String.replace(body, "example/repo", "unknown/repo")
+
+      assert post(db, id: "unknown-#{idx}", type: type, body: unknown_repo_body).status == 422
+    end
+
+    bad_tag_body = String.replace(@release_body, "v1.2.3", "../escape")
+    assert post(db, id: "bad-tag-1", type: "release", body: bad_tag_body).status == 422
+
+    bad_run_id_body = String.replace(@workflow_body, ~s("id":42), ~s("id":0))
+    assert post(db, id: "bad-run-1", type: "workflow_run", body: bad_run_id_body).status == 422
   end
 
   defp public_policy do
