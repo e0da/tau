@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -2434,13 +2435,14 @@ def _add_common_watch_args(parser: argparse.ArgumentParser) -> None:
         default=30_000,
         help="SSE stream deadline in milliseconds (1..300000)",
     )
-    parser.add_argument(
+    limit_group = parser.add_mutually_exclusive_group()
+    limit_group.add_argument(
         "--max-events",
         type=int,
         default=None,
         help="Stop after receiving N matching events",
     )
-    parser.add_argument(
+    limit_group.add_argument(
         "--once",
         action="store_true",
         default=False,
@@ -3255,18 +3257,19 @@ def _cmd_pr_watch(args: argparse.Namespace) -> int:
 
         def _check_pr(pr_num: int) -> int:
             review_ports = composition.pr_review_ports(repo=repo_slug)
-            return actions.pr_check(
-                pr_num,
-                review_policy=True,
-                policy_id=policy_id,
-                transition="ready_to_merge",
-                post_check=True,
-                as_json=as_json,
-                repo=repo_slug,
-                system_model=composition.system_model(),
-                checks=review_ports.checks,
-                token=review_ports.token,
-            )
+            with contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext():
+                return actions.pr_check(
+                    pr_num,
+                    review_policy=True,
+                    policy_id=policy_id,
+                    transition="ready_to_merge",
+                    post_check=True,
+                    as_json=as_json,
+                    repo=repo_slug,
+                    system_model=composition.system_model(),
+                    checks=review_ports.checks,
+                    token=review_ports.token,
+                )
 
         check_fn = _check_pr
 
@@ -3812,14 +3815,21 @@ def _cmd_rollout_watch(args: argparse.Namespace) -> int:
         store = composition.rollout_store()
 
         def _plan_release(version: str) -> int:
-            release = composition.release_source().fetch_release(repo_slug, version=version)
-            return actions.rollout_plan(
-                policy_id,
-                release,
-                system_model=model_port,
-                store=store,
-                as_json=as_json,
-            )
+            try:
+                release = composition.release_source().fetch_release(repo_slug, version=version)
+                with (
+                    contextlib.redirect_stdout(sys.stderr) if as_json else contextlib.nullcontext()
+                ):
+                    return actions.rollout_plan(
+                        policy_id,
+                        release,
+                        system_model=model_port,
+                        store=store,
+                        as_json=as_json,
+                    )
+            except (RolloutError, ValueError) as err:
+                print(f"error: {err}", file=sys.stderr)
+                return 1
 
         plan_fn = _plan_release
 

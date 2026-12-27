@@ -13,8 +13,9 @@ from tau import composition
 from tau.adapters import env as env_adapter
 from tau.app.pr import watch as pr_watch
 from tau.app.rollout import watch as rollout_watch
+from tau.composition import actions
 from tau.contracts.journal import GithubWakeEvent, JournalError
-from tau.contracts.rollout import ReleaseArtifact, TargetRolloutState
+from tau.contracts.rollout import ReleaseArtifact, RolloutError, TargetRolloutState
 from tau.contracts.system_model import (
     ExtractedFact,
     RolloutPolicySpec,
@@ -415,7 +416,6 @@ def test_cli_parsers_for_pr_watch_and_rollout_watch() -> None:
             "15000",
             "--max-events",
             "5",
-            "--once",
             "--post-check",
             "--policy",
             "review_policy.custom",
@@ -430,10 +430,14 @@ def test_cli_parsers_for_pr_watch_and_rollout_watch() -> None:
     assert pr_args.since_seq == 100
     assert pr_args.timeout_ms == 15000
     assert pr_args.max_events == 5
-    assert pr_args.once is True
+    assert pr_args.once is False
     assert pr_args.post_check is True
     assert pr_args.policy == "review_policy.custom"
     assert pr_args.as_json is True
+
+    pr_once = parser.parse_args(["pr", "watch", "--repo", "example/repo", "--once"])
+    assert pr_once.once is True
+    assert pr_once.max_events is None
 
     ro_args = parser.parse_args(
         [
@@ -451,7 +455,6 @@ def test_cli_parsers_for_pr_watch_and_rollout_watch() -> None:
             "10000",
             "--max-events",
             "2",
-            "--once",
             "--plan",
             "--json",
         ]
@@ -464,9 +467,26 @@ def test_cli_parsers_for_pr_watch_and_rollout_watch() -> None:
     assert ro_args.since_seq == 50
     assert ro_args.timeout_ms == 10000
     assert ro_args.max_events == 2
-    assert ro_args.once is True
+    assert ro_args.once is False
     assert ro_args.plan is True
     assert ro_args.as_json is True
+
+    ro_once = parser.parse_args(["rollout", "watch", "--repo", "example/repo", "--once"])
+    assert ro_once.once is True
+    assert ro_once.max_events is None
+
+
+def test_cli_watch_once_and_max_events_are_mutually_exclusive() -> None:
+    parser = build_parser()
+    with pytest.raises(SystemExit) as pr_exc:
+        parser.parse_args(["pr", "watch", "--repo", "example/repo", "--once", "--max-events", "2"])
+    assert pr_exc.value.code == 2
+
+    with pytest.raises(SystemExit) as ro_exc:
+        parser.parse_args(
+            ["rollout", "watch", "--repo", "example/repo", "--once", "--max-events", "2"]
+        )
+    assert ro_exc.value.code == 2
 
 
 def test_cli_missing_repo_fails_closed() -> None:
@@ -648,9 +668,11 @@ def test_cli_rollout_watch_plan_end_to_end(
             ]
         )
     assert exc.value.code == 0
-    out = capsys.readouterr().out
-    assert '"action": "advance"' in out
-    assert '"reaction": {"version": "v1.1.0", "rc": 0}' in out
+    captured = capsys.readouterr()
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()]
+    assert len(lines) == 1
+    assert lines[0]["reaction"] == {"version": "v1.1.0", "rc": 0}
+    assert '"action": "advance"' in captured.err
 
 
 def test_normalize_watch_wakes_and_validate_watch_args_branches() -> None:
@@ -692,3 +714,218 @@ def test_normalize_watch_wakes_and_validate_watch_args_branches() -> None:
         validate_watch_args(
             repo="a/b", pr_number=None, since_seq=None, timeout_ms=1000, max_events=0
         )
+
+
+def test_watch_filtered_once_does_not_cap_stream_max_events(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    pr_stream = _fake_stream(
+        [
+            _make_event(seq=1, wake="check_ready", external_id="pr:example/repo#99"),
+            _make_event(seq=2, wake="check_ready", external_id="pr:example/repo#42"),
+        ]
+    )
+    assert (
+        pr_watch(
+            repo="example/repo",
+            pr_number=42,
+            once=True,
+            as_json=True,
+            stream_fn=pr_stream,
+        )
+        == 0
+    )
+    assert pr_stream.calls[0]["max_events"] is None
+    pr_lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
+    assert [line["seq"] for line in pr_lines] == [2]
+
+    wake_stream = _fake_stream(
+        [
+            _make_event(seq=3, wake="wake_fixup", external_id="pr:example/repo#42"),
+            _make_event(seq=4, wake="check_ready", external_id="pr:example/repo#42"),
+        ]
+    )
+    assert (
+        pr_watch(
+            repo="example/repo",
+            wakes=["check_ready"],
+            once=True,
+            as_json=True,
+            stream_fn=wake_stream,
+        )
+        == 0
+    )
+    assert wake_stream.calls[0]["max_events"] is None
+    wake_lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
+    assert [line["seq"] for line in wake_lines] == [4]
+
+    ro_stream = _fake_stream(
+        [
+            _make_event(
+                seq=5,
+                wake="workflow_completed",
+                event_type="workflow_run",
+                external_id="workflow_run:example/repo#500",
+            ),
+            _make_event(
+                seq=6,
+                wake="reconcile_release_rollout",
+                event_type="release",
+                external_id="release:example/repo:v2.0.0",
+            ),
+        ]
+    )
+    assert (
+        rollout_watch(
+            repo="example/repo",
+            wakes=["reconcile_release_rollout"],
+            once=True,
+            as_json=True,
+            stream_fn=ro_stream,
+        )
+        == 0
+    )
+    assert ro_stream.calls[0]["max_events"] is None
+    ro_lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines()]
+    assert [line["seq"] for line in ro_lines] == [6]
+
+
+def test_cli_pr_watch_post_check_json_preserves_ndjson_stdout(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class _StubReviewPorts:
+        checks = object()
+        token = object()
+
+    def _stub_pr_check(pr_num: int, **_kwargs: object) -> int:
+        print(json.dumps({"pr": pr_num, "status": "ok"}, indent=2))
+        return 0
+
+    stream = _fake_stream(
+        [_make_event(seq=71, wake="check_ready", external_id="pr:example/repo#42")]
+    )
+    monkeypatch.setattr(composition, "github_event_stream", lambda: stream)
+
+    def _stub_review_ports(**_kwargs: object) -> _StubReviewPorts:
+        return _StubReviewPorts()
+
+    monkeypatch.setattr(composition, "pr_review_ports", _stub_review_ports)
+    monkeypatch.setattr(composition, "system_model", lambda: object())
+    monkeypatch.setattr(actions, "pr_check", _stub_pr_check)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["pr", "watch", "--repo", "example/repo", "--once", "--post-check", "--json"])
+    assert exc.value.code == 0
+    captured = capsys.readouterr()
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()]
+    assert len(lines) == 1
+    assert lines[0]["seq"] == 71
+    assert lines[0]["reaction"] == {"pr_number": 42, "rc": 0}
+    assert '"status": "ok"' in captured.err
+
+
+def test_cli_rollout_watch_plan_fetch_release_rollout_error_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    class _FailingReleaseSource:
+        def fetch_release(
+            self,
+            _repo: str,
+            *,
+            version: str | None = None,
+            include_prerelease: bool = False,
+        ) -> ReleaseArtifact:
+            raise RolloutError(f"release {version} not found")
+
+    stream = _fake_stream(
+        [
+            _make_event(
+                seq=90,
+                wake="reconcile_release_rollout",
+                event_type="release",
+                external_id="release:example/repo:v1.1.0",
+            )
+        ]
+    )
+    monkeypatch.setattr(composition, "github_event_stream", lambda: stream)
+    monkeypatch.setattr(composition, "system_model", lambda: object())
+    monkeypatch.setattr(composition, "rollout_store", lambda: object())
+    monkeypatch.setattr(composition, "release_source", lambda: _FailingReleaseSource())
+
+    with pytest.raises(SystemExit) as exc:
+        main(["rollout", "watch", "--repo", "example/repo", "--once", "--plan", "--json"])
+    assert exc.value.code == 1
+    captured = capsys.readouterr()
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()]
+    assert len(lines) == 1
+    assert lines[0]["reaction"] == {"version": "v1.1.0", "rc": 1}
+    assert "error: release v1.1.0 not found" in captured.err
+
+
+def test_rollout_watch_direct_rollout_error_fails_closed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def _boom(_tag: str) -> int:
+        raise RolloutError("fetch failed")
+
+    stream = _fake_stream(
+        [
+            _make_event(
+                seq=91,
+                wake="reconcile_release_rollout",
+                event_type="release",
+                external_id="release:example/repo:v1.2.0",
+            )
+        ]
+    )
+    rc = rollout_watch(
+        repo="example/repo",
+        once=True,
+        plan=True,
+        as_json=True,
+        stream_fn=stream,
+        plan_fn=_boom,
+    )
+    assert rc == 1
+    assert "error: fetch failed" in capsys.readouterr().err
+
+
+def test_empty_tau_broker_bearer_token_does_not_overwrite_tau_broker_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau.adapters import journal_events
+
+    seen: list[tuple[str, str, str]] = []
+
+    def _stub_stream(  # noqa: PLR0913
+        base_url: str,
+        *,
+        token: str,
+        repo: str,
+        events: Sequence[str] | None = None,
+        since_seq: int | None = None,
+        timeout_ms: int = 30_000,
+        max_events: int | None = None,
+    ) -> Iterator[GithubWakeEvent]:
+        seen.append((base_url, token, repo))
+        return iter([])
+
+    monkeypatch.setattr(journal_events, "stream_github_events", _stub_stream)
+
+    for empty_val in ("", "   "):
+        with env_adapter.scope(
+            {
+                "TAU_JOURNAL_URL": "http://127.0.0.1:4100",
+                "TAU_BROKER_TOKEN": "fallback-principal-token",
+                "TAU_BROKER_BEARER_TOKEN": empty_val,
+            }
+        ):
+            stream_fn = composition.github_event_stream()
+            assert list(stream_fn(repo="example/repo")) == []
+
+    assert seen == [
+        ("http://127.0.0.1:4100", "fallback-principal-token", "example/repo"),
+        ("http://127.0.0.1:4100", "fallback-principal-token", "example/repo"),
+    ]

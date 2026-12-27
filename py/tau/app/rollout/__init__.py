@@ -381,6 +381,6 @@ def watch(  # noqa: PLR0913
             as_json=as_json,
             plan_fn=plan_fn if plan else None,
         )
-    except (JournalError, ValueError, RuntimeError) as err:
+    except (JournalError, RolloutError, ValueError, RuntimeError) as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
