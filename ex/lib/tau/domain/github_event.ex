@@ -3,9 +3,11 @@ defmodule Tau.Domain.GithubEvent do
 
   alias Tau.Contracts.Journal
 
-  @events ~w(pull_request pull_request_review pull_request_review_comment check_suite)
+  @events ~w(pull_request pull_request_review pull_request_review_comment check_suite release workflow_run)
   @slug ~r/\A[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\/[A-Za-z0-9_.-]+\z/
   @delivery ~r/\A[a-zA-Z0-9][a-zA-Z0-9-]{0,127}\z/
+  @release_tag ~r/\A[A-Za-z0-9][A-Za-z0-9._+-]*(?:\/[A-Za-z0-9][A-Za-z0-9._+-]*)*\z/
+  @max_bigint 9_223_372_036_854_775_807
 
   def verify_signature(secret, raw, "sha256=" <> hex)
       when is_binary(secret) and secret != "" and is_binary(raw) and byte_size(hex) == 64 do
@@ -31,7 +33,7 @@ defmodule Tau.Domain.GithubEvent do
          true <- Regex.match?(@slug, slug),
          repo = String.downcase(slug),
          [_, name] when name not in [".", ".."] <- String.split(repo, "/"),
-         number when is_integer(number) and number > 0 <- pr_number(type, body),
+         {:ok, external_id} <- subject_external_id(type, repo, body),
          %{repos: %{^repo => %{visibility: visibility, trust_boundary: boundary}}}
          when is_binary(boundary) and boundary != "" <- policy,
          true <- Journal.valid_visibility?(visibility) do
@@ -46,7 +48,7 @@ defmodule Tau.Domain.GithubEvent do
            "visibility" => visibility,
            "repo" => repo,
            "kind" => "github_event",
-           "external_id" => "pr:#{repo}##{number}"
+           "external_id" => external_id
          },
          "content_hash" => hash,
          "source_updated_at" => observed_at,
@@ -81,6 +83,8 @@ defmodule Tau.Domain.GithubEvent do
 
   def subscription_topic(_, _, _, _), do: {:error, :forbidden_subscription}
 
+  def topic(repo, "release"), do: "github:release:#{repo}:release"
+  def topic(repo, "workflow_run"), do: "github:workflow:#{repo}:workflow_run"
   def topic(repo, type), do: "github:pr:#{repo}:#{type}"
 
   def scoped_topic("public", _boundary, repo, type), do: topic(repo, type)
@@ -116,7 +120,50 @@ defmodule Tau.Domain.GithubEvent do
       when conclusion in ~w(failure timed_out action_required),
       do: :wake_fixup
 
+  def wake("release", %{
+        "action" => "published",
+        "release" => %{"draft" => false, "prerelease" => false}
+      }),
+      do: :reconcile_release_rollout
+
+  def wake("workflow_run", %{
+        "action" => "completed",
+        "workflow_run" => %{"conclusion" => "success"}
+      }),
+      do: :workflow_completed
+
+  def wake("workflow_run", %{
+        "action" => "completed",
+        "workflow_run" => %{"conclusion" => conclusion}
+      })
+      when conclusion in ~w(failure timed_out action_required cancelled startup_failure),
+      do: :workflow_failed
+
   def wake(_, _), do: :observe
+
+  defp subject_external_id("release", repo, %{"release" => %{"tag_name" => tag}}) do
+    if valid_release_tag?(tag), do: {:ok, "release:#{repo}:#{tag}"}, else: :error
+  end
+
+  defp subject_external_id("workflow_run", repo, %{"workflow_run" => %{"id" => run_id}})
+       when is_integer(run_id) and run_id > 0 and run_id <= @max_bigint do
+    {:ok, "workflow_run:#{repo}##{run_id}"}
+  end
+
+  defp subject_external_id(type, repo, body) do
+    case pr_number(type, body) do
+      number when is_integer(number) and number > 0 -> {:ok, "pr:#{repo}##{number}"}
+      _ -> :error
+    end
+  end
+
+  defp valid_release_tag?(tag) when is_binary(tag) and byte_size(tag) <= 128 do
+    Regex.match?(@release_tag, tag) and
+      not String.contains?(tag, "..") and
+      not String.ends_with?(tag, ".")
+  end
+
+  defp valid_release_tag?(_), do: false
 
   defp pr_number("pull_request", %{"number" => number}), do: number
 
