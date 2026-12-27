@@ -66,6 +66,20 @@ def test_rollout_cli_argument_parsing() -> None:
     )
     assert rec_args.rollout_cmd == "sync"
     assert rec_args.dry_run is True
+    assert rec_args.attested is False
+
+    attested_args = parser.parse_args(
+        [
+            "rollout",
+            "plan",
+            "--version",
+            "1.1.0",
+            "--digest",
+            "sha256:" + "a" * 64,
+            "--attested",
+        ]
+    )
+    assert attested_args.attested is True
 
 
 class _StubModelPort:
@@ -130,6 +144,22 @@ def test_rollout_cli_end_to_end_seed_status_plan_reconcile_dry_run(
     assert exc_status.value.code == 0
     assert json.loads(capsys.readouterr().out)["targets"][0]["state"]["last_known_good"] == "1.0.0"
 
+    # Without explicit --attested, default is False (fail-closed -> reject on attested target)
+    with pytest.raises(SystemExit) as exc_plan_unattested:
+        main(
+            [
+                "rollout",
+                "plan",
+                "--version",
+                "1.1.0",
+                "--digest",
+                "sha256:" + "a" * 64,
+                "--json",
+            ]
+        )
+    assert exc_plan_unattested.value.code == 0
+    assert json.loads(capsys.readouterr().out)["decisions"][0]["action"] == "reject"
+
     with pytest.raises(SystemExit) as exc_plan:
         main(
             [
@@ -139,6 +169,7 @@ def test_rollout_cli_end_to_end_seed_status_plan_reconcile_dry_run(
                 "1.1.0",
                 "--digest",
                 "sha256:" + "a" * 64,
+                "--attested",
                 "--json",
             ]
         )
@@ -154,9 +185,81 @@ def test_rollout_cli_end_to_end_seed_status_plan_reconcile_dry_run(
                 "1.1.0",
                 "--digest",
                 "sha256:" + "a" * 64,
+                "--attested",
                 "--dry-run",
                 "--json",
             ]
         )
     assert exc_rec.value.code == 0
     assert json.loads(capsys.readouterr().out)["dry_run"] is True
+
+
+def test_rollout_cli_sync_without_dry_run_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    store = _StubStore()
+    store.save_state(
+        POLICY_ID,
+        TargetRolloutState(
+            target_id=TARGET_ID,
+            current_release="1.0.0",
+            last_known_good="1.0.0",
+            healthy=True,
+        ),
+    )
+    monkeypatch.setattr(composition, "system_model", lambda: _StubModelPort())
+    monkeypatch.setattr(composition, "rollout_store", lambda: store)
+
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "rollout",
+                "sync",
+                "--version",
+                "1.1.0",
+                "--digest",
+                "sha256:" + "a" * 64,
+                "--attested",
+                "--json",
+            ]
+        )
+    assert exc.value.code == 1
+    assert "Missing apply/probe/rollback" in capsys.readouterr().err
+
+
+def test_rollout_cli_digest_without_version_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(composition, "system_model", lambda: _StubModelPort())
+    monkeypatch.setattr(composition, "rollout_store", lambda: _StubStore())
+
+    with pytest.raises(SystemExit) as exc:
+        main(["rollout", "plan", "--digest", "sha256:" + "a" * 64])
+    assert exc.value.code == 1
+    assert "--digest requires --version" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "bad_digest",
+    [
+        "",
+        "-bad",
+        "sha256:short",
+        "sha256:" + "A" * 64,
+        "md5:" + "a" * 64,
+    ],
+)
+def test_rollout_cli_malformed_digest_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bad_digest: str,
+) -> None:
+    monkeypatch.setattr(composition, "system_model", lambda: _StubModelPort())
+    monkeypatch.setattr(composition, "rollout_store", lambda: _StubStore())
+
+    with pytest.raises(SystemExit) as exc:
+        main(["rollout", "plan", "--version", "1.1.0", f"--digest={bad_digest}"])
+    assert exc.value.code == 1
+    assert "Invalid --digest" in capsys.readouterr().err

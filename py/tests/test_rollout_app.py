@@ -401,3 +401,219 @@ def test_gh_release_source_fetches_attested_release_and_rejects_draft_or_prerele
 
     with pytest.raises(RolloutError, match="Expected GitHub repository"):
         source.fetch_release("bad..repo")
+
+
+def test_reconcile_rollback_failure_persists_unhealthy_and_halts_downstream_stages(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_port = _FakeSystemModelPort(_sample_policy())
+    store = _InMemoryRolloutStore()
+    _seed_all(model_port, store, "1.0.0")
+    capsys.readouterr()
+
+    calls: list[str] = []
+
+    def _fail_rollback(target: RolloutTargetSpec, rel: Any, prev: str) -> ExecutionOutcome:
+        calls.append(target.id)
+        return ExecutionOutcome(
+            applied=True,
+            probe_passed=False,
+            detail="probe failed; rollback_ok=False (rollback exited 2)",
+            rollback_succeeded=False,
+        )
+
+    bad_release = build_release_artifact("1.2.0", attested=True, digest="sha256:" + "2" * 64)
+    rc = rollout_reconcile(
+        POLICY_ID,
+        bad_release,
+        system_model=model_port,
+        store=store,
+        executor=CallbackRolloutExecutor(_fail_rollback),
+        as_json=True,
+    )
+    assert rc == 1
+    assert calls == [T_STAGE1]
+    out = json.loads(capsys.readouterr().out)
+    assert [d["action"] for d in out["decisions"]] == ["rollback", "hold", "hold"]
+    assert any("rollback failed" in r for r in out["decisions"][0]["reasons"])
+
+    persisted_s1 = store.load_states(POLICY_ID)[T_STAGE1]
+    assert persisted_s1.healthy is False
+    assert persisted_s1.last_known_good == "1.0.0"
+    assert persisted_s1.quarantined_releases == frozenset({"1.2.0"})
+
+
+def test_reconcile_applied_false_with_probe_passed_true_fails_closed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    model_port = _FakeSystemModelPort(_sample_policy())
+    store = _InMemoryRolloutStore()
+    _seed_all(model_port, store, "1.0.0")
+    capsys.readouterr()
+
+    def _not_applied(target: RolloutTargetSpec, rel: Any, prev: str) -> ExecutionOutcome:
+        return ExecutionOutcome(applied=False, probe_passed=True, detail="not applied")
+
+    release = build_release_artifact("1.2.0", attested=True, digest="sha256:" + "3" * 64)
+    rc = rollout_reconcile(
+        POLICY_ID,
+        release,
+        system_model=model_port,
+        store=store,
+        executor=CallbackRolloutExecutor(_not_applied),
+        as_json=True,
+    )
+    assert rc == 1
+    out = json.loads(capsys.readouterr().out)
+    assert [d["action"] for d in out["decisions"]] == ["rollback", "hold", "hold"]
+    persisted_s1 = store.load_states(POLICY_ID)[T_STAGE1]
+    assert persisted_s1.last_known_good == "1.0.0"
+    assert persisted_s1.current_release == "1.0.0"
+    assert persisted_s1.quarantined_releases == frozenset({"1.2.0"})
+
+
+def test_command_executor_invokes_rollback_on_apply_failure_and_reports_rollback_status() -> None:
+    invocations: list[list[str]] = []
+
+    def _fake_run(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        cmd = list(argv)
+        invocations.append(cmd)
+        if cmd[0] == "apply":
+            return subprocess.CompletedProcess(cmd, 1, "", "apply boom")
+        if cmd[0] == "rollback":
+            return subprocess.CompletedProcess(cmd, 0, "rolled back", "")
+        raise AssertionError(f"Unexpected command: {cmd}")
+
+    executor = CommandRolloutExecutor(
+        apply_commands={T_STAGE1: ["apply", "{version}"]},
+        probe_commands={T_STAGE1: ["probe", "{target_id}"]},
+        rollback_commands={T_STAGE1: ["rollback", "{previous_good}"]},
+        run=_fake_run,
+    )
+    target = _sample_policy().targets[T_STAGE1]
+    release = build_release_artifact("1.2.0", attested=True, digest="sha256:" + "4" * 64)
+
+    outcome = executor.apply_target(target, release, previous_good="1.0.0")
+    assert outcome.applied is False
+    assert outcome.probe_passed is False
+    assert outcome.rollback_succeeded is True
+    assert invocations == [["apply", "1.2.0"], ["rollback", "1.0.0"]]
+
+
+def test_command_executor_handles_timeout_and_oserror_with_rollback() -> None:
+    invocations: list[list[str]] = []
+
+    def _timeout_on_probe(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        cmd = list(argv)
+        invocations.append(cmd)
+        if cmd[0] == "probe":
+            raise subprocess.TimeoutExpired(cmd, timeout=5.0)
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    executor = CommandRolloutExecutor(
+        apply_commands={T_STAGE1: ["apply", "{version}"]},
+        probe_commands={T_STAGE1: ["probe", "{target_id}"]},
+        rollback_commands={T_STAGE1: ["rollback", "{previous_good}"]},
+        timeout_seconds=5.0,
+        run=_timeout_on_probe,
+    )
+    target = _sample_policy().targets[T_STAGE1]
+    release = build_release_artifact("1.2.0", attested=True, digest="sha256:" + "5" * 64)
+
+    outcome = executor.apply_target(target, release, previous_good="1.0.0")
+    assert outcome.applied is True
+    assert outcome.probe_passed is False
+    assert outcome.rollback_succeeded is True
+    assert "timed out" in outcome.detail
+    assert invocations == [["apply", "1.2.0"], ["probe", T_STAGE1], ["rollback", "1.0.0"]]
+
+    # OSError / FileNotFoundError on probe triggers rollback, and OSError on rollback
+    # sets rollback_succeeded=False.
+    os_invocations: list[list[str]] = []
+
+    def _oserror_on_probe_and_rollback(
+        argv: Sequence[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = list(argv)
+        os_invocations.append(cmd)
+        if cmd[0] == "probe":
+            raise FileNotFoundError("probe binary missing")
+        if cmd[0] == "rollback":
+            raise OSError("rollback permission denied")
+        return subprocess.CompletedProcess(cmd, 0, "ok", "")
+
+    executor2 = CommandRolloutExecutor(
+        apply_commands={T_STAGE1: ["apply", "{version}"]},
+        probe_commands={T_STAGE1: ["probe", "{target_id}"]},
+        rollback_commands={T_STAGE1: ["rollback", "{previous_good}"]},
+        run=_oserror_on_probe_and_rollback,
+    )
+    outcome2 = executor2.apply_target(target, release, previous_good="1.0.0")
+    assert outcome2.applied is True
+    assert outcome2.probe_passed is False
+    assert outcome2.rollback_succeeded is False
+    assert "command execution failed" in outcome2.detail
+    assert os_invocations == [["apply", "1.2.0"], ["probe", T_STAGE1], ["rollback", "1.0.0"]]
+
+
+@pytest.mark.parametrize("bad_timeout", [0, -1.0, float("nan"), float("inf"), True])
+def test_command_executor_rejects_invalid_timeout_seconds(bad_timeout: Any) -> None:
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        CommandRolloutExecutor(
+            apply_commands={},
+            probe_commands={},
+            rollback_commands={},
+            timeout_seconds=bad_timeout,
+        )
+
+
+def test_gh_release_source_latest_prerelease_attestation_failure_and_process_errors() -> None:
+    digest = "sha256:" + "9" * 64
+
+    def _fake_gh(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        endpoint = argv[2]
+        if endpoint == "repos/e0da/tau/releases/latest":
+            payload = {
+                "tag_name": "v2.0.0",
+                "draft": False,
+                "prerelease": False,
+                "assets": [{"digest": digest}],
+            }
+            return subprocess.CompletedProcess(list(argv), 0, json.dumps(payload), "")
+        if endpoint == "repos/e0da/tau/releases?per_page=20":
+            payload_list: list[dict[str, Any]] = [
+                {"tag_name": "v2.1.0-rc.2", "draft": True, "prerelease": True, "assets": []},
+                {
+                    "tag_name": "v2.1.0-rc.1",
+                    "draft": False,
+                    "prerelease": True,
+                    "assets": [{"digest": digest}],
+                },
+            ]
+            return subprocess.CompletedProcess(list(argv), 0, json.dumps(payload_list), "")
+        if endpoint == f"repos/e0da/tau/attestations/{digest}":
+            raise subprocess.CalledProcessError(1, list(argv), stderr="404 not found")
+        raise AssertionError(f"Unexpected endpoint: {endpoint}")
+
+    source = GhReleaseSource(run=_fake_gh)
+    latest = source.fetch_release("e0da/tau", version=None, include_prerelease=False)
+    assert latest.version == "2.0.0"
+    assert latest.prerelease is False
+    assert latest.attested is False
+
+    pre = source.fetch_release("e0da/tau", version=None, include_prerelease=True)
+    assert pre.version == "2.1.0-rc.1"
+    assert pre.prerelease is True
+    assert pre.attested is False
+
+    def _timeout_gh(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(list(argv), timeout=10.0)
+
+    with pytest.raises(RolloutError, match="timed out"):
+        GhReleaseSource(run=_timeout_gh).fetch_release("e0da/tau")
+
+    def _missing_gh(argv: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        raise FileNotFoundError("gh not installed")
+
+    with pytest.raises(RolloutError, match="failed to execute"):
+        GhReleaseSource(run=_missing_gh).fetch_release("e0da/tau")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
@@ -98,6 +99,10 @@ class GhReleaseSource:
         except subprocess.CalledProcessError as err:
             detail = err.stderr.strip() if isinstance(err.stderr, str) else ""
             raise RolloutError(f"GitHub API request failed for {endpoint}: {detail}") from err
+        except OSError as err:
+            raise RolloutError(
+                f"GitHub API request failed to execute for {endpoint}: {err}"
+            ) from err
         try:
             return json.loads(proc.stdout) if proc.stdout.strip() else {}
         except json.JSONDecodeError as err:
@@ -239,6 +244,14 @@ class CommandRolloutExecutor:
         timeout_seconds: float = _DEFAULT_TIMEOUT_S,
         run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     ) -> None:
+        if (
+            isinstance(timeout_seconds, bool)
+            or not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0
+        ):
+            raise ValueError(
+                f"timeout_seconds must be a positive finite number, got {timeout_seconds!r}"
+            )
         self._apply_commands = {k: tuple(v) for k, v in apply_commands.items()}
         self._probe_commands = {k: tuple(v) for k, v in probe_commands.items()}
         self._rollback_commands = {k: tuple(v) for k, v in rollback_commands.items()}
@@ -262,6 +275,8 @@ class CommandRolloutExecutor:
             )
         except subprocess.TimeoutExpired:
             return False, f"command timed out after {self._timeout_seconds}s"
+        except OSError as err:
+            return False, f"command execution failed: {err}"
         if proc.returncode == 0:
             return True, proc.stdout.strip() or "ok"
         err = proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}"
@@ -310,6 +325,7 @@ class CommandRolloutExecutor:
                 applied=False,
                 probe_passed=False,
                 detail=f"apply failed ({apply_detail}); rollback_ok={rb_ok} ({rb_detail})",
+                rollback_succeeded=rb_ok,
             )
 
         probe_ok, probe_detail = self._run_step(_substitute_argv(probe_tpl, tokens), env)
@@ -325,4 +341,5 @@ class CommandRolloutExecutor:
             applied=True,
             probe_passed=False,
             detail=f"probe failed ({probe_detail}); rollback_ok={rb_ok} ({rb_detail})",
+            rollback_succeeded=rb_ok,
         )

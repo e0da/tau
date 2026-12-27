@@ -59,6 +59,12 @@ def _deserialize_state(
             f"Malformed rollout_state payload ({context}): unexpected event_type "
             f"{data.get('event_type')!r}"
         )
+    payload_policy_id = _require_non_empty_str(data, "policy_id", context)
+    if payload_policy_id != policy_id:
+        raise RolloutError(
+            f"Malformed rollout_state payload ({context}): policy_id {payload_policy_id!r} "
+            f"does not match requested policy {policy_id!r}"
+        )
     target_id = _require_non_empty_str(data, "target_id", context)
     if target_id != expected_target_id:
         raise RolloutError(
@@ -78,6 +84,30 @@ def _deserialize_state(
         healthy=healthy,
         quarantined_releases=quarantined,
     )
+
+
+def _parse_policy_record(
+    rec: Mapping[str, Any],
+    *,
+    policy_id: str,
+    prefix: str,
+) -> tuple[str, int, TargetRolloutState] | None:
+    subject = record_subject(rec)
+    if subject is None:
+        return None
+    ext_id = subject.get("external_id")
+    if not isinstance(ext_id, str) or not ext_id.startswith(prefix):
+        return None
+    target_id = ext_id[len(prefix) :]
+    if not target_id:
+        raise RolloutError(f"Malformed rollout_state external_id: {ext_id!r}")
+    seq = rec.get("journal_seq")
+    if not isinstance(seq, int) or isinstance(seq, bool):
+        raise RolloutError(
+            f"Malformed rollout_state journal_seq for {policy_id}/{target_id}: {seq!r}"
+        )
+    state = _deserialize_state(policy_id, target_id, rec.get("payload"))
+    return target_id, seq, state
 
 
 class JournalRolloutStore:
@@ -104,17 +134,16 @@ class JournalRolloutStore:
 
         prefix = _subject_prefix(policy_id)
         states: dict[str, TargetRolloutState] = {}
+        latest_seq: dict[str, int] = {}
         for rec in records:
-            subject = record_subject(rec)
-            if subject is None:
+            parsed = _parse_policy_record(rec, policy_id=policy_id, prefix=prefix)
+            if parsed is None:
                 continue
-            ext_id = subject.get("external_id")
-            if not isinstance(ext_id, str) or not ext_id.startswith(prefix):
-                continue
-            target_id = ext_id[len(prefix) :]
-            if not target_id:
-                raise RolloutError(f"Malformed rollout_state external_id: {ext_id!r}")
-            states[target_id] = _deserialize_state(policy_id, target_id, rec.get("payload"))
+            target_id, seq, state = parsed
+            prev_seq = latest_seq.get(target_id)
+            if prev_seq is None or seq >= prev_seq:
+                latest_seq[target_id] = seq
+                states[target_id] = state
         return states
 
     def save_state(self, policy_id: str, state: TargetRolloutState) -> None:

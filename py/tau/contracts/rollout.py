@@ -41,6 +41,7 @@ class ExecutionOutcome:
     applied: bool
     probe_passed: bool
     detail: str
+    rollback_succeeded: bool | None = None
 
 
 class RolloutStore(Protocol):

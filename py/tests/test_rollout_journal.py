@@ -127,6 +127,16 @@ def test_save_and_load_latest_snapshot_across_multiple_targets() -> None:
         {"event_type": "wrong"},
         {
             "event_type": "target_state",
+            "policy_id": "rollout_policy.wrong",
+            "target_id": "target.control_plane_journal",
+            "current_release": "1.0.0",
+            "last_known_good": "1.0.0",
+            "healthy": True,
+            "quarantined_releases": [],
+        },
+        {
+            "event_type": "target_state",
+            "policy_id": "rollout_policy.default_managed",
             "target_id": "target.other",
             "current_release": "1.0.0",
             "last_known_good": "1.0.0",
@@ -135,6 +145,7 @@ def test_save_and_load_latest_snapshot_across_multiple_targets() -> None:
         },
         {
             "event_type": "target_state",
+            "policy_id": "rollout_policy.default_managed",
             "target_id": "target.control_plane_journal",
             "current_release": "",
             "last_known_good": "1.0.0",
@@ -143,6 +154,7 @@ def test_save_and_load_latest_snapshot_across_multiple_targets() -> None:
         },
         {
             "event_type": "target_state",
+            "policy_id": "rollout_policy.default_managed",
             "target_id": "target.control_plane_journal",
             "current_release": "1.0.0",
             "last_known_good": "1.0.0",
@@ -151,11 +163,30 @@ def test_save_and_load_latest_snapshot_across_multiple_targets() -> None:
         },
         {
             "event_type": "target_state",
+            "policy_id": "rollout_policy.default_managed",
             "target_id": "target.control_plane_journal",
             "current_release": "1.0.0",
             "last_known_good": "1.0.0",
             "healthy": True,
             "quarantined_releases": "1.1.0",
+        },
+        {
+            "event_type": "target_state",
+            "policy_id": "rollout_policy.default_managed",
+            "target_id": "target.control_plane_journal",
+            "current_release": "1.0.0",
+            "last_known_good": "1.0.0",
+            "healthy": True,
+            "quarantined_releases": [123],
+        },
+        {
+            "event_type": "target_state",
+            "policy_id": "rollout_policy.default_managed",
+            "target_id": "target.control_plane_journal",
+            "current_release": "1.0.0",
+            "last_known_good": "1.0.0",
+            "healthy": True,
+            "quarantined_releases": [""],
         },
     ],
 )
@@ -211,3 +242,115 @@ def test_rollout_journal_adapter_has_zero_local_fs_usage() -> None:
             and node.func.id == "open"
         ):
             pytest.fail("rollout_journal.py must not call open()")
+
+
+def test_load_states_preserves_newer_journal_seq_over_out_of_order_older_snapshot() -> None:
+    policy_id = "rollout_policy.default_managed"
+    target_id = "target.control_plane_journal"
+    ext_id = f"rollout:{policy_id}:{target_id}"
+
+    client = _FakeJournalClient()
+    # Newer seq=10 appears BEFORE older seq=3
+    client.records.append(
+        {
+            "journal_seq": 10,
+            "subject": {
+                "visibility": "public",
+                "repo": "e0da/tau",
+                "kind": ROLLOUT_KIND,
+                "external_id": ext_id,
+            },
+            "payload": {
+                "event_type": "target_state",
+                "policy_id": policy_id,
+                "target_id": target_id,
+                "current_release": "2.0.0",
+                "last_known_good": "2.0.0",
+                "healthy": True,
+                "quarantined_releases": ["1.9.0"],
+            },
+        }
+    )
+    client.records.append(
+        {
+            "journal_seq": 3,
+            "subject": {
+                "visibility": "public",
+                "repo": "e0da/tau",
+                "kind": ROLLOUT_KIND,
+                "external_id": ext_id,
+            },
+            "payload": {
+                "event_type": "target_state",
+                "policy_id": policy_id,
+                "target_id": target_id,
+                "current_release": "1.0.0",
+                "last_known_good": "1.0.0",
+                "healthy": True,
+                "quarantined_releases": [],
+            },
+        }
+    )
+
+    store = JournalRolloutStore(journal_client=client)
+    states = store.load_states(policy_id)
+    assert states[target_id].current_release == "2.0.0"
+    assert states[target_id].quarantined_releases == frozenset({"1.9.0"})
+
+
+@pytest.mark.parametrize("bad_seq", [None, "10", True, False, 1.5])
+def test_load_states_fails_closed_on_invalid_journal_seq(bad_seq: Any) -> None:
+    policy_id = "rollout_policy.default_managed"
+    target_id = "target.control_plane_journal"
+    client = _FakeJournalClient()
+    client.records.append(
+        {
+            "journal_seq": bad_seq,
+            "subject": {
+                "visibility": "public",
+                "repo": "e0da/tau",
+                "kind": ROLLOUT_KIND,
+                "external_id": f"rollout:{policy_id}:{target_id}",
+            },
+            "payload": {
+                "event_type": "target_state",
+                "policy_id": policy_id,
+                "target_id": target_id,
+                "current_release": "1.0.0",
+                "last_known_good": "1.0.0",
+                "healthy": True,
+                "quarantined_releases": [],
+            },
+        }
+    )
+    store = JournalRolloutStore(journal_client=client)
+    with pytest.raises(RolloutError, match="Malformed rollout_state journal_seq"):
+        store.load_states(policy_id)
+
+
+def test_load_states_fails_closed_on_malformed_external_id() -> None:
+    policy_id = "rollout_policy.default_managed"
+    client = _FakeJournalClient()
+    client.records.append(
+        {
+            "journal_seq": 1,
+            "subject": {
+                "visibility": "public",
+                "repo": "e0da/tau",
+                "kind": ROLLOUT_KIND,
+                "external_id": f"rollout:{policy_id}:",
+            },
+            "payload": {
+                "event_type": "target_state",
+                "policy_id": policy_id,
+                "target_id": "target.control_plane_journal",
+                "current_release": "1.0.0",
+                "last_known_good": "1.0.0",
+                "healthy": True,
+                "quarantined_releases": [],
+            },
+        }
+    )
+    store = JournalRolloutStore(journal_client=client)
+    with pytest.raises(RolloutError, match="Malformed rollout_state external_id"):
+        store.load_states(policy_id)

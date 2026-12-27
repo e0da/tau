@@ -187,12 +187,34 @@ def _reconcile_stage(  # noqa: PLR0913
                 release,
                 previous_good=prior_state.last_known_good,
             )
-            decision = apply_probe_outcome(
+            outcome_decision = apply_probe_outcome(
                 target_spec.id,
                 release.version,
                 decision.next_state,
-                probe_passed=outcome.probe_passed,
+                probe_passed=outcome.applied and outcome.probe_passed,
             )
+            if outcome.rollback_succeeded is False:
+                unhealthy_state = TargetRolloutState(
+                    target_id=target_spec.id,
+                    current_release=outcome_decision.next_state.current_release,
+                    last_known_good=prior_state.last_known_good,
+                    healthy=False,
+                    quarantined_releases=outcome_decision.next_state.quarantined_releases,
+                )
+                decision = RolloutDecision(
+                    target_id=outcome_decision.target_id,
+                    action="rollback"
+                    if outcome_decision.action == "advance"
+                    else outcome_decision.action,
+                    target_release=outcome_decision.target_release,
+                    next_state=unhealthy_state,
+                    reasons=(
+                        *outcome_decision.reasons,
+                        f"rollback failed: {outcome.detail}",
+                    ),
+                )
+            else:
+                decision = outcome_decision
             store.save_state(policy.id, decision.next_state)
             states[target_spec.id] = decision.next_state
         decisions.append(decision)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
@@ -3573,6 +3574,7 @@ def _cmd_model_query(args: argparse.Namespace, *, port: SystemModelPort, sub: st
 
 
 _DEFAULT_ROLLOUT_POLICY = "rollout_policy.default_managed"
+_ROLLOUT_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}\Z")
 
 
 def _add_rollout_release_args(parser: argparse.ArgumentParser) -> None:
@@ -3596,8 +3598,8 @@ def _add_rollout_release_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--attested",
         action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Attestation status when using explicit --version + --digest",
+        default=False,
+        help="Attestation status when using explicit --version + --digest (default: False)",
     )
     parser.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON output")
 
@@ -3635,11 +3637,18 @@ def _resolve_rollout_release(args: argparse.Namespace) -> ReleaseArtifact:
     from tau.composition import release_source as build_release_source
     from tau.domain.release_rollout import build_release_artifact
 
-    if args.version and args.digest:
+    if args.digest is not None:
+        if not args.version:
+            raise RolloutError("--digest requires --version")
+        digest = str(args.digest)
+        if not _ROLLOUT_DIGEST_RE.fullmatch(digest):
+            raise RolloutError(
+                f"Invalid --digest {digest!r}: expected 'sha256:<64 lowercase hex chars>'"
+            )
         return build_release_artifact(
             str(args.version),
             attested=bool(args.attested),
-            digest=str(args.digest),
+            digest=digest,
         )
     return build_release_source().fetch_release(
         str(args.repo),
