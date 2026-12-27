@@ -174,6 +174,20 @@ def test_parse_and_compare_release_versions() -> None:
     assert compare_release_versions(p1, p2) == 1
     assert compare_release_versions(p2, p3) == -1
     assert compare_release_versions(p3, p2) == 1
+    assert (
+        compare_release_versions(
+            parse_release_version("1.2.3-rc.2"),
+            parse_release_version("1.2.3-rc.10"),
+        )
+        < 0
+    )
+    assert (
+        compare_release_versions(
+            parse_release_version("1.2.3-rc.10"),
+            parse_release_version("1.2.3-rc.2"),
+        )
+        > 0
+    )
     assert compare_release_versions(p2, parse_release_version("1.2.3-rc.1")) == 0
     assert (
         compare_release_versions(
@@ -232,6 +246,9 @@ def test_parse_and_compare_release_versions() -> None:
         " 1.2.3",
         "vv1.2.3",
         "tau/1.2.3",
+        "1.2.3\n",
+        "tau/v1.2.3\n",
+        "1.2.3-rc.1\n",
     ],
 )
 def test_parse_release_version_rejects_malformed(bad_version: str) -> None:
@@ -289,6 +306,38 @@ def test_release_artifact_validation_edge_cases() -> None:
     d4 = plan_target_reconcile(_DEFAULT_POLICY, "target.control_plane_journal", good_rel, states)
     assert d4.action == "advance"
     assert "corrupt-entry" in d4.next_state.quarantined_releases
+
+    # Trailing newline in release version cannot bypass quarantine.
+    quarantined_states = {
+        "target.control_plane_journal": TargetRolloutState(
+            target_id="target.control_plane_journal",
+            current_release="1.0.0",
+            last_known_good="1.0.0",
+            healthy=True,
+            quarantined_releases=frozenset({"1.1.0"}),
+        )
+    }
+    newline_rel = ReleaseArtifact("1.1.0\n", (1, 1, 0), False, True, "sha256:1")
+    d5 = plan_target_reconcile(
+        _DEFAULT_POLICY, "target.control_plane_journal", newline_rel, quarantined_states
+    )
+    assert d5.action == "reject"
+    assert "malformed SemVer" in d5.reasons[0]
+
+    # Mismatched TargetRolloutState.target_id vs dict key fails closed with reject.
+    mismatched_state = {
+        "target.control_plane_journal": TargetRolloutState(
+            target_id="target.other",
+            current_release="1.0.0",
+            last_known_good="1.0.0",
+            healthy=True,
+        )
+    }
+    d6 = plan_target_reconcile(
+        _DEFAULT_POLICY, "target.control_plane_journal", good_rel, mismatched_state
+    )
+    assert d6.action == "reject"
+    assert "does not match" in d6.reasons[0]
 
 
 def test_monotonic_equal_lkg_when_current_differs_and_non_monotonic_policy() -> None:
@@ -368,6 +417,27 @@ def test_prior_stage_missing_state_invalid_state_and_probing_newer_release() -> 
     assert d_invalid.action == "hold"
     assert "invalid version state" in d_invalid.reasons[0]
 
+    # Mismatched target_id in stage-1 state holds stage 2.
+    mismatched_stage1 = {
+        "target.control_plane_journal": TargetRolloutState(
+            target_id="target.wrong",
+            current_release="1.1.0",
+            last_known_good="1.1.0",
+            healthy=True,
+        ),
+        "target.fleet_workstation_cli": TargetRolloutState(
+            target_id="target.fleet_workstation_cli",
+            current_release="1.0.0",
+            last_known_good="1.0.0",
+            healthy=True,
+        ),
+    }
+    d_mismatched_prior = plan_target_reconcile(
+        _DEFAULT_POLICY, "target.fleet_workstation_cli", rel_110, mismatched_stage1
+    )
+    assert d_mismatched_prior.action == "hold"
+    assert "mismatched state target_id" in d_mismatched_prior.reasons[0]
+
     # Stage 1 already committed 1.1.0 as LKG and is now probing 1.2.0 -> stage 2 may pull 1.1.0.
     probing_newer = {
         "target.control_plane_journal": TargetRolloutState(
@@ -411,12 +481,38 @@ def test_apply_probe_outcome_edge_cases() -> None:
     d_noop = apply_probe_outcome("target.control_plane_journal", "1.0.0", state, probe_passed=True)
     assert d_noop.action == "noop"
 
-    # Failing probe on LKG itself rolls back without quarantining LKG.
+    # Prefixed current_release compares equal to normalized attempted_release -> noop.
+    prefixed_state = TargetRolloutState(
+        target_id="target.control_plane_journal",
+        current_release="v1.0.0",
+        last_known_good="1.0.0",
+        healthy=True,
+    )
+    d_prefixed_noop = apply_probe_outcome(
+        "target.control_plane_journal", "1.0.0", prefixed_state, probe_passed=True
+    )
+    assert d_prefixed_noop.action == "noop"
+
+    # Malformed current_release in probe state fails closed.
+    bad_current_state = TargetRolloutState(
+        target_id="target.control_plane_journal",
+        current_release="not-semver",
+        last_known_good="1.0.0",
+        healthy=True,
+    )
+    d_bad_current = apply_probe_outcome(
+        "target.control_plane_journal", "1.1.0", bad_current_state, probe_passed=True
+    )
+    assert d_bad_current.action == "reject"
+
+    # Failing probe on LKG itself rolls back without quarantining LKG or falsely claiming so.
     d_lkg_fail = apply_probe_outcome(
         "target.control_plane_journal", "1.0.0", state, probe_passed=False
     )
     assert d_lkg_fail.action == "rollback"
     assert "1.0.0" not in d_lkg_fail.next_state.quarantined_releases
+    assert "without quarantining" in d_lkg_fail.reasons[0]
+    assert "and quarantined" not in d_lkg_fail.reasons[0]
 
 
 def test_plan_rollout_wave_empty_policy_summary() -> None:

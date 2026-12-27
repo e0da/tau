@@ -29,7 +29,7 @@ RolloutAction = Literal["noop", "advance", "hold", "rollback", "skip_quarantined
 _SEMVER_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-((?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
-    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?$"
+    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?\Z"
 )
 
 _BLOCKED_ACTIONS: frozenset[RolloutAction] = frozenset(
@@ -107,7 +107,7 @@ def parse_release_version(tag_or_version: str) -> ParsedReleaseVersion:
     else:
         body = tag_or_version
 
-    match = _SEMVER_RE.match(body)
+    match = _SEMVER_RE.fullmatch(body)
     if match is None:
         raise ValueError(f"malformed SemVer release version: {tag_or_version!r}")
 
@@ -245,6 +245,32 @@ def _check_artifact_policy(
     return reasons
 
 
+def _check_prior_target_version(
+    prior: RolloutTargetSpec,
+    parsed_release: ParsedReleaseVersion,
+    prior_state: TargetRolloutState,
+) -> str | None:
+    try:
+        prior_lkg = parse_release_version(prior_state.last_known_good)
+        prior_current = parse_release_version(prior_state.current_release)
+    except ValueError as exc:
+        return f"prior stage {prior.stage} target {prior.id} has invalid version state: {exc}"
+
+    if compare_release_versions(prior_lkg, parsed_release) < 0:
+        return (
+            f"prior stage {prior.stage} target {prior.id} last_known_good "
+            f"{prior_lkg.version} is behind {parsed_release.version}"
+        )
+
+    # Prior stage committed >= release as LKG. Hold if it is unhealthy unless
+    # it is actively probing a strictly newer release after committing >= release.
+    if not prior_state.healthy and compare_release_versions(prior_current, parsed_release) <= 0:
+        return (
+            f"prior stage {prior.stage} target {prior.id} is unhealthy on {prior_current.version}"
+        )
+    return None
+
+
 def _check_prior_stages(
     policy: RolloutPolicySpec,
     target: RolloutTargetSpec,
@@ -262,39 +288,20 @@ def _check_prior_stages(
     for prior in prior_targets:
         prior_state = states.get(prior.id)
         if prior_state is None:
-            reasons.append(f"prior stage {prior.stage} target {prior.id} has missing state")
-            continue
-
-        prior_quarantined = _normalize_quarantined(prior_state.quarantined_releases)
-        if parsed_release.version in prior_quarantined:
-            reasons.append(
+            reason: str | None = f"prior stage {prior.stage} target {prior.id} has missing state"
+        elif prior_state.target_id != prior.id:
+            reason = (
+                f"prior stage {prior.stage} target {prior.id} has mismatched state target_id "
+                f"{prior_state.target_id!r}"
+            )
+        elif parsed_release.version in _normalize_quarantined(prior_state.quarantined_releases):
+            reason = (
                 f"prior stage {prior.stage} target {prior.id} quarantined {parsed_release.version}"
             )
-            continue
-
-        try:
-            prior_lkg = parse_release_version(prior_state.last_known_good)
-            prior_current = parse_release_version(prior_state.current_release)
-        except ValueError as exc:
-            reasons.append(
-                f"prior stage {prior.stage} target {prior.id} has invalid version state: {exc}"
-            )
-            continue
-
-        if compare_release_versions(prior_lkg, parsed_release) < 0:
-            reasons.append(
-                f"prior stage {prior.stage} target {prior.id} last_known_good "
-                f"{prior_lkg.version} is behind {parsed_release.version}"
-            )
-            continue
-
-        # Prior stage committed >= release as LKG. Hold if it is unhealthy unless
-        # it is actively probing a strictly newer release after committing >= release.
-        if not prior_state.healthy and compare_release_versions(prior_current, parsed_release) <= 0:
-            reasons.append(
-                f"prior stage {prior.stage} target {prior.id} is unhealthy on "
-                f"{prior_current.version}"
-            )
+        else:
+            reason = _check_prior_target_version(prior, parsed_release, prior_state)
+        if reason is not None:
+            reasons.append(reason)
     return reasons
 
 
@@ -307,12 +314,11 @@ class _ValidatedReconcileInputs:
     parsed_lkg: ParsedReleaseVersion
 
 
-def _validate_reconcile_inputs(
+def _validate_target_and_state(
     policy: RolloutPolicySpec,
     target_id: str,
-    release: ReleaseArtifact,
     states: Mapping[str, TargetRolloutState],
-) -> _ValidatedReconcileInputs | RolloutDecision:
+) -> tuple[RolloutTargetSpec, TargetRolloutState] | RolloutDecision:
     target = policy.targets.get(target_id)
     state = states.get(target_id)
     if target is None:
@@ -331,6 +337,27 @@ def _validate_reconcile_inputs(
             _empty_state(target_id),
             (f"missing rollout state for target: {target_id}",),
         )
+    if state.target_id != target_id:
+        return _decision(
+            target_id,
+            "reject",
+            None,
+            state,
+            (f"state target_id {state.target_id!r} does not match {target_id!r}",),
+        )
+    return target, state
+
+
+def _validate_reconcile_inputs(
+    policy: RolloutPolicySpec,
+    target_id: str,
+    release: ReleaseArtifact,
+    states: Mapping[str, TargetRolloutState],
+) -> _ValidatedReconcileInputs | RolloutDecision:
+    target_and_state = _validate_target_and_state(policy, target_id, states)
+    if isinstance(target_and_state, RolloutDecision):
+        return target_and_state
+    target, state = target_and_state
 
     parsed_release, release_err = _validate_release_artifact(release)
     if parsed_release is None:
@@ -471,12 +498,13 @@ def plan_target_reconcile(
 
 
 def _apply_probe_pass(
-    target_id: str,
     parsed_attempted: ParsedReleaseVersion,
+    parsed_current: ParsedReleaseVersion,
     parsed_lkg: ParsedReleaseVersion,
     state: TargetRolloutState,
     quarantined: frozenset[str],
 ) -> RolloutDecision:
+    target_id = state.target_id
     if compare_release_versions(parsed_attempted, parsed_lkg) < 0:
         return _decision(
             target_id,
@@ -506,7 +534,7 @@ def _apply_probe_pass(
     )
     already_committed = (
         state.healthy
-        and state.current_release == parsed_attempted.version
+        and parsed_current.version == parsed_attempted.version
         and parsed_attempted.version == parsed_lkg.version
     )
     action: RolloutAction = "noop" if already_committed else "advance"
@@ -524,10 +552,9 @@ def _apply_probe_fail(
     parsed_lkg: ParsedReleaseVersion,
     quarantined: frozenset[str],
 ) -> RolloutDecision:
+    is_lkg = parsed_attempted.version == parsed_lkg.version
     next_quarantined = (
-        quarantined
-        if parsed_attempted.version == parsed_lkg.version
-        else quarantined | frozenset({parsed_attempted.version})
+        quarantined if is_lkg else quarantined | frozenset({parsed_attempted.version})
     )
     rolled_back_state = TargetRolloutState(
         target_id=target_id,
@@ -536,15 +563,19 @@ def _apply_probe_fail(
         healthy=True,
         quarantined_releases=next_quarantined,
     )
+    reason = (
+        f"health probe failed for last_known_good {parsed_lkg.version}; "
+        f"retained {parsed_lkg.version} without quarantining"
+        if is_lkg
+        else f"health probe failed for {parsed_attempted.version}; rolled back to "
+        f"{parsed_lkg.version} and quarantined {parsed_attempted.version}"
+    )
     return _decision(
         target_id,
         "rollback",
         parsed_lkg.version,
         rolled_back_state,
-        (
-            f"health probe failed for {parsed_attempted.version}; rolled back to "
-            f"{parsed_lkg.version} and quarantined {parsed_attempted.version}",
-        ),
+        (reason,),
     )
 
 
@@ -567,6 +598,7 @@ def apply_probe_outcome(
 
     try:
         parsed_attempted = parse_release_version(attempted_release)
+        parsed_current = parse_release_version(state.current_release)
         parsed_lkg = parse_release_version(state.last_known_good)
     except ValueError as exc:
         return _decision(
@@ -579,7 +611,7 @@ def apply_probe_outcome(
 
     quarantined = _normalize_quarantined(state.quarantined_releases)
     if probe_passed:
-        return _apply_probe_pass(target_id, parsed_attempted, parsed_lkg, state, quarantined)
+        return _apply_probe_pass(parsed_attempted, parsed_current, parsed_lkg, state, quarantined)
     return _apply_probe_fail(target_id, parsed_attempted, parsed_lkg, quarantined)
 
 
