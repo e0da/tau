@@ -1,0 +1,1139 @@
+{
+  "schema_version": "1.0.0",
+  "derived_from": "models/release_rollout/release_rollout.qnt",
+  "default_policy": {
+    "id": "rollout_policy.default_managed",
+    "description": "Default 3-stage push-release to pull-reconciled fleet rollout policy.",
+    "trust_boundary": "boundary.primary",
+    "require_monotonic_semver": true,
+    "auto_rollback_on_failure": true,
+    "quarantine_failed_release": true,
+    "require_prior_stage_healthy": true,
+    "targets": {
+      "target.control_plane_journal": {
+        "description": "Stage-1 control-plane service.",
+        "kind": "control_plane",
+        "stage": 1,
+        "channel": "stable",
+        "artifact_kind": "container_image",
+        "trust_boundary": "boundary.primary",
+        "health_probe": "http_ready_and_journal_migrations_ok",
+        "require_attestation": true
+      },
+      "target.fleet_workstation_cli": {
+        "description": "Stage-2 fleet workstation CLI bundle.",
+        "kind": "fleet_host",
+        "stage": 2,
+        "channel": "stable",
+        "artifact_kind": "cli_bundle",
+        "trust_boundary": "boundary.primary",
+        "health_probe": "cli_self_check_and_control_plane_ping_ok",
+        "require_attestation": true
+      },
+      "target.downstream_overlay_pin": {
+        "description": "Stage-3 downstream overlay pin PR.",
+        "kind": "overlay_pin",
+        "stage": 3,
+        "channel": "stable",
+        "artifact_kind": "overlay_pin_pr",
+        "trust_boundary": "boundary.primary",
+        "health_probe": "overlay_ci_and_smoke_probe_ok",
+        "require_attestation": true
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "stage1_advances_clean_wave",
+      "kind": "wave",
+      "description": "Clean wave 1: stage 1 advances to 1.1.0 while stages 2 and 3 hold behind stage gate.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [2, 3],
+        "actions": {
+          "target.control_plane_journal": "advance",
+          "target.fleet_workstation_cli": "hold",
+          "target.downstream_overlay_pin": "hold"
+        },
+        "next_states": {
+          "target.control_plane_journal": {
+            "current_release": "1.1.0",
+            "last_known_good": "1.0.0",
+            "healthy": false,
+            "quarantined_releases": []
+          }
+        }
+      }
+    },
+    {
+      "id": "stage2_advances_after_stage1_converged",
+      "kind": "wave",
+      "description": "Clean wave 2: stage 1 healthy on 1.1.0 (noop), stage 2 advances, stage 3 holds.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [3],
+        "actions": {
+          "target.control_plane_journal": "noop",
+          "target.fleet_workstation_cli": "advance",
+          "target.downstream_overlay_pin": "hold"
+        }
+      }
+    },
+    {
+      "id": "stage3_advances_after_stage1_and_stage2_converged",
+      "kind": "wave",
+      "description": "Clean wave 3: stages 1 and 2 healthy on 1.1.0, stage 3 advances.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [],
+        "actions": {
+          "target.control_plane_journal": "noop",
+          "target.fleet_workstation_cli": "noop",
+          "target.downstream_overlay_pin": "advance"
+        }
+      }
+    },
+    {
+      "id": "full_fleet_idempotent_noop",
+      "kind": "wave",
+      "description": "Already converged fleet returns noop across all targets with zero blocked stages.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [],
+        "actions": {
+          "target.control_plane_journal": "noop",
+          "target.fleet_workstation_cli": "noop",
+          "target.downstream_overlay_pin": "noop"
+        }
+      }
+    },
+    {
+      "id": "prerelease_rejected_on_stable_targets",
+      "kind": "wave",
+      "description": "Prerelease artifact is rejected by all stable-channel targets.",
+      "release": {
+        "version": "1.2.0-rc.1",
+        "semver": [1, 2, 0],
+        "prerelease": true,
+        "attested": true,
+        "digest": "sha256:120rc1"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "reject",
+          "target.fleet_workstation_cli": "reject",
+          "target.downstream_overlay_pin": "reject"
+        }
+      }
+    },
+    {
+      "id": "prerelease_allowed_on_prerelease_target",
+      "kind": "wave",
+      "description": "Prerelease target accepts attested prerelease while stable target rejects it.",
+      "policy": {
+        "id": "rollout_policy.mixed_channel",
+        "description": "Stage-1 canary prerelease and stage-2 stable.",
+        "trust_boundary": "boundary.primary",
+        "require_monotonic_semver": true,
+        "auto_rollback_on_failure": true,
+        "quarantine_failed_release": true,
+        "require_prior_stage_healthy": true,
+        "targets": {
+          "target.canary_cp": {
+            "description": "Prerelease canary control plane.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "prerelease",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.stable_fleet": {
+            "description": "Stable fleet host.",
+            "kind": "fleet_host",
+            "stage": 2,
+            "channel": "stable",
+            "artifact_kind": "cli_bundle",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "cli_self_check",
+            "require_attestation": true
+          }
+        }
+      },
+      "release": {
+        "version": "1.2.0-rc.1",
+        "semver": [1, 2, 0],
+        "prerelease": true,
+        "attested": true,
+        "digest": "sha256:120rc1"
+      },
+      "states": {
+        "target.canary_cp": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.stable_fleet": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [2],
+        "actions": {
+          "target.canary_cp": "advance",
+          "target.stable_fleet": "reject"
+        }
+      }
+    },
+    {
+      "id": "unattested_artifact_rejected_on_stable",
+      "kind": "wave",
+      "description": "Unattested stable artifact is rejected by all targets requiring attestation.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": false,
+        "digest": "sha256:unattested"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "reject",
+          "target.fleet_workstation_cli": "reject",
+          "target.downstream_overlay_pin": "reject"
+        }
+      }
+    },
+    {
+      "id": "unattested_artifact_rejected_even_if_stable_flag_false",
+      "kind": "target",
+      "description": "Stable channel enforces attestation even if require_attestation is configured false.",
+      "policy": {
+        "id": "rollout_policy.stable_attestation_invariant",
+        "description": "Stable channel must always enforce attestation.",
+        "trust_boundary": "boundary.primary",
+        "require_monotonic_semver": true,
+        "auto_rollback_on_failure": true,
+        "quarantine_failed_release": true,
+        "require_prior_stage_healthy": true,
+        "targets": {
+          "target.stable_no_flag": {
+            "description": "Stable target with require_attestation=false.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": false
+          }
+        }
+      },
+      "target_id": "target.stable_no_flag",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": false,
+        "digest": "sha256:unattested"
+      },
+      "states": {
+        "target.stable_no_flag": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "action": "reject",
+        "target_release": null
+      }
+    },
+    {
+      "id": "unattested_artifact_allowed_on_prerelease_when_not_required",
+      "kind": "target",
+      "description": "Prerelease target with require_attestation=false accepts unattested prerelease.",
+      "policy": {
+        "id": "rollout_policy.dev_prerelease",
+        "description": "Dev prerelease target.",
+        "trust_boundary": "boundary.primary",
+        "require_monotonic_semver": true,
+        "auto_rollback_on_failure": true,
+        "quarantine_failed_release": true,
+        "require_prior_stage_healthy": true,
+        "targets": {
+          "target.dev_canary": {
+            "description": "Dev canary target.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "prerelease",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": false
+          }
+        }
+      },
+      "target_id": "target.dev_canary",
+      "release": {
+        "version": "1.2.0-rc.1",
+        "semver": [1, 2, 0],
+        "prerelease": true,
+        "attested": false,
+        "digest": "sha256:dev"
+      },
+      "states": {
+        "target.dev_canary": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "action": "advance",
+        "target_release": "1.2.0-rc.1"
+      }
+    },
+    {
+      "id": "stage2_held_while_stage1_unhealthy_on_release",
+      "kind": "wave",
+      "description": "Stage 2 holds if stage 1 is on 1.1.0 but unhealthy.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": false,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "hold",
+          "target.fleet_workstation_cli": "hold",
+          "target.downstream_overlay_pin": "hold"
+        }
+      }
+    },
+    {
+      "id": "stage2_held_while_stage1_mid_probe_on_release",
+      "kind": "wave",
+      "description": "Stage 2 holds while stage 1 is mid-probe on 1.1.0 with LKG still 1.0.0.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.0.0",
+          "healthy": false,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "hold",
+          "target.fleet_workstation_cli": "hold",
+          "target.downstream_overlay_pin": "hold"
+        }
+      }
+    },
+    {
+      "id": "stage2_held_while_stage1_on_older_release",
+      "kind": "wave",
+      "description": "Stage 2 holds while stage 1 is healthy on an older release.",
+      "release": {
+        "version": "1.2.0",
+        "semver": [1, 2, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1200"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [2, 3],
+        "actions": {
+          "target.control_plane_journal": "advance",
+          "target.fleet_workstation_cli": "hold",
+          "target.downstream_overlay_pin": "hold"
+        }
+      }
+    },
+    {
+      "id": "multi_target_stage1_one_unhealthy_blocks_stage2",
+      "kind": "wave",
+      "description": "Universal forall check: 1 of 2 stage-1 targets unhealthy blocks stage 2.",
+      "policy": {
+        "id": "rollout_policy.multi_stage1",
+        "description": "Two stage-1 targets gating stage 2.",
+        "trust_boundary": "boundary.primary",
+        "require_monotonic_semver": true,
+        "auto_rollback_on_failure": true,
+        "quarantine_failed_release": true,
+        "require_prior_stage_healthy": true,
+        "targets": {
+          "target.cp_a": {
+            "description": "Control plane A.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.cp_b": {
+            "description": "Control plane B.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.fleet_a": {
+            "description": "Fleet host A.",
+            "kind": "fleet_host",
+            "stage": 2,
+            "channel": "stable",
+            "artifact_kind": "cli_bundle",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "cli_self_check",
+            "require_attestation": true
+          }
+        }
+      },
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.cp_a": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.cp_b": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": false,
+          "quarantined_releases": []
+        },
+        "target.fleet_a": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2],
+        "actions": {
+          "target.cp_a": "noop",
+          "target.cp_b": "hold",
+          "target.fleet_a": "hold"
+        }
+      }
+    },
+    {
+      "id": "multi_target_stage1_one_behind_blocks_stage2",
+      "kind": "wave",
+      "description": "Universal forall check: 1 of 2 stage-1 targets still on 1.0.0 blocks stage 2.",
+      "policy": {
+        "id": "rollout_policy.multi_stage1",
+        "description": "Two stage-1 targets gating stage 2.",
+        "trust_boundary": "boundary.primary",
+        "require_monotonic_semver": true,
+        "auto_rollback_on_failure": true,
+        "quarantine_failed_release": true,
+        "require_prior_stage_healthy": true,
+        "targets": {
+          "target.cp_a": {
+            "description": "Control plane A.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.cp_b": {
+            "description": "Control plane B.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.fleet_a": {
+            "description": "Fleet host A.",
+            "kind": "fleet_host",
+            "stage": 2,
+            "channel": "stable",
+            "artifact_kind": "cli_bundle",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "cli_self_check",
+            "require_attestation": true
+          }
+        }
+      },
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.cp_a": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.cp_b": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_a": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [2],
+        "actions": {
+          "target.cp_a": "noop",
+          "target.cp_b": "advance",
+          "target.fleet_a": "hold"
+        }
+      }
+    },
+    {
+      "id": "multi_target_stage1_all_healthy_allows_stage2",
+      "kind": "wave",
+      "description": "Both stage-1 targets healthy on 1.1.0 unblocks stage 2.",
+      "policy": {
+        "id": "rollout_policy.multi_stage1",
+        "description": "Two stage-1 targets gating stage 2.",
+        "trust_boundary": "boundary.primary",
+        "require_monotonic_semver": true,
+        "auto_rollback_on_failure": true,
+        "quarantine_failed_release": true,
+        "require_prior_stage_healthy": true,
+        "targets": {
+          "target.cp_a": {
+            "description": "Control plane A.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.cp_b": {
+            "description": "Control plane B.",
+            "kind": "control_plane",
+            "stage": 1,
+            "channel": "stable",
+            "artifact_kind": "container_image",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "http_ready",
+            "require_attestation": true
+          },
+          "target.fleet_a": {
+            "description": "Fleet host A.",
+            "kind": "fleet_host",
+            "stage": 2,
+            "channel": "stable",
+            "artifact_kind": "cli_bundle",
+            "trust_boundary": "boundary.primary",
+            "health_probe": "cli_self_check",
+            "require_attestation": true
+          }
+        }
+      },
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.cp_a": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.cp_b": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_a": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [],
+        "actions": {
+          "target.cp_a": "noop",
+          "target.cp_b": "noop",
+          "target.fleet_a": "advance"
+        }
+      }
+    },
+    {
+      "id": "probe_pass_commits_new_lkg",
+      "kind": "probe",
+      "description": "Passing health probe commits attempted release as new monotonic LKG.",
+      "target_id": "target.control_plane_journal",
+      "attempted_release": "1.1.0",
+      "probe_passed": true,
+      "state": {
+        "current_release": "1.1.0",
+        "last_known_good": "1.0.0",
+        "healthy": false,
+        "quarantined_releases": []
+      },
+      "expected": {
+        "action": "advance",
+        "target_release": "1.1.0",
+        "next_state": {
+          "current_release": "1.1.0",
+          "last_known_good": "1.1.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      }
+    },
+    {
+      "id": "probe_fail_rolls_back_to_lkg_and_quarantines",
+      "kind": "probe",
+      "description": "Failed health probe atomically restores LKG and quarantines the broken release.",
+      "target_id": "target.control_plane_journal",
+      "attempted_release": "1.1.0",
+      "probe_passed": false,
+      "state": {
+        "current_release": "1.1.0",
+        "last_known_good": "1.0.0",
+        "healthy": false,
+        "quarantined_releases": []
+      },
+      "expected": {
+        "action": "rollback",
+        "target_release": "1.0.0",
+        "next_state": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": ["1.1.0"]
+        }
+      }
+    },
+    {
+      "id": "quarantined_release_skipped_zero_thrash",
+      "kind": "wave",
+      "description": "Quarantined release on stage 1 is skipped (zero thrash) and holds downstream stages.",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": ["1.1.0"]
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "skip_quarantined",
+          "target.fleet_workstation_cli": "hold",
+          "target.downstream_overlay_pin": "hold"
+        }
+      }
+    },
+    {
+      "id": "newer_release_supersedes_quarantined_release",
+      "kind": "wave",
+      "description": "Strictly newer release 1.2.0 advances stage 1 even when 1.1.0 was quarantined.",
+      "release": {
+        "version": "1.2.0",
+        "semver": [1, 2, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1200"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": ["1.1.0"]
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [2, 3],
+        "actions": {
+          "target.control_plane_journal": "advance",
+          "target.fleet_workstation_cli": "hold",
+          "target.downstream_overlay_pin": "hold"
+        },
+        "next_states": {
+          "target.control_plane_journal": {
+            "current_release": "1.2.0",
+            "last_known_good": "1.0.0",
+            "healthy": false,
+            "quarantined_releases": ["1.1.0"]
+          }
+        }
+      }
+    },
+    {
+      "id": "older_release_rejected_monotonic_lkg",
+      "kind": "wave",
+      "description": "Older release 1.0.0 is rejected when targets have LKG 1.2.0 (never silently downgrades).",
+      "release": {
+        "version": "1.0.0",
+        "semver": [1, 0, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1000"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.2.0",
+          "last_known_good": "1.2.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.2.0",
+          "last_known_good": "1.2.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.2.0",
+          "last_known_good": "1.2.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "reject",
+          "target.fleet_workstation_cli": "reject",
+          "target.downstream_overlay_pin": "reject"
+        }
+      }
+    },
+    {
+      "id": "probe_pass_rejects_downgrade_below_lkg",
+      "kind": "probe",
+      "description": "Passing probe cannot silently downgrade last_known_good.",
+      "target_id": "target.control_plane_journal",
+      "attempted_release": "1.0.0",
+      "probe_passed": true,
+      "state": {
+        "current_release": "1.2.0",
+        "last_known_good": "1.2.0",
+        "healthy": true,
+        "quarantined_releases": []
+      },
+      "expected": {
+        "action": "reject",
+        "target_release": null,
+        "next_state": {
+          "current_release": "1.2.0",
+          "last_known_good": "1.2.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      }
+    },
+    {
+      "id": "probe_pass_rejects_quarantined_release",
+      "kind": "probe",
+      "description": "Passing probe refuses to commit a release already in quarantined_releases.",
+      "target_id": "target.control_plane_journal",
+      "attempted_release": "1.1.0",
+      "probe_passed": true,
+      "state": {
+        "current_release": "1.0.0",
+        "last_known_good": "1.0.0",
+        "healthy": true,
+        "quarantined_releases": ["1.1.0"]
+      },
+      "expected": {
+        "action": "reject",
+        "target_release": null,
+        "next_state": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": ["1.1.0"]
+        }
+      }
+    },
+    {
+      "id": "unknown_target_fails_closed",
+      "kind": "target",
+      "description": "Unknown target_id fails closed with reject.",
+      "target_id": "target.does_not_exist",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {},
+      "expected": {
+        "action": "reject",
+        "target_release": null
+      }
+    },
+    {
+      "id": "missing_target_state_fails_closed",
+      "kind": "target",
+      "description": "Missing target state in states map fails closed with reject.",
+      "target_id": "target.control_plane_journal",
+      "release": {
+        "version": "1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {},
+      "expected": {
+        "action": "reject",
+        "target_release": null
+      }
+    },
+    {
+      "id": "malformed_semver_fails_closed",
+      "kind": "wave",
+      "description": "Malformed SemVer release fails closed with reject across all targets.",
+      "release": {
+        "version": "not-a-semver",
+        "semver": [0, 0, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:bad"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.fleet_workstation_cli": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        },
+        "target.downstream_overlay_pin": {
+          "current_release": "1.0.0",
+          "last_known_good": "1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "blocked_stages": [1, 2, 3],
+        "actions": {
+          "target.control_plane_journal": "reject",
+          "target.fleet_workstation_cli": "reject",
+          "target.downstream_overlay_pin": "reject"
+        }
+      }
+    },
+    {
+      "id": "tau_tag_prefix_normalized",
+      "kind": "target",
+      "description": "tau/v1.1.0 tag prefix normalizes cleanly to 1.1.0 and advances stage 1.",
+      "target_id": "target.control_plane_journal",
+      "release": {
+        "version": "tau/v1.1.0",
+        "semver": [1, 1, 0],
+        "prerelease": false,
+        "attested": true,
+        "digest": "sha256:1111"
+      },
+      "states": {
+        "target.control_plane_journal": {
+          "current_release": "v1.0.0",
+          "last_known_good": "v1.0.0",
+          "healthy": true,
+          "quarantined_releases": []
+        }
+      },
+      "expected": {
+        "action": "advance",
+        "target_release": "1.1.0"
+      }
+    }
+  ]
+}
