@@ -146,8 +146,8 @@ def _derive_config_file(_store: ConfigStore) -> Path:
     return _default_config_file()
 
 
-def _derive_local_config_file(_store: ConfigStore) -> Path:
-    return _default_local_config_file()
+def _derive_local_config_file(store: ConfigStore) -> Path:
+    return Path(str(store.get("paths.config_file"))).expanduser().with_name("local.toml")
 
 
 class _LazyTomlLayer:
@@ -157,7 +157,7 @@ class _LazyTomlLayer:
         self,
         config_file: Path | None = None,
         *,
-        resolve_default: Callable[[], Path] = _default_config_file,
+        resolve_default: Callable[[], Path],
     ) -> None:
         self._config_file = config_file
         self._resolve_default = resolve_default
@@ -177,11 +177,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
         "paths": {
             "data_dir": Path.home() / ".local" / "share",
             "config_file": config_file if config_file is not None else _derive_config_file,
-            "local_config_file": (
-                config_file.with_name("local.toml")
-                if config_file is not None
-                else _derive_local_config_file
-            ),
+            "local_config_file": _derive_local_config_file,
         },
         "chatgpt": {
             "out_dir": Path.home() / "Documents" / "ChatGPT Exports",
@@ -223,20 +219,22 @@ def _build_layers(
     lazy_file: bool = False,
 ) -> tuple[ConfigLayer, ...]:
     local_path = config_file.with_name("local.toml") if config_file is not None else None
-    local_layer: ConfigLayer
-    file_layer: ConfigLayer
+    file_layers: list[ConfigLayer] = []
     if lazy_file:
-        local_layer = _LazyTomlLayer(local_path, resolve_default=_default_local_config_file)
-        file_layer = _LazyTomlLayer(config_file, resolve_default=_default_config_file)
+        if config_file is None or local_path != config_file:
+            file_layers.append(
+                _LazyTomlLayer(local_path, resolve_default=_default_local_config_file)
+            )
+        file_layers.append(_LazyTomlLayer(config_file, resolve_default=_default_config_file))
     else:
-        local_layer = _load_toml_layer(_resolve_local_config_file(config_file))
+        if config_file is None or local_path != config_file:
+            file_layers.append(_load_toml_layer(_resolve_local_config_file(config_file)))
         toml_path = config_file if config_file is not None else _default_config_file()
-        file_layer = _load_toml_layer(toml_path)
+        file_layers.append(_load_toml_layer(toml_path))
     return (
         *overrides,
         _env_layer,
-        local_layer,
-        file_layer,
+        *file_layers,
         _default_layer(config_file=config_file),
     )
 

@@ -210,6 +210,41 @@ def test_malformed_local_toml_fails_loud(tmp_path: Path) -> None:
         config_adapter.load_config(config_file=config_file)
 
 
+def test_load_config_explicit_local_toml_omits_duplicate_layer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_file = tmp_path / "local.toml"
+    local_file.write_text('[broker]\nbearer_token = "only-once"\n', encoding="utf-8")
+
+    parse_calls = 0
+    real_loads = tomllib.loads
+
+    def _counting_loads(data: str) -> dict[str, object]:
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_loads(data)
+
+    monkeypatch.setattr(tomllib, "loads", _counting_loads)
+
+    with env.scope({"TAU_BROKER_TOKEN": None, "TAU_BROKER_BEARER_TOKEN": None}):
+        cfg = config_adapter.load_config(config_file=local_file)
+        assert cfg.get("broker.bearer_token") == "only-once"
+        assert cfg.get("paths.config_file") == local_file
+        assert cfg.get("paths.local_config_file") == local_file
+
+    assert parse_calls == 1
+
+
+def test_scoped_config_file_derives_sibling_local_config_file(tmp_path: Path) -> None:
+    scoped_cfg = tmp_path / "custom" / "config.toml"
+    with config_adapter.config.scope({"paths": {"config_file": scoped_cfg}}):
+        assert config_adapter.config.get("paths.config_file") == scoped_cfg
+        assert (
+            config_adapter.config.get("paths.local_config_file")
+            == tmp_path / "custom" / "local.toml"
+        )
+
+
 def test_lazy_file_defers_local_toml_until_first_read(tmp_path: Path) -> None:
     bad_local = tmp_path / "tau" / "local.toml"
     bad_local.parent.mkdir(parents=True)

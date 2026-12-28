@@ -1,9 +1,10 @@
 Feature: Semantic Typed Config Product Surface
-  Query semantic dotted config paths with 5-tier precedence, derived coherence, TOML files, and async task isolation.
+  Query semantic dotted config paths with 6-tier precedence, derived coherence, TOML files, and async task isolation.
 
-  Scenario: Resolve 5-tier precedence across defaults, TOML file, env, overrides, and context scope
+  Scenario: Resolve 6-tier precedence across defaults, config.toml, local.toml, env, overrides, and context scope
     Given a valid TOML config file setting chatgpt.out_dir to "/toml/out"
-    When I resolve chatgpt.out_dir across default, TOML file, env, override, and context scope tiers
+    And a sibling local.toml file setting chatgpt.out_dir to "/local/out"
+    When I resolve chatgpt.out_dir across default, config.toml, local.toml, env, override, and context scope tiers
     Then each higher tier shadows the lower tier in strict order
 
   Scenario: Derived semantic paths stay coherent under context scope
