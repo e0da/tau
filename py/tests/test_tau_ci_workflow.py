@@ -100,45 +100,101 @@ def test_reusable_ci_passes_github_token_to_ci_run_step() -> None:
 def test_reusable_ci_enforces_pr_hygiene_for_tau_and_overlays() -> None:
     text = _WORKFLOW.read_text(encoding="utf-8")
     assert "name: Check PR title" in text
-    assert "pull-requests: read" not in text
-    assert "--stack-membership" not in text
     assert "uv --directory py run tau pr check --body-file" in text
     assert "uv run --frozen tau pr check --body-file" in text
     assert "needs: [pr-hygiene, lint-and-docs, py-tests, ex-tests]" in text
 
+    workflow = _load_workflow(_WORKFLOW)
+    assert workflow["permissions"] == {"contents": "read"}
+    for job_name in ("pr-hygiene", "lint-and-docs", "py-tests", "ex-tests", "ci"):
+        assert "permissions" not in workflow["jobs"][job_name]
+    assert workflow["jobs"]["ci"]["name"] == "tau CI"
+    assert workflow["jobs"]["ci"]["needs"] == [
+        "pr-hygiene",
+        "lint-and-docs",
+        "py-tests",
+        "ex-tests",
+    ]
 
-def test_ci_workflow_enforces_pr_stack_membership_with_pull_requests_read() -> None:
-    ci_workflow = _WORKFLOW.with_name("ci.yml").read_text(encoding="utf-8")
-    assert "pr-stack-membership:" in ci_workflow
-    assert "pull-requests: read" in ci_workflow
+
+def test_reusable_ci_declares_configurable_pr_guard_inputs_and_jobs() -> None:
+    workflow = _load_workflow(_WORKFLOW)
+    inputs = workflow["on"]["workflow_call"]["inputs"]
+    assert inputs["enable_pr_guards"]["type"] == "boolean"
+    assert inputs["enable_pr_guards"]["required"] is False
+    assert inputs["enable_pr_guards"]["default"] is True
+    assert inputs["authority_mode"]["type"] == "string"
+    assert inputs["authority_mode"]["required"] is False
+    assert inputs["authority_mode"]["default"] == "three_principal"
+
+    stack_job = workflow["jobs"]["pr-stack-membership"]
+    assert stack_job["name"] == "pr-stack-membership"
+    assert stack_job["permissions"] == {"contents": "read", "pull-requests": "read"}
+    stack_if = str(stack_job["if"])
+    assert "inputs.enable_pr_guards" in stack_if
+    assert "github.event_name == 'pull_request'" in stack_if
     assert (
-        "github.event.pull_request.base.ref != github.event.repository.default_branch"
-        in ci_workflow
+        "github.event.pull_request.base.ref != github.event.repository.default_branch" in stack_if
     )
-    assert "--stack-membership" in ci_workflow
+    stack_steps = cast(list[dict[str, Any]], stack_job["steps"])
+    stack_runs = [str(step.get("run", "")) for step in stack_steps]
+    assert any(
+        "uv --directory py run tau pr check" in run and "--stack-membership" in run
+        for run in stack_runs
+    )
+    assert any(
+        "uv run --frozen tau pr check" in run and "--stack-membership" in run for run in stack_runs
+    )
+
+    ready_job = workflow["jobs"]["pr-ready-guard"]
+    assert ready_job["name"] == "pr-ready-guard"
+    assert ready_job["permissions"] == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+        "pull-requests": "read",
+        "statuses": "read",
+    }
+    ready_if = str(ready_job["if"])
+    assert "inputs.enable_pr_guards" in ready_if
+    assert "github.event_name == 'pull_request'" in ready_if
+    assert "!github.event.pull_request.draft" in ready_if
+    ready_steps = cast(list[dict[str, Any]], ready_job["steps"])
+    tau_ready = [
+        step
+        for step in ready_steps
+        if "uv --directory py run tau pr check" in str(step.get("run", ""))
+    ]
+    overlay_ready = [
+        step for step in ready_steps if "uv run --frozen tau pr check" in str(step.get("run", ""))
+    ]
+    assert len(tau_ready) == 1
+    assert len(overlay_ready) == 1
+    for step in (*tau_ready, *overlay_ready):
+        run = str(step.get("run", ""))
+        assert "--ready-guard" in run
+        assert "--authority-mode" in run
+        assert step.get("env", {}).get("AUTHORITY_MODE") == "${{ inputs.authority_mode }}"
 
 
-def test_ci_workflow_enforces_pr_ready_guard_without_widening_reusable_ci_permissions() -> None:
-    reusable = _WORKFLOW.read_text(encoding="utf-8")
-    assert "actions: read" not in reusable
-    assert "pull-requests: read" not in reusable
-    assert "checks: read" not in reusable
-    assert "statuses: read" not in reusable
-    assert "--ready-guard" not in reusable
+def test_ci_workflow_delegates_pr_guards_to_reusable_tau_ci() -> None:
+    ci_workflow = _load_workflow(_WORKFLOW.with_name("ci.yml"))
+    assert ci_workflow["permissions"] == {"contents": "read"}
+    pr_types = ci_workflow["on"]["pull_request"]["types"]
+    assert "ready_for_review" in pr_types
+    assert "converted_to_draft" in pr_types
 
-    ci_workflow = _WORKFLOW.with_name("ci.yml").read_text(encoding="utf-8")
-    assert "pr-ready-guard:" in ci_workflow
-    assert "!github.event.pull_request.draft" in ci_workflow
-    assert "ready_for_review" in ci_workflow
-    assert "converted_to_draft" in ci_workflow
-    ready_guard_block = re.split(
-        r"(?m)^  [a-z0-9-]+:\n",
-        ci_workflow.split("  pr-ready-guard:\n", 1)[1],
-    )[0]
-    assert "actions: read" in ready_guard_block
-    assert "checks: read" in ready_guard_block
-    assert "statuses: read" in ready_guard_block
-    assert "--ready-guard" in ready_guard_block
+    jobs = ci_workflow["jobs"]
+    assert "pr-stack-membership" not in jobs
+    assert "pr-ready-guard" not in jobs
+    assert jobs["ci"]["uses"] == "./.github/workflows/tau-ci.yml"
+    assert jobs["ci"]["permissions"] == {
+        "actions": "read",
+        "checks": "read",
+        "contents": "read",
+        "pull-requests": "read",
+        "statuses": "read",
+    }
 
 
 def test_nightly_models_workflow_pins_actions_disables_credentials_and_warms_quint() -> None:

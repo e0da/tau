@@ -1,10 +1,24 @@
 name: tau CI
 
 # The one CI for tau and every overlay. A caller's whole workflow is:
-#   jobs: { ci: { uses: e0da/tau/.github/workflows/tau-ci.yml@<tau sha> } }
+#   jobs:
+#     ci:
+#       uses: e0da/tau/.github/workflows/tau-ci.yml@<tau sha>
+#       permissions: { actions: read, checks: read, contents: read, pull-requests: read, statuses: read }
 # `tau` fans out into parallel jobs; overlays run `tau ci run` in `tau CI`.
 on:
   workflow_call:
+    inputs:
+      enable_pr_guards:
+        description: "Run pr-stack-membership and pr-ready-guard PR checks"
+        required: false
+        type: boolean
+        default: true
+      authority_mode:
+        description: "Authority mode passed to tau pr check --ready-guard (legacy, three_principal, review_quorum)"
+        required: false
+        type: string
+        default: three_principal
 
 permissions:
   contents: read
@@ -340,3 +354,116 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: mise exec -- uv run --frozen tau ci run
+
+  pr-stack-membership:
+    name: pr-stack-membership
+    if: >-
+      inputs.enable_pr_guards &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock', 'py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Check PR stack membership (tau)
+        if: hashFiles('py/tau/__init__.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_REPO: ${{ github.repository }}
+        run: |
+          mise exec -- uv --directory py run tau pr check "$PR_NUMBER" \
+            --stack-membership \
+            --base-branch "$PR_BASE" \
+            --default-branch "$DEFAULT_BRANCH" \
+            --repo "$PR_REPO"
+
+      - name: Check PR stack membership (overlay)
+        if: hashFiles('py/tau/__init__.py') == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_REPO: ${{ github.repository }}
+        run: |
+          mise exec -- uv run --frozen tau pr check "$PR_NUMBER" \
+            --stack-membership \
+            --base-branch "$PR_BASE" \
+            --default-branch "$DEFAULT_BRANCH" \
+            --repo "$PR_REPO"
+
+  pr-ready-guard:
+    name: pr-ready-guard
+    if: >-
+      inputs.enable_pr_guards &&
+      github.event_name == 'pull_request' &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+      statuses: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup mise toolchain
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: true
+
+      - name: Cache uv downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock', 'py/uv.lock') }}
+          restore-keys: |
+            uv-${{ runner.os }}-
+
+      - name: Check non-draft PR readiness guard (tau)
+        if: hashFiles('py/tau/__init__.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPO: ${{ github.repository }}
+          AUTHORITY_MODE: ${{ inputs.authority_mode }}
+        run: |
+          mise exec -- uv --directory py run tau pr check "$PR_NUMBER" \
+            --ready-guard \
+            --authority-mode "$AUTHORITY_MODE" \
+            --repo "$PR_REPO"
+
+      - name: Check non-draft PR readiness guard (overlay)
+        if: hashFiles('py/tau/__init__.py') == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_REPO: ${{ github.repository }}
+          AUTHORITY_MODE: ${{ inputs.authority_mode }}
+        run: |
+          mise exec -- uv run --frozen tau pr check "$PR_NUMBER" \
+            --ready-guard \
+            --authority-mode "$AUTHORITY_MODE" \
+            --repo "$PR_REPO"
