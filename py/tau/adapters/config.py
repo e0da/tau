@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tomllib
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -67,6 +67,16 @@ def _default_config_file() -> Path:
     xdg_cfg = get_env("XDG_CONFIG_HOME")
     base = Path(xdg_cfg).expanduser() if xdg_cfg else Path.home() / ".config"
     return base / "tau" / "config.toml"
+
+
+def _default_local_config_file() -> Path:
+    return _default_config_file().with_name("local.toml")
+
+
+def _resolve_local_config_file(config_file: Path | None) -> Path:
+    if config_file is not None:
+        return config_file.with_name("local.toml")
+    return _default_local_config_file()
 
 
 def _load_toml_layer(config_file: Path) -> ConfigMap:
@@ -136,17 +146,27 @@ def _derive_config_file(_store: ConfigStore) -> Path:
     return _default_config_file()
 
 
+def _derive_local_config_file(_store: ConfigStore) -> Path:
+    return _default_local_config_file()
+
+
 class _LazyTomlLayer:
     """Defer TOML file disk IO until first read and cache thereafter until reload."""
 
-    def __init__(self, config_file: Path | None = None) -> None:
+    def __init__(
+        self,
+        config_file: Path | None = None,
+        *,
+        resolve_default: Callable[[], Path] = _default_config_file,
+    ) -> None:
         self._config_file = config_file
+        self._resolve_default = resolve_default
         self._cached: ConfigMap | None = None
 
     def __call__(self) -> ConfigMap:
         if self._cached is None:
             toml_path = (
-                self._config_file if self._config_file is not None else _default_config_file()
+                self._config_file if self._config_file is not None else self._resolve_default()
             )
             self._cached = _load_toml_layer(toml_path)
         return self._cached
@@ -157,6 +177,11 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
         "paths": {
             "data_dir": Path.home() / ".local" / "share",
             "config_file": config_file if config_file is not None else _derive_config_file,
+            "local_config_file": (
+                config_file.with_name("local.toml")
+                if config_file is not None
+                else _derive_local_config_file
+            ),
         },
         "chatgpt": {
             "out_dir": Path.home() / "Documents" / "ChatGPT Exports",
@@ -197,17 +222,27 @@ def _build_layers(
     config_file: Path | None = None,
     lazy_file: bool = False,
 ) -> tuple[ConfigLayer, ...]:
+    local_path = config_file.with_name("local.toml") if config_file is not None else None
+    local_layer: ConfigLayer
     file_layer: ConfigLayer
     if lazy_file:
-        file_layer = _LazyTomlLayer(config_file)
+        local_layer = _LazyTomlLayer(local_path, resolve_default=_default_local_config_file)
+        file_layer = _LazyTomlLayer(config_file, resolve_default=_default_config_file)
     else:
+        local_layer = _load_toml_layer(_resolve_local_config_file(config_file))
         toml_path = config_file if config_file is not None else _default_config_file()
         file_layer = _load_toml_layer(toml_path)
-    return (*overrides, _env_layer, file_layer, _default_layer(config_file=config_file))
+    return (
+        *overrides,
+        _env_layer,
+        local_layer,
+        file_layer,
+        _default_layer(config_file=config_file),
+    )
 
 
 def load_config(*overrides: ConfigMap, config_file: Path | None = None) -> TauConfig:
-    """Assemble a TauConfig with strict precedence: overrides > env > TOML file > defaults."""
+    """Assemble a TauConfig: overrides > env > local.toml > config.toml > defaults."""
     return TauConfig(ConfigStore(*_build_layers(*overrides, config_file=config_file)))
 
 

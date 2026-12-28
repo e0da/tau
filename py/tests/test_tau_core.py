@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -146,6 +147,112 @@ def test_config_import_performs_no_disk_io_and_fails_loud_on_first_read(tmp_path
                 f"Path({str(bad_cfg)!r}).write_text('[chatgpt]\\nout_dir = \"/lazy-v2\"\\n'); "
                 "second = config.get('chatgpt.out_dir'); "
                 "assert first == second == Path('/lazy-v1'), (first, second)"
+            ),
+        ],
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cached_check.returncode == 0, cached_check.stderr
+
+
+def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
+    cfg_dir = tmp_path / "tau"
+    cfg_dir.mkdir(parents=True)
+    config_file = cfg_dir / "config.toml"
+    local_file = cfg_dir / "local.toml"
+    config_file.write_text(
+        '[pr]\nreview_token_command = "from-config"\n\n'
+        '[broker]\nurl = "https://config.example"\n'
+        'bearer_token = "cfg-tok"\n'
+        'review_bearer_token = "cfg-rev"\n',
+        encoding="utf-8",
+    )
+    local_file.write_text('[broker]\nbearer_token = "local-tok"\n', encoding="utf-8")
+
+    with env.scope({"TAU_BROKER_TOKEN": None, "TAU_BROKER_BEARER_TOKEN": None}):
+        cfg = config_adapter.load_config(config_file=config_file)
+        assert cfg.get("broker.bearer_token") == "local-tok"
+        assert cfg.get("broker.url") == "https://config.example"
+        assert cfg.get("broker.review_bearer_token") == "cfg-rev"
+        assert cfg.get("pr.review_token_command") == "from-config"
+        assert cfg.get("pr.wip_cap") == 4
+        assert cfg.get("paths.local_config_file") == local_file
+
+    with env.scope({"TAU_BROKER_TOKEN": "env-tok"}):
+        env_cfg = config_adapter.load_config(config_file=config_file)
+        assert env_cfg.get("broker.bearer_token") == "env-tok"
+        ovr_cfg = config_adapter.load_config(
+            {"broker": {"bearer_token": "cli-tok"}}, config_file=config_file
+        )
+        assert ovr_cfg.get("broker.bearer_token") == "cli-tok"
+
+    with env.scope(
+        {
+            "XDG_CONFIG_HOME": str(tmp_path),
+            "TAU_BROKER_TOKEN": None,
+            "TAU_BROKER_BEARER_TOKEN": None,
+        }
+    ):
+        xdg_cfg = config_adapter.load_config()
+        assert xdg_cfg.get("broker.bearer_token") == "local-tok"
+        assert xdg_cfg.get("pr.review_token_command") == "from-config"
+        assert xdg_cfg.get("paths.local_config_file") == local_file
+
+
+def test_malformed_local_toml_fails_loud(tmp_path: Path) -> None:
+    config_file = tmp_path / "config.toml"
+    config_file.write_text('[pr]\nreview_token_command = "ok"\n', encoding="utf-8")
+    (tmp_path / "local.toml").write_text("[broker\nbearer_token = broken\n", encoding="utf-8")
+
+    with pytest.raises(tomllib.TOMLDecodeError):
+        config_adapter.load_config(config_file=config_file)
+
+
+def test_lazy_file_defers_local_toml_until_first_read(tmp_path: Path) -> None:
+    bad_local = tmp_path / "tau" / "local.toml"
+    bad_local.parent.mkdir(parents=True)
+    bad_local.write_text("[broker\nbearer_token = broken\n", encoding="utf-8")
+    sub_env = config_adapter.subprocess_env({"XDG_CONFIG_HOME": str(tmp_path)})
+    for key in ("TAU_BROKER_TOKEN", "TAU_BROKER_BEARER_TOKEN"):
+        sub_env.pop(key, None)
+
+    imported = subprocess.run(
+        [sys.executable, "-c", "import tau.adapters.config"],
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert imported.returncode == 0, imported.stderr
+
+    read = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from tau.adapters.config import config; config.get('broker.bearer_token')",
+        ],
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert read.returncode != 0
+    assert "TOMLDecodeError" in read.stderr
+
+    bad_local.write_text('[broker]\nbearer_token = "lazy-v1"\n', encoding="utf-8")
+    cached_check = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            (
+                "from pathlib import Path; "
+                "from tau.adapters.config import config; "
+                "first = config.get('broker.bearer_token'); "
+                f"Path({str(bad_local)!r}).write_text('[broker]\\nbearer_token = \"lazy-v2\"\\n'); "
+                "second = config.get('broker.bearer_token'); "
+                "assert first == second == 'lazy-v1', (first, second)"
             ),
         ],
         env=sub_env,
