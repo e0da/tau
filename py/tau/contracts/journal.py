@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -37,6 +38,20 @@ class GithubWakeEvent:
     repo: str
     external_id: str
     record: dict[str, Any]
+
+
+class EventStreamFn(Protocol):
+    """Callable port streaming authorized GitHub wake events."""
+
+    def __call__(
+        self,
+        *,
+        repo: str,
+        events: Sequence[str] | None = None,
+        since_seq: int | None = None,
+        timeout_ms: int = 30_000,
+        max_events: int | None = None,
+    ) -> Iterator[GithubWakeEvent]: ...
 
 
 class JournalClient(Protocol):

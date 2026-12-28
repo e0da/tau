@@ -12,6 +12,7 @@ from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.ci import CheckRuns
 from tau.contracts.git import Git, GitError
+from tau.contracts.journal import EventStreamFn, GithubWakeEvent, JournalError
 from tau.contracts.pr import (
     DraftRequiredError,
     Forge,
@@ -39,6 +40,16 @@ from tau.domain.decision_scorecard import (
     parse_decision_scorecard,
     render_decision_scorecard_json,
     render_decision_scorecard_text,
+)
+from tau.domain.event_watch import (
+    PR_WATCH_EVENT_TYPES,
+    WATCH_TIMEOUT_EXIT,
+    extract_pr_number,
+    format_watch_event_line,
+    format_watch_event_payload,
+    matches_watch_filter,
+    normalize_watch_wakes,
+    validate_watch_args,
 )
 from tau.domain.pr_gate import (
     DEFAULT_REVIEW_POLICY_ID,
@@ -1276,3 +1287,111 @@ def _check_decision_scorecard(
     else:
         print(render_decision_scorecard_text(summary))
     return 0 if summary.ready else 1
+
+
+def _emit_pr_watch_event(
+    event: GithubWakeEvent,
+    *,
+    reaction: dict[str, object] | None,
+    as_json: bool,
+) -> None:
+    if as_json:
+        print(json.dumps(format_watch_event_payload(event, reaction=reaction)), flush=True)
+    else:
+        print(format_watch_event_line(event, reaction=reaction), flush=True)
+
+
+def _pr_watch_reaction(
+    event: GithubWakeEvent,
+    *,
+    wake_filter: frozenset[str] | None,
+    check_fn: Callable[[int], int] | None,
+) -> tuple[dict[str, object] | None, bool]:
+    if check_fn is None:
+        return None, True
+    event_pr = extract_pr_number(event)
+    if event_pr is None:
+        return None, True
+    if wake_filter is None and event.wake != "check_ready":
+        return None, True
+    rc = check_fn(event_pr)
+    return {"pr_number": event_pr, "rc": rc}, rc == 0
+
+
+def _consume_pr_watch_stream(  # noqa: PLR0913
+    *,
+    stream_fn: EventStreamFn,
+    repo: str,
+    pr_number: int | None,
+    wake_filter: frozenset[str] | None,
+    since_seq: int | None,
+    timeout_ms: int,
+    limit: int | None,
+    as_json: bool,
+    check_fn: Callable[[int], int] | None,
+) -> int:
+    stream_max = None if (wake_filter is not None or pr_number is not None) else limit
+    matched = 0
+    had_failure = False
+    for event in stream_fn(
+        repo=repo,
+        events=PR_WATCH_EVENT_TYPES,
+        since_seq=since_seq,
+        timeout_ms=timeout_ms,
+        max_events=stream_max,
+    ):
+        if not matches_watch_filter(event, wakes=wake_filter, pr_number=pr_number):
+            continue
+        reaction, ok = _pr_watch_reaction(event, wake_filter=wake_filter, check_fn=check_fn)
+        had_failure = had_failure or not ok
+        _emit_pr_watch_event(event, reaction=reaction, as_json=as_json)
+        matched += 1
+        if limit is not None and matched >= limit:
+            break
+    if matched == 0:
+        return WATCH_TIMEOUT_EXIT
+    return 1 if had_failure else 0
+
+
+def watch(  # noqa: PLR0913
+    *,
+    repo: str,
+    pr_number: int | None = None,
+    wakes: Sequence[str] | None = None,
+    since_seq: int | None = None,
+    timeout_ms: int = 30_000,
+    max_events: int | None = None,
+    once: bool = False,
+    post_check: bool = False,
+    as_json: bool = False,
+    stream_fn: EventStreamFn | None = None,
+    check_fn: Callable[[int], int] | None = None,
+) -> int:
+    """Watch PR lifecycle SSE events and optionally trigger review policy checks (#786)."""
+    try:
+        cleaned_repo = validate_watch_args(
+            repo=repo,
+            pr_number=pr_number,
+            since_seq=since_seq,
+            timeout_ms=timeout_ms,
+            max_events=max_events,
+        )
+        wake_filter = normalize_watch_wakes(wakes)
+        if stream_fn is None:
+            raise ValueError("event stream is not configured")
+        if post_check and check_fn is None:
+            raise ValueError("check_fn is required when post_check is enabled")
+        return _consume_pr_watch_stream(
+            stream_fn=stream_fn,
+            repo=cleaned_repo,
+            pr_number=pr_number,
+            wake_filter=wake_filter,
+            since_seq=since_seq,
+            timeout_ms=timeout_ms,
+            limit=1 if once else max_events,
+            as_json=as_json,
+            check_fn=check_fn if post_check else None,
+        )
+    except (JournalError, ValueError, RuntimeError) as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1

@@ -37,6 +37,7 @@ _BUS_ENV_KEYS: tuple[tuple[str, str], ...] = (
 _BROKER_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("url", "TAU_BROKER_URL"),
     ("bearer_token", "TAU_BROKER_TOKEN"),
+    ("bearer_token", "TAU_BROKER_BEARER_TOKEN"),
     ("review_bearer_token", "TAU_BROKER_REVIEW_TOKEN"),
 )
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
@@ -75,6 +76,15 @@ def _load_toml_layer(config_file: Path) -> ConfigMap:
     return cast(ConfigMap, tomllib.loads(config_file.read_text(encoding="utf-8")))
 
 
+def _collect_env_section(keys: tuple[tuple[str, str], ...]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for field, key in keys:
+        val = get_env(key)
+        if val is not None and (val.strip() != "" or field not in found):
+            found[field] = val
+    return found
+
+
 def _env_layer() -> ConfigMap:
     """Map known process environment variables into the semantic hierarchical config tree."""
     layer: dict[str, object] = {}
@@ -102,7 +112,7 @@ def _env_layer() -> ConfigMap:
         ("pr", _PR_ENV_KEYS),
         ("deck", _DECK_ENV_KEYS),
     ):
-        found = {field: val for field, key in keys if (val := get_env(key)) is not None}
+        found = _collect_env_section(keys)
         if found:
             layer[section] = found
 
