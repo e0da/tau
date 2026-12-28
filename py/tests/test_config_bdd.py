@@ -36,16 +36,33 @@ def _write_valid_toml(cfg_ctx: dict[str, object], val: str) -> None:
     toml_path.write_text(f'[chatgpt]\nout_dir = "{val}"\n', encoding="utf-8")
 
 
-@when("I resolve chatgpt.out_dir across default, TOML file, env, override, and context scope tiers")
-def _resolve_5_tiers(cfg_ctx: dict[str, object]) -> None:
+@given(parsers.parse('a sibling local.toml file setting chatgpt.out_dir to "{val}"'))
+def _write_local_toml(cfg_ctx: dict[str, object], val: str) -> None:
+    toml_path = cfg_ctx["toml_path"]
+    assert isinstance(toml_path, Path)
+    toml_path.with_name("local.toml").write_text(
+        f'[chatgpt]\nout_dir = "{val}"\n', encoding="utf-8"
+    )
+
+
+@when(
+    "I resolve chatgpt.out_dir across default, config.toml, local.toml, env, override, "
+    "and context scope tiers"
+)
+def _resolve_6_tiers(cfg_ctx: dict[str, object]) -> None:
     toml_path = cfg_ctx["toml_path"]
     tmp_path = cfg_ctx["tmp_path"]
     assert isinstance(toml_path, Path) and isinstance(tmp_path, Path)
-    missing = tmp_path / "absent.toml"
+    missing = tmp_path / "absent" / "config.toml"
+    config_only_dir = tmp_path / "config-only"
+    config_only_dir.mkdir(exist_ok=True)
+    config_only = config_only_dir / "config.toml"
+    config_only.write_text(toml_path.read_text(encoding="utf-8"), encoding="utf-8")
 
     with env.scope({"CHATGPT_EXPORT_OUT": None}):
         default_val = load_config(config_file=missing).get("chatgpt.out_dir")
-        file_val = load_config(config_file=toml_path).get("chatgpt.out_dir")
+        file_val = load_config(config_file=config_only).get("chatgpt.out_dir")
+        local_val = load_config(config_file=toml_path).get("chatgpt.out_dir")
     with env.scope({"CHATGPT_EXPORT_OUT": "/env/out"}):
         env_val = load_config(config_file=toml_path).get("chatgpt.out_dir")
         ovr_cfg = load_config({"chatgpt": {"out_dir": "/cli/out"}}, config_file=toml_path)
@@ -56,6 +73,7 @@ def _resolve_5_tiers(cfg_ctx: dict[str, object]) -> None:
     cfg_ctx["results"] = {
         "default": default_val,
         "file": file_val,
+        "local": local_val,
         "env": env_val,
         "override": ovr_val,
         "context": ctx_val,
@@ -63,11 +81,12 @@ def _resolve_5_tiers(cfg_ctx: dict[str, object]) -> None:
 
 
 @then("each higher tier shadows the lower tier in strict order")
-def _assert_5_tiers(cfg_ctx: dict[str, object]) -> None:
+def _assert_6_tiers(cfg_ctx: dict[str, object]) -> None:
     results = cfg_ctx["results"]
     assert isinstance(results, dict)
     assert results["default"] == Path.home() / "Documents" / "ChatGPT Exports"
     assert results["file"] == Path("/toml/out")
+    assert results["local"] == Path("/local/out")
     assert results["env"] == Path("/env/out")
     assert results["override"] == Path("/cli/out")
     assert results["context"] == Path("/ctx/out")

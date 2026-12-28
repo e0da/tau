@@ -14,6 +14,7 @@ _PATH_KEYS: frozenset[str] = frozenset(
     {
         "paths.data_dir",
         "paths.config_file",
+        "paths.local_config_file",
         "bus.store_dir",
         "chatgpt.out_dir",
         "chatgpt.profile_dir",
@@ -39,6 +40,8 @@ class TauConfig:
     def get(self, path: Literal["paths.data_dir"]) -> Path: ...
     @overload
     def get(self, path: Literal["paths.config_file"]) -> Path: ...
+    @overload
+    def get(self, path: Literal["paths.local_config_file"]) -> Path: ...
     @overload
     def get(self, path: Literal["chatgpt.out_dir"]) -> Path: ...
     @overload

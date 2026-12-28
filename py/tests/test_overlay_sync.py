@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tau.adapters.config import load_config
 from tau.adapters.overlay_fs import FsOverlay
 from tau.app.overlay import sync
 from tau.contracts.overlay import OverlayConflict
@@ -157,3 +158,32 @@ def test_validate_judges_the_chain_without_this_host(tmp_path: Path) -> None:
     host.parent.mkdir(parents=True)
     host.write_text('[bus]\nurl = "x"\n', encoding="utf-8")
     assert sync(validate=True, store=FsOverlay(repo, target)) == 0
+
+
+def test_overlay_sync_leaves_local_toml_untouched_and_load_config_merges_broker_credentials(
+    tmp_path: Path,
+) -> None:
+    repo, target = overlay(
+        tmp_path,
+        '[pr]\nreview_token_command = "mint-review"\n'
+        '[overrides]\n"pr.review_token_command" = "Use the review app."\n',
+    )
+    local_file = target.with_name("local.toml")
+    local_file.parent.mkdir(parents=True)
+    local_content = (
+        '[broker]\nurl = "https://broker.example"\n'
+        'bearer_token = "host-tok"\n'
+        'review_bearer_token = "host-rev"\n'
+    )
+    local_file.write_text(local_content, encoding="utf-8")
+
+    store = FsOverlay(repo, target)
+    assert sync(store=store) == 0
+    assert sync(check=True, store=store) == 0
+    assert local_file.read_text(encoding="utf-8") == local_content
+
+    cfg = load_config(config_file=target)
+    assert cfg.get("pr.review_token_command") == "mint-review"
+    assert cfg.get("broker.url") == "https://broker.example"
+    assert cfg.get("broker.bearer_token") == "host-tok"
+    assert cfg.get("broker.review_bearer_token") == "host-rev"
