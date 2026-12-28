@@ -174,7 +174,9 @@ from tau.domain.ci_stats import JobSummary
 from tau.domain.decision_graph import AssuranceExplanation
 from tau.domain.decision_graph import DEFAULT_N_MIN_POSITIVE_PRS
 from tau.domain.decision_graph import PrFileChange
+from tau.domain.gate import GateHook
 from tau.domain.gate import GatePlan
+from tau.domain.gate import GateRunReport
 from tau.domain.gate import GateTier
 from tau.domain.hook import HookResult
 from tau.domain.issue_views import BaselineDeltaView
@@ -442,6 +444,10 @@ def gate_check(changed_files: Sequence[str] = (), *, config_path: Path | None = 
 
 def gate_plan(changed_files: Sequence[str], *, tier: GateTier = 'T1') -> GatePlan:
     return gate.plan(changed_files, tier=tier)
+
+
+def gate_run(changed_files: Sequence[str] | None = None, *, hook: GateHook = 'pre-commit') -> GateRunReport:
+    return gate.run(changed_files, hook=hook, gate_runner=composition.gate_runner())
 
 
 def gate_ladder_batch(items: Sequence[tuple[str, str]], *, config: LadderRunConfig | None = None, classifier: ClassifierPort | None = None, cache: ContentHashCachePort | None = None, max_concurrency: int | None = None, journal_client: JournalClient | None = None, repo: str = DEFAULT_REPO) -> tuple[LadderReport, ...]:

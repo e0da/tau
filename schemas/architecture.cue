@@ -137,6 +137,7 @@ architecture: #Architecture & {
 		stack: {drivers: gh_stack: {uses: ["process"]}, default: *"gh_stack" | _}
 		system_model: {drivers: repo_extractor: {uses: ["process"]}, default: *"repo_extractor" | _}
 		devserver: {drivers: http: {}, default: *"http" | _}
+		gate_runner: {drivers: local: {uses: ["process"]}, default: *"local" | _}
 	}
 
 	programs: {

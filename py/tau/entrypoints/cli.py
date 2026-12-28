@@ -1021,6 +1021,19 @@ def _add_gate_parser(parser: argparse.ArgumentParser) -> None:
     plan_p.add_argument("--json", dest="as_json", action="store_true")
     plan_p.add_argument("files", nargs="*", metavar="FILE", help="Changed file paths")
 
+    gate_run_p = sub.add_parser(
+        "run",
+        help="Run affected-scope checks with content-addressed caching (#791)",
+    )
+    gate_run_p.add_argument(
+        "--hook",
+        choices=("pre-commit", "pre-push"),
+        default="pre-commit",
+        help="Git hook lifecycle stage (default: pre-commit)",
+    )
+    gate_run_p.add_argument("--json", dest="as_json", action="store_true")
+    gate_run_p.add_argument("files", nargs="*", metavar="FILE", help="Optional changed file paths")
+
     check_p = sub.add_parser(
         "check",
         help="Plan CI-derived pre-push checks and verify a clean detached worktree",
@@ -1122,11 +1135,25 @@ def _cmd_gate_check(args: argparse.Namespace) -> int:
     return 0 if report.accepted else 1
 
 
-def _cmd_gate(args: argparse.Namespace) -> int:
-    if args.gate_action == "ladder":
-        return _cmd_gate_ladder(args)
-    if args.gate_action == "check":
-        return _cmd_gate_check(args)
+def _cmd_gate_run(args: argparse.Namespace) -> int:
+    from tau.composition import format_gate_run_report, gate_run_report_payload
+    from tau.contracts.git import GitError
+
+    hook = "pre-push" if str(args.hook) == "pre-push" else "pre-commit"
+    files = [str(f) for f in args.files] if args.files else None
+    try:
+        report = actions.gate_run(files, hook=hook)
+    except GitError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.as_json:
+        print(json.dumps(gate_run_report_payload(report), indent=2, sort_keys=True))
+    else:
+        print(format_gate_run_report(report))
+    return 0 if report.passed else 1
+
+
+def _cmd_gate_plan(args: argparse.Namespace) -> int:
     tier = "T2" if str(args.tier) == "T2" else "T1"
     result = actions.gate_plan([str(f) for f in args.files], tier=tier)
     if args.as_json:
@@ -1149,6 +1176,16 @@ def _cmd_gate(args: argparse.Namespace) -> int:
     for name, reason in result.skipped:
         print(f"skip {name:<12} ({reason})")
     return 0
+
+
+def _cmd_gate(args: argparse.Namespace) -> int:
+    handlers = {
+        "ladder": _cmd_gate_ladder,
+        "check": _cmd_gate_check,
+        "run": _cmd_gate_run,
+        "plan": _cmd_gate_plan,
+    }
+    return handlers[str(args.gate_action)](args)
 
 
 def _cmd_gate_ladder(args: argparse.Namespace) -> int:

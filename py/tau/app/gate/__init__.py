@@ -3,12 +3,26 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
 from tau.contracts.devserver import Devserver, DevServerFetchError
+from tau.contracts.gate_runner import GateRunner
 from tau.contracts.git import Git
-from tau.domain.gate import GatePlan, GateTier, plan_gate
+from tau.domain.gate import (
+    CheckOutcome,
+    GateHook,
+    GatePlan,
+    GateRunReport,
+    GateTier,
+    ScopedCheck,
+    compute_check_key,
+    diff_blobs,
+    find_stale_inputs,
+    plan_gate,
+    plan_scoped_gate,
+)
 from tau.domain.prepush_gate import (
     FreshnessVerdict,
     PrePushConfig,
@@ -25,7 +39,7 @@ from tau.domain.prepush_gate import (
     verify_detached_worktree,
 )
 
-__all__ = ["check", "plan"]
+__all__ = ["check", "plan", "run"]
 
 
 def plan(changed_files: Sequence[str], *, tier: GateTier = "T1") -> GatePlan:
@@ -177,3 +191,92 @@ def check(  # noqa: PLR0913 - CLI flags and injected ports for gate check
             devserver=devserver,
         )
     return PrePushGateReport(plan=computed_plan, worktree=verification, freshness=freshness)
+
+
+def _execute_pending(
+    pending: Sequence[tuple[ScopedCheck, str]],
+    gate_runner: GateRunner,
+) -> tuple[list[CheckOutcome], bool]:
+    outcomes: list[CheckOutcome] = []
+    passed = True
+    for check, key in pending:
+        check_start = time.monotonic()
+        status = gate_runner.run_check(check.argv, cwd_rel=check.cwd_rel)
+        elapsed = time.monotonic() - check_start
+        if status == 0:
+            gate_runner.cache_mark_passed(key)
+            outcomes.append(
+                CheckOutcome(
+                    name=check.name,
+                    target=check.target,
+                    key=key,
+                    status="passed",
+                    elapsed_s=elapsed,
+                )
+            )
+        else:
+            passed = False
+            outcomes.append(
+                CheckOutcome(
+                    name=check.name,
+                    target=check.target,
+                    key=key,
+                    status="failed",
+                    elapsed_s=elapsed,
+                )
+            )
+    return outcomes, passed
+
+
+def run(
+    changed_files: Sequence[str] | None = None,
+    *,
+    hook: GateHook = "pre-commit",
+    gate_runner: GateRunner,
+) -> GateRunReport:
+    """Run affected-scope checks with content-addressed caching for `hook` (#791)."""
+    started = time.monotonic()
+    worktree = gate_runner.worktree_blobs()
+    head = gate_runner.head_blobs()
+    blobs = head if hook == "pre-push" else worktree
+    changed = tuple(changed_files) if changed_files is not None else diff_blobs(head, worktree)
+    computed = plan_scoped_gate(blobs, changed, hook=hook)
+
+    cached_outcomes: list[CheckOutcome] = []
+    pending: list[tuple[ScopedCheck, str]] = []
+    for scoped_check in computed.checks:
+        key = compute_check_key(scoped_check, blobs)
+        if gate_runner.cache_has_passed(key):
+            cached_outcomes.append(
+                CheckOutcome(
+                    name=scoped_check.name,
+                    target=scoped_check.target,
+                    key=key,
+                    status="cached",
+                )
+            )
+        else:
+            pending.append((scoped_check, key))
+
+    if hook == "pre-push" and pending:
+        stale = find_stale_inputs([c for c, _ in pending], head, worktree)
+        if stale:
+            return GateRunReport(
+                hook=hook,
+                passed=False,
+                changed_files=computed.changed_files,
+                outcomes=tuple(cached_outcomes),
+                skipped=computed.skipped,
+                stale_inputs=stale,
+                elapsed_s=time.monotonic() - started,
+            )
+
+    ran_outcomes, passed = _execute_pending(pending, gate_runner)
+    return GateRunReport(
+        hook=hook,
+        passed=passed,
+        changed_files=computed.changed_files,
+        outcomes=tuple(cached_outcomes + ran_outcomes),
+        skipped=computed.skipped,
+        elapsed_s=time.monotonic() - started,
+    )

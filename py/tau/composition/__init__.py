@@ -42,6 +42,7 @@ from tau.adapters.classifier.onejev import OneJevClassifierAdapter
 from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_journal import JournalDeckStore
 from tau.adapters.devserver_http import HttpDevServerFetcher
+from tau.adapters.gate_runner.local import LocalGateRunner
 from tau.adapters.gh_app import app_token as app_token
 from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
 from tau.adapters.gh_pr_review import GhPrReviews
@@ -93,6 +94,7 @@ from tau.contracts.classification_telemetry import (
 from tau.contracts.deck import DeckStore
 from tau.contracts.devserver import Devserver
 from tau.contracts.forge import Forge, IssueLabel
+from tau.contracts.gate_runner import GateRunner
 from tau.contracts.git import Git
 from tau.contracts.harness import Harness
 from tau.contracts.host import HostDriver
@@ -110,6 +112,12 @@ from tau.contracts.system_model import SystemModelPort
 from tau.contracts.terminal import Terminal
 from tau.contracts.usage_store import UsageStore
 from tau.domain.bus import validate_retention
+from tau.domain.gate import (
+    format_gate_run_report as format_gate_run_report,
+)
+from tau.domain.gate import (
+    gate_run_report_payload as gate_run_report_payload,
+)
 from tau.domain.pr_gate import VALID_AUTHORITY_MODES
 from tau.domain.prepush_gate import (
     PrePushConfigError as PrePushConfigError,
@@ -218,6 +226,10 @@ def git() -> Git:
 
 def devserver() -> Devserver:
     return HttpDevServerFetcher()
+
+
+def gate_runner() -> GateRunner:
+    return LocalGateRunner(process=process(), env_provider=subprocess_env)
 
 
 def terminal() -> Terminal:
