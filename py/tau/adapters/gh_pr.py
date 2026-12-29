@@ -252,6 +252,24 @@ class SubprocessGh:
         raw = cast(dict[str, object], json.loads(result.stdout))
         return _parse_pull_request(raw, unresolved_threads=self._unresolved_threads(pr_number))
 
+    def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
+        """Read only PR body and changed file paths (requires only `pull-requests: read`)."""
+        result = self._run(
+            ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", "body,files"],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=True,
+        )
+        raw = cast(dict[str, object], json.loads(result.stdout))
+        body = str(raw.get("body") or "")
+        files = tuple(
+            str(entry.get("path") or "")
+            for entry in _dict_tuple(raw.get("files"))
+            if entry.get("path")
+        )
+        return body, files
+
     def _unresolved_threads(self, pr_number: int) -> int:
         query = (
             "query($owner:String!,$repo:String!,$n:Int!,$cursor:String){"

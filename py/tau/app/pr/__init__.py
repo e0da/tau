@@ -7,6 +7,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
@@ -932,7 +933,7 @@ def check(  # noqa: PLR0913
             token=token,
         )
     else:
-        rc = _check_body(pr_number, body=body, gh=gh)
+        rc = _check_body(pr_number, body=body, repo=repo, gh=gh)
     return rc
 
 
@@ -940,18 +941,23 @@ def _check_body(
     pr_number: int | None,
     *,
     body: str | None,
+    repo: str | None = None,
     gh: Forge | None,
 ) -> int:
     changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
             raise ValueError("pass either pr_number or body")
-        port = gh or SubprocessGh()
-        pr = port.view_pr(pr_number)
-        body = pr.body
-        changed_files = tuple(
-            str(entry.get("path") or "") for entry in pr.files if entry.get("path")
-        )
+        port = gh or SubprocessGh(repo=repo)
+        narrow_view = getattr(port, "view_pr_body_and_files", None)
+        if callable(narrow_view):
+            body, changed_files = cast(tuple[str, tuple[str, ...]], narrow_view(pr_number))
+        else:
+            pr = port.view_pr(pr_number)
+            body = pr.body
+            changed_files = tuple(
+                str(entry.get("path") or "") for entry in pr.files if entry.get("path")
+            )
     errors = pr_body_errors(body, changed_files=changed_files)
     if errors:
         if pr_number is not None:

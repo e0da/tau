@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
+from tau.app import pr as pr_app
+from tau.contracts.pr import PullRequest
 from tau.domain.pr_gate import pr_body_errors
+from tau.entrypoints.cli import main as cli_main
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Observed live negative fixture from e0da/tau#811 (missing Which repo? + unnamed Defenses)
 PR_811_BODY = (
@@ -157,3 +166,111 @@ def test_tier_0_doc_only_pr_does_not_require_code_red_green_or_which_repo() -> N
         "- **Plain Language:** removed ambiguous phrasing.\n"
     )
     assert pr_body_errors(body, changed_files=("docs/guides/pr-review.md",)) == []
+
+
+def test_hosted_workflows_invoke_numbered_pr_check_with_pull_requests_read() -> None:
+    """Neither hosted PR-body workflow may pass --body-file without diff context (#527, #820)."""
+    for rel_path in (".github/workflows/pr-body.yml", ".github/workflows/tau-ci.yml"):
+        text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+        assert "tau pr check --body-file" not in text, f"{rel_path} still bypasses diff context"
+        assert 'tau pr check "$PR_NUMBER" --repo "$PR_REPO"' in text, rel_path
+        assert "pull-requests: read" in text, rel_path
+
+
+def test_hosted_cli_command_path_rejects_original_811_and_accepts_corrected_811_and_818(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Hosted `tau pr check <num> --repo <slug>` uses PR files through the single validator."""
+    doc_818_body = (
+        "As a **reviewer**, I can **route cold sessions to the required review tier**, "
+        "so that **red-team checks run on tier-2 diffs**.\n\n"
+        "## Summary\n\nUpdates review routing docs (#668).\n\n"
+        "## Verification\n\n- Verified links and docs check.\n\n"
+        "## Defenses\n\n- Defense: none added\n\n"
+        "## Principles Cited\n\n- **Plain Language:** clarified review guidance.\n"
+    )
+    prs_by_num: dict[int, PullRequest] = {
+        811: PullRequest(
+            body=PR_811_BODY,
+            files=tuple({"path": p} for p in PR_811_FILES),
+        ),
+        8110: PullRequest(
+            body=PR_811_ACCEPTED_REPLACEMENT,
+            files=tuple({"path": p} for p in PR_811_FILES),
+        ),
+        818: PullRequest(
+            body=doc_818_body,
+            files=({"path": "docs/guides/pr-review.md"}, {"path": "docs/guides/model-to-ship.md"}),
+        ),
+    }
+    seen_repos: list[str | None] = []
+
+    class _FakeSubprocessGh:
+        def __init__(self, *, repo: str | None = None) -> None:
+            seen_repos.append(repo)
+
+        def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
+            pr = prs_by_num[pr_number]
+            return pr.body, tuple(
+                str(entry.get("path") or "") for entry in pr.files if entry.get("path")
+            )
+
+        def view_pr(self, pr_number: int) -> PullRequest:
+            raise AssertionError(
+                f"body gate must use narrow view_pr_body_and_files, not view_pr({pr_number})"
+            )
+
+    monkeypatch.setattr(pr_app, "SubprocessGh", _FakeSubprocessGh)
+
+    with pytest.raises(SystemExit) as orig_exc:
+        cli_main(["pr", "check", "811", "--repo", "e0da/tau"])
+    assert orig_exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "Which repo?" in err
+    assert "Defenses" in err
+
+    with pytest.raises(SystemExit) as fixed_exc:
+        cli_main(["pr", "check", "8110", "--repo", "e0da/tau"])
+    assert fixed_exc.value.code == 0
+
+    with pytest.raises(SystemExit) as doc_exc:
+        cli_main(["pr", "check", "818", "--repo", "e0da/tau"])
+    assert doc_exc.value.code == 0
+
+    assert seen_repos == ["e0da/tau", "e0da/tau", "e0da/tau"]
+
+
+def test_subprocess_gh_view_pr_body_and_files_queries_only_body_and_files() -> None:
+    """Narrow body/files projection avoids statusCheckRollup and checks:read (#527, #820)."""
+    import json
+    import subprocess
+
+    from tau.adapters.gh_pr import SubprocessGh
+
+    seen_cmds: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen_cmds.append(list(cmd))
+        payload = {
+            "body": PR_811_ACCEPTED_REPLACEMENT,
+            "files": [{"path": "py/tau/domain/pr_gate.py"}],
+        }
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
+
+    gh = SubprocessGh(run=_fake_run, repo="e0da/tau")
+    body, files = gh.view_pr_body_and_files(820)
+    assert body == PR_811_ACCEPTED_REPLACEMENT
+    assert files == ("py/tau/domain/pr_gate.py",)
+    assert len(seen_cmds) == 1
+    assert seen_cmds[0] == [
+        "gh",
+        "pr",
+        "view",
+        "820",
+        "-R",
+        "e0da/tau",
+        "--json",
+        "body,files",
+    ]
+    assert "statusCheckRollup" not in " ".join(seen_cmds[0])

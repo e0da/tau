@@ -3013,7 +3013,7 @@ def _cmd_pr_check_body(args: argparse.Namespace) -> int:
         else None
     )
     pr_number = int(args.pr_number) if args.pr_number is not None else None
-    return actions.pr_check(pr_number, body=body)
+    return actions.pr_check(pr_number, body=body, repo=args.repo)
 
 
 def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
