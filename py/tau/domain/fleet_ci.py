@@ -192,6 +192,8 @@ def record_heartbeat(state: CiReactorState, worker_id: str) -> CiReactorState:
 
 def admit_trigger(state: CiReactorState, trigger: CiTrigger) -> CiReactorState:
     """Idempotently record push/PR delivery and upsert generation 1 at most once."""
+    if trigger not in ("push", "pull_request"):
+        raise CiReactorError(f"invalid trigger: {trigger!r}")
     if trigger == "push" and state.push_delivered:
         return state
     if trigger == "pull_request" and state.pr_delivered:
@@ -383,7 +385,7 @@ def record_publish_ok(
     state: CiReactorState,
     gen_id: int,
     *,
-    external_run_exists: bool = False,
+    external_run_exists: bool,
 ) -> CiReactorState:
     """Record a clean Check Run creation in strict generation order."""
     gen = _require_ready_to_publish(state, gen_id, external_run_exists=external_run_exists)
@@ -394,7 +396,7 @@ def record_publish_uncertain(
     state: CiReactorState,
     gen_id: int,
     *,
-    external_run_exists: bool = False,
+    external_run_exists: bool,
 ) -> CiReactorState:
     """Mark a publish intent ``uncertain`` when its create response is lost."""
     gen = _require_ready_to_publish(state, gen_id, external_run_exists=external_run_exists)

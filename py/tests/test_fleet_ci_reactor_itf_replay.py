@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import copy
 import subprocess
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -25,6 +25,7 @@ from tau.domain.fleet_ci import (
     advance_clock,
     claim_lease,
     expire_lease,
+    external_id_for_generation,
     init_reactor,
     pause_worker,
     publish_rerequest_pending,
@@ -183,6 +184,9 @@ def _assert_state_parity(py: CiReactorState, model: dict[str, Any], step_idx: in
         )
         assert g.outbox_status == str(mg["outbox_status"]), (
             f"step {step_idx}: gen {g.gen_id}.outbox_status"
+        )
+        assert g.external_id == external_id_for_generation(py.job_key, g.gen_id), (
+            f"step {step_idx}: gen {g.gen_id}.external_id"
         )
 
     if py.current_gen >= 1:
@@ -381,9 +385,8 @@ def _apply_model_step(
     return py
 
 
-def replay_fleet_ci_trace(states: tuple[dict[str, Any], ...]) -> dict[str, int]:
-    """Replay every state and transition of a Model 0028 ITF trace against fleet_ci.py."""
-    stats = {
+def _new_replay_stats() -> dict[str, int]:
+    return {
         "states": 0,
         "admissions": 0,
         "rerequests": 0,
@@ -401,6 +404,12 @@ def replay_fleet_ci_trace(states: tuple[dict[str, Any], ...]) -> dict[str, int]:
         "publish_uncertain": 0,
         "reconciled": 0,
     }
+
+
+def _replay_prefix(
+    states: tuple[dict[str, Any], ...],
+) -> tuple[CiReactorState, dict[str, int]]:
+    stats = _new_replay_stats()
     py = _init_from_model(states[0])
     _assert_state_parity(py, states[0], 0)
     _assert_invariants(py, states[0], 0)
@@ -412,6 +421,12 @@ def replay_fleet_ci_trace(states: tuple[dict[str, Any], ...]) -> dict[str, int]:
         _assert_invariants(py, states[idx], idx)
         stats["states"] += 1
 
+    return py, stats
+
+
+def replay_fleet_ci_trace(states: tuple[dict[str, Any], ...]) -> dict[str, int]:
+    """Replay every state and transition of a Model 0028 ITF trace against fleet_ci.py."""
+    _, stats = _replay_prefix(states)
     return stats
 
 
@@ -510,10 +525,9 @@ def test_fleet_ci_reactor_itf_replay_fails_loudly_on_mutated_grace_violation() -
     trace = _run_quint_witness_itf(
         "not(claim_history.exists(c => c.higher_tier_active_fresh_at_claim))"
     )
-    mutated = [copy.deepcopy(s) for s in trace.states]
     target_idx: int | None = None
-    for idx in range(len(mutated) - 1):
-        prev, curr = mutated[idx], mutated[idx + 1]
+    for idx in range(len(trace.states) - 1):
+        prev, curr = trace.states[idx], trace.states[idx + 1]
         if int(curr["max_epoch_seen"]) <= int(prev["max_epoch_seen"]):
             continue
         cg_id = int(curr["current_gen"])
@@ -523,15 +537,20 @@ def test_fleet_ci_reactor_itf_replay_fails_loudly_on_mutated_grace_violation() -
             W2,
             int(prev["server_clock"]),
         ):
-            # Advance queued_at to server_clock so Tier-2 claim violates the grace window.
-            prev_gens = _int_keyed(cast(dict[Any, Any], prev["generations"]))
-            prev_key = cg_id if cg_id in prev["generations"] else str(cg_id)
-            curr_key = cg_id if cg_id in curr["generations"] else str(cg_id)
-            assert cg_id in prev_gens
-            prev["generations"][prev_key]["queued_at"] = int(prev["server_clock"])
-            curr["generations"][curr_key]["queued_at"] = int(prev["server_clock"])
             target_idx = idx
             break
     assert target_idx is not None
-    with pytest.raises((AssertionError, CiReactorError)):
-        replay_fleet_ci_trace(tuple(mutated))
+    prev_model, curr_model = trace.states[target_idx], trace.states[target_idx + 1]
+    py_before, stats_ok = _replay_prefix(trace.states[: target_idx + 1])
+    assert _apply_model_step(py_before, prev_model, curr_model, stats_ok).current_gen >= 1
+
+    # Advance queued_at to server_clock so only the grace-window guard blocks the Tier-2 claim.
+    premature_py = replace(
+        py_before,
+        generations=tuple(
+            replace(g, queued_at=py_before.server_clock) if g.gen_id == py_before.current_gen else g
+            for g in py_before.generations
+        ),
+    )
+    with pytest.raises(CiReactorError, match="not eligible"):
+        _apply_model_step(premature_py, prev_model, curr_model, _new_replay_stats())

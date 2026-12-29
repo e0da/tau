@@ -114,7 +114,7 @@ def test_rerequest_creates_sequential_gen_and_blocks_stale_green() -> None:
 
     s = claim_lease(s, W1)
     s = submit_test_verdict(s, W1, 1, "success")
-    s = record_publish_ok(s, 1)
+    s = record_publish_ok(s, 1, external_run_exists=False)
     assert s.gh_gate_status == "success"
 
     s = admit_rerequest(s)
@@ -141,7 +141,7 @@ def test_rerequest_pending_respects_policy_flag_and_prior_uncertainty() -> None:
     uncertain = admit_trigger(_make_state(), "push")
     uncertain = claim_lease(uncertain, W1)
     uncertain = submit_test_verdict(uncertain, W1, 1, "success")
-    uncertain = record_publish_uncertain(uncertain, 1)
+    uncertain = record_publish_uncertain(uncertain, 1, external_run_exists=False)
     uncertain = admit_rerequest(uncertain)
     assert any_prior_gen_uncertain(uncertain, 2) is True
     with pytest.raises(CiReactorError, match="uncertain"):
@@ -262,14 +262,14 @@ def test_uncertain_publish_reconciliation_and_generation_ordering() -> None:
     s = admit_trigger(_make_state(), "push")
     s = claim_lease(s, W1)
     s = submit_test_verdict(s, W1, 1, "success")
-    s = record_publish_uncertain(s, 1)
+    s = record_publish_uncertain(s, 1, external_run_exists=False)
     s = admit_rerequest(s)
     s = claim_lease(s, W1)
     s = submit_test_verdict(s, W1, 2, "failure")
 
     assert any_prior_gen_unpublished(s, 2) is True
     with pytest.raises(CiReactorError, match="unpublished"):
-        record_publish_ok(s, 2)
+        record_publish_ok(s, 2, external_run_exists=False)
     with pytest.raises(CiReactorError, match="uncertain"):
         record_publish_ok(s, 1, external_run_exists=True)
 
@@ -279,7 +279,7 @@ def test_uncertain_publish_reconciliation_and_generation_ordering() -> None:
     assert s.gh_published_gen == 1
     assert s.gh_gate_status == "none"
 
-    s = record_publish_ok(s, 2)
+    s = record_publish_ok(s, 2, external_run_exists=False)
     assert s.gh_publish_order == (1, 2)
     assert s.gh_published_gen == 2
     assert s.gh_gate_status == "failure"
@@ -287,12 +287,12 @@ def test_uncertain_publish_reconciliation_and_generation_ordering() -> None:
     s_miss = admit_trigger(_make_state(), "push")
     s_miss = claim_lease(s_miss, W1)
     s_miss = submit_test_verdict(s_miss, W1, 1, "success")
-    s_miss = record_publish_uncertain(s_miss, 1)
+    s_miss = record_publish_uncertain(s_miss, 1, external_run_exists=False)
     s_miss = reconcile_uncertain_publish(s_miss, 1, external_run_exists=False)
     assert get_generation(s_miss, 1).outbox_status == "pending"
     with pytest.raises(CiReactorError, match="external"):
         record_publish_ok(s_miss, 1, external_run_exists=True)
-    s_miss = record_publish_ok(s_miss, 1)
+    s_miss = record_publish_ok(s_miss, 1, external_run_exists=False)
     assert s_miss.gh_gate_status == "success"
 
 
@@ -315,3 +315,5 @@ def test_clock_and_lookup_errors_fail_loudly() -> None:
     with pytest.raises(CiReactorError, match="invalid test outcome"):
         s2 = claim_lease(admit_trigger(s, "push"), W1)
         submit_test_verdict(s2, W1, 1, "infra_error")  # type: ignore[arg-type]
+    with pytest.raises(CiReactorError, match="invalid trigger"):
+        admit_trigger(s, "workflow_dispatch")  # type: ignore[arg-type]
