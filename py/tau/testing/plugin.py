@@ -10,11 +10,11 @@ import shutil
 import tempfile
 import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -67,17 +67,17 @@ def _load_settings(config: pytest.Config) -> _PluginSettings:
         default=DEFAULT_SHOWN,
     )
     raw_iso = _setting(config, env, "TAU_ISOLATED_BASETEMP", "tau_isolated_basetemp")
-    cli_no_sleep = bool(getattr(config.option, "tau_no_sleep", False))
-    no_sleep = cli_no_sleep or parse_flag(
+    env_no_sleep = parse_flag(
         _setting(config, env, "TAU_NO_SLEEP", "tau_no_sleep"),
         default=False,
     )
+    cli_no_sleep = bool(getattr(config.option, "tau_no_sleep", False))
     return _PluginSettings(
         budget_seconds=budget,
         log_path=Path(raw_log) if raw_log else None,
         shown=shown,
         isolated_basetemp=parse_flag(raw_iso, default=True),
-        no_sleep=no_sleep,
+        no_sleep=env_no_sleep or cli_no_sleep,
     )
 
 
@@ -156,31 +156,48 @@ class _DurationTracker:
                 handle.write(f"{line}\n")
 
 
-def _forbid_sleep(*_args: object, **_kwargs: object) -> None:
-    raise RuntimeError(_SLEEP_ERROR)
-
-
-async def _forbid_async_sleep(*_args: object, **_kwargs: object) -> None:
-    raise RuntimeError(_SLEEP_ERROR)
+def _is_zero_delay(delay: object) -> bool:
+    return isinstance(delay, (int, float)) and not isinstance(delay, bool) and delay == 0
 
 
 class _SleepGuard:
-    """Opt-in runtime guard blocking time.sleep and asyncio.sleep in non-exempt unit tests."""
+    """Session-lifetime trampoline blocking non-zero wall-clock sleeps in non-exempt unit tests."""
+
+    def __init__(self) -> None:
+        self._orig_sleep: Callable[[float], None] = time.sleep
+        self._orig_async_sleep: Callable[..., Awaitable[Any]] = asyncio.sleep
+        self._active = False
+
+    def install(self, config: pytest.Config) -> None:
+        def _guarded_sleep(secs: float) -> None:
+            if self._active and not _is_zero_delay(secs):
+                raise RuntimeError(_SLEEP_ERROR)
+            self._orig_sleep(secs)
+
+        async def _guarded_async_sleep(delay: float, result: Any = None) -> Any:
+            if self._active and not _is_zero_delay(delay):
+                raise RuntimeError(_SLEEP_ERROR)
+            return await self._orig_async_sleep(delay, result)
+
+        time.sleep = _guarded_sleep
+        asyncio.sleep = _guarded_async_sleep  # type: ignore[assignment]
+        config.add_cleanup(self.uninstall)
+
+    def uninstall(self) -> None:
+        self._active = False
+        time.sleep = self._orig_sleep
+        asyncio.sleep = self._orig_async_sleep  # type: ignore[assignment]
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_runtest_call(self, item: pytest.Item) -> Generator[None]:
         if any(item.get_closest_marker(marker) is not None for marker in _SLEEP_EXEMPT_MARKERS):
             yield
             return
-        orig_sleep = time.sleep
-        orig_async_sleep = asyncio.sleep
-        time.sleep = _forbid_sleep  # type: ignore[assignment]
-        asyncio.sleep = _forbid_async_sleep  # type: ignore[assignment]
+        self._active = True
         try:
             yield
         finally:
-            time.sleep = orig_sleep
-            asyncio.sleep = orig_async_sleep
+            self._active = False
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -221,8 +238,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
     """Isolate --basetemp per process and register session-scoped hooks."""
+    config.addinivalue_line(
+        "markers",
+        "allow_sleep: permit wall-clock sleep when TAU_NO_SLEEP is enabled",
+    )
     settings = _load_settings(config)
     _configure_basetemp(config, enabled=settings.isolated_basetemp)
     config.pluginmanager.register(_DurationTracker(config, settings), name="tau_duration_tracker")
     if settings.no_sleep:
-        config.pluginmanager.register(_SleepGuard(), name="tau_sleep_guard")
+        guard = _SleepGuard()
+        guard.install(config)
+        config.pluginmanager.register(guard, name="tau_sleep_guard")

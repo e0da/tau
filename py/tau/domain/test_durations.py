@@ -77,7 +77,7 @@ def parse_flag(raw: str | None, *, default: bool = False) -> bool:
         return True
     if normalized in _FALSY_FLAGS:
         return False
-    raise ValueError(f"setting must be a boolean flag (true/false/1/0), got {raw!r}")
+    raise ValueError(f"setting must be a boolean flag (true/false/yes/no/on/off/1/0), got {raw!r}")
 
 
 def evaluate_durations(
