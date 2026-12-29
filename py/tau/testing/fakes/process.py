@@ -19,6 +19,7 @@ class Call:
     cwd: Path | None
     env: Mapping[str, str] | None
     stdin: bytes
+    timeout: float | None = None
 
 
 Program = Callable[[Call], Exit]
@@ -49,8 +50,9 @@ class FakeProcess:
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
-        call = Call(tuple(argv), cwd, env, stdin)
+        call = Call(tuple(argv), cwd, env, stdin, timeout)
         self.calls.append(call)
         if call.argv[0] not in self.programs:
             raise FileNotFoundError(call.argv[0])

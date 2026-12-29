@@ -41,6 +41,15 @@ class ProcessError(Exception):
         self.exit = exit
 
 
+class ProcessTimeoutError(TimeoutError):
+    """A program exceeded its allotted timeout."""
+
+    def __init__(self, argv: tuple[str, ...], timeout: float) -> None:
+        super().__init__(f"{' '.join(argv)} timed out after {timeout}s")
+        self.argv = argv
+        self.timeout = timeout
+
+
 class Running(Protocol):
     """A program left running: its output is discarded."""
 
@@ -58,6 +67,7 @@ class Process(Protocol):
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
         """Run a program to its exit, capturing its output. `env` replaces the environment."""
         ...

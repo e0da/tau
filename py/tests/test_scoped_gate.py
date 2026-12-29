@@ -608,8 +608,9 @@ def test_head_blobs_returns_empty_on_unborn_head_and_raises_on_ls_tree_error(
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
-            del cwd, env, stdin
+            del cwd, env, stdin, timeout
             if argv[:3] == ["git", "rev-parse", "--verify"]:
                 return Exit(argv=tuple(argv), status=0, stdout=b"deadbeef\n", stderr=b"")
             return Exit(argv=tuple(argv), status=128, stdout=b"", stderr=b"fatal: corrupt tree")

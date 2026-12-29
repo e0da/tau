@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-from tau.contracts.process import Exit, Running
+from tau.contracts.process import Exit, ProcessTimeoutError, Running
 
 STOP_S = 5.0
 
@@ -40,15 +40,20 @@ class SubprocessProcess:
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
-        done = subprocess.run(
-            list(argv),
-            cwd=cwd,
-            env=dict(self._environment() if env is None else env),
-            input=stdin,
-            capture_output=True,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                list(argv),
+                cwd=cwd,
+                env=dict(self._environment() if env is None else env),
+                input=stdin,
+                capture_output=True,
+                check=False,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ProcessTimeoutError(tuple(argv), float(timeout or 0.0)) from exc
         return Exit(tuple(argv), done.returncode, done.stdout, done.stderr)
 
     def tee(self, argv: Sequence[str]) -> Exit:

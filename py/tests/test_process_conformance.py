@@ -100,3 +100,19 @@ def test_a_scoped_environment_reaches_programs_the_composition_root_runs() -> No
     argv = [sys.executable, "-c", SCRIPTS["env"], "TAU_PROBE"]
     with env.scope({"TAU_PROBE": "scoped"}):
         assert composition.process().run(argv).out == "scoped"
+
+
+def test_run_raises_process_timeout_error_when_program_exceeds_timeout() -> None:
+    from tau.contracts.process import ProcessTimeoutError
+
+    argv = [sys.executable, "-c", SCRIPTS["sleep"]]
+    with pytest.raises(ProcessTimeoutError) as exc_info:
+        SubprocessProcess(subprocess_env).run(argv, timeout=0.05)
+    assert exc_info.value.argv == tuple(argv)
+    assert exc_info.value.timeout == 0.05
+
+
+def test_fake_process_records_timeout_on_call() -> None:
+    fake = FakeProcess(PROGRAMS)
+    fake.run(["stdin"], stdin=b"x", timeout=2.5)
+    assert fake.calls[-1].timeout == 2.5
