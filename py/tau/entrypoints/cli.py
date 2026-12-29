@@ -2349,7 +2349,7 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     )
     check_parser.add_argument(
         "--authority-mode",
-        choices=("legacy", "three_principal", "review_quorum"),
+        choices=("three_principal", "review_quorum"),
         default=None,
         help="Override pr.authority_mode for --ready-guard",
     )
@@ -2578,9 +2578,9 @@ def _add_pr_review_parser(parser: argparse.ArgumentParser) -> None:
     )
     create.add_argument(
         "--authority-mode",
-        choices=("legacy", "three_principal", "review_quorum"),
+        choices=("three_principal", "review_quorum"),
         default=None,
-        help="Override pr.authority_mode (legacy, three_principal, or review_quorum)",
+        help="Override pr.authority_mode (three_principal or review_quorum)",
     )
 
 
@@ -2906,7 +2906,7 @@ def _cmd_stack(args: argparse.Namespace) -> int:
     }
     try:
         return handlers[action](args)
-    except (StackError, DraftRequiredError) as err:
+    except (StackError, DraftRequiredError, RuntimeError, ValueError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
 
@@ -3298,11 +3298,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
-    forge = (
-        composition.pr_forge(authority_mode=mode)
-        if mode in ("three_principal", "review_quorum")
-        else None
-    )
+    forge = composition.pr_forge(authority_mode=mode)
     if mode == "review_quorum":
         try:
             principal_map = parse_principal_map(args.principal_map)

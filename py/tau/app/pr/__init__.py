@@ -20,7 +20,6 @@ from tau.contracts.pr import (
     PRCreator,
     PullRequest,
     Pulls,
-    Review,
     StackMembership,
     WipCapError,
 )
@@ -55,9 +54,8 @@ from tau.domain.pr_gate import (
     DEFAULT_REVIEW_POLICY_ID,
     POLICY_CHECK_NAME,
     PROTECTED_BASE,
+    VALID_AUTHORITY_MODES,
     approved_commits,
-    carried_review_body,
-    carry_candidate,
     evaluate_pr,
     evaluate_ready_guard,
     merge_state_error,
@@ -81,21 +79,14 @@ from tau.domain.stack import (
     pr_stack_membership_error,
 )
 
-FAILED = 1
-"""`pr sync` could not decide a layer: git or GitHub failed. Nothing about that layer is known."""
-NEEDS_REVIEW = 2
-"""`pr sync` found a layer whose own change differs from what was approved: review its head."""
-
-
 _AUTH_REQUIRED_EXIT = 6
 _VALID_POLICY_TRANSITIONS = frozenset({"draft_to_ready", "ready_to_merge"})
-_BROKER_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
 
 
 def _forge_for_authority(gh: Forge | None, authority_mode: str) -> Forge:
-    if gh is None and authority_mode in _BROKER_AUTHORITY_MODES:
+    if gh is None:
         raise RuntimeError(f"The integrator forge is required in {authority_mode} mode.")
-    return gh or SubprocessGh()
+    return gh
 
 
 def _report(pr_number: int, errors: list[str]) -> None:
@@ -144,72 +135,21 @@ def _same_change(pr: PullRequest, git: Git) -> frozenset[str]:
     return frozenset(same)
 
 
-class _Undecided(Exception):
-    """A layer's change could not be compared, so whether its approval carries is unknown."""
-
-
-def _layer_change_ids(pr: PullRequest, git: Git, review: Review) -> tuple[str, str]:
-    """Patch-ids of the layer's change as approved and at its head."""
-    if not pr.head_ref_oid or pr.commit_count is None:
-        raise _Undecided(f"could not compare {review.url}: GitHub sent no head or commits.")
-    try:
-        return _change_ids(
-            git,
-            base=pr.base_ref_oid,
-            head=pr.head_ref_oid,
-            reviewed=review.commit,
-            commits=pr.commit_count,
-        )
-    except GitError as err:
-        raise _Undecided(
-            f"could not compare {review.commit} with {pr.head_ref_oid}: {err}"
-        ) from err
-
-
-def _carry(pr_number: int, gh: Forge, git: Git) -> int:
-    """Re-approve an unchanged layer at its head, so GitHub itself sees a current approval."""
-    pr = gh.view_pr(pr_number)
-    head = pr.head_ref_oid
-    review = carry_candidate(gh.reviews(pr_number), author=pr.author_login, head=head)
-    if review is None:
-        return 0
-    try:
-        reviewed_id, head_id = _layer_change_ids(pr, git, review)
-    except _Undecided as err:
-        _report(pr_number, [str(err)])
-        return FAILED
-    if not head_id or head_id != reviewed_id:
-        print(
-            f"PR #{pr_number}: needs review at {head}: its change differs from {review.commit}, "
-            f"approved in {review.url} (reviewed patch-id: {reviewed_id or 'none'}, "
-            f"head patch-id: {head_id or 'none'}).",
-            file=sys.stderr,
-        )
-        return NEEDS_REVIEW
-    body = carried_review_body(review, head=head, reviewed_id=reviewed_id, head_id=head_id)
-    rc = gh.approve(pr_number, head_sha=head, body=body)
-    if rc != 0:
-        _report(pr_number, [f"carrying approval {review.url} failed (exit {rc})."])
-    return FAILED if rc != 0 else 0
-
-
 def sync(
     pr_number: int,
     *,
     gh: Forge | None = None,
     git: Git,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
 ) -> int:
-    """Carry the review App's approval to each layer whose change a restack left unchanged.
-
-    Exit 0 when every layer was carried or had nothing to carry, `NEEDS_REVIEW` when a layer's
-    change differs from what was approved, and `FAILED` when a layer could not be decided.
-    """
-    if authority_mode in _BROKER_AUTHORITY_MODES:
-        return 0
-    port = gh or SubprocessGh()
-    codes = {_carry(num, port, git) for num in port.stack_prs(pr_number)}
-    return FAILED if FAILED in codes else NEEDS_REVIEW if NEEDS_REVIEW in codes else 0
+    """No-op under brokered authority modes; legacy approval carrying is removed."""
+    _ = (pr_number, gh, git)
+    if authority_mode not in VALID_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        )
+    return 0
 
 
 def _evaluate(  # noqa: PLR0913
@@ -217,7 +157,7 @@ def _evaluate(  # noqa: PLR0913
     git: Git,
     *,
     allow_draft: bool,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
@@ -382,7 +322,7 @@ def _check_ready_guard(  # noqa: PLR0913
     repo: str | None = None,
     gh: Forge | None = None,
     git: Git | None = None,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
@@ -471,7 +411,7 @@ def _validate_post_check_inputs(
         secret = token() if token is not None else None
         if not secret:
             error = (
-                "review App token is unavailable (broker and pr.review_token_command unset); "
+                "review App token is unavailable (broker unset or denied request); "
                 "refusing to fall back to personal credentials."
             )
             code = _AUTH_REQUIRED_EXIT
@@ -901,7 +841,7 @@ def check(  # noqa: PLR0913
     as_json: bool = False,
     author_harness: str | None = None,
     boundary: str | None = None,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     base_branch: str | None = None,
     default_branch: str = PROTECTED_BASE,
     repo: str | None = None,
@@ -1032,7 +972,7 @@ def _ready_errors(  # noqa: PLR0913
     git: Git,
     arm_auto_merge: bool,
     armed_prs: tuple[int, ...],
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
@@ -1118,7 +1058,7 @@ def ready(  # noqa: PLR0911, PLR0913
     repo: str | None = None,
     principal: str = "principal.integrator_app",
     auto_merge_checker: AutoMergeChecker | None = None,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
@@ -1131,8 +1071,6 @@ def ready(  # noqa: PLR0911, PLR0913
         _report(pr_number, [f"stack lookup failed ({err}); refusing ready."])
         return 1
     try:
-        if authority_mode not in _BROKER_AUTHORITY_MODES:
-            _carry(pr_number, port, git)
         target = port.view_pr(pr_number)
         effective_armed = _resolve_armed_prs(port, armed_prs) if arm_auto_merge else ()
         errors = _ready_errors(
@@ -1210,7 +1148,7 @@ def merge(  # noqa: PLR0913
     *,
     gh: Forge | None = None,
     git: Git,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
@@ -1228,8 +1166,6 @@ def merge(  # noqa: PLR0913
     pinned: list[tuple[int, str]] = []
     failed = False
     for num in prs:
-        if authority_mode not in _BROKER_AUTHORITY_MODES:
-            _carry(num, port, git)
         pr = port.view_pr(num)
         errors = _evaluate(
             pr,

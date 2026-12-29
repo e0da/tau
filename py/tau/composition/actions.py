@@ -624,7 +624,7 @@ def overlay_pin_sync(*, sha: str | None = None, tag: str | None = None, root: Pa
     return overlay_pin.sync(sha=sha, tag=tag, root=root, dry_run=dry_run, process=composition.process())
 
 
-def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, ready_guard: bool = False, attack_lenses: bool = False, readiness_table: bool = False, decision_scorecard: bool = False, review_policy: bool = False, policy_id: str = DEFAULT_REVIEW_POLICY_ID, transition: str = 'ready_to_merge', post_check: bool = False, principal_map: Mapping[str, str] | None = None, scorecard_file: Path | None = None, author: str | None = '@me', paths: Sequence[str] | None = None, as_json: bool = False, author_harness: str | None = None, boundary: str | None = None, authority_mode: str = 'legacy', base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None, system_model: SystemModelPort | None = None, checks: CheckRuns | None = None, token: Callable[[], str | None] | None = None) -> int:
+def pr_check(pr_number: int | None = None, *, body: str | None = None, fix_claim: str | None = None, commit: str | None = None, stack_membership: bool = False, ready_guard: bool = False, attack_lenses: bool = False, readiness_table: bool = False, decision_scorecard: bool = False, review_policy: bool = False, policy_id: str = DEFAULT_REVIEW_POLICY_ID, transition: str = 'ready_to_merge', post_check: bool = False, principal_map: Mapping[str, str] | None = None, scorecard_file: Path | None = None, author: str | None = '@me', paths: Sequence[str] | None = None, as_json: bool = False, author_harness: str | None = None, boundary: str | None = None, authority_mode: str = 'three_principal', base_branch: str | None = None, default_branch: str = PROTECTED_BASE, repo: str | None = None, gh: Forge | None = None, stack_checker: StackMembership | None = None, system_model: SystemModelPort | None = None, checks: CheckRuns | None = None, token: Callable[[], str | None] | None = None) -> int:
     return pr.check(pr_number, body=body, fix_claim=fix_claim, commit=commit, stack_membership=stack_membership, ready_guard=ready_guard, attack_lenses=attack_lenses, readiness_table=readiness_table, decision_scorecard=decision_scorecard, review_policy=review_policy, policy_id=policy_id, transition=transition, post_check=post_check, principal_map=principal_map, scorecard_file=scorecard_file, author=author, paths=paths, as_json=as_json, author_harness=author_harness, boundary=boundary, authority_mode=authority_mode, base_branch=base_branch, default_branch=default_branch, repo=repo, gh=gh, stack_checker=stack_checker, system_model=system_model, checks=checks, token=token, git=composition.git())
 
 
@@ -632,15 +632,15 @@ def pr_create(spec: NewPR, *, cap: int = DEFAULT_WIP_CAP, allow_parallel_reason:
     return pr.create(spec, cap=cap, allow_parallel_reason=allow_parallel_reason, pulls=pulls, creator=creator)
 
 
-def pr_merge(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
+def pr_merge(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'three_principal', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
     return pr.merge(pr_number, gh=gh, authority_mode=authority_mode, system_model=system_model, policy_id=policy_id, principal_map=principal_map, git=composition.git())
 
 
-def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] | None = None, repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None, authority_mode: str = 'legacy', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
+def pr_ready(pr_number: int, *, gh: Forge | None = None, request_reviewer: str | None = None, arm_auto_merge: bool = False, armed_prs: tuple[int, ...] | None = None, repo: str | None = None, principal: str = 'principal.integrator_app', auto_merge_checker: AutoMergeChecker | None = None, authority_mode: str = 'three_principal', system_model: SystemModelPort | None = None, policy_id: str = DEFAULT_REVIEW_POLICY_ID, principal_map: Mapping[str, str] | None = None) -> int:
     return pr.ready(pr_number, gh=gh, request_reviewer=request_reviewer, arm_auto_merge=arm_auto_merge, armed_prs=armed_prs, repo=repo, principal=principal, auto_merge_checker=auto_merge_checker, authority_mode=authority_mode, system_model=system_model, policy_id=policy_id, principal_map=principal_map, git=composition.git())
 
 
-def pr_sync(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'legacy') -> int:
+def pr_sync(pr_number: int, *, gh: Forge | None = None, authority_mode: str = 'three_principal') -> int:
     return pr.sync(pr_number, gh=gh, authority_mode=authority_mode, git=composition.git())
 
 
@@ -680,7 +680,7 @@ def pr_provenance_report(*, repo: str, journal_client: JournalClient | None = No
     return pr_provenance.report(repo=repo, journal_client=journal_client)
 
 
-def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', as_check_run: bool = False, authority_mode: str = 'legacy', ports: ReviewPorts) -> int:
+def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', as_check_run: bool = False, authority_mode: str = 'three_principal', ports: ReviewPorts) -> int:
     return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, as_check_run=as_check_run, authority_mode=authority_mode, ports=ports)
 
 

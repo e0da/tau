@@ -42,7 +42,6 @@ _BROKER_ENV_KEYS: tuple[tuple[str, str], ...] = (
 )
 _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
 _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
-    ("review_token_command", "TAU_PR_REVIEW_TOKEN_COMMAND"),
     ("wip_cap", "TAU_PR_WIP_CAP"),
     ("authority_mode", "TAU_PR_AUTHORITY_MODE"),
     ("integrator_principal", "TAU_PR_INTEGRATOR_PRINCIPAL"),
@@ -203,9 +202,8 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
         "broker": {"url": "", "bearer_token": "", "review_bearer_token": ""},
         "rex": {"block": ""},
         "pr": {
-            "review_token_command": "",
             "wip_cap": 4,
-            "authority_mode": "legacy",
+            "authority_mode": "three_principal",
             "integrator_principal": "principal.integrator_app",
             "review_principal": "principal.review_app",
         },

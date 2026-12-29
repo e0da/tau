@@ -437,7 +437,10 @@ def when_pr_ready_runs(ctx: _BddContext) -> None:
         review_decision="APPROVED",
         mergeable="MERGEABLE",
         merge_state_status="CLEAN",
-        status_check_rollup=({"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"},),
+        status_check_rollup=(
+            {"name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": "tau / review", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ),
         reviews=(),
         unresolved_threads=0,
     )

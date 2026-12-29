@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import subprocess
 import sys
 import time
@@ -13,7 +12,7 @@ from datetime import UTC, datetime
 from typing import cast
 from urllib.parse import quote
 
-from tau.adapters.config import config, subprocess_env
+from tau.adapters.config import subprocess_env
 from tau.adapters.issue_label import decode_label
 from tau.contracts.forge import (
     IssueLabel,
@@ -210,7 +209,7 @@ class SubprocessGh:
             self._token = self._token_provider()
         if self._require_token and not self._token:
             raise RuntimeError(
-                "control-plane broker token is required in three_principal mode; "
+                "control-plane broker token is required; "
                 "refusing to fall back to ambient gh credentials."
             )
         if self._token:
@@ -532,20 +531,23 @@ class SubprocessGh:
         ]
 
     def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
-        """Approve as the review App, with a token from `pr.review_token_command`."""
-        command = str(config.get("pr.review_token_command") or "")
-        if not command:
-            print("ERROR: pr.review_token_command is not set; cannot approve as the review App.")
-            return 1
-        token = self._run(
-            shlex.split(command), text=True, capture_output=True, check=True
-        ).stdout.strip()
+        """Approve as the review App, with a broker-minted token."""
+        from tau.adapters.gh_app import review_token
+
+        repo = self._repo or origin_repo_slug()
+        token = review_token(repo)
         if not token:
-            print("ERROR: pr.review_token_command printed no token; refusing to approve.")
+            print("ERROR: review App token is unavailable; refusing to approve.", file=sys.stderr)
             return 1
         res = self._run(
             [
-                *("gh", "api", "-X", "POST", f"repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews"),
+                *(
+                    "gh",
+                    "api",
+                    "-X",
+                    "POST",
+                    f"repos/{self._repo_slug()}/pulls/{pr_number}/reviews",
+                ),
                 *("-f", f"commit_id={head_sha}", "-f", "event=APPROVE", "-f", f"body={body}"),
             ],
             text=True,

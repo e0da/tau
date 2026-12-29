@@ -25,7 +25,7 @@ class ReviewPorts:
 
 def _no_token() -> int:
     print(
-        "ERROR: review App token is unavailable (broker and pr.review_token_command unset); "
+        "ERROR: review App token is unavailable (broker unset or denied request); "
         "refusing to fall back to personal credentials.",
         file=sys.stderr,
     )
@@ -134,7 +134,7 @@ def create(  # noqa: PLR0913
     event: str,
     body: str = "",
     as_check_run: bool = False,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     ports: ReviewPorts,
 ) -> int:
     """Post a PR review or `tau / review` Check Run on `commit_id` as the review App."""

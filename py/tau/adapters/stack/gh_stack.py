@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
+from tau.adapters.config import subprocess_env
 from tau.contracts.pr import PRRef
 from tau.contracts.process import Process
 from tau.contracts.stack import GraphiteBranchInfo, StackBranch, StackError
@@ -49,8 +51,36 @@ def _parse_graphite_cache(cache_path: Path) -> dict[str, GraphiteBranchInfo]:
 class GhStackTool:
     """Implements `StackTool` over `git` and `gh` via `Process`."""
 
-    def __init__(self, process: Process) -> None:
+    def __init__(
+        self,
+        process: Process,
+        *,
+        repo: str | None = None,
+        token_provider: Callable[[], str | None] | None = None,
+        env_provider: Callable[[Mapping[str, str]], dict[str, str]] = subprocess_env,
+        require_token: bool = True,
+    ) -> None:
         self._process = process
+        self._repo = repo
+        self._token_provider = token_provider
+        self._env_provider = env_provider
+        self._require_token = require_token
+        self._token: str | None = None
+
+    def _write_gh_env(self) -> dict[str, str]:
+        overrides: dict[str, str] = {"NO_COLOR": "1", "GH_FORCE_TTY": "false"}
+        if self._repo:
+            overrides["GH_REPO"] = self._repo
+        if self._token is None and self._token_provider is not None:
+            self._token = self._token_provider()
+        if self._require_token and not self._token:
+            raise StackError(
+                "control-plane broker token is required for gh stack writes; "
+                "refusing to fall back to ambient gh credentials."
+            )
+        if self._token:
+            overrides["GH_TOKEN"] = self._token
+        return self._env_provider(overrides)
 
     def _run(self, args: list[str]) -> str:
         result = self._process.run(args)
@@ -161,7 +191,7 @@ class GhStackTool:
             args.extend(["--body", body])
         if draft:
             args.append("--draft")
-        result = self._process.run(args)
+        result = self._process.run(args, env=self._write_gh_env())
         return result.status
 
     def stack_memberships(self) -> dict[int, str]:

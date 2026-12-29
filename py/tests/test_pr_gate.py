@@ -13,7 +13,12 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import check, merge, ready
 from tau.contracts.pr import PullRequest, Review
-from tau.domain.pr_gate import approved_commits, evaluate_pr, merge_state_error
+from tau.domain.pr_gate import (
+    REVIEW_CHECK_NAME,
+    approved_commits,
+    evaluate_pr,
+    merge_state_error,
+)
 from tau.testing.fakes.git import Committed, FakeGit
 
 SHA_A = "a" * 40
@@ -21,18 +26,24 @@ SHA_B = "b" * 40
 NO_GIT = FakeGit(())
 
 
-def run(name: str, conclusion: str, started: str = "2026-12-10T01:00:00Z") -> dict[str, object]:
+def run(
+    name: str,
+    conclusion: str,
+    started: str = "2026-12-10T01:00:00Z",
+    *,
+    workflow: str = "CI",
+) -> dict[str, object]:
     return {
         "__typename": "CheckRun",
         "name": name,
-        "workflowName": "CI",
+        "workflowName": workflow,
         "status": "COMPLETED",
         "conclusion": conclusion,
         "startedAt": started,
     }
 
 
-GREEN = [run("Repo Checks", "SUCCESS")]
+GREEN = [run("Repo Checks", "SUCCESS"), run(REVIEW_CHECK_NAME, "SUCCESS", workflow="")]
 VALID_BODY = (
     "As a **maintainer**, I can **rely on PR checks**, so that **merges stay safe**.\n\n"
     "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
@@ -80,6 +91,7 @@ def test_a_superseded_cancelled_run_does_not_block_its_successful_rerun() -> Non
     checks = [
         run("Repo Checks", "CANCELLED", "2026-12-10T01:00:00Z"),
         run("Repo Checks", "SUCCESS", "2026-12-10T01:05:00Z"),
+        run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
     ]
     assert evaluate_pr(payload(checks=checks), allow_draft=False) == []
 
@@ -113,9 +125,17 @@ def test_checks_that_are_not_green_are_refused(
 
 
 def test_skipped_and_neutral_checks_pass_beside_a_success() -> None:
-    checks = [run("Repo Checks", "SUCCESS"), run("Optional", "SKIPPED"), run("N", "NEUTRAL")]
+    checks = [
+        run("Repo Checks", "SUCCESS"),
+        run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
+        run("Optional", "SKIPPED"),
+        run("N", "NEUTRAL"),
+    ]
     assert evaluate_pr(payload(checks=checks), allow_draft=False) == []
-    status: list[dict[str, object]] = [{"context": "ci/ext", "state": "SUCCESS"}]
+    status: list[dict[str, object]] = [
+        {"context": "ci/ext", "state": "SUCCESS"},
+        run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
+    ]
     assert evaluate_pr(payload(checks=status), allow_draft=False) == []
 
 
@@ -148,6 +168,9 @@ class FakeGh:
 
     def view_pr(self, pr_number: int) -> PullRequest:
         pr = self.prs[pr_number]
+        rollup = [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")]
+        if pr.decision == "APPROVED":
+            rollup.append(run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""))
         return PullRequest(
             base_ref_name="main",
             unresolved_threads=0,
@@ -155,7 +178,7 @@ class FakeGh:
             is_draft=pr.is_draft,
             merge_state_status=pr.merge_state,
             review_decision=pr.decision,
-            status_check_rollup=(run("Repo Checks", "SUCCESS" if pr.green else "FAILURE"),),
+            status_check_rollup=tuple(rollup),
             body=VALID_BODY,
         )
 
@@ -441,7 +464,7 @@ def test_a_later_approval_clears_the_same_reviewers_change_request() -> None:
 
 def test_a_main_based_pr_never_falls_back_to_reading_reviews() -> None:
     on_main = replace(stacked(review("bot", "APPROVED")), base_ref_name="main")
-    assert any("review" in e.lower() for e in evaluate_pr(on_main, allow_draft=True))
+    assert any("review" in e.lower() for e in evaluate_pr(on_main, allow_draft=False))
 
 
 @pytest.mark.parametrize("base", ["main", "lower-layer"])
@@ -572,8 +595,8 @@ def test_ready_keeps_a_stacked_approval_across_a_restack(git: FakeGit, commits: 
     ids=["an edit", "no commits", "an empty change", "git cannot compare"],
 )
 def test_ready_refuses_a_stacked_approval_of_another_change(git: FakeGit, commits: int) -> None:
-    gh = OnePR(replace(restacked(), commit_count=commits))
-    assert ready(1, gh=gh, git=git) == 1
+    gh = OnePR(replace(restacked(), commit_count=commits, is_draft=False))
+    assert merge(1, gh=gh, git=git) == 1
     assert not gh.readied
 
 
@@ -585,8 +608,8 @@ class Untouched(FakeGit):
 
 
 def test_ready_never_compares_patches_for_a_main_based_pr() -> None:
-    gh = OnePR(replace(restacked("main"), review_decision="REVIEW_REQUIRED"))
-    assert ready(1, gh=gh, git=Untouched(_restack(UPPER).history)) == 1
+    gh = OnePR(replace(restacked("main"), review_decision="REVIEW_REQUIRED", is_draft=False))
+    assert merge(1, gh=gh, git=Untouched(_restack(UPPER).history)) == 1
 
 
 def test_ready_fetches_a_reviewed_commit_origin_alone_holds() -> None:

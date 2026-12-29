@@ -182,3 +182,77 @@ def test_gh_stack_tool_stack_memberships_fails_closed_on_malformed_json() -> Non
 
     with pytest.raises(StackError, match="Expected JSON list"):
         GhStackTool(_StubProcess(b'{"not": "a list"}')).stack_memberships()  # type: ignore[arg-type]
+
+
+def test_gh_stack_tool_submit_pr_fails_closed_without_broker_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau import composition
+    from tau.adapters.config import config
+    from tau.adapters.stack.gh_stack import GhStackTool
+    from tau.contracts.process import Exit
+    from tau.contracts.stack import StackError
+
+    calls: list[tuple[list[str], object]] = []
+
+    class _RecordingProcess:
+        def run(self, argv: list[str], **kwargs: object) -> Exit:
+            calls.append((list(argv), kwargs.get("env")))
+            return Exit(argv=tuple(argv), status=0, stdout=b"", stderr=b"")
+
+    with pytest.raises(StackError, match="broker token is required"):
+        GhStackTool(_RecordingProcess()).submit_pr(  # type: ignore[arg-type]
+            branch="feat/a", base="main", title="t", draft=True
+        )
+    assert calls == []
+
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
+    monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
+    monkeypatch.setattr(composition, "process", _RecordingProcess)
+    with config.scope({"broker": {"url": "", "bearer_token": ""}}):
+        tool = composition.stack(repo="e0da/tau")
+        with pytest.raises(StackError, match="broker token is required"):
+            tool.submit_pr(branch="feat/a", base="main", title="t", draft=True)
+    assert calls == []
+
+    monkeypatch.setattr(composition, "origin_repo_slug", lambda: None)
+    with pytest.raises(StackError, match="Cannot resolve GitHub repository"):
+        composition.stack().submit_pr(branch="feat/a", base="main", title="t", draft=True)
+    assert calls == []
+
+
+def test_gh_stack_tool_submit_pr_passes_broker_gh_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau import composition
+    from tau.adapters import gh_app
+    from tau.contracts.process import Exit
+
+    calls: list[tuple[list[str], dict[str, str] | None]] = []
+
+    class _RecordingProcess:
+        def run(
+            self,
+            argv: list[str],
+            *,
+            env: dict[str, str] | None = None,
+            **_kwargs: object,
+        ) -> Exit:
+            calls.append((list(argv), dict(env) if env is not None else None))
+            return Exit(argv=tuple(argv), status=0, stdout=b"", stderr=b"")
+
+    def _mint(principal: str, repo: str) -> str:
+        return f"tok:{principal}:{repo}"
+
+    monkeypatch.setattr(composition, "process", _RecordingProcess)
+    monkeypatch.setattr(gh_app, "broker_token", _mint)
+    tool = composition.stack(repo="e0da/tau")
+    rc = tool.submit_pr(branch="feat/a", base="main", title="t", body="b", draft=True)
+    assert rc == 0
+    assert len(calls) == 1
+    argv, env = calls[0]
+    assert argv[:3] == ["gh", "pr", "create"]
+    assert env is not None
+    expected = "tok:principal.integrator_app:e0da/tau"
+    assert env["GH_TOKEN"] == expected
+    assert env["GH_REPO"] == "e0da/tau"
