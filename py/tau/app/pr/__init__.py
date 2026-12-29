@@ -7,7 +7,6 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import cast
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.contracts.broker import AutoMergeChecker
@@ -18,6 +17,7 @@ from tau.contracts.pr import (
     DraftRequiredError,
     Forge,
     NewPR,
+    PrBodyReader,
     PRCreator,
     PullRequest,
     Pulls,
@@ -849,6 +849,7 @@ def check(  # noqa: PLR0913
     gh: Forge | None = None,
     git: Git | None = None,
     stack_checker: StackMembership | None = None,
+    body_reader: PrBodyReader | None = None,
     system_model: SystemModelPort | None = None,
     checks: CheckRuns | None = None,
     token: Callable[[], str | None] | None = None,
@@ -933,7 +934,7 @@ def check(  # noqa: PLR0913
             token=token,
         )
     else:
-        rc = _check_body(pr_number, body=body, repo=repo, gh=gh)
+        rc = _check_body(pr_number, body=body, repo=repo, body_reader=body_reader)
     return rc
 
 
@@ -942,22 +943,14 @@ def _check_body(
     *,
     body: str | None,
     repo: str | None = None,
-    gh: Forge | None,
+    body_reader: PrBodyReader | None = None,
 ) -> int:
     changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
             raise ValueError("pass either pr_number or body")
-        port = gh or SubprocessGh(repo=repo)
-        narrow_view = getattr(port, "view_pr_body_and_files", None)
-        if callable(narrow_view):
-            body, changed_files = cast(tuple[str, tuple[str, ...]], narrow_view(pr_number))
-        else:
-            pr = port.view_pr(pr_number)
-            body = pr.body
-            changed_files = tuple(
-                str(entry.get("path") or "") for entry in pr.files if entry.get("path")
-            )
+        reader: PrBodyReader = body_reader or SubprocessGh(repo=repo)
+        body, changed_files = reader.view_pr_body_and_files(pr_number)
     errors = pr_body_errors(body, changed_files=changed_files)
     if errors:
         if pr_number is not None:
