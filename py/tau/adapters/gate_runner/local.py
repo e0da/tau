@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import stat
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -24,6 +25,7 @@ def scrub_git_env(env: Mapping[str, str]) -> dict[str, str]:
 
 
 _LS_TREE_META_FIELDS = 3
+_LS_FILES_STAGE_FIELDS = 3
 
 
 def _git_blob_oid(data: bytes) -> str:
@@ -31,11 +33,26 @@ def _git_blob_oid(data: bytes) -> str:
     return hashlib.sha1(header + data, usedforsecurity=False).hexdigest()
 
 
-def _path_blob_oid(path: Path) -> str | None:
-    if path.is_symlink():
-        return _git_blob_oid(path.readlink().as_posix().encode("utf-8"))
-    if path.is_file():
-        return _git_blob_oid(path.read_bytes())
+def _normalize_git_mode(raw_mode: str) -> str | None:
+    if raw_mode == "120000":
+        return "120000"
+    if raw_mode.startswith("100"):
+        return "100755" if (int(raw_mode, 8) & 0o111) else "100644"
+    return None
+
+
+def _path_blob_token(path: Path) -> str | None:
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode):
+        oid = _git_blob_oid(path.readlink().as_posix().encode("utf-8"))
+        return f"120000:{oid}"
+    if stat.S_ISREG(st.st_mode):
+        mode = "100755" if (st.st_mode & 0o111) else "100644"
+        oid = _git_blob_oid(path.read_bytes())
+        return f"{mode}:{oid}"
     return None
 
 
@@ -88,15 +105,37 @@ class LocalGateRunner:
         for rel in done.stdout.decode("utf-8").split("\0"):
             if not rel:
                 continue
-            oid = _path_blob_oid(root / rel)
-            if oid is not None:
-                blobs[rel] = oid
+            token = _path_blob_token(root / rel)
+            if token is not None:
+                blobs[rel] = token
+        return blobs
+
+    def staged_blobs(self) -> dict[str, str]:
+        done = self._process.run(["git", "ls-files", "-s", "-z"], cwd=self._root())
+        if done.status != 0:
+            stderr = done.stderr.decode(errors="replace").strip()
+            raise GitError(f"git ls-files -s failed: {stderr}")
+        blobs: dict[str, str] = {}
+        for entry in done.stdout.decode("utf-8").split("\0"):
+            if not entry:
+                continue
+            meta, path = entry.split("\t", 1)
+            parts = meta.split()
+            if len(parts) >= _LS_FILES_STAGE_FIELDS and parts[2] == "0":
+                mode = _normalize_git_mode(parts[0])
+                if mode is not None:
+                    blobs[path] = f"{mode}:{parts[1]}"
         return blobs
 
     def head_blobs(self) -> dict[str, str]:
-        done = self._process.run(["git", "ls-tree", "-r", "-z", "HEAD"], cwd=self._root())
-        if done.status != 0:
+        root = self._root()
+        verify = self._process.run(["git", "rev-parse", "--verify", "-q", "HEAD"], cwd=root)
+        if verify.status != 0:
             return {}
+        done = self._process.run(["git", "ls-tree", "-r", "-z", "HEAD"], cwd=root)
+        if done.status != 0:
+            stderr = done.stderr.decode(errors="replace").strip()
+            raise GitError(f"git ls-tree failed: {stderr}")
         blobs: dict[str, str] = {}
         for entry in done.stdout.decode("utf-8").split("\0"):
             if not entry:
@@ -104,7 +143,9 @@ class LocalGateRunner:
             meta, path = entry.split("\t", 1)
             parts = meta.split()
             if len(parts) >= _LS_TREE_META_FIELDS and parts[1] == "blob":
-                blobs[path] = parts[2]
+                mode = _normalize_git_mode(parts[0])
+                if mode is not None:
+                    blobs[path] = f"{mode}:{parts[2]}"
         return blobs
 
     def cache_has_passed(self, key: str) -> bool:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -14,6 +14,8 @@ from tau.adapters.config import subprocess_env
 from tau.adapters.gate_runner.local import LocalGateRunner, scrub_git_env
 from tau.adapters.process.subprocess import SubprocessProcess
 from tau.app.gate import run as gate_run
+from tau.contracts.git import GitError
+from tau.contracts.process import Exit, Running
 from tau.domain.gate import (
     compute_check_key,
     diff_blobs,
@@ -42,15 +44,20 @@ _SAMPLE_BLOBS: dict[str, str] = {
     "models/bus.qnt": "b018",
     "py/pyproject.toml": "b019",
     "py/uv.lock": "b020",
+    "py/README.md": "b020a",
+    "py/tau/adapters/bus.py": "b020b",
     "py/tau/domain/bus.py": "b021",
     "py/tau/domain/gate.py": "b022",
     "py/tau_dev/repo_tasks.py": "b023",
     "py/tau_dev/design_tokens.py": "b024",
+    "py/tau_dev/models_coverage.py": "b024a",
     "py/tests/test_bus.py": "b025",
     "py/tests/test_bus_model.py": "b026",
     "py/tests/test_test_hygiene_policy.py": "b027",
     "ex/mix.exs": "b028",
+    "ex/README.md": "b028a",
     "ex/lib/tau.ex": "b029",
+    "ex/lib/tau/domain/bus.ex": "b029a",
     "ex/priv/static/tokens.css": "b030",
     "ex/test/tau_test.exs": "b031",
 }
@@ -62,9 +69,11 @@ class _FakeGateRunner:
         *,
         worktree: dict[str, str],
         head: dict[str, str],
+        staged: dict[str, str] | None = None,
         failing_targets: set[str] | None = None,
     ) -> None:
         self._worktree = dict(worktree)
+        self.staged = dict(worktree if staged is None else staged)
         self.head = dict(head)
         self._failing = failing_targets or set()
         self.passed_keys: set[str] = set()
@@ -72,6 +81,9 @@ class _FakeGateRunner:
 
     def worktree_blobs(self) -> dict[str, str]:
         return dict(self._worktree)
+
+    def staged_blobs(self) -> dict[str, str]:
+        return dict(self.staged)
 
     def head_blobs(self) -> dict[str, str]:
         return dict(self.head)
@@ -92,7 +104,7 @@ class _FakeGateRunner:
 
 
 def test_py_only_change_runs_python_and_skips_elixir_models_schemas() -> None:
-    plan = plan_scoped_gate(_SAMPLE_BLOBS, ["py/tau/domain/bus.py"], hook="pre-commit")
+    plan = plan_scoped_gate(_SAMPLE_BLOBS, ["py/tau/adapters/bus.py"], hook="pre-commit")
     names = {c.name for c in plan.checks}
     assert names == {"py:format", "py:lint", "py:typecheck", "py:boundaries", "py:test"}
     skipped = {name for name, _ in plan.skipped}
@@ -221,7 +233,7 @@ def test_diff_blobs_reports_added_modified_and_removed() -> None:
 def test_cache_skips_already_passed_checks_on_repeat_run_and_pre_push() -> None:
     head = dict(_SAMPLE_BLOBS)
     work = dict(_SAMPLE_BLOBS)
-    work["py/tau/domain/bus.py"] = "changed_py_oid"
+    work["py/tau/adapters/bus.py"] = "changed_py_oid"
     runner = _FakeGateRunner(worktree=work, head=head)
 
     first = gate_run(hook="pre-commit", gate_runner=runner)
@@ -237,7 +249,7 @@ def test_cache_skips_already_passed_checks_on_repeat_run_and_pre_push() -> None:
 
     # Commit the change (HEAD now matches worktree) and run pre-push:
     # py:* checks are already cached from pre-commit!
-    runner.head["py/tau/domain/bus.py"] = "changed_py_oid"
+    runner.head["py/tau/adapters/bus.py"] = "changed_py_oid"
     runner.executed.clear()
     push_report = gate_run(hook="pre-push", gate_runner=runner)
     assert push_report.passed is True
@@ -255,7 +267,7 @@ def test_cache_skips_already_passed_checks_on_repeat_run_and_pre_push() -> None:
 def test_failing_check_is_never_cached() -> None:
     head = dict(_SAMPLE_BLOBS)
     work = dict(_SAMPLE_BLOBS)
-    work["py/tau/domain/bus.py"] = "broken_py_oid"
+    work["py/tau/adapters/bus.py"] = "broken_py_oid"
     runner = _FakeGateRunner(worktree=work, head=head, failing_targets={"basedpyright"})
 
     first = gate_run(hook="pre-commit", gate_runner=runner)
@@ -426,3 +438,188 @@ def test_cli_gate_run_text_and_stale_output(
     assert exc_ok.value.code == 0
     out = capsys.readouterr().out
     assert "docs:check" in out
+
+
+def test_pre_commit_fails_closed_when_staged_edit_differs_from_worktree() -> None:
+    head = dict(_SAMPLE_BLOBS)
+    staged = dict(_SAMPLE_BLOBS)
+    staged["py/tau/adapters/bus.py"] = "100644:broken_staged_edit"
+    worktree = dict(_SAMPLE_BLOBS)  # reverted in worktree; clean on disk
+    runner = _FakeGateRunner(worktree=worktree, staged=staged, head=head)
+
+    report = gate_run(hook="pre-commit", gate_runner=runner)
+    assert report.passed is False
+    assert "py/tau/adapters/bus.py" in report.stale_inputs
+    assert runner.executed == []
+
+
+def test_pre_commit_allows_unrelated_dirty_worktree_outside_pending_inputs() -> None:
+    head = dict(_SAMPLE_BLOBS)
+    staged = dict(_SAMPLE_BLOBS)
+    staged["docs/guide.md"] = "100644:clean_docs_edit"
+    worktree = dict(staged)
+    worktree["ex/lib/tau.ex"] = "100644:dirty_unrelated_elixir_edit"
+    runner = _FakeGateRunner(worktree=worktree, staged=staged, head=head)
+
+    report = gate_run(hook="pre-commit", gate_runner=runner)
+    assert report.passed is True
+    assert report.stale_inputs == ()
+    assert [o.name for o in report.outcomes] == ["docs:check"]
+
+
+def test_pre_push_refuses_when_untracked_file_exists_in_check_scope() -> None:
+    head = dict(_SAMPLE_BLOBS)
+    worktree = dict(_SAMPLE_BLOBS)
+    worktree["py/tau/domain/extra.py"] = "100644:untracked_domain_file"
+    runner = _FakeGateRunner(worktree=worktree, staged=head, head=head)
+
+    report = gate_run(hook="pre-push", gate_runner=runner)
+    assert report.passed is False
+    assert "py/tau/domain/extra.py" in report.stale_inputs
+    assert runner.executed == []
+
+
+def test_symlink_replaced_with_regular_file_invalidates_repo_files(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git_env = {
+        **scrub_git_env(subprocess_env()),
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, env=git_env, check=True)
+    (repo / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+    (repo / "CLAUDE.md").symlink_to("AGENTS.md")
+    script = repo / "tool.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    subprocess.run(["git", "add", "."], cwd=repo, env=git_env, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "chore: init"], cwd=repo, env=git_env, check=True)
+
+    runner = LocalGateRunner(process=SubprocessProcess(subprocess_env), repo_root=repo)
+    head = runner.head_blobs()
+    staged = runner.staged_blobs()
+    work_before = runner.worktree_blobs()
+
+    assert head["CLAUDE.md"].startswith("120000:")
+    assert head["AGENTS.md"].startswith("100644:")
+    assert head["tool.sh"].startswith("100755:")
+    assert staged == head
+    assert work_before == head
+
+    # Replace symlink with a regular file containing the exact same bytes ("AGENTS.md").
+    (repo / "CLAUDE.md").unlink()
+    (repo / "CLAUDE.md").write_text("AGENTS.md", encoding="utf-8")
+
+    work_after = runner.worktree_blobs()
+    assert work_after["CLAUDE.md"].startswith("100644:")
+    assert work_after["CLAUDE.md"] != head["CLAUDE.md"]
+    assert diff_blobs(head, work_after) == ("CLAUDE.md",)
+
+    plan_before = {c.name: c for c in plan_scoped_gate(head, [], hook="pre-push").checks}
+    plan_after = {c.name: c for c in plan_scoped_gate(work_after, [], hook="pre-push").checks}
+    assert compute_check_key(plan_after["repo:files"], work_after) != compute_check_key(
+        plan_before["repo:files"], head
+    )
+
+
+def test_domain_and_models_coverage_edits_trigger_model_and_docs_checks() -> None:
+    py_domain_plan = plan_scoped_gate(_SAMPLE_BLOBS, ["py/tau/domain/bus.py"], hook="pre-commit")
+    py_domain_names = {c.name for c in py_domain_plan.checks}
+    assert {
+        "py:format",
+        "py:lint",
+        "py:typecheck",
+        "py:boundaries",
+        "py:test",
+        "model:check",
+        "docs:check",
+    } == py_domain_names
+    assert {"ex:test", "schemas:export"} <= {name for name, _ in py_domain_plan.skipped}
+
+    ex_domain_plan = plan_scoped_gate(
+        _SAMPLE_BLOBS, ["ex/lib/tau/domain/bus.ex"], hook="pre-commit"
+    )
+    assert {c.name for c in ex_domain_plan.checks} == {
+        "ex:compile",
+        "ex:format",
+        "ex:credo",
+        "ex:test",
+        "docs:check",
+    }
+
+    cov_plan = plan_scoped_gate(_SAMPLE_BLOBS, ["py/tau_dev/models_coverage.py"], hook="pre-commit")
+    assert "docs:check" in {c.name for c in cov_plan.checks}
+
+    docs_check = next(
+        c
+        for c in plan_scoped_gate(_SAMPLE_BLOBS, [], hook="pre-push").checks
+        if c.name == "docs:check"
+    )
+    assert {
+        "py/tau/domain/bus.py",
+        "ex/lib/tau/domain/bus.ex",
+        "py/tau_dev/models_coverage.py",
+    } <= docs_check.inputs
+
+
+@pytest.mark.parametrize("doc_file", ["README.md", "AGENTS.md", "GLOSSARY.md", "CLAUDE.md"])
+def test_root_required_markdown_files_trigger_both_docs_and_repo_files(doc_file: str) -> None:
+    plan = plan_scoped_gate(_SAMPLE_BLOBS, [doc_file], hook="pre-commit")
+    assert {c.name for c in plan.checks} == {"docs:check", "repo:files"}
+
+
+def test_nested_markdown_files_also_trigger_docs_check() -> None:
+    py_md = plan_scoped_gate(_SAMPLE_BLOBS, ["py/README.md"], hook="pre-commit")
+    assert {c.name for c in py_md.checks} == {
+        "py:format",
+        "py:lint",
+        "py:typecheck",
+        "py:boundaries",
+        "py:test",
+        "docs:check",
+    }
+    ex_md = plan_scoped_gate(_SAMPLE_BLOBS, ["ex/README.md"], hook="pre-commit")
+    assert {c.name for c in ex_md.checks} == {
+        "ex:compile",
+        "ex:format",
+        "ex:credo",
+        "ex:test",
+        "docs:check",
+    }
+
+
+def test_head_blobs_returns_empty_on_unborn_head_and_raises_on_ls_tree_error(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "unborn"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    runner = LocalGateRunner(process=SubprocessProcess(subprocess_env), repo_root=repo)
+    assert runner.head_blobs() == {}
+
+    class _FailingLsTreeProcess:
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+        ) -> Exit:
+            del cwd, env, stdin
+            if argv[:3] == ["git", "rev-parse", "--verify"]:
+                return Exit(argv=tuple(argv), status=0, stdout=b"deadbeef\n", stderr=b"")
+            return Exit(argv=tuple(argv), status=128, stdout=b"", stderr=b"fatal: corrupt tree")
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    failing_runner = LocalGateRunner(process=_FailingLsTreeProcess(), repo_root=repo)
+    with pytest.raises(GitError, match="git ls-tree failed"):
+        failing_runner.head_blobs()

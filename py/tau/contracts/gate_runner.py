@@ -10,11 +10,15 @@ class GateRunner(Protocol):
     """Runtime boundary for git blobs, pass cache, and check execution."""
 
     def worktree_blobs(self) -> dict[str, str]:
-        """Return repo-relative path -> git blob OID for working-tree files."""
+        """Return repo-relative path -> `mode:oid` token for working-tree files."""
+        ...
+
+    def staged_blobs(self) -> dict[str, str]:
+        """Return repo-relative path -> `mode:oid` token for the staged git index."""
         ...
 
     def head_blobs(self) -> dict[str, str]:
-        """Return repo-relative path -> git blob OID for HEAD, or empty on unborn branch."""
+        """Return repo-relative path -> `mode:oid` token for HEAD, or empty on unborn branch."""
         ...
 
     def cache_has_passed(self, key: str) -> bool:

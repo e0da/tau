@@ -257,6 +257,13 @@ def _all_scoped_checks(blobs: Blobs) -> tuple[ScopedCheck, ...]:
     repo_files = frozenset(
         p for p in paths if p in _REPO_REQUIRED_FILES or p == "py/tau_dev/repo_tasks.py"
     )
+    py_domain_files = frozenset(
+        p for p in paths if p.startswith("py/tau/domain/") and p.endswith(".py")
+    )
+    ex_domain_files = frozenset(
+        p for p in paths if p.startswith("ex/lib/tau/domain/") and p.endswith(".ex")
+    )
+    models_coverage = frozenset(p for p in paths if p == "py/tau_dev/models_coverage.py")
     hygiene_test = frozenset(p for p in paths if p == "py/tests/test_test_hygiene_policy.py")
     repo_tasks = frozenset(p for p in paths if p == "py/tau_dev/repo_tasks.py")
 
@@ -286,7 +293,15 @@ def _all_scoped_checks(blobs: Blobs) -> tuple[ScopedCheck, ...]:
             name="docs:check",
             target="mise:docs:check",
             argv=("mise", "run", "docs:check"),
-            inputs=own | docs_files | schema_files | model_files,
+            inputs=(
+                own
+                | docs_files
+                | schema_files
+                | model_files
+                | py_domain_files
+                | ex_domain_files
+                | models_coverage
+            ),
             scope="docs",
         ),
         ScopedCheck(
@@ -435,49 +450,62 @@ def _affected_for_py_path(path: str) -> set[str]:
     names = set(_PYTHON_CHECK_NAMES)
     if path == "py/tau_dev/design_tokens.py":
         names.add("tokens:check")
-    elif path == "py/tau_dev/repo_tasks.py":
+    if path == "py/tau_dev/repo_tasks.py":
         names.update({"schemas:export", "repo:files"})
-    elif path == "py/tests/test_test_hygiene_policy.py":
+    if path == "py/tau_dev/models_coverage.py":
+        names.add("docs:check")
+    if path == "py/tests/test_test_hygiene_policy.py":
         names.add("ci:lint")
-    elif _is_model_test(path):
+    if path.startswith("py/tau/domain/") and path.endswith(".py"):
+        names.update({"model:check", "docs:check"})
+    if _is_model_test(path):
         names.add("model:check")
+    return names
+
+
+def _affected_for_ex_path(path: str) -> set[str]:
+    names = set(_ELIXIR_CHECK_NAMES)
+    if path == "ex/priv/static/tokens.css":
+        names.add("tokens:check")
+    if path.startswith("ex/lib/tau/domain/") and path.endswith(".ex"):
+        names.add("docs:check")
     return names
 
 
 def _affected_names_for_path(path: str, all_names: frozenset[str]) -> set[str]:
     if path in GLOBAL_GATE_FILES or _is_gate_self(path):
         return set(all_names)
+    names: set[str] = set()
     if path.startswith("py/"):
-        return _affected_for_py_path(path)
+        names.update(_affected_for_py_path(path))
     if path.startswith("ex/"):
-        names = set(_ELIXIR_CHECK_NAMES)
-        if path == "ex/priv/static/tokens.css":
-            names.add("tokens:check")
-        return names
-    return _affected_non_code_path(path, all_names)
+        names.update(_affected_for_ex_path(path))
+    names.update(_affected_non_code_path(path))
+    return names or set(all_names)
 
 
-def _affected_non_code_path(path: str, all_names: frozenset[str]) -> set[str]:
+def _affected_non_code_path(path: str) -> set[str]:
+    names: set[str] = set()
     if path.startswith("schemas/"):
-        result = {
-            "schemas:export",
-            "tokens:check",
-            "docs:check",
-            "model:check",
-            *_PYTHON_CHECK_NAMES,
-            *_ELIXIR_CHECK_NAMES,
-        }
-    elif path.startswith("models/"):
-        result = {"docs:check", "model:check"}
-    elif path.startswith("docs/") or path.endswith(".md") or path == ".markdownlint.json":
-        result = {"docs:check"}
-    elif path.startswith(".github/workflows/"):
-        result = {"ci:lint"}
-    elif path in _REPO_REQUIRED_FILES:
-        result = {"repo:files"}
-    else:
-        result = set(all_names)
-    return result
+        names.update(
+            {
+                "schemas:export",
+                "tokens:check",
+                "docs:check",
+                "model:check",
+                *_PYTHON_CHECK_NAMES,
+                *_ELIXIR_CHECK_NAMES,
+            }
+        )
+    if path.startswith("models/"):
+        names.update({"docs:check", "model:check"})
+    if path.startswith("docs/") or path.endswith(".md") or path == ".markdownlint.json":
+        names.add("docs:check")
+    if path.startswith(".github/workflows/"):
+        names.add("ci:lint")
+    if path in _REPO_REQUIRED_FILES:
+        names.add("repo:files")
+    return names
 
 
 def diff_blobs(base: Blobs, current: Blobs) -> tuple[str, ...]:
@@ -498,14 +526,22 @@ def compute_check_key(check: ScopedCheck, blobs: Blobs) -> str:
 
 def find_stale_inputs(
     checks: Sequence[ScopedCheck],
-    head_blobs: Blobs,
+    target_blobs: Blobs,
     worktree_blobs: Blobs,
 ) -> tuple[str, ...]:
-    """Return sorted input paths of `checks` that differ between HEAD and the working tree."""
+    """Return sorted input paths of `checks` differing between `target_blobs` and `worktree_blobs`.
+
+    Unions input closures derived from both `target_blobs` and `worktree_blobs` so untracked or
+    unstaged files inside a pending check's scope are caught fail-closed.
+    """
+    pending_names = frozenset(check.name for check in checks)
     needed: set[str] = set()
     for check in checks:
         needed.update(check.inputs)
-    return tuple(sorted(p for p in needed if head_blobs.get(p) != worktree_blobs.get(p)))
+    for wt_check in _all_scoped_checks(worktree_blobs):
+        if wt_check.name in pending_names:
+            needed.update(wt_check.inputs)
+    return tuple(sorted(p for p in needed if target_blobs.get(p) != worktree_blobs.get(p)))
 
 
 def plan_scoped_gate(
@@ -563,6 +599,11 @@ def format_gate_run_report(report: GateRunReport) -> str:
     """Format `GateRunReport` as concise human-readable text."""
     if report.stale_inputs:
         sample = ", ".join(report.stale_inputs[:5])
+        if report.hook == "pre-commit":
+            return (
+                f"gate({report.hook}): working tree differs from staged index in {sample}; "
+                "stage or stash before committing."
+            )
         return (
             f"gate({report.hook}): working tree differs from HEAD in {sample}; "
             "commit or stash before pushing."

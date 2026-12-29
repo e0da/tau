@@ -237,15 +237,20 @@ def run(
     """Run affected-scope checks with content-addressed caching for `hook` (#791)."""
     started = time.monotonic()
     worktree = gate_runner.worktree_blobs()
+    staged = gate_runner.staged_blobs()
     head = gate_runner.head_blobs()
-    blobs = head if hook == "pre-push" else worktree
-    changed = tuple(changed_files) if changed_files is not None else diff_blobs(head, worktree)
-    computed = plan_scoped_gate(blobs, changed, hook=hook)
+    target_blobs = head if hook == "pre-push" else staged
+    changed = (
+        tuple(changed_files)
+        if changed_files is not None
+        else diff_blobs(head, staged if hook == "pre-commit" else worktree)
+    )
+    computed = plan_scoped_gate(target_blobs, changed, hook=hook)
 
     cached_outcomes: list[CheckOutcome] = []
     pending: list[tuple[ScopedCheck, str]] = []
     for scoped_check in computed.checks:
-        key = compute_check_key(scoped_check, blobs)
+        key = compute_check_key(scoped_check, target_blobs)
         if gate_runner.cache_has_passed(key):
             cached_outcomes.append(
                 CheckOutcome(
@@ -258,8 +263,8 @@ def run(
         else:
             pending.append((scoped_check, key))
 
-    if hook == "pre-push" and pending:
-        stale = find_stale_inputs([c for c, _ in pending], head, worktree)
+    if pending:
+        stale = find_stale_inputs([c for c, _ in pending], target_blobs, worktree)
         if stale:
             return GateRunReport(
                 hook=hook,
