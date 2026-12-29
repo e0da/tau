@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import functools
 import importlib
 import inspect
 import io
@@ -239,20 +240,26 @@ def test_every_app_module_is_derived_from_a_registered_resource() -> None:
     assert violations == []
 
 
-def _help(path: tuple[str, ...]) -> str:
+def _help(parser: object, path: tuple[str, ...]) -> str:
     out = io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
-        build_parser().parse_args([*path, "--help"])
+        parser.parse_args([*path, "--help"])  # type: ignore[attr-defined]
     return out.getvalue()
 
 
-def _cli_commands(path: tuple[str, ...] = ()) -> list[str]:
+@functools.cache
+def _cli_commands() -> tuple[str, ...]:
     """Every leaf command, found through each parser's help: its subcommands are `{a,b}`."""
-    _, _, positionals = _help(path).partition("positional arguments:")
-    choices = re.search(r"^\s+\{([\w,-]+)\}", positionals, re.MULTILINE)
-    if choices is None:
-        return [" ".join(("tau", *path))]
-    return [leaf for c in choices.group(1).split(",") for leaf in _cli_commands((*path, c))]
+    parser = build_parser()
+
+    def walk(path: tuple[str, ...]) -> list[str]:
+        _, _, positionals = _help(parser, path).partition("positional arguments:")
+        choices = re.search(r"^\s+\{([\w,-]+)\}", positionals, re.MULTILINE)
+        if choices is None:
+            return [" ".join(("tau", *path))]
+        return [leaf for c in choices.group(1).split(",") for leaf in walk((*path, c))]
+
+    return tuple(walk(()))
 
 
 def test_cli_walk_finds_nested_commands() -> None:
