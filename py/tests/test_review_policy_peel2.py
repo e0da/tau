@@ -1245,6 +1245,8 @@ def test_pr_to_review_snapshot_blocks_spoofed_checks_all_skipped_and_closed_stat
         {"context": REVIEW_CHECK_NAME, "state": "ERROR"},
         {"__typename": "StatusContext", "context": "pr-ready-guard", "state": "FAILURE"},
         _check_run("pr-ready-guard", status="COMPLETED", conclusion="FAILURE", workflow=""),
+        {"__typename": "StatusContext", "context": "ci / pr-ready-guard", "state": "FAILURE"},
+        _check_run("ci / pr-ready-guard", status="COMPLETED", conclusion="FAILURE", workflow=""),
     ]
     for spoof in spoof_cases:
         pr = PullRequest(
@@ -1278,6 +1280,7 @@ def test_pr_to_review_snapshot_blocks_spoofed_checks_all_skipped_and_closed_stat
             _check_run(
                 "pr-ready-guard", status="IN_PROGRESS", conclusion="", workflow="Ready Guard"
             ),
+            _check_run("ci / pr-ready-guard", status="IN_PROGRESS", conclusion="", workflow="CI"),
         ),
     )
     assert pr_to_review_snapshot(genuine_pr, ignore_in_progress=False).ci_green is True
