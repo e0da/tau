@@ -14,6 +14,7 @@ from tau.contracts.system_model import (
     ReviewGroupSpec,
     ReviewPolicySpec,
 )
+from tau.domain.attack_lenses import select_attack_lenses
 from tau.domain.ladder import ladder_freshness_error
 from tau.domain.pr_state import latest_runs
 from tau.domain.review_policy import (
@@ -257,13 +258,125 @@ def body_has_visual_evidence(body: str) -> bool:
     return any(pattern.search(cleaned) is not None for pattern in _VISUAL_EVIDENCE_PATTERNS)
 
 
+_PLACEHOLDER_ONLY_RE = re.compile(r"^(?:[-*]\s*)?(?:\.\.\.|tbd|todo|n/?a|<[^>]+>)\.?$", re.I)
+_LABELLED_BULLET_RE = re.compile(r"^\s*[-*]\s+\*\*(?P<label>[^*]+?)\*\*\s*(?P<rest>.*)$")
+_NONE_DEFENSE_RE = re.compile(r"\b(?:none\s+added|no\s+defenses?\s+added|defense:\s*none)\b", re.I)
+_SUMMARY_BOUNDARY_RE = re.compile(
+    r"(?:#[1-9]\d*|\b(?:ADR|TEP)-\d+|\bModel\s+\d{4}\b|\b(?:scope|boundary|out of scope)\s*:)",
+    re.I,
+)
+_CONCRETE_VERIFICATION_RE = re.compile(
+    r"(?:`[^`]+`|(?:\b(?:pytest|mise|mix|cargo|lake|cue|quint|tau)\s+\S+)|[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+)"
+)
+_RED_EVIDENCE_RE = re.compile(r"\b(?:observed\s+failure|red|legacy\s+pin)\b", re.I)
+_GREEN_EVIDENCE_RE = re.compile(r"\b(?:passing\s+checks?|green)\b", re.I)
+_MODEL_OR_SPEC_REF_RE = re.compile(
+    r"(?:#[1-9]\d*|\b(?:ADR|TEP)-\d+|\bModel\s+\d{4}\b|\b(?:schemas|models|docs/specs)/)",
+    re.I,
+)
+
+
+def _clean_section_text(lines: list[str]) -> str:
+    return _HTML_COMMENT_RE.sub("", "\n".join(lines)).strip()
+
+
 def _section_has_content(lines: list[str]) -> bool:
-    cleaned = _HTML_COMMENT_RE.sub("", "\n".join(lines))
+    cleaned = _clean_section_text(lines)
     for line in cleaned.splitlines():
         stripped = line.strip()
-        if stripped and stripped != "-":
+        if stripped and stripped != "-" and _PLACEHOLDER_ONLY_RE.fullmatch(stripped) is None:
             return True
     return False
+
+
+def _blank_labelled_field_errors(section: str, lines: list[str]) -> list[str]:
+    errors: list[str] = []
+    for raw_line in _clean_section_text(lines).splitlines():
+        match = _LABELLED_BULLET_RE.match(raw_line)
+        if match is None:
+            continue
+        label = match.group("label").strip().rstrip(":?")
+        rest = match.group("rest").strip().lstrip(":").strip()
+        if not rest or _PLACEHOLDER_ONLY_RE.fullmatch(rest) is not None:
+            errors.append(
+                f"PR body section '## {section}' leaves template field '**{label}**' blank "
+                "or untouched; fill it in or remove the unused placeholder."
+            )
+    return errors
+
+
+def _defenses_section_errors(lines: list[str]) -> list[str]:
+    text = _clean_section_text(lines)
+    if not text or _NONE_DEFENSE_RE.search(text) is not None:
+        return []
+    if _extract_cited_paths(text) or _INLINE_CODE_RE.search(text) is not None:
+        return []
+    return [
+        "PR body section '## Defenses' must name each defense with a `path:line` or "
+        "`symbol`/file reference and the requirement it serves, or explicitly state "
+        "'none added' (#527)."
+    ]
+
+
+def _summary_scope_errors(sections: dict[str, list[str]]) -> list[str]:
+    if "Summary" not in sections or not _section_has_content(sections["Summary"]):
+        return [
+            "PR body section '## Summary' is required for code changes and must not be empty "
+            "or placeholder-only (#527)."
+        ]
+    summary_text = _clean_section_text(sections["Summary"])
+    if (
+        _SUMMARY_BOUNDARY_RE.search(summary_text) is None
+        and not _extract_cited_paths(summary_text)
+        and _INLINE_CODE_RE.search(summary_text) is None
+    ):
+        return [
+            "PR body section '## Summary' for code changes must state its scope/boundary "
+            "(cite a touched module/path, driving issue `#N`, ADR/TEP/Model, or explicit "
+            "`Boundary:`/`Scope:`; see #527)."
+        ]
+    return []
+
+
+def _tier_applicable_body_errors(
+    sections: dict[str, list[str]],
+    *,
+    changed_files: Sequence[str],
+) -> list[str]:
+    if not changed_files:
+        return []
+    selection = select_attack_lenses(changed_files)
+    if selection.tier == "tier_0":
+        return []
+
+    errors = _summary_scope_errors(sections)
+    if "Defenses" in sections and _section_has_content(sections["Defenses"]):
+        errors.extend(_defenses_section_errors(sections["Defenses"]))
+
+    verification_text = _clean_section_text(sections.get("Verification", []))
+    if verification_text and _CONCRETE_VERIFICATION_RE.search(verification_text) is None:
+        errors.append(
+            "PR body section '## Verification' for code changes must cite concrete runnable "
+            "check evidence (backticked command/target or test file path), not generic prose "
+            "(#527)."
+        )
+
+    if selection.tier == "tier_2":
+        summary_text = _clean_section_text(sections.get("Summary", []))
+        if verification_text and (
+            _RED_EVIDENCE_RE.search(verification_text) is None
+            or _GREEN_EVIDENCE_RE.search(verification_text) is None
+        ):
+            errors.append(
+                "Tier-2 PR '## Verification' must include both Red (Observed failure / legacy pin) "
+                "and Green (Passing checks) evidence (#527)."
+            )
+        if _MODEL_OR_SPEC_REF_RE.search(f"{summary_text}\n{verification_text}") is None:
+            errors.append(
+                "Tier-2 PR must cite a driving model, spec, ADR, TEP, or issue "
+                "(`#N`, `Model NNNN`, `ADR-`, `schemas/`, or `models/`; see #527)."
+            )
+    return errors
 
 
 def _parse_sections(lines: list[str]) -> dict[str, list[str]]:
@@ -295,11 +408,19 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
             "(plain sentence-case boilerplate, bold slot contents, no 'I want')."
         )
     sections = _parse_sections(lines)
+    if "Summary" in sections:
+        if not _section_has_content(sections["Summary"]):
+            errors.append("PR body section '## Summary' must not be empty.")
+        else:
+            errors.extend(_blank_labelled_field_errors("Summary", sections["Summary"]))
     for section in REQUIRED_PR_SECTIONS:
         if section not in sections:
             errors.append(f"PR body is missing required section '## {section}'.")
         elif not _section_has_content(sections[section]):
             errors.append(f"PR body section '## {section}' must not be empty.")
+        else:
+            errors.extend(_blank_labelled_field_errors(section, sections[section]))
+    errors.extend(_tier_applicable_body_errors(sections, changed_files=changed_files))
     if any(is_ui_file(path) for path in changed_files) and not body_has_visual_evidence(body):
         errors.append(
             "PR touches UI surface files but body lacks inline visual evidence "

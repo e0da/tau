@@ -46,7 +46,10 @@ def run(
 GREEN = [run("Repo Checks", "SUCCESS"), run(REVIEW_CHECK_NAME, "SUCCESS", workflow="")]
 VALID_BODY = (
     "As a **maintainer**, I can **rely on PR checks**, so that **merges stay safe**.\n\n"
-    "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
+    "## Summary\n\nScope: `py/tau/domain/pr_gate.py` (#527).\n\n"
+    "## Verification\n\n"
+    "- **Observed failure (Red) / Legacy pin:** `pytest py/tests/test_pr_gate.py` failed.\n"
+    "- **Passing checks (Green):** `mise run check`\n\n"
     "## Defenses\n\n- Defense: none added\n\n"
     "## Principles Cited\n\n- **Prove It Works:** tested end-to-end.\n"
 )
