@@ -48,7 +48,8 @@ open deeper docs on demand:  only for the surface your task touches
 | Designing and shipping a feature | [docs/guides/model-to-ship.md](../guides/model-to-ship.md) |
 | Branches, stacks, commits, and PRs | [docs/guides/git-and-github.md](../guides/git-and-github.md) |
 | Isolated agent worktrees | [docs/guides/worktrees.md](../guides/worktrees.md) |
-| Independent PR review | [docs/guides/pr-review.md](../guides/pr-review.md) |
+| Independent PR review | [Review routing and Axis 3](../standards/adversarial-review-and-stack.md), [review procedure](../guides/pr-review.md) |
+| Integrating a stack or resuming an agent lane | [Integrator guide](https://github.com/e0da/tau/issues/494), [agent operations](../guides/agent-operations.md#starting-or-resuming-a-lane) |
 | Resource-oriented APIs and entrypoints | [docs/standards/api-and-entrypoints.md](../standards/api-and-entrypoints.md) |
 | A specific language workspace (`py/`, `rs/`, `ex/`, `js/`) | `<ws>/AGENTS.md` inside that workspace |
 
