@@ -4,6 +4,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   """
 
   alias Tau.Composition.Journal
+  alias Tau.Contracts.Journal, as: JournalContract
   alias Tau.Entrypoints.Journal.Router
 
   @default_port 4080
@@ -60,6 +61,33 @@ defmodule Tau.Entrypoints.Journal.Runtime do
     end
   end
 
+  @spec parse_broker_allowed_visibilities!(String.t() | nil) :: [String.t()]
+  def parse_broker_allowed_visibilities!(raw) when is_binary(raw) do
+    visibilities =
+      raw
+      |> String.split(",", trim: true)
+      |> Enum.map(&String.trim/1)
+      |> Enum.reject(&(&1 == ""))
+
+    cond do
+      visibilities == [] ->
+        raise ArgumentError,
+              "missing required environment variable TAU_BROKER_ALLOWED_VISIBILITIES"
+
+      Enum.all?(visibilities, &JournalContract.valid_visibility?/1) ->
+        Enum.uniq(visibilities)
+
+      true ->
+        raise ArgumentError,
+              "invalid visibility in TAU_BROKER_ALLOWED_VISIBILITIES"
+    end
+  end
+
+  def parse_broker_allowed_visibilities!(_) do
+    raise ArgumentError,
+          "missing required environment variable TAU_BROKER_ALLOWED_VISIBILITIES"
+  end
+
   @spec build_auth_fn(String.t(), [String.t()]) ::
           (Plug.Conn.t() -> {:ok, [String.t()]} | :error)
   def build_auth_fn(bearer_token, allowed_visibilities)
@@ -104,7 +132,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
         port = parse_port(Map.get(env, "PORT"))
         visibilities = parse_allowed_visibilities(Map.get(env, "JOURNAL_ALLOWED_VISIBILITIES"))
         auth_fn = build_auth_fn(token, visibilities)
-        broker_auth_fn = broker_auth_fn_from_env(env, token, visibilities)
+        broker_auth_fn = broker_auth_fn_from_env(env, token)
 
         sweep_ms =
           parse_positive_int(Map.get(env, "JOURNAL_OUTBOX_SWEEP_MS"), @default_outbox_sweep_ms)
@@ -163,7 +191,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
     end
   end
 
-  defp broker_auth_fn_from_env(env, journal_token, visibilities) do
+  defp broker_auth_fn_from_env(env, journal_token) do
     entries =
       [
         {Map.get(env, "TAU_BROKER_BEARER_TOKEN"),
@@ -174,16 +202,19 @@ defmodule Tau.Entrypoints.Journal.Runtime do
         is_binary(token) and String.trim(token) != ""
       end)
 
-    build_broker_auth_fn_from_entries(entries, journal_token, visibilities)
+    build_broker_auth_fn_from_entries(entries, env, journal_token)
   end
 
-  defp build_broker_auth_fn_from_entries([], _journal_token, _visibilities), do: nil
+  defp build_broker_auth_fn_from_entries([], _env, _journal_token), do: nil
 
-  defp build_broker_auth_fn_from_entries(entries, journal_token, visibilities) do
+  defp build_broker_auth_fn_from_entries(entries, env, journal_token) do
+    broker_visibilities =
+      parse_broker_allowed_visibilities!(Map.get(env, "TAU_BROKER_ALLOWED_VISIBILITIES"))
+
     if token_collision?(entries, journal_token) do
       fn _conn -> :unauthorized end
     else
-      build_multi_broker_auth_fn(entries, visibilities)
+      build_multi_broker_auth_fn(entries, broker_visibilities)
     end
   end
 
