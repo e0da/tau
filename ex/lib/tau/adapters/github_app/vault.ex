@@ -13,7 +13,7 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   @jwt_ttl_seconds 540
   @github_api_base "https://api.github.com"
   @manifest_filename "apps.json"
-  @default_permissions %{"contents" => "write", "pull_requests" => "write"}
+  @default_permissions %{"checks" => "read", "contents" => "write", "pull_requests" => "write"}
   @review_default_permissions %{"checks" => "write", "pull_requests" => "write"}
 
   @type vault_entry :: %{

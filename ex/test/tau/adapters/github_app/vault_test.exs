@@ -193,8 +193,16 @@ defmodule Tau.Adapters.GitHubApp.VaultTest do
       assert {:ok, %{token: "ghs_minted_1", expires_at: "2026-12-24T12:00:00Z"}} =
                broker_fn.("principal.integrator_app", "example/repo")
 
-      assert_received {:minted, "12345", ^pem, "67890", "example/repo",
-                       %{"contents" => "write", "pull_requests" => "write"}}
+      assert_received {:minted, "12345", ^pem, "67890", "example/repo", permissions}
+
+      assert permissions == %{
+               "checks" => "read",
+               "contents" => "write",
+               "pull_requests" => "write"
+             }
+
+      refute permissions["checks"] == "write"
+      refute Map.has_key?(permissions, "statuses")
     end
 
     test "mints token when apps.json is keyed by slug with explicit principal and custom permissions",
