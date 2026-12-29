@@ -58,7 +58,7 @@ def test_pr_review_create_fails_loudly_when_app_token_missing(capsys: Any) -> No
     assert rc == pr_review.AUTH_REQUIRED_EXIT
     assert poster.calls == []
     assert checks.calls == []
-    assert "broker unset or denied request" in capsys.readouterr().err
+    assert "broker unset or blank token" in capsys.readouterr().err
 
 
 def test_pr_review_create_rejects_invalid_event() -> None:

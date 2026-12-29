@@ -520,20 +520,24 @@ def _cmd_ci(args: argparse.Namespace) -> int:
 
 
 def _cmd_check_run(args: argparse.Namespace) -> int:
-    if args.ci_action == "create":
-        return actions.ci_check_run_create(
+    try:
+        if args.ci_action == "create":
+            return actions.ci_check_run_create(
+                repo=str(args.repo),
+                sha=str(args.sha),
+                name=str(args.name),
+                conclusion=str(args.conclusion),
+                summary_file=args.summary_file,
+            )
+        return actions.ci_check_run_check(
             repo=str(args.repo),
-            sha=str(args.sha),
+            ref=str(args.ref),
             name=str(args.name),
-            conclusion=str(args.conclusion),
-            summary_file=args.summary_file,
+            max_age_hours=float(args.max_age_hours),
         )
-    return actions.ci_check_run_check(
-        repo=str(args.repo),
-        ref=str(args.ref),
-        name=str(args.name),
-        max_age_hours=float(args.max_age_hours),
-    )
+    except (RuntimeError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
 
 
 def _cmd_telemetry(args: argparse.Namespace) -> int:
@@ -2885,26 +2889,28 @@ def _cmd_stack(args: argparse.Namespace) -> int:
     from tau import composition
 
     action = str(args.stack_action).replace("-", "_")
-    tool = composition.stack()
-    handlers: dict[str, Callable[[argparse.Namespace], int]] = {
-        "status": _cmd_stack_status,
-        "onto": lambda a: _emit_stack_plan(
-            actions.stack_onto(str(a.target_base), branch=a.branch, apply=bool(a.apply), tool=tool),
-            as_json=bool(a.as_json),
-        ),
-        "after_merge": lambda a: _emit_stack_plan(
-            actions.stack_after_merge(str(a.merged_branch), apply=bool(a.apply), tool=tool),
-            as_json=bool(a.as_json),
-        ),
-        "merge_point": _cmd_stack_merge_point,
-        "link": lambda a: _emit_stack_plan(
-            actions.stack_link(str(a.branch), str(a.parent), tool=tool),
-            as_json=bool(a.as_json),
-        ),
-        "submit": _cmd_stack_submit,
-        "check": _cmd_stack_check,
-    }
     try:
+        tool = composition.stack()
+        handlers: dict[str, Callable[[argparse.Namespace], int]] = {
+            "status": _cmd_stack_status,
+            "onto": lambda a: _emit_stack_plan(
+                actions.stack_onto(
+                    str(a.target_base), branch=a.branch, apply=bool(a.apply), tool=tool
+                ),
+                as_json=bool(a.as_json),
+            ),
+            "after_merge": lambda a: _emit_stack_plan(
+                actions.stack_after_merge(str(a.merged_branch), apply=bool(a.apply), tool=tool),
+                as_json=bool(a.as_json),
+            ),
+            "merge_point": _cmd_stack_merge_point,
+            "link": lambda a: _emit_stack_plan(
+                actions.stack_link(str(a.branch), str(a.parent), tool=tool),
+                as_json=bool(a.as_json),
+            ),
+            "submit": _cmd_stack_submit,
+            "check": _cmd_stack_check,
+        }
         return handlers[action](args)
     except (StackError, DraftRequiredError, RuntimeError, ValueError) as err:
         print(f"ERROR: {err}", file=sys.stderr)

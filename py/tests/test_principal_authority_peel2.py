@@ -1298,3 +1298,65 @@ def test_composition_and_pr_ready_refuse_journal_fallback_and_blank_principal(
             auto_merge_checker=_NeverChecker(),
             principal=None,
         )
+
+
+def test_cli_check_run_and_stack_report_broker_and_principal_errors_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tau.adapters.config import config
+    from tau.composition import actions
+    from tau.entrypoints.cli import main as cli_main
+
+    def _fail_create(**_: object) -> int:
+        raise BrokerHttpError("review broker bearer token is not configured")
+
+    def _fail_check(**_: object) -> int:
+        raise ValueError("pr.review_principal must not be empty")
+
+    monkeypatch.setattr(actions, "ci_check_run_create", _fail_create)
+    monkeypatch.setattr(actions, "ci_check_run_check", _fail_check)
+
+    with pytest.raises(SystemExit) as create_exc:
+        cli_main(
+            [
+                "ci",
+                "check-run",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--sha",
+                "abc1234",
+                "--name",
+                "tau / review",
+                "--conclusion",
+                "success",
+            ]
+        )
+    assert create_exc.value.code == 1
+    assert "ERROR: review broker bearer token is not configured" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as check_exc:
+        cli_main(
+            [
+                "ci",
+                "check-run",
+                "check",
+                "--repo",
+                "e0da/tau",
+                "--name",
+                "tau / review",
+                "--max-age-hours",
+                "24",
+            ]
+        )
+    assert check_exc.value.code == 1
+    assert "ERROR: pr.review_principal must not be empty" in capsys.readouterr().err
+
+    with (
+        config.scope({"pr": {"integrator_principal": "   "}}),
+        pytest.raises(SystemExit) as stack_exc,
+    ):
+        cli_main(["stack", "status"])
+    assert stack_exc.value.code == 1
+    assert "ERROR: pr.integrator_principal must not be empty" in capsys.readouterr().err

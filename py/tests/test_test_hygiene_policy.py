@@ -19,6 +19,11 @@ FORBIDDEN_TAU_TOKENS = (
     "TAU_PR_REVIEW_TOKEN_COMMAND",
     "review_token_command",
 )
+FORBIDDEN_EX_TOKENS = (
+    "TAU_BROKER_TOKEN",
+    "TAU_BROKER_REVIEW_TOKEN",
+    "principal.reviewer_app",
+)
 ALLOWED_PYTEST_SKIPS: frozenset[tuple[str, str]] = frozenset(
     {
         ("tests/test_systemone_live.py", "_live_url"),
@@ -272,6 +277,13 @@ def test_no_removed_broker_fallbacks_or_legacy_mode_in_tau() -> None:
 
     assert "legacy" not in VALID_AUTHORITY_MODES
     violations = _find_forbidden_fallback_violations(PY / "tau")
+    ex_lib = REPO_ROOT / "ex" / "lib"
+    for path in sorted(ex_lib.rglob("*.ex")):
+        source = path.read_text(encoding="utf-8")
+        rel = path.relative_to(REPO_ROOT)
+        for token in FORBIDDEN_EX_TOKENS:
+            if token in source:
+                violations.append(f"{rel}: forbidden token {token!r}")
     assert not violations, violations
 
 

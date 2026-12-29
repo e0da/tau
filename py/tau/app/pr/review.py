@@ -25,7 +25,7 @@ class ReviewPorts:
 
 def _no_token() -> int:
     print(
-        "ERROR: review App token is unavailable (broker unset or denied request); "
+        "ERROR: review App token is unavailable (broker unset or blank token); "
         "refusing to fall back to personal credentials.",
         file=sys.stderr,
     )
