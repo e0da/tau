@@ -41,6 +41,7 @@ class _StubProcess:
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
         key = tuple(argv)
         self.calls.append((key, cwd))
