@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -127,15 +128,19 @@ def test_readme_generated_sections_are_fresh() -> None:
 def test_readme_doctest_commands_succeed() -> None:
     commands = _extract_doctest_commands(README_PATH.read_text(encoding="utf-8"))
     assert commands, "README.md must contain at least one ```sh doctest block"
-    for cmd in commands:
-        argv = shlex.split(cmd)
-        proc = subprocess.run(
-            argv,
+
+    def run_cmd(cmd: str) -> tuple[str, subprocess.CompletedProcess[str]]:
+        return cmd, subprocess.run(
+            shlex.split(cmd),
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             check=False,
         )
+
+    with ThreadPoolExecutor(max_workers=len(commands)) as pool:
+        results = list(pool.map(run_cmd, commands))
+    for cmd, proc in results:
         assert proc.returncode == 0, (
             f"README doctest failed: `{cmd}` (exit {proc.returncode})\n"
             f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
