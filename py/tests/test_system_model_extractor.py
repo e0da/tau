@@ -10,11 +10,20 @@ import pytest
 
 from tau.adapters.system_model.repo_extractor import (
     RepoSystemModelExtractor,
+    _parse_ci_worker_node,  # pyright: ignore[reportPrivateUsage]
+    _parse_ci_worker_pool,  # pyright: ignore[reportPrivateUsage]
     _parse_rollout_target,  # pyright: ignore[reportPrivateUsage]
 )
 from tau.app import model as model_app
 from tau.composition import process as build_process
-from tau.contracts.system_model import BehaviorSpec, RolloutTargetSpec, SystemModel
+from tau.contracts.system_model import (
+    BehaviorSpec,
+    CiWorkerNodeSpec,
+    CiWorkerPausePolicySpec,
+    CiWorkerPoolSpec,
+    RolloutTargetSpec,
+    SystemModel,
+)
 from tau.entrypoints.cli import main as cli_main
 from tau.testing.conformance.system_model import check_system_model_conformance
 from tau.testing.fakes.system_model import FakeSystemModelPort
@@ -392,3 +401,127 @@ def test_repo_extractor_loads_ci_worker_pool_and_workers() -> None:
     assert "ci_worker.tier2_fallback" in pool.workers
     assert pool.workers["ci_worker.tier1_primary"].priority == 1
     assert pool.workers["ci_worker.tier2_fallback"].priority == 2
+
+
+def test_ci_worker_pause_policy_missing_required_fields_fails_closed() -> None:
+    with pytest.raises(TypeError):
+        CiWorkerPausePolicySpec(  # type: ignore[call-arg]
+            drain_active_lease=True,
+        )
+
+    with pytest.raises(TypeError):
+        CiWorkerPausePolicySpec(  # type: ignore[call-arg]
+            allowed_reasons=("manual",),
+        )
+
+    base_worker = {
+        "description": "Tier-1 worker",
+        "priority": 1,
+        "trust_boundary": "boundary.primary",
+        "availability": "active",
+        "capabilities": ["darwin_arm64", "tau_ci"],
+    }
+
+    with pytest.raises(KeyError, match="allowed_reasons"):
+        _parse_ci_worker_node(
+            "ci_worker.missing_allowed_reasons",
+            {**base_worker, "pause_policy": {"drain_active_lease": True}},
+        )
+
+    with pytest.raises(KeyError, match="drain_active_lease"):
+        _parse_ci_worker_node(
+            "ci_worker.missing_drain_active_lease",
+            {**base_worker, "pause_policy": {"allowed_reasons": ["manual"]}},
+        )
+
+
+def test_ci_worker_node_missing_capabilities_fails_closed() -> None:
+    with pytest.raises(TypeError):
+        CiWorkerNodeSpec(  # type: ignore[call-arg]
+            id="ci_worker.missing_caps",
+            description="Worker missing capabilities",
+            priority=1,
+            trust_boundary="boundary.primary",
+            availability="active",
+        )
+
+    with pytest.raises(KeyError, match="capabilities"):
+        _parse_ci_worker_node(
+            "ci_worker.missing_caps",
+            {
+                "description": "Worker missing capabilities",
+                "priority": 1,
+                "trust_boundary": "boundary.primary",
+                "availability": "active",
+            },
+        )
+
+
+def test_ci_worker_pool_missing_required_fields_fails_closed() -> None:
+    sample_worker = CiWorkerNodeSpec(
+        id="ci_worker.tier1",
+        description="Tier-1 worker",
+        priority=1,
+        trust_boundary="boundary.primary",
+        availability="active",
+        capabilities=("darwin_arm64", "tau_ci"),
+    )
+
+    with pytest.raises(TypeError):
+        CiWorkerPoolSpec(  # type: ignore[call-arg]
+            id="ci_pool.missing_workers",
+            description="Pool missing workers",
+            trust_boundary="boundary.primary",
+            ci_principal="principal.ci_app",
+            repo_visibility="private",
+            failover_grace_seconds=30,
+            heartbeat_stale_seconds=45,
+            max_infra_retries=2,
+            reject_fork_prs=True,
+        )
+
+    with pytest.raises(TypeError):
+        CiWorkerPoolSpec(  # type: ignore[call-arg]
+            id="ci_pool.missing_reject_fork_prs",
+            description="Pool missing reject_fork_prs",
+            trust_boundary="boundary.primary",
+            ci_principal="principal.ci_app",
+            repo_visibility="private",
+            failover_grace_seconds=30,
+            heartbeat_stale_seconds=45,
+            max_infra_retries=2,
+            workers={"ci_worker.tier1": sample_worker},
+        )
+
+    base_pool = {
+        "description": "Pool missing required field",
+        "trust_boundary": "boundary.primary",
+        "ci_principal": "principal.ci_app",
+        "repo_visibility": "private",
+        "failover_grace_seconds": 30,
+        "heartbeat_stale_seconds": 45,
+        "max_infra_retries": 2,
+    }
+
+    with pytest.raises(KeyError, match="workers"):
+        _parse_ci_worker_pool(
+            "ci_pool.missing_workers",
+            {**base_pool, "reject_fork_prs": True},
+        )
+
+    with pytest.raises(KeyError, match="reject_fork_prs"):
+        _parse_ci_worker_pool(
+            "ci_pool.missing_reject_fork_prs",
+            {
+                **base_pool,
+                "workers": {
+                    "ci_worker.tier1": {
+                        "description": "Tier-1 worker",
+                        "priority": 1,
+                        "trust_boundary": "boundary.primary",
+                        "availability": "active",
+                        "capabilities": ["darwin_arm64", "tau_ci"],
+                    }
+                },
+            },
+        )

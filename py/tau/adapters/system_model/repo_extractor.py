@@ -310,9 +310,9 @@ def _parse_ci_worker_node(worker_id: str, spec: dict[str, Any]) -> CiWorkerNodeS
     raw_pp = spec.get("pause_policy")
     pause_policy = (
         CiWorkerPausePolicySpec(
+            allowed_reasons=tuple(raw_pp["allowed_reasons"]),
+            drain_active_lease=bool(raw_pp["drain_active_lease"]),
             manual_allowed=bool(raw_pp.get("manual_allowed", True)),
-            allowed_reasons=tuple(raw_pp.get("allowed_reasons", ("manual",))),
-            drain_active_lease=bool(raw_pp.get("drain_active_lease", True)),
             auto_pause_triggers=tuple(raw_pp.get("auto_pause_triggers", ())),
         )
         if raw_pp is not None
@@ -324,16 +324,15 @@ def _parse_ci_worker_node(worker_id: str, spec: dict[str, Any]) -> CiWorkerNodeS
         priority=int(spec["priority"]),
         trust_boundary=spec["trust_boundary"],
         availability=spec["availability"],
-        capabilities=tuple(spec.get("capabilities", ())),
+        capabilities=tuple(spec["capabilities"]),
         pause_policy=pause_policy,
         pause_reason=spec.get("pause_reason"),
     )
 
 
 def _parse_ci_worker_pool(pool_id: str, spec: dict[str, Any]) -> CiWorkerPoolSpec:
-    workers = {
-        wid: _parse_ci_worker_node(wid, wspec) for wid, wspec in spec.get("workers", {}).items()
-    }
+    raw_workers = spec["workers"]
+    workers = {wid: _parse_ci_worker_node(wid, wspec) for wid, wspec in raw_workers.items()}
     return CiWorkerPoolSpec(
         id=pool_id,
         description=spec["description"],
@@ -344,7 +343,7 @@ def _parse_ci_worker_pool(pool_id: str, spec: dict[str, Any]) -> CiWorkerPoolSpe
         heartbeat_stale_seconds=int(spec["heartbeat_stale_seconds"]),
         max_infra_retries=int(spec["max_infra_retries"]),
         workers=workers,
-        reject_fork_prs=bool(spec.get("reject_fork_prs", True)),
+        reject_fork_prs=bool(spec["reject_fork_prs"]),
         pending_rerequest_blocks=bool(spec.get("pending_rerequest_blocks", True)),
     )
 

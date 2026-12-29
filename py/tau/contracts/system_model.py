@@ -242,9 +242,9 @@ class RolloutPolicySpec:
 
 @dataclass(frozen=True)
 class CiWorkerPausePolicySpec:
+    allowed_reasons: tuple[CiWorkerPauseReason, ...]
+    drain_active_lease: bool
     manual_allowed: bool = True
-    allowed_reasons: tuple[CiWorkerPauseReason, ...] = ("manual",)
-    drain_active_lease: bool = True
     auto_pause_triggers: tuple[str, ...] = ()
 
 
@@ -255,7 +255,7 @@ class CiWorkerNodeSpec:
     priority: int
     trust_boundary: str
     availability: CiWorkerAvailability
-    capabilities: tuple[str, ...] = ()
+    capabilities: tuple[str, ...]
     pause_policy: CiWorkerPausePolicySpec | None = None
     pause_reason: CiWorkerPauseReason | None = None
 
@@ -270,8 +270,8 @@ class CiWorkerPoolSpec:
     failover_grace_seconds: int
     heartbeat_stale_seconds: int
     max_infra_retries: int
-    workers: dict[str, CiWorkerNodeSpec] = field(default_factory=dict)
-    reject_fork_prs: bool = True
+    workers: dict[str, CiWorkerNodeSpec]
+    reject_fork_prs: bool
     pending_rerequest_blocks: bool = True
 
 

@@ -70,6 +70,10 @@ def test_system_model_schema_vets_cleanly() -> None:
             "refuse-ci-pool-public-fork-execution.cue",
             'conflicting values "private" and "public"',
         ),
+        (
+            "refuse-ci-pool-principal-missing-post-ci-check.cue",
+            "can_post",
+        ),
     ],
 )
 def test_system_model_negative_conformance_fixtures_fail_cue_vet(

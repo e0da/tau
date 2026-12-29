@@ -32,6 +32,33 @@ module fleet_ci_reactor {
     external_id: int,
   }
 
+  type ClaimRecord = {
+    gen_id: int,
+    claimed_by: str,
+    claimed_at: int,
+    queued_at: int,
+    higher_tier_active_fresh_at_claim: bool,
+  }
+
+  type PauseRecord = {
+    worker_id: str,
+    had_live_lease: bool,
+    lease_epoch_before: int,
+    lease_epoch_after: int,
+    next_availability: str,
+  }
+
+  type VerdictCommitRecord = {
+    gen_id: int,
+    epoch: int,
+    worker: str,
+    verdict: str,
+    expected_epoch: int,
+    expected_worker: str,
+    lease_unexpired: bool,
+    prior_verdict: str,
+  }
+
   pure val W1: str = "ci_worker.tier1_primary"
   pure val W2: str = "ci_worker.tier2_fallback"
   pure val ALL_WORKERS: Set[str] = Set(W1, W2)
@@ -55,16 +82,17 @@ module fleet_ci_reactor {
 
   // Broker & GitHub Check Run projection state
   var gh_runs_by_ext_id: int -> str
+  var gh_create_counts: int -> int
+  var gh_publish_order: List[int]
   var gh_published_gen: int
   var gh_gate_status: str
   var rerequest_pending_sent: bool
 
-  // Safety violation / telemetry counters
-  var gh_duplicate_creates: int
-  var out_of_order_publishes: int
-  var tier2_early_claims: int
-  var aborted_live_leases: int
-  var stale_verdict_overwrites: int
+  // Transition history & progress witnesses recorded directly by reactor transitions
+  var claim_history: Set[ClaimRecord]
+  var pause_history: Set[PauseRecord]
+  var drained_cleanly: Set[str]
+  var verdict_commits: Set[VerdictCommitRecord]
   var stale_rejections: int
   var uncertain_reconciled_count: int
 
@@ -114,6 +142,12 @@ module fleet_ci_reactor {
   ): bool =
     gens.keys().exists(k => k < gen and gens.get(k).outbox_status == "uncertain")
 
+  pure def any_prior_gen_unpublished(
+    gens: int -> GenState,
+    gen: int
+  ): bool =
+    gens.keys().exists(k => k < gen and gens.get(k).outbox_status != "published")
+
   // --- Initial state ---
 
   action init: bool = all {
@@ -140,14 +174,15 @@ module fleet_ci_reactor {
     next_lease_epoch' = 1,
     max_epoch_seen' = 0,
     gh_runs_by_ext_id' = Map(),
+    gh_create_counts' = Map(),
+    gh_publish_order' = List(),
     gh_published_gen' = 0,
     gh_gate_status' = "none",
     rerequest_pending_sent' = false,
-    gh_duplicate_creates' = 0,
-    out_of_order_publishes' = 0,
-    tier2_early_claims' = 0,
-    aborted_live_leases' = 0,
-    stale_verdict_overwrites' = 0,
+    claim_history' = Set(),
+    pause_history' = Set(),
+    drained_cleanly' = Set(),
+    verdict_commits' = Set(),
     stale_rejections' = 0,
     uncertain_reconciled_count' = 0,
   }
@@ -167,14 +202,15 @@ module fleet_ci_reactor {
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
     gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
     gh_published_gen' = gh_published_gen,
     gh_gate_status' = gh_gate_status,
     rerequest_pending_sent' = rerequest_pending_sent,
-    gh_duplicate_creates' = gh_duplicate_creates,
-    out_of_order_publishes' = out_of_order_publishes,
-    tier2_early_claims' = tier2_early_claims,
-    aborted_live_leases' = aborted_live_leases,
-    stale_verdict_overwrites' = stale_verdict_overwrites,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
     stale_rejections' = stale_rejections,
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
@@ -195,14 +231,15 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -231,14 +268,15 @@ module fleet_ci_reactor {
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
     gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
     gh_published_gen' = gh_published_gen,
     gh_gate_status' = gh_gate_status,
     rerequest_pending_sent' = rerequest_pending_sent,
-    gh_duplicate_creates' = gh_duplicate_creates,
-    out_of_order_publishes' = out_of_order_publishes,
-    tier2_early_claims' = tier2_early_claims,
-    aborted_live_leases' = aborted_live_leases,
-    stale_verdict_overwrites' = stale_verdict_overwrites,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
     stale_rejections' = stale_rejections,
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
@@ -266,14 +304,15 @@ module fleet_ci_reactor {
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
     gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
     gh_published_gen' = gh_published_gen,
     gh_gate_status' = gh_gate_status,
     rerequest_pending_sent' = rerequest_pending_sent,
-    gh_duplicate_creates' = gh_duplicate_creates,
-    out_of_order_publishes' = out_of_order_publishes,
-    tier2_early_claims' = tier2_early_claims,
-    aborted_live_leases' = aborted_live_leases,
-    stale_verdict_overwrites' = stale_verdict_overwrites,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
     stale_rejections' = stale_rejections,
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
@@ -304,13 +343,14 @@ module fleet_ci_reactor {
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
     gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
     gh_published_gen' = gh_published_gen,
     gh_gate_status' = gh_gate_status,
-    gh_duplicate_creates' = gh_duplicate_creates,
-    out_of_order_publishes' = out_of_order_publishes,
-    tier2_early_claims' = tier2_early_claims,
-    aborted_live_leases' = aborted_live_leases,
-    stale_verdict_overwrites' = stale_verdict_overwrites,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
     stale_rejections' = stale_rejections,
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
@@ -319,11 +359,19 @@ module fleet_ci_reactor {
   // Never cancels a live lease; immediately excludes worker from higher-tier eligibility.
   action pause_worker(wid: str): bool = {
     val w = workers.get(wid)
-    val next_avail = if (w.active_lease_epoch > 0) "draining" else "paused"
+    val had_live = w.active_lease_epoch > 0
+    val next_avail = if (had_live) "draining" else "paused"
     all {
       ALL_WORKERS.contains(wid),
       w.availability == "active",
       workers' = workers.put(wid, { ...w, availability: next_avail }),
+      pause_history' = pause_history.union(Set({
+        worker_id: wid,
+        had_live_lease: had_live,
+        lease_epoch_before: w.active_lease_epoch,
+        lease_epoch_after: w.active_lease_epoch,
+        next_availability: next_avail,
+      })),
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
@@ -333,14 +381,14 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -362,14 +410,15 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -380,7 +429,8 @@ module fleet_ci_reactor {
     val g = generations.get(current_gen)
     val prev_owner = g.lease_owner
     val pw = workers.get(prev_owner)
-    val next_pw_avail = if (pw.availability == "draining") "paused" else pw.availability
+    val was_draining = pw.availability == "draining"
+    val next_pw_avail = if (was_draining) "paused" else pw.availability
     all {
       current_gen >= 1,
       g.verdict == "none",
@@ -396,6 +446,7 @@ module fleet_ci_reactor {
         lease_epoch: 0,
         lease_expires_at: 0,
       }),
+      drained_cleanly' = if (was_draining) drained_cleanly.union(Set(prev_owner)) else drained_cleanly,
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
@@ -404,14 +455,14 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -424,6 +475,7 @@ module fleet_ci_reactor {
     val w = workers.get(wid)
     val epoch = next_lease_epoch
     val prev_owner = g.lease_owner
+    val prev_was_draining = (prev_owner != "" and prev_owner != wid and workers.get(prev_owner).availability == "draining")
     val ws_cleared = if (prev_owner != "" and prev_owner != wid) {
       val pw = workers.get(prev_owner)
       val next_pw_avail = if (pw.availability == "draining") "paused" else pw.availability
@@ -443,20 +495,27 @@ module fleet_ci_reactor {
       }),
       next_lease_epoch' = epoch + 1,
       max_epoch_seen' = epoch,
+      claim_history' = claim_history.union(Set({
+        gen_id: current_gen,
+        claimed_by: wid,
+        claimed_at: server_clock,
+        queued_at: g.queued_at,
+        higher_tier_active_fresh_at_claim: higher_tier_active_and_fresh(workers, wid, server_clock),
+      })),
+      drained_cleanly' = if (prev_was_draining) drained_cleanly.union(Set(prev_owner)) else drained_cleanly,
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      pause_history' = pause_history,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -467,7 +526,8 @@ module fleet_ci_reactor {
   action submit_test_verdict(wid: str, outcome: str): bool = {
     val g = generations.get(current_gen)
     val w = workers.get(wid)
-    val next_avail = if (w.availability == "draining") "paused" else w.availability
+    val was_draining = w.availability == "draining"
+    val next_avail = if (was_draining) "paused" else w.availability
     all {
       current_gen >= 1,
       (outcome == "success" or outcome == "failure"),
@@ -489,6 +549,17 @@ module fleet_ci_reactor {
         lease_expires_at: 0,
         outbox_status: "pending",
       }),
+      drained_cleanly' = if (was_draining) drained_cleanly.union(Set(wid)) else drained_cleanly,
+      verdict_commits' = verdict_commits.union(Set({
+        gen_id: current_gen,
+        epoch: w.active_lease_epoch,
+        worker: wid,
+        verdict: outcome,
+        expected_epoch: g.lease_epoch,
+        expected_worker: g.lease_owner,
+        lease_unexpired: server_clock < g.lease_expires_at,
+        prior_verdict: g.verdict,
+      })),
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
@@ -497,14 +568,13 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -515,7 +585,8 @@ module fleet_ci_reactor {
   action submit_infra_failure(wid: str): bool = {
     val g = generations.get(current_gen)
     val w = workers.get(wid)
-    val next_avail = if (w.availability == "draining") "paused" else w.availability
+    val was_draining = w.availability == "draining"
+    val next_avail = if (was_draining) "paused" else w.availability
     val exhausted = g.infra_retries >= MAX_INFRA_RETRIES
     all {
       current_gen >= 1,
@@ -539,6 +610,21 @@ module fleet_ci_reactor {
         lease_epoch: 0,
         lease_expires_at: 0,
       }),
+      drained_cleanly' = if (was_draining) drained_cleanly.union(Set(wid)) else drained_cleanly,
+      verdict_commits' = if (exhausted) {
+        verdict_commits.union(Set({
+          gen_id: current_gen,
+          epoch: w.active_lease_epoch,
+          worker: wid,
+          verdict: "infra_error",
+          expected_epoch: g.lease_epoch,
+          expected_worker: g.lease_owner,
+          lease_unexpired: server_clock < g.lease_expires_at,
+          prior_verdict: g.verdict,
+        }))
+      } else {
+        verdict_commits
+      },
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
@@ -547,14 +633,13 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -584,14 +669,15 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
   }
@@ -617,12 +703,13 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
+      gh_publish_order' = gh_publish_order,
       gh_published_gen' = gh_published_gen,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -631,13 +718,16 @@ module fleet_ci_reactor {
   // Broker publishes a pending Check Run cleanly and records the GitHub Check Run correlation.
   action broker_publish_ok(gen: int): bool = {
     val g = generations.get(gen)
+    val prev_creates = if (gh_create_counts.keys().contains(g.external_id)) gh_create_counts.get(g.external_id) else 0
     all {
       generations.keys().contains(gen),
       g.outbox_status == "pending",
-      not(any_prior_gen_uncertain(generations, gen)),
+      not(any_prior_gen_unpublished(generations, gen)),
       not(gh_runs_by_ext_id.keys().contains(g.external_id)),
       generations' = generations.put(gen, { ...g, outbox_status: "published" }),
       gh_runs_by_ext_id' = gh_runs_by_ext_id.put(g.external_id, g.verdict),
+      gh_create_counts' = gh_create_counts.put(g.external_id, prev_creates + 1),
+      gh_publish_order' = gh_publish_order.append(gen),
       gh_published_gen' = if (gen > gh_published_gen) gen else gh_published_gen,
       gh_gate_status' = if (gen >= gh_published_gen and gen == current_gen) g.verdict else gh_gate_status,
       server_clock' = server_clock,
@@ -649,11 +739,10 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -663,13 +752,16 @@ module fleet_ci_reactor {
   // Intent transitions to "uncertain" and blocks newer generations until reconciled by external_id.
   action broker_publish_uncertain(gen: int): bool = {
     val g = generations.get(gen)
+    val prev_creates = if (gh_create_counts.keys().contains(g.external_id)) gh_create_counts.get(g.external_id) else 0
     all {
       generations.keys().contains(gen),
       g.outbox_status == "pending",
-      not(any_prior_gen_uncertain(generations, gen)),
+      not(any_prior_gen_unpublished(generations, gen)),
       not(gh_runs_by_ext_id.keys().contains(g.external_id)),
       generations' = generations.put(gen, { ...g, outbox_status: "uncertain" }),
       gh_runs_by_ext_id' = gh_runs_by_ext_id.put(g.external_id, g.verdict),
+      gh_create_counts' = gh_create_counts.put(g.external_id, prev_creates + 1),
+      gh_publish_order' = gh_publish_order,
       server_clock' = server_clock,
       workers' = workers,
       push_delivered' = push_delivered,
@@ -681,11 +773,10 @@ module fleet_ci_reactor {
       gh_published_gen' = gh_published_gen,
       gh_gate_status' = gh_gate_status,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
@@ -703,6 +794,7 @@ module fleet_ci_reactor {
         ...g,
         outbox_status: if (already_exists) "published" else "pending",
       }),
+      gh_publish_order' = if (already_exists) gh_publish_order.append(gen) else gh_publish_order,
       gh_published_gen' = if (already_exists and gen > gh_published_gen) gen else gh_published_gen,
       gh_gate_status' = if (already_exists and gen >= gh_published_gen and gen == current_gen) g.verdict else gh_gate_status,
       uncertain_reconciled_count' = uncertain_reconciled_count + 1,
@@ -715,12 +807,12 @@ module fleet_ci_reactor {
       next_lease_epoch' = next_lease_epoch,
       max_epoch_seen' = max_epoch_seen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
+      gh_create_counts' = gh_create_counts,
       rerequest_pending_sent' = rerequest_pending_sent,
-      gh_duplicate_creates' = gh_duplicate_creates,
-      out_of_order_publishes' = out_of_order_publishes,
-      tier2_early_claims' = tier2_early_claims,
-      aborted_live_leases' = aborted_live_leases,
-      stale_verdict_overwrites' = stale_verdict_overwrites,
+      claim_history' = claim_history,
+      pause_history' = pause_history,
+      drained_cleanly' = drained_cleanly,
+      verdict_commits' = verdict_commits,
       stale_rejections' = stale_rejections,
     }
   }
@@ -736,14 +828,15 @@ module fleet_ci_reactor {
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
     gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
     gh_published_gen' = gh_published_gen,
     gh_gate_status' = gh_gate_status,
     rerequest_pending_sent' = rerequest_pending_sent,
-    gh_duplicate_creates' = gh_duplicate_creates,
-    out_of_order_publishes' = out_of_order_publishes,
-    tier2_early_claims' = tier2_early_claims,
-    aborted_live_leases' = aborted_live_leases,
-    stale_verdict_overwrites' = stale_verdict_overwrites,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
     stale_rejections' = stale_rejections,
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
@@ -782,24 +875,48 @@ module fleet_ci_reactor {
 
   // I2: Tier-2 worker never claims before grace window while Tier-1 is active and fresh.
   val inv_priority_grace_respected: bool =
-    tier2_early_claims == 0
+    claim_history.forall(c =>
+      c.higher_tier_active_fresh_at_claim implies (c.claimed_at >= c.queued_at + GRACE_WINDOW)
+    )
 
   // I3: Pausing a worker with a live lease drains it and never aborts the active lease.
   val inv_pause_drain_preserves_live_lease: bool =
-    aborted_live_leases == 0
-    and ALL_WORKERS.forall(wid =>
-      workers.get(wid).availability == "paused" implies workers.get(wid).active_lease_epoch == 0
+    ALL_WORKERS.forall(wid => {
+      val w = workers.get(wid)
+      (w.availability == "paused" implies w.active_lease_epoch == 0)
+      and (w.availability == "paused" implies not(
+        generations.keys().exists(k => generations.get(k).lease_owner == wid)
+      ))
+    })
+    and pause_history.forall(p =>
+      p.had_live_lease implies (
+        p.next_availability == "draining"
+        and p.lease_epoch_after == p.lease_epoch_before
+        and p.lease_epoch_after > 0
+      )
     )
 
-  // I4: Stale/expired lease holders are fenced and lease_epoch is strictly monotonic.
+  // I4: Stale/expired lease holders are fenced, committed verdicts never mutate, and lease_epoch is strictly monotonic.
   val inv_stale_epoch_fenced: bool =
-    stale_verdict_overwrites == 0
-    and next_lease_epoch == max_epoch_seen + 1
+    next_lease_epoch == max_epoch_seen + 1
+    and verdict_commits.forall(vc =>
+      vc.epoch > 0
+      and vc.epoch == vc.expected_epoch
+      and vc.worker == vc.expected_worker
+      and vc.lease_unexpired
+      and vc.prior_verdict == "none"
+      and generations.keys().contains(vc.gen_id)
+      and generations.get(vc.gen_id).verdict == vc.verdict
+    )
 
   // I5: Broker never creates duplicate Check Runs for the same external_id or publishes out of order.
   val inv_uncertain_create_reconciled: bool =
-    gh_duplicate_creates == 0
-    and out_of_order_publishes == 0
+    gh_create_counts.keys().forall(ext_id => gh_create_counts.get(ext_id) <= 1)
+    and gh_publish_order.indices().forall(i =>
+      gh_publish_order.indices().forall(j =>
+        (i < j) implies (gh_publish_order[i] < gh_publish_order[j])
+      )
+    )
 
   // I6: Bounded infra retry exhaustion never exceeds MAX_INFRA_RETRIES and never produces a passing check.
   val inv_infra_exhaustion_never_passes: bool =

@@ -546,11 +546,12 @@ import "list"
 		ci_principal:   or([for k, _ in principals {k}])
 		workers: [#SpineId]: #CiWorkerNode
 
-		// Dedicated CI principal must be a github_app in the same trust boundary (#788).
+		// Dedicated CI principal must be a github_app in the same trust boundary with post_ci_check (#788).
 		_ci_principal_checks: {
-			kind: principals[ci_principal].kind & "github_app"
-			tb:   principals[ci_principal].trust_boundary
-			tb:   trust_boundary
+			kind:     principals[ci_principal].kind & "github_app"
+			tb:       principals[ci_principal].trust_boundary
+			tb:       trust_boundary
+			can_post: true & list.Contains(principals[ci_principal].capabilities, "post_ci_check")
 		}
 
 		// Dedicated CI principal MUST be distinct from integrator, review, and approver principals (#665, #772, #788).

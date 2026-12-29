@@ -530,6 +530,7 @@ def test_build_model_slice_includes_ci_worker_pools_and_workers() -> None:
                 failover_grace_seconds=30,
                 heartbeat_stale_seconds=45,
                 max_infra_retries=2,
+                reject_fork_prs=True,
                 workers={
                     "ci_worker.tier1_primary": CiWorkerNodeSpec(
                         id="ci_worker.tier1_primary",
