@@ -46,7 +46,11 @@ def run(
 GREEN = [run("Repo Checks", "SUCCESS"), run(REVIEW_CHECK_NAME, "SUCCESS", workflow="")]
 VALID_BODY = (
     "As a **maintainer**, I can **rely on PR checks**, so that **merges stay safe**.\n\n"
-    "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
+    "## Summary\n\nScope: `py/tau/domain/pr_gate.py` (#527).\n\n"
+    "## Verification\n\n"
+    "- **Which repo?** This change names nothing private; overlay parts go to an overlay.\n"
+    "- **Observed failure (Red) / Legacy pin:** `pytest py/tests/test_pr_gate.py` failed.\n"
+    "- **Passing checks (Green):** `mise run check`\n\n"
     "## Defenses\n\n- Defense: none added\n\n"
     "## Principles Cited\n\n- **Prove It Works:** tested end-to-end.\n"
 )
@@ -506,6 +510,12 @@ class OnePR:
     def view_pr(self, pr_number: int) -> PullRequest:
         return self.payload
 
+    def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
+        del pr_number
+        return self.payload.body, tuple(
+            str(entry.get("path") or "") for entry in self.payload.files if entry.get("path")
+        )
+
     def stack_prs(self, pr_number: int) -> list[int]:
         return [pr_number]
 
@@ -693,7 +703,7 @@ def test_pr_check_surfaces_visual_evidence_error_for_ui_pr(
     ui_pr_no_img = replace(
         payload(draft=True), files=({"path": "ex/lib/tau_web/live/deck_live.ex"},)
     )
-    assert check(1, gh=OnePR(ui_pr_no_img)) == 1
+    assert check(1, body_reader=OnePR(ui_pr_no_img)) == 1
     err = capsys.readouterr().err
     assert "#577" in err and "visual evidence" in err
 
@@ -701,7 +711,7 @@ def test_pr_check_surfaces_visual_evidence_error_for_ui_pr(
         ui_pr_no_img,
         body=f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n",
     )
-    assert check(1, gh=OnePR(ui_pr_with_img)) == 0
+    assert check(1, body_reader=OnePR(ui_pr_with_img)) == 0
 
 
 def test_non_ui_pr_does_not_require_visual_evidence() -> None:

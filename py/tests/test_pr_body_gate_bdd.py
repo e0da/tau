@@ -46,6 +46,12 @@ class _FakeForge:
     def view_pr(self, pr_number: int) -> PullRequest:
         return self._pr
 
+    def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
+        del pr_number
+        return self._pr.body, tuple(
+            str(entry.get("path") or "") for entry in self._pr.files if entry.get("path")
+        )
+
     def stack_prs(self, pr_number: int) -> list[int]:
         return [pr_number]
 
@@ -206,8 +212,8 @@ def test_pr_check_action_and_cli(tmp_path: Path) -> None:
     invalid = "As a **maintainer**, I want **gates**."
     assert check(body=valid) == 0
     assert check(body=invalid) == 1
-    assert check(527, gh=_FakeForge(PullRequest(body=valid))) == 0
-    assert check(527, gh=_FakeForge(PullRequest(body=invalid))) == 1
+    assert check(527, body_reader=_FakeForge(PullRequest(body=valid))) == 0
+    assert check(527, body_reader=_FakeForge(PullRequest(body=invalid))) == 1
     with pytest.raises(ValueError, match="pr_number or body"):
         check()
 

@@ -141,3 +141,9 @@ class StackMembership(Protocol):
     """Port for checking whether a pull request belongs to a real GitHub Stack (#690)."""
 
     def pr_stack_id(self, pr_number: int, *, repo: str | None = None) -> str | None: ...
+
+
+class PrBodyReader(Protocol):
+    """Narrow read-only port for PR body and changed paths (requires only `pull-requests: read`)."""
+
+    def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]: ...

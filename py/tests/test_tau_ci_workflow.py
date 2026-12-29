@@ -100,13 +100,17 @@ def test_reusable_ci_passes_github_token_to_ci_run_step() -> None:
 def test_reusable_ci_enforces_pr_hygiene_for_tau_and_overlays() -> None:
     text = _WORKFLOW.read_text(encoding="utf-8")
     assert "name: Check PR title" in text
-    assert "uv --directory py run tau pr check --body-file" in text
-    assert "uv run --frozen tau pr check --body-file" in text
+    assert 'uv --directory py run tau pr check "$PR_NUMBER" --repo "$PR_REPO"' in text
+    assert 'uv run --frozen tau pr check "$PR_NUMBER" --repo "$PR_REPO"' in text
     assert "needs: [pr-hygiene, lint-and-docs, py-tests, ex-tests]" in text
 
     workflow = _load_workflow(_WORKFLOW)
     assert workflow["permissions"] == {"contents": "read"}
-    for job_name in ("pr-hygiene", "lint-and-docs", "py-tests", "ex-tests", "ci"):
+    assert workflow["jobs"]["pr-hygiene"]["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+    }
+    for job_name in ("lint-and-docs", "py-tests", "ex-tests", "ci"):
         assert "permissions" not in workflow["jobs"][job_name]
     assert workflow["jobs"]["ci"]["name"] == "tau CI"
     assert workflow["jobs"]["ci"]["needs"] == [
