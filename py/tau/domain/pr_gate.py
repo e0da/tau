@@ -557,7 +557,11 @@ def merge_state_error(pr: PullRequest, *, allow_draft_state: bool = False) -> st
     if mergeable != "MERGEABLE":
         return f"PR mergeability is {mergeable or 'UNKNOWN'}; must be MERGEABLE."
     state = pr.merge_state_status.upper()
-    allowed = {"CLEAN", "DRAFT"} if allow_draft_state and pr.is_draft else {"CLEAN"}
+    allowed = {"CLEAN"}
+    if allow_draft_state and pr.is_draft:
+        allowed.add("DRAFT")
+        if pr.review_decision.upper() == "REVIEW_REQUIRED":
+            allowed.add("BLOCKED")
     if state not in allowed:
         return f"Merge state is {state or 'UNKNOWN'}; must be CLEAN."
     return None

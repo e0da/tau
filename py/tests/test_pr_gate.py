@@ -147,6 +147,8 @@ class FakePR:
     decision: str = "REVIEW_REQUIRED"
     green: bool = True
     merge_state: str = "CLEAN"
+    mergeable: str = "MERGEABLE"
+    checks: list[dict[str, object]] | None = None
     merged_sha: str | None = None
 
 
@@ -168,15 +170,19 @@ class FakeGh:
 
     def view_pr(self, pr_number: int) -> PullRequest:
         pr = self.prs[pr_number]
-        rollup = [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")]
-        if pr.decision == "APPROVED":
-            rollup.append(run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""))
+        if pr.checks is not None:
+            rollup = list(pr.checks)
+        else:
+            rollup = [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")]
+            if pr.decision == "APPROVED":
+                rollup.append(run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""))
         return PullRequest(
             base_ref_name="main",
             unresolved_threads=0,
             head_ref_oid=pr.head_sha,
             is_draft=pr.is_draft,
             merge_state_status=pr.merge_state,
+            mergeable=pr.mergeable,
             review_decision=pr.decision,
             status_check_rollup=tuple(rollup),
             body=VALID_BODY,
@@ -232,6 +238,155 @@ def test_draft_merge_state_allowed_only_for_draft_and_evaluate_pr_ignores_unstab
     )
     assert merge_state_error(replace(payload(draft=True), merge_state_status="DRAFT")) is not None
     assert evaluate_pr(replace(payload(), merge_state_status="UNSTABLE"), allow_draft=False) == []
+
+
+def test_draft_blocked_by_review_required_allowed_only_for_draft_target() -> None:
+    draft_review_required = replace(
+        payload(draft=True),
+        merge_state_status="BLOCKED",
+        review_decision="REVIEW_REQUIRED",
+    )
+    assert merge_state_error(draft_review_required, allow_draft_state=True) is None
+    # Non-draft PR or downstack PR (allow_draft_state=False) must still refuse BLOCKED.
+    assert merge_state_error(draft_review_required, allow_draft_state=False) is not None
+    assert (
+        merge_state_error(replace(draft_review_required, is_draft=False), allow_draft_state=True)
+        is not None
+    )
+    # Draft PR blocked for any reason other than REVIEW_REQUIRED must still fail closed.
+    for decision in ("APPROVED", "CHANGES_REQUESTED", ""):
+        assert (
+            merge_state_error(
+                replace(draft_review_required, review_decision=decision),
+                allow_draft_state=True,
+            )
+            is not None
+        )
+
+
+def test_ready_use_case_negative_controls_for_blocked_draft_review_required() -> None:
+    """End-to-end ready() controls: BLOCKED+REVIEW_REQUIRED passes ONLY when all evidence passes."""
+    green_checks: list[dict[str, object]] = [
+        {
+            "name": "ci / tau CI",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+            "workflowName": "CI",
+        },
+        {"name": "tau / review", "status": "COMPLETED", "conclusion": "SUCCESS"},
+    ]
+    # 1. Exact #810 shape: Draft + BLOCKED + REVIEW_REQUIRED + green CI + green tau / review -> OK.
+    ok_draft = FakePR(
+        810,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        checks=list(green_checks),
+    )
+    assert ready(810, gh=FakeGh({810: ok_draft}), git=NO_GIT) == 0
+    assert not ok_draft.is_draft
+
+    # 2. Negative control: failed CI check must refuse even with BLOCKED + REVIEW_REQUIRED.
+    failed_ci = FakePR(
+        811,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        checks=[
+            {
+                "name": "ci / tau CI",
+                "status": "COMPLETED",
+                "conclusion": "FAILURE",
+                "workflowName": "CI",
+            },
+            {"name": "tau / review", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ],
+    )
+    assert ready(811, gh=FakeGh({811: failed_ci}), git=NO_GIT) == 1
+    assert failed_ci.is_draft
+
+    # 3. Negative control: pending CI check must refuse.
+    pending_ci = FakePR(
+        812,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        checks=[
+            {
+                "name": "ci / tau CI",
+                "status": "IN_PROGRESS",
+                "conclusion": "",
+                "workflowName": "CI",
+            },
+            {"name": "tau / review", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ],
+    )
+    assert ready(812, gh=FakeGh({812: pending_ci}), git=NO_GIT) == 1
+    assert pending_ci.is_draft
+
+    # 4. Negative control: missing tau / review Check Run must refuse.
+    missing_review = FakePR(
+        813,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        checks=[
+            {
+                "name": "ci / tau CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "workflowName": "CI",
+            },
+        ],
+    )
+    assert ready(813, gh=FakeGh({813: missing_review}), git=NO_GIT) == 1
+    assert missing_review.is_draft
+
+    # 5. Negative control: merge conflict must refuse even with BLOCKED + REVIEW_REQUIRED.
+    conflicting = FakePR(
+        814,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        mergeable="CONFLICTING",
+        checks=list(green_checks),
+    )
+    assert ready(814, gh=FakeGh({814: conflicting}), git=NO_GIT) == 1
+    assert conflicting.is_draft
+
+    # 6. Negative control: CHANGES_REQUESTED must refuse.
+    changes_req = FakePR(
+        815,
+        is_draft=True,
+        decision="CHANGES_REQUESTED",
+        merge_state="BLOCKED",
+        checks=list(green_checks),
+    )
+    assert ready(815, gh=FakeGh({815: changes_req}), git=NO_GIT) == 1
+    assert changes_req.is_draft
+
+    # 7. Negative control: downstack PR with BLOCKED must still refuse target ready().
+    downstack_blocked = FakePR(
+        816,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        checks=list(green_checks),
+    )
+    target_pr = FakePR(
+        817,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        merge_state="BLOCKED",
+        checks=list(green_checks),
+    )
+    assert (
+        ready(
+            817, gh=FakeGh({816: downstack_blocked, 817: target_pr}, stack=[816, 817]), git=NO_GIT
+        )
+        == 1
+    )
+    assert target_pr.is_draft
 
 
 def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upstack(
