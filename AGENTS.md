@@ -4,6 +4,8 @@
 
 Start here for overlay resolution and progressive disclosure: [TEP-0: tau + overlays](docs/teps/0-tau-and-overlays.md).
 
+For a PR or stack handoff, start with the [Integrator guide](https://github.com/e0da/tau/issues/494) and the [review routing standard](docs/standards/adversarial-review-and-stack.md#1-four-stage-heterogeneous-review-decision-graph). Follow the routed tier before briefing reviewers. When resuming a lane, recover its current handoff and verify live state using the [agent operations guide](docs/guides/agent-operations.md#starting-or-resuming-a-lane).
+
 ## Hard Guardrails
 
 - **Public boundary:** Never commit secrets, unencrypted `.env` files, work IP, or any overlay's names, internals or secrets.

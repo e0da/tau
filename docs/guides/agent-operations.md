@@ -12,6 +12,12 @@ depends_on:
 
 How the maintainer runs several long-lived agent sessions at once: who talks to the maintainer, how work is recovered when it stalls, and how each agent is defined and retired.
 
+## Starting or resuming a lane
+
+1. Resolve the target repository and read its `AGENTS.md` following [TEP-0](../teps/0-tau-and-overlays.md). Use a repository checkout in that trust boundary.
+2. Recover the assignment and latest written handoff. For a Tau wake, confirm the receiving pane's identity, drain its inbox with that pane's explicit `REX_BLOCK`, and acknowledge the handoff. A role label can still belong to the previous session.
+3. Verify the repo, stack, PR head, latest review and checks against GitHub. Resume pending reviews or checks from that state. For integration use [#494](https://github.com/e0da/tau/issues/494) and the [review routing procedure](pr-review.md#route-the-review).
+
 ## The coordinator
 
 - **One channel.** A **coordinator** session is the single channel between the maintainer and the working agents. It decides logistics only: assigning, waking, restarting, re-running checks, and routing to review. It answers from settled records and cites them.

@@ -16,6 +16,12 @@ depends_on:
 
 Deterministic gates catch mechanical errors; AI review catches intent drift, boundary erosion, and logic bugs.
 
+## Route the review
+
+Run `tau pr check <pr> --repo <owner/repo> --attack-lenses --json` on the live draft before assigning reviewers and again when the head changes. Pin the brief to the GitHub head SHA and include the routed tier, required lenses, PR body, and driving spec. The [review routing standard](../standards/adversarial-review-and-stack.md#1-four-stage-heterogeneous-review-decision-graph) defines the tier and trust-boundary rules. Tier 1 uses Axes 1 and 2. Tier 2 also requires Axis 3 and the routed specialists. File the [required falsification evidence](../standards/adversarial-review-and-stack.md#3-mandatory-falsification-evidence-rule) with the verdict.
+
+Before assigning review, check the live body against the [PR template](../../.github/PULL_REQUEST_TEMPLATE.md). Fill Summary, the repository boundary and applicable Red/Green evidence in Verification, Defenses with locations and requirements (or `none added`), and Principles Cited. Reviewers judge the evidence and its fit to the change. CI and review can proceed in parallel once their inputs are available.
+
 ## Core Rules
 
 1. **Independent Reviewer Context:** Never rely on the authoring agent session as the sole reviewer (avoids *agreeableness bias*). Run review in a fresh, independent context (or different model) inspecting the **live PR body**, **all PR comments**, **any diff changes since the last review**, and the driving ADR/spec cold. Submit the review as a GitHub review from the shared reviewer App, never from the PR author's account, at the head SHA (`commit_id`), with the reviewer named on the body's first line (`Reviewer: <model>`). The review's state is the verdict: `APPROVE`, or `REQUEST_CHANGES` while any Blocker stands. The `main` ruleset requires one current approval, green required checks and resolved threads. GitHub dismisses an approval when the PR's diff changes and keeps it across a rebase that leaves the diff unchanged.
