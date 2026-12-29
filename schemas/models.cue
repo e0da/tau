@@ -935,7 +935,9 @@ models: #ModelsRegistry & {
 		status:      "verified"
 		qnt:         "models/fleet_ci_reactor/fleet_ci_reactor.qnt"
 		defects_qnt: "models/fleet_ci_reactor/fleet_ci_reactor_defects.qnt"
-		schemas:     ["schemas/system_model_defs.cue", "schemas/system_model.cue"]
+		schemas:         ["schemas/system_model_defs.cue", "schemas/system_model.cue"]
+		implementations: ["py/tau/domain/fleet_ci.py"]
+		itf_drivers:     ["py/tests/test_fleet_ci_reactor_itf_replay.py"]
 		terms: [
 			"ci_worker_pool",
 			"lease_epoch",
