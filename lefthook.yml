@@ -12,7 +12,7 @@ pre-commit:
     gitleaks:
       run: uv run --project py tau repo git-hook run gitleaks -- mise exec -- gitleaks protect --staged --no-banner
     repo-check:
-      run: uv run --project py tau repo git-hook run repo-check -- mise run check
+      run: uv run --project py tau repo git-hook run repo-check -- uv run --project py tau gate run --hook pre-commit
 
 commit-msg:
   commands:

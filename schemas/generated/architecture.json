@@ -441,6 +441,19 @@
                 }
             },
             "default": "http"
+        },
+        "gate_runner": {
+            "ambient": false,
+            "drivers": {
+                "local": {
+                    "owns": [],
+                    "data": [],
+                    "uses": [
+                        "process"
+                    ]
+                }
+            },
+            "default": "local"
         }
     },
     "programs": {
