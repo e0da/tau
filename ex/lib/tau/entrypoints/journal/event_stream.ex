@@ -44,18 +44,22 @@ defmodule Tau.Entrypoints.Journal.EventStream do
   end
 
   defp authenticate(conn) do
-    auth_fn = conn.private.tau_broker_auth_fn || conn.private.tau_auth_fn
+    case conn.private.tau_broker_auth_fn do
+      auth_fn when is_function(auth_fn, 1) ->
+        case auth_fn.(conn) do
+          {:ok, %{visibilities: allowed, principal: principal}}
+          when is_list(allowed) and is_binary(principal) and principal != "" ->
+            {:ok, allowed, principal}
 
-    case auth_fn.(conn) do
-      {:ok, %{visibilities: allowed, principal: principal}}
-      when is_list(allowed) and is_binary(principal) and principal != "" ->
-        {:ok, allowed, principal}
+          {:ok, allowed} when is_list(allowed) ->
+            {:error, :forbidden_principal}
 
-      {:ok, allowed} when is_list(allowed) ->
-        {:error, :forbidden_principal}
+          {:ok, %{visibilities: allowed}} when is_list(allowed) ->
+            {:error, :forbidden_principal}
 
-      {:ok, %{visibilities: allowed}} when is_list(allowed) ->
-        {:error, :forbidden_principal}
+          _ ->
+            :unauthorized
+        end
 
       _ ->
         :unauthorized

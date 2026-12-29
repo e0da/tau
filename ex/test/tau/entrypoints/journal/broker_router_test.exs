@@ -51,7 +51,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     opts =
       Router.init(
         conn: cluster.conn,
-        auth_fn: fn conn ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn conn ->
           case get_req_header(conn, "authorization") do
             ["Bearer good-token"] ->
               {:ok,
@@ -94,7 +95,13 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     opts: opts
   } do
     records_before = Journal.query(db, ["public"], %{kind: "verdict"})
-    body = JSON.encode!(%{"principal" => "principal.integrator_app", "repo" => "example/repo"})
+
+    body =
+      JSON.encode!(%{
+        "principal" => "principal.integrator_app",
+        "repo" => "example/repo",
+        "capability" => "push_branch"
+      })
 
     conn =
       conn(:post, "/v1/broker/git-credential", body)
@@ -124,7 +131,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(opts)
 
@@ -134,7 +141,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.foreign_app","repo":"example/repo"})
+        ~s({"principal":"principal.foreign_app","repo":"example/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer foreign-token")
       |> Router.call(opts)
@@ -143,11 +150,27 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     assert JSON.decode!(cross.resp_body)["error"] == "cross_boundary_write_denied"
 
     bad =
-      conn(:post, "/v1/broker/git-credential", ~s({"repo":""}))
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"","capability":"push_branch"}))
       |> put_req_header("authorization", "Bearer good-token")
       |> Router.call(opts)
 
     assert bad.status == 422
+
+    missing_cap =
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo"}))
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(opts)
+
+    assert missing_cap.status == 422
+    assert JSON.decode!(missing_cap.resp_body)["error"] == "invalid_request"
+
+    null_cap =
+      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo","capability":null}))
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(opts)
+
+    assert null_cap.status == 422
+    assert JSON.decode!(null_cap.resp_body)["error"] == "invalid_request"
   end
 
   test "POST /v1/broker/git-credential enforces caller principal, app kind, and repo visibility",
@@ -160,7 +183,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer readonly-public")
       |> Router.call(opts)
@@ -173,7 +196,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer advisory-token")
       |> Router.call(opts)
@@ -186,7 +209,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.human_sovereign","repo":"example/repo"})
+        ~s({"principal":"principal.human_sovereign","repo":"example/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer human-token")
       |> Router.call(opts)
@@ -196,7 +219,11 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
     # Visibility check: public-only integrator cannot mint for private:org repo
     vis_denied =
-      conn(:post, "/v1/broker/git-credential", ~s({"repo":"private/repo"}))
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"repo":"private/repo","capability":"push_branch"})
+      )
       |> put_req_header("authorization", "Bearer public-only-integrator")
       |> Router.call(opts)
 
@@ -207,7 +234,11 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     public_before = Journal.query(db, ["public"], %{kind: "verdict"})
 
     priv_conn =
-      conn(:post, "/v1/broker/git-credential", ~s({"repo":"private/repo"}))
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"repo":"private/repo","capability":"push_branch"})
+      )
       |> put_req_header("authorization", "Bearer good-token")
       |> Router.call(opts)
 
@@ -322,7 +353,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     unconfigured_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn _ ->
           {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
         end
       )
@@ -331,7 +363,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(unconfigured_opts)
 
@@ -341,7 +373,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     failing_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn _ ->
           {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
         end,
         authority_policy: @policy,
@@ -352,7 +385,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(failing_opts)
 
@@ -362,7 +395,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     audit_fail_opts =
       Router.init(
         conn: :broken_db_conn,
-        auth_fn: fn _ ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn _ ->
           {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
         end,
         authority_policy: @policy,
@@ -375,7 +409,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(audit_fail_opts)
 
@@ -390,7 +424,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     unconfigured_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn _ ->
           {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
         end,
         authority_policy: @policy,
@@ -401,7 +436,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(unconfigured_opts)
 
@@ -440,7 +475,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     vault_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn _ ->
           {:ok, %{visibilities: ["public", "private:org"], principal: "principal.integrator_app"}}
         end,
         authority_policy: @policy,
@@ -456,7 +492,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"private/repo","capability":"push_branch"})
       )
       |> Router.call(vault_opts)
 
@@ -475,7 +511,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(vault_opts)
 
@@ -488,7 +524,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     unsafe_opts =
       Router.init(
         conn: db,
-        auth_fn: fn _ ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn _ ->
           {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
         end,
         authority_policy: @policy,
@@ -499,7 +536,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> Router.call(unsafe_opts)
 
@@ -539,19 +576,19 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
         conn(
           :post,
           "/v1/broker/git-credential",
-          ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+          ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
         )
         |> put_req_header("authorization", "Bearer journal-only-secret")
         |> Router.call(router_opts)
 
-      assert res_journal_token.status == 403
-      assert JSON.decode!(res_journal_token.resp_body)["error"] == "forbidden_principal"
+      assert res_journal_token.status == 401
+      assert JSON.decode!(res_journal_token.resp_body)["error"] == "unauthorized"
 
       res_wrong_token =
         conn(
           :post,
           "/v1/broker/git-credential",
-          ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+          ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
         )
         |> put_req_header("authorization", "Bearer wrong-token")
         |> Router.call(router_opts)
@@ -589,7 +626,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"example/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer reused-secret")
       |> Router.call(router_opts)
@@ -658,7 +695,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"private/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer journal-test-token")
       |> Router.call(router_opts)
@@ -671,7 +708,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"private/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer broker-test-token")
       |> Router.call(router_opts)
@@ -688,14 +725,18 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     refute String.contains?(JSON.encode!(records), "broker-test-token")
   end
 
-  test "POST /v1/broker/git-credential maps principal.review_app to :post_review_check and rejects missing capability",
+  test "POST /v1/broker/git-credential requires explicit capability and rejects principal.reviewer_app synonym",
        %{db: db, opts: opts} do
-    # principal.review_app succeeds when policy grants :post_review_check
+    # principal.review_app succeeds with explicit post_review_check capability
     ok_conn =
       conn(
         :post,
         "/v1/broker/git-credential",
-        JSON.encode!(%{"principal" => "principal.review_app", "repo" => "example/repo"})
+        JSON.encode!(%{
+          "principal" => "principal.review_app",
+          "repo" => "example/repo",
+          "capability" => "post_review_check"
+        })
       )
       |> put_req_header("authorization", "Bearer review-token")
       |> put_req_header("content-type", "application/json")
@@ -719,7 +760,11 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        JSON.encode!(%{"principal" => "principal.integrator_app", "repo" => "example/repo"})
+        JSON.encode!(%{
+          "principal" => "principal.integrator_app",
+          "repo" => "example/repo",
+          "capability" => "push_branch"
+        })
       )
       |> put_req_header("authorization", "Bearer review-token")
       |> Router.call(opts)
@@ -731,7 +776,11 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        JSON.encode!(%{"principal" => "principal.review_app", "repo" => "example/repo"})
+        JSON.encode!(%{
+          "principal" => "principal.review_app",
+          "repo" => "example/repo",
+          "capability" => "post_review_check"
+        })
       )
       |> put_req_header("authorization", "Bearer good-token")
       |> Router.call(opts)
@@ -741,12 +790,18 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
     # Missing :post_review_check for principal.review_app -> 403 capability_denied
     # Missing :push_branch for principal.integrator_app (even with :post_review_check) -> 403 capability_denied
+    # Legacy synonym principal.reviewer_app is denied post_review_check
     restricted_policy = %{
       principals: %{
         "principal.review_app" => %{
           kind: :github_app,
           trust_boundary: "boundary.primary",
           capabilities: [:push_branch, :read_repo]
+        },
+        "principal.reviewer_app" => %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:post_review_check, :read_repo]
         },
         "principal.integrator_app" => %{
           kind: :github_app,
@@ -762,10 +817,14 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     restricted_opts =
       Router.init(
         conn: db,
-        auth_fn: fn conn ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn conn ->
           case get_req_header(conn, "authorization") do
             ["Bearer review-token"] ->
               {:ok, %{visibilities: ["public"], principal: "principal.review_app"}}
+
+            ["Bearer synonym-token"] ->
+              {:ok, %{visibilities: ["public"], principal: "principal.reviewer_app"}}
 
             ["Bearer integrator-token"] ->
               {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
@@ -781,15 +840,35 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       )
 
     denied_review =
-      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo"}))
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"repo":"example/repo","capability":"post_review_check"})
+      )
       |> put_req_header("authorization", "Bearer review-token")
       |> Router.call(restricted_opts)
 
     assert denied_review.status == 403
     assert JSON.decode!(denied_review.resp_body)["error"] == "capability_denied"
 
+    denied_synonym =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"repo":"example/repo","capability":"post_review_check"})
+      )
+      |> put_req_header("authorization", "Bearer synonym-token")
+      |> Router.call(restricted_opts)
+
+    assert denied_synonym.status == 403
+    assert JSON.decode!(denied_synonym.resp_body)["error"] == "capability_denied"
+
     denied_integrator =
-      conn(:post, "/v1/broker/git-credential", ~s({"repo":"example/repo"}))
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"repo":"example/repo","capability":"push_branch"})
+      )
       |> put_req_header("authorization", "Bearer integrator-token")
       |> Router.call(restricted_opts)
 
@@ -865,12 +944,12 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
           )
       )
 
-    # Review bearer token mints for principal.review_app with default checks:write + pull_requests:write
+    # Review bearer token mints for principal.review_app with explicit post_review_check
     res_review =
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.review_app","repo":"private/repo"})
+        ~s({"principal":"principal.review_app","repo":"private/repo","capability":"post_review_check"})
       )
       |> put_req_header("authorization", "Bearer review-dual-token")
       |> Router.call(router_opts)
@@ -898,7 +977,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.integrator_app","repo":"private/repo"})
+        ~s({"principal":"principal.integrator_app","repo":"private/repo","capability":"push_branch"})
       )
       |> put_req_header("authorization", "Bearer review-dual-token")
       |> Router.call(router_opts)
@@ -910,7 +989,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       conn(
         :post,
         "/v1/broker/git-credential",
-        ~s({"principal":"principal.review_app","repo":"private/repo"})
+        ~s({"principal":"principal.review_app","repo":"private/repo","capability":"post_review_check"})
       )
       |> put_req_header("authorization", "Bearer integrator-dual-token")
       |> Router.call(router_opts)
@@ -943,7 +1022,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
         conn(
           :post,
           "/v1/broker/git-credential",
-          ~s({"principal":"principal.review_app","repo":"private/repo"})
+          ~s({"principal":"principal.review_app","repo":"private/repo","capability":"post_review_check"})
         )
         |> put_req_header("authorization", "Bearer " <> presented_token)
         |> Router.call(dup_router_opts)
@@ -973,7 +1052,8 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
     review_opts =
       Router.init(
         conn: db,
-        auth_fn: fn conn ->
+        auth_fn: fn _ -> :error end,
+        broker_auth_fn: fn conn ->
           case get_req_header(conn, "authorization") do
             ["Bearer review-token"] ->
               {:ok, %{visibilities: ["public"], principal: "principal.review_app"}}
@@ -1107,5 +1187,40 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
     assert unknown_cap.status == 422
     assert JSON.decode!(unknown_cap.resp_body)["error"] == "invalid_request"
+  end
+
+  test "broker routes reject journal auth_fn when broker_auth_fn is nil and journal routes reject map auth shape",
+       %{db: db} do
+    journal_map_auth_opts =
+      Router.init(
+        conn: db,
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public"], principal: "principal.integrator_app"}}
+        end,
+        authority_policy: @policy,
+        broker_fn: fn _, _ ->
+          {:ok, %{token: "should-never-mint", expires_at: "2026-12-26T20:00:00Z"}}
+        end
+      )
+
+    broker_res =
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        ~s({"principal":"principal.integrator_app","repo":"example/repo","capability":"push_branch"})
+      )
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(journal_map_auth_opts)
+
+    assert broker_res.status == 401
+    assert JSON.decode!(broker_res.resp_body)["error"] == "unauthorized"
+
+    journal_res =
+      conn(:get, "/v1/journal/records")
+      |> put_req_header("authorization", "Bearer good-token")
+      |> Router.call(journal_map_auth_opts)
+
+    assert journal_res.status == 401
+    assert JSON.decode!(journal_res.resp_body)["error"] == "unauthorized"
   end
 end

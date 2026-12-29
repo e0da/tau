@@ -522,9 +522,8 @@ def test_cli_missing_broker_token_fails_closed_even_when_journal_token_is_set(
 ) -> None:
     with env_adapter.scope(
         {
-            "TAU_JOURNAL_URL": "http://127.0.0.1:4100",
+            "TAU_BROKER_URL": "http://127.0.0.1:4100",
             "TAU_JOURNAL_TOKEN": "plain-journal-token-without-principal",
-            "TAU_BROKER_TOKEN": None,
             "TAU_BROKER_BEARER_TOKEN": None,
         }
     ):
@@ -563,7 +562,7 @@ def test_github_event_stream_resolves_tau_broker_bearer_token(
 
     with env_adapter.scope(
         {
-            "TAU_JOURNAL_URL": "http://127.0.0.1:4100",
+            "TAU_BROKER_URL": "http://127.0.0.1:4100",
             "TAU_BROKER_BEARER_TOKEN": "principal-bound-secret",
         }
     ):
@@ -892,40 +891,28 @@ def test_rollout_watch_direct_rollout_error_fails_closed(
     assert "error: fetch failed" in capsys.readouterr().err
 
 
-def test_empty_tau_broker_bearer_token_does_not_overwrite_tau_broker_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from tau.adapters import journal_events
-
-    seen: list[tuple[str, str, str]] = []
-
-    def _stub_stream(  # noqa: PLR0913
-        base_url: str,
-        *,
-        token: str,
-        repo: str,
-        events: Sequence[str] | None = None,
-        since_seq: int | None = None,
-        timeout_ms: int = 30_000,
-        max_events: int | None = None,
-    ) -> Iterator[GithubWakeEvent]:
-        seen.append((base_url, token, repo))
-        return iter([])
-
-    monkeypatch.setattr(journal_events, "stream_github_events", _stub_stream)
+def test_github_event_stream_rejects_removed_broker_token_and_journal_url_fallbacks() -> None:
+    with (
+        env_adapter.scope(
+            {
+                "TAU_BROKER_URL": None,
+                "TAU_JOURNAL_URL": "http://127.0.0.1:4100",
+                "TAU_BROKER_BEARER_TOKEN": "principal-bound-secret",
+            }
+        ),
+        pytest.raises(ValueError, match="broker URL is not configured"),
+    ):
+        composition.github_event_stream()
 
     for empty_val in ("", "   "):
-        with env_adapter.scope(
-            {
-                "TAU_JOURNAL_URL": "http://127.0.0.1:4100",
-                "TAU_BROKER_TOKEN": "fallback-principal-token",
-                "TAU_BROKER_BEARER_TOKEN": empty_val,
-            }
+        with (
+            env_adapter.scope(
+                {
+                    "TAU_BROKER_URL": "http://127.0.0.1:4100",
+                    "TAU_BROKER_TOKEN": "legacy-principal-token",
+                    "TAU_BROKER_BEARER_TOKEN": empty_val,
+                }
+            ),
+            pytest.raises(ValueError, match="principal-bound broker token is not configured"),
         ):
-            stream_fn = composition.github_event_stream()
-            assert list(stream_fn(repo="example/repo")) == []
-
-    assert seen == [
-        ("http://127.0.0.1:4100", "fallback-principal-token", "example/repo"),
-        ("http://127.0.0.1:4100", "fallback-principal-token", "example/repo"),
-    ]
+            composition.github_event_stream()

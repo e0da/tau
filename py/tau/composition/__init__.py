@@ -403,10 +403,13 @@ def pr_integrator_principal() -> str:
     """Return configured PR integrator principal."""
     from tau.adapters.config import config
 
-    return (
-        str(config.get("pr.integrator_principal") or "principal.integrator_app").strip()
-        or "principal.integrator_app"
-    )
+    principal = str(config.get("pr.integrator_principal") or "").strip()
+    if not principal:
+        raise ValueError(
+            "pr.integrator_principal must not be empty "
+            "(set TAU_PR_INTEGRATOR_PRINCIPAL or pr.integrator_principal)"
+        )
+    return principal
 
 
 def _broker_forge(*, repo: str | None = None) -> SubprocessGh:
@@ -418,7 +421,7 @@ def _broker_forge(*, repo: str | None = None) -> SubprocessGh:
     principal = pr_integrator_principal()
     return SubprocessGh(
         repo=resolved_repo,
-        token_provider=lambda: broker_token(principal, resolved_repo),
+        token_provider=lambda: broker_token(principal, resolved_repo, capability="push_branch"),
         require_token=True,
     )
 
@@ -439,14 +442,10 @@ def peel_git() -> GitPeelPort:
 
 
 def _broker_url_and_token() -> tuple[str | None, str | None]:
-    from tau.adapters.config import config, journal_token, journal_url
+    from tau.adapters.config import config
 
-    url = str(config.get("broker.url") or "").strip() or (journal_url() or "").strip() or None
-    bearer = (
-        str(config.get("broker.bearer_token") or "").strip()
-        or (journal_token() or "").strip()
-        or None
-    )
+    url = str(config.get("broker.url") or "").strip() or None
+    bearer = str(config.get("broker.bearer_token") or "").strip() or None
     return url, bearer
 
 
@@ -559,7 +558,7 @@ def stack(*, repo: str | None = None) -> GhStackTool:
                 "Cannot resolve GitHub repository from origin; "
                 "refusing to fall back to ambient gh credentials."
             )
-        return broker_token(principal, resolved_repo)
+        return broker_token(principal, resolved_repo, capability="push_branch")
 
     return GhStackTool(
         process(),
@@ -613,20 +612,19 @@ def exec_tau_git(subcommand: str, argv: list[str]) -> int:
 
 def github_event_stream() -> EventStreamFn:
     """Wire the authorized SSE event stream using principal-bound broker credentials."""
-    from tau.adapters.config import config, journal_url
+    from tau.adapters.config import config
     from tau.adapters.journal_events import stream_github_events
 
-    base_url = str(config.get("broker.url") or "").strip() or (journal_url() or "").strip()
+    base_url = str(config.get("broker.url") or "").strip()
     if not base_url:
         raise ValueError(
-            "control-plane journal URL is not configured "
-            "(set TAU_BROKER_URL, TAU_JOURNAL_URL, or broker.url)"
+            "control-plane broker URL is not configured (set TAU_BROKER_URL or broker.url)"
         )
     token = str(config.get("broker.bearer_token") or "").strip()
     if not token:
         raise ValueError(
             "principal-bound broker token is not configured "
-            "(set TAU_BROKER_BEARER_TOKEN, TAU_BROKER_TOKEN, or broker.bearer_token)"
+            "(set TAU_BROKER_BEARER_TOKEN or broker.bearer_token)"
         )
 
     def _stream(

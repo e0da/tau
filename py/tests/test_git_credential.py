@@ -20,10 +20,12 @@ from tau.domain.git_credential import (
 class _FakeBroker:
     def __init__(self, minted: MintedGitCredential) -> None:
         self.minted = minted
-        self.calls: list[tuple[str, str]] = []
+        self.calls: list[tuple[str, str, str]] = []
 
-    def mint_git_credential(self, *, principal: str, repo: str) -> MintedGitCredential:
-        self.calls.append((principal, repo))
+    def mint_git_credential(
+        self, *, principal: str, repo: str, capability: str
+    ) -> MintedGitCredential:
+        self.calls.append((principal, repo, capability))
         return self.minted
 
 
@@ -109,15 +111,21 @@ def test_app_get_credential_writes_stream_and_hides_token_in_repr() -> None:
     expected = "username=x-access-token\npassword=test-ephemeral-token\n"
     assert out == expected
     assert stream.getvalue() == expected
-    assert broker.calls == [("principal.integrator_app", "example/repo")]
+    assert broker.calls == [("principal.integrator_app", "example/repo", "push_branch")]
 
 
 def test_http_broker_fails_closed_when_unconfigured() -> None:
     with pytest.raises(BrokerHttpError, match="URL"):
         HttpCredentialBroker(base_url=None, bearer_token="tok").mint_git_credential(  # noqa: S106
-            principal="principal.integrator_app", repo="example/repo"
+            principal="principal.integrator_app",
+            repo="example/repo",
+            capability="push_branch",
         )
     with pytest.raises(BrokerHttpError, match="token"):
         HttpCredentialBroker(
             base_url="http://127.0.0.1:4000", bearer_token=None
-        ).mint_git_credential(principal="principal.integrator_app", repo="example/repo")
+        ).mint_git_credential(
+            principal="principal.integrator_app",
+            repo="example/repo",
+            capability="push_branch",
+        )

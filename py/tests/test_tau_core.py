@@ -171,7 +171,7 @@ def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
     )
     local_file.write_text('[broker]\nbearer_token = "local-tok"\n', encoding="utf-8")
 
-    with env.scope({"TAU_BROKER_TOKEN": None, "TAU_BROKER_BEARER_TOKEN": None}):
+    with env.scope({"TAU_BROKER_BEARER_TOKEN": None}):
         cfg = config_adapter.load_config(config_file=config_file)
         assert cfg.get("broker.bearer_token") == "local-tok"
         assert cfg.get("broker.url") == "https://config.example"
@@ -180,7 +180,7 @@ def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
         assert cfg.get("pr.wip_cap") == 4
         assert cfg.get("paths.local_config_file") == local_file
 
-    with env.scope({"TAU_BROKER_TOKEN": "env-tok"}):
+    with env.scope({"TAU_BROKER_BEARER_TOKEN": "env-tok"}):
         env_cfg = config_adapter.load_config(config_file=config_file)
         assert env_cfg.get("broker.bearer_token") == "env-tok"
         ovr_cfg = config_adapter.load_config(
@@ -191,7 +191,6 @@ def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
     with env.scope(
         {
             "XDG_CONFIG_HOME": str(tmp_path),
-            "TAU_BROKER_TOKEN": None,
             "TAU_BROKER_BEARER_TOKEN": None,
         }
     ):
@@ -226,7 +225,7 @@ def test_load_config_explicit_local_toml_omits_duplicate_layer(
 
     monkeypatch.setattr(tomllib, "loads", _counting_loads)
 
-    with env.scope({"TAU_BROKER_TOKEN": None, "TAU_BROKER_BEARER_TOKEN": None}):
+    with env.scope({"TAU_BROKER_BEARER_TOKEN": None}):
         cfg = config_adapter.load_config(config_file=local_file)
         assert cfg.get("broker.bearer_token") == "only-once"
         assert cfg.get("paths.config_file") == local_file
@@ -250,8 +249,7 @@ def test_lazy_file_defers_local_toml_until_first_read(tmp_path: Path) -> None:
     bad_local.parent.mkdir(parents=True)
     bad_local.write_text("[broker\nbearer_token = broken\n", encoding="utf-8")
     sub_env = config_adapter.subprocess_env({"XDG_CONFIG_HOME": str(tmp_path)})
-    for key in ("TAU_BROKER_TOKEN", "TAU_BROKER_BEARER_TOKEN"):
-        sub_env.pop(key, None)
+    sub_env.pop("TAU_BROKER_BEARER_TOKEN", None)
 
     imported = subprocess.run(
         [sys.executable, "-c", "import tau.adapters.config"],
