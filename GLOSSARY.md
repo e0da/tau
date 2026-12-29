@@ -262,6 +262,12 @@ The bus is tau's cross-machine publish/subscribe system for agents and services 
 | **Release quarantine** | Durable blocklist entry recorded for a release version after a failed health probe so pull reconcilers refuse to retry that version until a newer release is published (#780). |
 | **Health-gated rollback** | Automatic restoration of a rollout target to its last known good version whenever the post-switch health probe fails for a candidate release (#780). |
 | **Rollout target** | Declared fleet component (control plane, fleet host, or downstream overlay pin) assigned to a rollout stage, channel, artifact kind, trust boundary, and health probe (#780). |
+| **CI worker pool** | Trust-boundary-scoped fleet of priority-tiered CI workers executing private-repository checks under a dedicated CI GitHub App principal (#788). |
+| **Lease epoch** | Monotonically increasing fencing token issued on each CI job lease grant, distinct from rerun generation, so expired or reclaimed lease holders cannot commit stale verdicts (#788). |
+| **Rerun generation** | Sequential attempt generation for a CI job key, where duplicate push and pull request deliveries upsert generation 1 and each authenticated same-SHA rerequest creates the next generation (#788). |
+| **Publish intent** | Durable broker outbox record committed atomically with a CI verdict and correlated to GitHub via external_id so uncertain Check Run creates reconcile without duplicates (#788). |
+| **Failover grace window** | Configured interval from a CI generation original queue time during which lower-tier workers wait before competing with active, fresh higher-tier workers, bypassed immediately when higher tiers are paused, draining, or stale (#788). |
+| **CI worker drain** | Transitional worker availability state entered on pause when a live lease is active: excludes new lease grants and unlocks lower-tier failover immediately without aborting the in-flight job (#788). |
 
 ## Classification and telemetry
 

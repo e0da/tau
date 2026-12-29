@@ -1,0 +1,46 @@
+Feature: Event-Driven Fleet CI Reactor with Priority Failover (#788)
+  As a maintainer
+  I want private-repository CI jobs scheduled across priority-tiered fleet workers with durable leases, non-destructive pause drain, stale-epoch fencing, and external_id Check Run reconciliation
+  So that routine private CI uses zero GitHub Actions minutes and merge gates rely on independent, exact-commit verification
+
+  Scenario: Duplicate push and pull request delivery upserts a single initial generation
+    Given the Model 0028 fleet CI reactor is initialized
+    When both push and pull request deliveries arrive for the same job key without a rerequest
+    Then the model reaches the "inv_progress_duplicate_push_pr_creates_extra_gen" outcome
+    And the safety invariant "inv_dedup_single_initial_gen" holds
+
+  Scenario: Same-SHA rerequest creates a new generation and transitions the merge gate to pending
+    Given the Model 0028 fleet CI reactor is initialized
+    When an authenticated same-SHA rerequest arrives after generation 1 completes
+    Then the model reaches the "inv_progress_rerequest_pending_gate" outcome
+    And the safety invariant "inv_rerequest_pending_blocks_stale_green" holds
+
+  Scenario: Pausing a busy Tier-1 worker drains its live lease while unlocking immediate Tier-2 fallback
+    Given the Model 0028 fleet CI reactor is initialized
+    When a busy Tier-1 worker is paused and completes its active lease into paused state
+    Then the model reaches the "inv_progress_pause_cancels_live_lease" outcome
+    And the safety invariant "inv_pause_drain_preserves_live_lease" holds
+
+  Scenario: Tier-2 worker claims queued work only after grace window or Tier-1 unavailability
+    Given the Model 0028 fleet CI reactor is initialized
+    When Tier-2 competes for a queued generation under priority failover rules
+    Then the model reaches the "inv_progress_tier2_steals_before_grace_window" outcome
+    And the safety invariant "inv_priority_grace_respected" holds
+
+  Scenario: Expired-lease stale-epoch submission is fenced with 409 conflict
+    Given the Model 0028 fleet CI reactor is initialized
+    When a lease expires and is reclaimed with a higher monotonic lease_epoch while the former owner submits a stale verdict
+    Then the model reaches the "inv_progress_stale_epoch_overwrites_verdict" outcome
+    And the safety invariant "inv_stale_epoch_fenced" holds
+
+  Scenario: Uncertain GitHub Check Run create is reconciled by external_id without duplicate runs
+    Given the Model 0028 fleet CI reactor is initialized
+    When a GitHub Check Run create response is lost and the broker reconciles by external_id
+    Then the model reaches the "inv_progress_uncertain_publish_duplicates_check_run" outcome
+    And the safety invariant "inv_uncertain_create_reconciled" holds
+
+  Scenario: Bounded infrastructure retry exhaustion terminates as infra error and never passes
+    Given the Model 0028 fleet CI reactor is initialized
+    When recoverable infrastructure failures exhaust the bounded retry budget
+    Then the model reaches the "inv_progress_infra_exhaustion_reports_success" outcome
+    And the safety invariant "inv_infra_exhaustion_never_passes" holds

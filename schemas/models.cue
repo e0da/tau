@@ -929,6 +929,89 @@ models: #ModelsRegistry & {
 			},
 		]
 	}
+	"0028": {
+		title:       "Event-Driven Fleet CI Reactor with Priority Failover"
+		adr:         "#788"
+		status:      "verified"
+		qnt:         "models/fleet_ci_reactor/fleet_ci_reactor.qnt"
+		defects_qnt: "models/fleet_ci_reactor/fleet_ci_reactor_defects.qnt"
+		schemas:     ["schemas/system_model_defs.cue", "schemas/system_model.cue"]
+		terms: [
+			"ci_worker_pool",
+			"lease_epoch",
+			"rerun_generation",
+			"publish_intent",
+			"failover_grace_window",
+			"ci_worker_drain",
+		]
+		ports: ["forge", "recorder"]
+		invariants: [
+			"inv_dedup_single_initial_gen",
+			"inv_priority_grace_respected",
+			"inv_pause_drain_preserves_live_lease",
+			"inv_stale_epoch_fenced",
+			"inv_uncertain_create_reconciled",
+			"inv_infra_exhaustion_never_passes",
+			"inv_rerequest_pending_blocks_stale_green",
+			"all_invariants",
+		]
+		failure_modes: [
+			{
+				id:               "duplicate_push_pr_creates_extra_gen"
+				fault:            "Duplicate push and pull request delivery for the same job key creates a second initial generation"
+				defect_action:    "step_defect_duplicate_push_pr_creates_extra_gen"
+				broken_invariant: "inv_dedup_single_initial_gen"
+				routing_guard:    "Both push and PR admission upsert generation 1 idempotently; only authenticated rerequests advance rerun_generation"
+				mitigated_action: "step_mitigated_duplicate_push_pr_creates_extra_gen"
+				progress_witness: "inv_progress_duplicate_push_pr_creates_extra_gen"
+			},
+			{
+				id:               "tier2_steals_before_grace_window"
+				fault:            "Tier-2 fallback worker claims a queued job before the failover grace window while Tier-1 is active and fresh"
+				defect_action:    "step_defect_tier2_steals_before_grace_window"
+				broken_invariant: "inv_priority_grace_respected"
+				routing_guard:    "Lower-tier workers require higher-tier workers to be paused, draining, or stale, or server_clock >= queued_at + GRACE_WINDOW"
+				mitigated_action: "step_mitigated_tier2_steals_before_grace_window"
+				progress_witness: "inv_progress_tier2_steals_before_grace_window"
+			},
+			{
+				id:               "pause_cancels_live_lease"
+				fault:            "Pausing a busy Tier-1 worker abruptly cancels its active lease instead of draining to paused"
+				defect_action:    "step_defect_pause_cancels_live_lease"
+				broken_invariant: "inv_pause_drain_preserves_live_lease"
+				routing_guard:    "Pause transitions active -> draining when a lease is live, excludes new grants immediately, and transitions to paused on completion or expiry"
+				mitigated_action: "step_mitigated_pause_cancels_live_lease"
+				progress_witness: "inv_progress_pause_cancels_live_lease"
+			},
+			{
+				id:               "stale_epoch_overwrites_verdict"
+				fault:            "Former lease holder submits after lease expiry and reclaim, overwriting the committed verdict"
+				defect_action:    "step_defect_stale_epoch_overwrites_verdict"
+				broken_invariant: "inv_stale_epoch_fenced"
+				routing_guard:    "Verdict commits require matching owner, current generation, monotonic lease_epoch, and unexpired server-clock lease (409 otherwise)"
+				mitigated_action: "step_mitigated_stale_epoch_overwrites_verdict"
+				progress_witness: "inv_progress_stale_epoch_overwrites_verdict"
+			},
+			{
+				id:               "uncertain_publish_duplicates_check_run"
+				fault:            "Broker blindly retries an uncertain GitHub Check Run create without external_id reconciliation, producing duplicate runs"
+				defect_action:    "step_defect_uncertain_publish_duplicates_check_run"
+				broken_invariant: "inv_uncertain_create_reconciled"
+				routing_guard:    "Broker correlates uncertain creates by external_id before retrying or publishing newer generations"
+				mitigated_action: "step_mitigated_uncertain_publish_duplicates_check_run"
+				progress_witness: "inv_progress_uncertain_publish_duplicates_check_run"
+			},
+			{
+				id:               "infra_exhaustion_reports_success"
+				fault:            "Exhausted infrastructure retry budget emits a false-green success verdict instead of terminal infra_error"
+				defect_action:    "step_defect_infra_exhaustion_reports_success"
+				broken_invariant: "inv_infra_exhaustion_never_passes"
+				routing_guard:    "Infra retry exhaustion commits terminal infra_error with actionable summary and never produces a passing check"
+				mitigated_action: "step_mitigated_infra_exhaustion_reports_success"
+				progress_witness: "inv_progress_infra_exhaustion_reports_success"
+			},
+		]
+	}
 	"issue-labels": {
 		title:           "GitHub Issue Label Catalog"
 		doc:             "docs/specs/issue-labels.feature"

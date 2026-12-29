@@ -6,6 +6,8 @@ from tau.contracts.system_model import (
     AssumptionSpec,
     BackingServiceSpec,
     BehaviorSpec,
+    CiWorkerNodeSpec,
+    CiWorkerPoolSpec,
     ClaimSpec,
     DraftToReadyPolicySpec,
     ExtractedFact,
@@ -506,3 +508,60 @@ def test_build_model_slice_includes_rollout_policies_and_targets() -> None:
     assert "rollout_policy.default_managed" in boundary_slice["included_ids"]
     assert "target.control_plane_journal" in boundary_slice["included_ids"]
     assert "target.fleet_workstation_cli" in boundary_slice["included_ids"]
+
+
+def test_build_model_slice_includes_ci_worker_pools_and_workers() -> None:
+    model = SystemModel(
+        trust_boundaries={
+            "boundary.primary": TrustBoundarySpec(
+                id="boundary.primary",
+                description="Primary trust boundary",
+                allowed_harnesses=("codex",),
+                authority_profile="three_principal",
+            ),
+        },
+        ci_worker_pools={
+            "ci_pool.primary_private": CiWorkerPoolSpec(
+                id="ci_pool.primary_private",
+                description="Primary private fleet CI pool",
+                trust_boundary="boundary.primary",
+                ci_principal="principal.ci_app",
+                repo_visibility="private",
+                failover_grace_seconds=30,
+                heartbeat_stale_seconds=45,
+                max_infra_retries=2,
+                reject_fork_prs=True,
+                workers={
+                    "ci_worker.tier1_primary": CiWorkerNodeSpec(
+                        id="ci_worker.tier1_primary",
+                        description="Tier-1 worker",
+                        priority=1,
+                        trust_boundary="boundary.primary",
+                        availability="active",
+                        capabilities=("darwin_arm64", "tau_ci"),
+                    ),
+                    "ci_worker.tier2_fallback": CiWorkerNodeSpec(
+                        id="ci_worker.tier2_fallback",
+                        description="Tier-2 worker",
+                        priority=2,
+                        trust_boundary="boundary.primary",
+                        availability="active",
+                        capabilities=("darwin_arm64", "tau_ci"),
+                    ),
+                },
+            ),
+        },
+    )
+
+    pool_slice = build_model_slice(model, "ci_pool.primary_private")
+    assert "ci_pool.primary_private" in pool_slice["included_ids"]
+    assert "ci_worker.tier1_primary" in pool_slice["included_ids"]
+    assert "ci_worker.tier2_fallback" in pool_slice["included_ids"]
+
+    worker_slice = build_model_slice(model, "ci_worker.tier1_primary")
+    assert "ci_worker.tier1_primary" in worker_slice["included_ids"]
+    assert "ci_pool.primary_private" in worker_slice["included_ids"]
+
+    boundary_slice = build_model_slice(model, "boundary.primary")
+    assert "ci_pool.primary_private" in boundary_slice["included_ids"]
+    assert "ci_worker.tier1_primary" in boundary_slice["included_ids"]

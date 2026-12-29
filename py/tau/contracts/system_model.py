@@ -20,12 +20,16 @@ StackedMergeMethod = Literal["merge", "rebase"]
 RolloutChannel = Literal["stable", "prerelease"]
 RolloutStageKind = Literal["control_plane", "fleet_host", "overlay_pin"]
 RolloutArtifactKind = Literal["container_image", "cli_bundle", "overlay_pin_pr"]
+CiWorkerAvailability = Literal["active", "draining", "paused"]
+CiWorkerPauseReason = Literal["manual", "battery_low", "cpu_high", "maintenance"]
+CiRepoVisibility = Literal["private"]
 CapabilityName = Literal[
     "open_pr",
     "push_branch",
     "approve_pr",
     "post_pr_review",
     "post_review_check",
+    "post_ci_check",
     "arm_auto_merge",
     "cut_release_tag",
     "bypass_protect_main",
@@ -237,6 +241,41 @@ class RolloutPolicySpec:
 
 
 @dataclass(frozen=True)
+class CiWorkerPausePolicySpec:
+    allowed_reasons: tuple[CiWorkerPauseReason, ...]
+    drain_active_lease: bool
+    manual_allowed: bool = True
+    auto_pause_triggers: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CiWorkerNodeSpec:
+    id: str
+    description: str
+    priority: int
+    trust_boundary: str
+    availability: CiWorkerAvailability
+    capabilities: tuple[str, ...]
+    pause_policy: CiWorkerPausePolicySpec | None = None
+    pause_reason: CiWorkerPauseReason | None = None
+
+
+@dataclass(frozen=True)
+class CiWorkerPoolSpec:
+    id: str
+    description: str
+    trust_boundary: str
+    ci_principal: str
+    repo_visibility: CiRepoVisibility
+    failover_grace_seconds: int
+    heartbeat_stale_seconds: int
+    max_infra_retries: int
+    workers: dict[str, CiWorkerNodeSpec]
+    reject_fork_prs: bool
+    pending_rerequest_blocks: bool = True
+
+
+@dataclass(frozen=True)
 class SystemModel:
     processes: dict[str, ProcessSpec] = field(default_factory=dict)
     backing_services: dict[str, BackingServiceSpec] = field(default_factory=dict)
@@ -254,6 +293,7 @@ class SystemModel:
     review_groups: dict[str, ReviewGroupSpec] = field(default_factory=dict)
     review_policies: dict[str, ReviewPolicySpec] = field(default_factory=dict)
     rollout_policies: dict[str, RolloutPolicySpec] = field(default_factory=dict)
+    ci_worker_pools: dict[str, CiWorkerPoolSpec] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

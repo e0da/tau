@@ -442,12 +442,16 @@ def _element_payload(model: SystemModel, element_id: str) -> dict[str, Any] | No
         model.review_groups,
         model.review_policies,
         model.rollout_policies,
+        model.ci_worker_pools,
     ):
         if element_id in collection:
             return asdict(collection[element_id])
     for policy in model.rollout_policies.values():
         if element_id in policy.targets:
             return asdict(policy.targets[element_id])
+    for pool in model.ci_worker_pools.values():
+        if element_id in pool.workers:
+            return asdict(pool.workers[element_id])
     return None
 
 
@@ -468,6 +472,8 @@ def _all_model_ids(model: SystemModel) -> set[str]:
         | set(model.review_policies)
         | set(model.rollout_policies)
         | {tid for policy in model.rollout_policies.values() for tid in policy.targets}
+        | set(model.ci_worker_pools)
+        | {wid for pool in model.ci_worker_pools.values() for wid in pool.workers}
     )
 
 
@@ -506,6 +512,7 @@ def _slice_neighbors(model: SystemModel, element_id: str) -> set[str]:
     related.update(_binding_neighbors(model, element_id))
     related.update(_review_neighbors(model, element_id))
     related.update(_rollout_neighbors(model, element_id))
+    related.update(_ci_pool_neighbors(model, element_id))
     return related
 
 
@@ -546,6 +553,23 @@ def _rollout_neighbors(model: SystemModel, element_id: str) -> set[str]:
             related.add(policy.targets[element_id].trust_boundary)
         elif element_id == policy.trust_boundary:
             related.update(policy.targets)
+    return related
+
+
+def _ci_pool_neighbors(model: SystemModel, element_id: str) -> set[str]:
+    related: set[str] = set()
+    if element_id in model.ci_worker_pools:
+        pool = model.ci_worker_pools[element_id]
+        related.add(pool.trust_boundary)
+        related.add(pool.ci_principal)
+        related.update(pool.workers)
+    for pool in model.ci_worker_pools.values():
+        if element_id in (pool.trust_boundary, pool.ci_principal) or element_id in pool.workers:
+            related.add(pool.id)
+        if element_id in pool.workers:
+            related.add(pool.workers[element_id].trust_boundary)
+        elif element_id == pool.trust_boundary:
+            related.update(pool.workers)
     return related
 
 

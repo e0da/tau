@@ -601,3 +601,15 @@ def test_model_0027_release_rollout_registered() -> None:
     assert entry["defects_qnt"] == "models/release_rollout/release_rollout_defects.qnt"
     assert len(entry["failure_modes"]) == 6
     assert "all_invariants" in entry["invariants"]
+
+
+def test_model_0028_fleet_ci_reactor_registered() -> None:
+    models = _export_models_registry()
+    assert "0028" in models
+    entry = models["0028"]
+    assert entry["adr"] == "#788"
+    assert "doc" not in entry
+    assert entry["qnt"] == "models/fleet_ci_reactor/fleet_ci_reactor.qnt"
+    assert entry["defects_qnt"] == "models/fleet_ci_reactor/fleet_ci_reactor_defects.qnt"
+    assert len(entry["failure_modes"]) == 6
+    assert "all_invariants" in entry["invariants"]

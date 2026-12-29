@@ -225,6 +225,15 @@ system_model: #SystemModel & {
 			bound_to:      ["py/tau/adapters/rollout_journal.py", "py/tau/app/rollout/__init__.py"]
 			intent_owner:  "maintainer"
 		}
+		"store.ci_reactor_state": {
+			archetype:     "archetype.fleet_owner_store"
+			role:          "owner"
+			scope:         "fleet"
+			hosted_by:     "backing.postgres"
+			owner_process: "process.tau_server"
+			bound_to:      ["models/fleet_ci_reactor/fleet_ci_reactor.qnt"]
+			intent_owner:  "maintainer"
+		}
 	}
 
 	transitional_store_adapters: {
@@ -358,6 +367,12 @@ system_model: #SystemModel & {
 			capabilities:   ["cut_release_tag", "read_repo"]
 			description:    "Release GitHub App cutting signed release tags and artifacts."
 		}
+		"principal.ci_app": {
+			kind:           "github_app"
+			trust_boundary: "boundary.primary"
+			capabilities:   ["post_ci_check", "read_repo"]
+			description:    "Dedicated fleet CI GitHub App publishing Check Runs for private repositories, distinct from integrator and review principals (#788)."
+		}
 		"principal.external_advisory_agent": {
 			kind:           "github_app"
 			trust_boundary: "boundary.external_advisory"
@@ -468,6 +483,46 @@ system_model: #SystemModel & {
 		}
 	}
 
+	ci_worker_pools: {
+		"ci_pool.primary_private": {
+			description:              "Priority-tiered private-repository fleet CI worker pool (#788)."
+			trust_boundary:           "boundary.primary"
+			ci_principal:             "principal.ci_app"
+			repo_visibility:          "private"
+			reject_fork_prs:          true
+			failover_grace_seconds:   30
+			heartbeat_stale_seconds:  45
+			max_infra_retries:        2
+			pending_rerequest_blocks: true
+			workers: {
+				"ci_worker.tier1_primary": {
+					description:    "Preferred Tier-1 workstation CI worker with manual pause and active-lease drain support."
+					priority:       1
+					trust_boundary: "boundary.primary"
+					availability:   "active"
+					capabilities:   ["darwin_arm64", "isolated_checkout", "tau_ci"]
+					pause_policy: {
+						manual_allowed:     true
+						allowed_reasons:    ["manual", "battery_low", "cpu_high", "maintenance"]
+						drain_active_lease: true
+					}
+				}
+				"ci_worker.tier2_fallback": {
+					description:    "Always-on Tier-2 fleet CI worker providing priority failover when Tier-1 is paused, draining, or stale."
+					priority:       2
+					trust_boundary: "boundary.primary"
+					availability:   "active"
+					capabilities:   ["darwin_arm64", "isolated_checkout", "tau_ci"]
+					pause_policy: {
+						manual_allowed:     true
+						allowed_reasons:    ["manual", "maintenance"]
+						drain_active_lease: true
+					}
+				}
+			}
+		}
+	}
+
 	behaviors: {
 		"behavior.reflexion_drift_check": {
 			summary:        "Compute Reflexion convergences, divergences, absences, and claim audits against the system model."
@@ -529,6 +584,15 @@ system_model: #SystemModel & {
 			conformance_suite: "py/tests/test_release_rollout.py"
 			claims:            ["claim.release_rollout_safety"]
 		}
+		"behavior.fleet_ci_reactor_scheduling": {
+			summary:           "Schedule and lease private-repository CI jobs across priority-tiered fleet workers with pause drain, stale-epoch fencing, broker Check Run reconciliation, and bounded infra retries (#788)."
+			inputs:            ["CiWorkerPoolSpec", "CiJobKey", "CiJobLease", "CiPublishIntent"]
+			outputs:           ["CiLeaseGrant", "CiVerdictCommit", "CiCheckRunProjection"]
+			surfaces:          ["surface.cli", "surface.journal_http"]
+			implemented_by:    ["models/fleet_ci_reactor/fleet_ci_reactor.qnt"]
+			conformance_suite: "py/tests/test_fleet_ci_reactor_model.py"
+			claims:            ["claim.fleet_ci_reactor_safety"]
+		}
 	}
 
 	claims: {
@@ -575,6 +639,7 @@ system_model: #SystemModel & {
 				"store.ci_telemetry",
 				"store.agent_mail",
 				"store.rollout_state",
+				"store.ci_reactor_state",
 			]
 			required_evidence:  "types"
 			observed_evidence:  "types"
@@ -659,6 +724,16 @@ system_model: #SystemModel & {
 			required_evidence:  "simulated"
 			observed_evidence:  "simulated"
 			conformance_bridge: "py/tests/test_release_rollout_itf_replay.py"
+			assumptions:        ["assumption.cue_single_source_of_truth"]
+			open_defeaters:     []
+		}
+		"claim.fleet_ci_reactor_safety": {
+			goal:               "Every private-repository fleet CI job enforces deduplicated initial generations, priority-tiered grace failover, live-lease drain on pause, monotonic lease-epoch fencing, external_id Check Run reconciliation, and bounded infra retry exhaustion without false greens."
+			property_class:     "safety"
+			subjects:           ["ci_pool.primary_private", "ci_worker.tier1_primary", "ci_worker.tier2_fallback", "principal.ci_app", "store.ci_reactor_state", "behavior.fleet_ci_reactor_scheduling"]
+			required_evidence:  "simulated"
+			observed_evidence:  "simulated"
+			conformance_bridge: "models/fleet_ci_reactor/fleet_ci_reactor.qnt"
 			assumptions:        ["assumption.cue_single_source_of_truth"]
 			open_defeaters:     []
 		}

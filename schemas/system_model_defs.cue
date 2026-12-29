@@ -134,6 +134,7 @@ import "list"
 		"approve_pr" |
 		"post_pr_review" |
 		"post_review_check" |
+		"post_ci_check" |
 		"arm_auto_merge" |
 		"cut_release_tag" |
 		"bypass_protect_main" |
@@ -242,6 +243,64 @@ import "list"
 	quarantine_failed_release:   true
 	require_prior_stage_healthy: true
 	targets: [#SpineId]: #RolloutTarget
+}
+
+// Event-driven fleet CI reactor & priority-tiered worker pool schemas (#788).
+#CiWorkerAvailability: "active" | "draining" | "paused"
+#CiWorkerPauseReason:  "manual" | "battery_low" | "cpu_high" | "maintenance"
+#CiRepoVisibility:     "private"
+#CiPublishIntentStatus: "pending" | "uncertain" | "published" | "superseded"
+
+#CiWorkerPausePolicy: {
+	manual_allowed:     *true | bool
+	allowed_reasons:    [#CiWorkerPauseReason, ...#CiWorkerPauseReason] & list.UniqueItems()
+	drain_active_lease: true
+	auto_pause_triggers?: [...(string & !="")]
+}
+
+#CiJobKey: {
+	repository_id: string & !=""
+	commit_sha:    string & =~"^[0-9a-f]{40}$"
+	check_name:    string & !=""
+}
+
+#CiJobLease: {
+	job_key:          #CiJobKey
+	rerun_generation: int & >=1
+	lease_epoch:      int & >=1
+	worker_id:        #SpineId
+	expires_at_epoch: int & >=1
+}
+
+#CiPublishIntent: {
+	job_key:          #CiJobKey
+	rerun_generation: int & >=1
+	external_id:      string & !=""
+	status:           #CiPublishIntentStatus
+	check_run_id?:    int & >=1
+}
+
+#CiWorkerNode: {
+	description:    string & !=""
+	priority:       int & >=1 & <=10
+	trust_boundary: #SpineId
+	availability:   #CiWorkerAvailability
+	capabilities:   [string & !="", ...(string & !="")] & list.UniqueItems()
+	pause_policy?:  #CiWorkerPausePolicy
+	pause_reason?:  #CiWorkerPauseReason
+}
+
+#CiWorkerPool: {
+	description:              string & !=""
+	trust_boundary:           #SpineId
+	ci_principal:             #SpineId
+	repo_visibility:          #CiRepoVisibility
+	reject_fork_prs:          true
+	failover_grace_seconds:   int & >=1
+	heartbeat_stale_seconds:  int & >=1
+	max_infra_retries:        int & >=1
+	pending_rerequest_blocks: *true | bool
+	workers: [#SpineId]:      #CiWorkerNode
 }
 
 #SystemModel: {
@@ -482,6 +541,68 @@ import "list"
 		}
 	}
 
+	ci_worker_pools?: [#SpineId]: #CiWorkerPool & {
+		trust_boundary: or([for k, _ in trust_boundaries {k}])
+		ci_principal:   or([for k, _ in principals {k}])
+		workers: [#SpineId]: #CiWorkerNode
+
+		// Dedicated CI principal must be a github_app in the same trust boundary with post_ci_check (#788).
+		_ci_principal_checks: {
+			kind:     principals[ci_principal].kind & "github_app"
+			tb:       principals[ci_principal].trust_boundary
+			tb:       trust_boundary
+			can_post: true & list.Contains(principals[ci_principal].capabilities, "post_ci_check")
+		}
+
+		// Dedicated CI principal MUST be distinct from integrator, review, and approver principals (#665, #772, #788).
+		_ci_principal_distinct: {
+			for bid, b in repo_authority_bindings if b.trust_boundary == trust_boundary {
+				(bid): {
+					if b.author_principal != _|_ {
+						not_author: true & (ci_principal != b.author_principal)
+					}
+					if b.review_principal != _|_ {
+						not_reviewer: true & (ci_principal != b.review_principal)
+					}
+					if b.approver_principal != _|_ {
+						not_approver: true & (ci_principal != b.approver_principal)
+					}
+				}
+			}
+		}
+
+		// Trust-boundary parity between pool and every worker (#788).
+		_worker_checks: {
+			for wid, w in workers {
+				(wid): {
+					tb_exists: w.trust_boundary & or([for k, _ in trust_boundaries {k}])
+					tb:        w.trust_boundary
+					tb:        trust_boundary
+				}
+			}
+		}
+
+		// Every CI worker pool MUST declare at least one worker, at least one Tier-1 worker,
+		// and contiguous priority tiers (no gaps, #788).
+		_has_workers: true & (len(workers) >= 1)
+		_has_tier1_worker: true & (len([
+			for wid, w in workers
+			if w.priority == 1 {
+				wid
+			},
+		]) >= 1)
+		_priority_contiguity: {
+			for wid, w in workers if w.priority > 1 {
+				(wid): true & (len([
+					for _, prev in workers
+					if prev.priority == w.priority - 1 {
+						prev
+					},
+				]) >= 1)
+			}
+		}
+	}
+
 	_surface_ids: {
 		for k, _ in surfaces {(k): true}
 	}
@@ -519,6 +640,12 @@ import "list"
 			for k, p in rollout_policies {
 				(k): true
 				for tk, _ in p.targets {(tk): true}
+			}
+		}
+		if ci_worker_pools != _|_ {
+			for k, p in ci_worker_pools {
+				(k): true
+				for wk, _ in p.workers {(wk): true}
 			}
 		}
 		if transitional_store_adapters != _|_ {
