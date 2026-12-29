@@ -183,7 +183,7 @@ models: #ModelsRegistry & {
 		doc:             "docs/models/0009-github-sensor.md"
 		status:          "prose-only"
 		schemas:         ["schemas/github-sensor.cue"]
-		implementations: ["py/tau/domain/hook.py"]
+		implementations: ["py/tau/domain/harness_safety.py", "py/tau/domain/hook.py"]
 		terms:           ["Harness hook", "Hook decision", "Trigger", "Trigger run"]
 		ports:           ["forge", "harness", "bus"]
 		invariants:      []
@@ -214,6 +214,7 @@ models: #ModelsRegistry & {
 			"py/tau/domain/maturity.py",
 			"py/tau/domain/spine_gate.py",
 			"py/tau/domain/system_model.py",
+			"py/tau/domain/test_durations.py",
 		]
 		terms: ["maturity", "spine", "gate", "Gate run"]
 		ports: ["doc_store", "schema_engine"]
