@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -104,6 +105,8 @@ class HttpCredentialBroker:
                 exc.close()
         except (
             urllib.error.URLError,
+            http.client.HTTPException,
+            OSError,
             TimeoutError,
             UnicodeDecodeError,
             json.JSONDecodeError,

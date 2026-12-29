@@ -59,7 +59,7 @@ Stateful or persisted features must be designed and stored through Tau's shared 
 Reviewers submit verdicts through `tau pr review create`, which authenticates exclusively with a control-plane broker-minted review App installation token and never falls back to personal `gh` credentials:
 
 - **Configuration (`broker.url` + `broker.review_bearer_token`):** Configure `broker.url` (`TAU_BROKER_URL`) and `broker.review_bearer_token` (`TAU_BROKER_REVIEW_BEARER_TOKEN`) in the host or overlay `tau` config. `broker.review_bearer_token` is required for review tokens and never falls back to `broker.bearer_token` or journal credentials.
-- **Fail-closed behavior:** If `broker.url` is unset, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`). If the broker is configured without `broker.review_bearer_token` or denies/fails the request, `BrokerHttpError` is raised loudly.
+- **Fail-closed behavior:** If `broker.url` is unset, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`). If `broker.review_bearer_token` is missing or the broker denies/fails the request, `gh_app.review_token()` raises `BrokerHttpError` and `tau pr review create` prints `ERROR: ...` to stderr and exits with code `1`.
 - **Pinned submission example:**
   ```sh
   tau pr review create \

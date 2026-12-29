@@ -1360,3 +1360,22 @@ def test_cli_check_run_and_stack_report_broker_and_principal_errors_cleanly(
         cli_main(["stack", "status"])
     assert stack_exc.value.code == 1
     assert "ERROR: pr.integrator_principal must not be empty" in capsys.readouterr().err
+
+
+def test_broker_http_wraps_remote_disconnected_as_broker_http_error() -> None:
+    class DropConnectionHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.close_connection = True
+
+    with _fake_broker_server(DropConnectionHandler) as base_url:
+        broker = HttpCredentialBroker(base_url=base_url, bearer_token="tok")  # noqa: S106
+        with pytest.raises(BrokerHttpError, match="broker request failed"):
+            broker.mint_git_credential(
+                principal="principal.integrator_app",
+                repo="e0da/tau",
+                capability="push_branch",
+            )
