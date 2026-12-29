@@ -46,3 +46,15 @@ def test_cli_rejects_invalid_shard_fail_closed() -> None:
     assert repo_tasks.main(["py-test-shard"]) == 2
     assert repo_tasks.main(["py-test-shard", "--shard", "0/2"]) == 2
     assert repo_tasks.main(["py-test-shard", "--shard", "3/2"]) == 2
+
+
+def test_cli_parses_shard_before_double_dash(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, list[str]]] = []
+
+    def fake_run(shard_spec: str, pytest_args: list[str]) -> int:
+        seen.append((shard_spec, list(pytest_args)))
+        return 0
+
+    monkeypatch.setattr(repo_tasks, "run_py_test_shard", fake_run)
+    assert repo_tasks.main(["py-test-shard", "--shard", "1/2", "--", "-n", "auto"]) == 0
+    assert seen == [("1/2", ["-n", "auto"])]

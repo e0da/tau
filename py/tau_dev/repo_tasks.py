@@ -175,11 +175,16 @@ def run_py_test_shard(
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    if "--" in raw:
+        split_at = raw.index("--")
+        head, extra = raw[:split_at], raw[split_at + 1 :]
+    else:
+        head, extra = raw, []
     parser = argparse.ArgumentParser(prog="tau_dev.repo_tasks")
     parser.add_argument("task", choices=("schemas-export", "check-files", "py-test-shard"))
     parser.add_argument("--shard", default=None, help="Shard spec I/N for py-test-shard")
-    parser.add_argument("rest", nargs=argparse.REMAINDER, help="Extra args passed to pytest")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(head)
     if args.task == "schemas-export":
         return export_schemas()
     if args.task == "check-files":
@@ -187,9 +192,6 @@ def main(argv: list[str] | None = None) -> int:
     if not args.shard:
         print("error: --shard I/N is required for py-test-shard", file=sys.stderr)
         return 2
-    extra = list(args.rest)
-    if extra and extra[0] == "--":
-        extra = extra[1:]
     return run_py_test_shard(args.shard, extra)
 
 
