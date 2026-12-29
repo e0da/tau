@@ -77,8 +77,14 @@ def _add_harness_hook_parser(parser: argparse.ArgumentParser) -> None:
         required=True,
         help="Harness name (e.g. antigravity, claude, codex)",
     )
-    check_parser = sub.add_parser("check", help="Run one named PreToolUse gate check")
-    check_parser.add_argument("gate", help="Gate name (ready or main-push)")
+    check_parser = sub.add_parser("check", help="Run one named harness hook gate check")
+    check_parser.add_argument(
+        "gate",
+        help=(
+            "Gate name (ready, main-push, outbound-deny, session-start, "
+            "agent-repo, hooks-on, mise-shims)"
+        ),
+    )
 
 
 def _add_issue_parser(parser: argparse.ArgumentParser) -> None:
