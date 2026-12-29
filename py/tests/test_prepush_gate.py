@@ -635,8 +635,9 @@ class _ScriptedProcess:
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
-        _ = (argv, cwd, env, stdin)
+        _ = (argv, cwd, env, stdin, timeout)
         return next(self._exits)
 
     def tee(

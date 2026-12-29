@@ -84,6 +84,7 @@ from tau.app.lane import ObserveDeps
 from tau.app.lane import ObserveReport
 from tau.app.lane import ProvisionRequest
 from tau.app.lane import TidyReport
+from tau.app.pr.bookkeeping import DEFAULT_MUTANT_TIMEOUT_S
 from tau.app.pr.review import ReviewPorts
 from tau.contracts.assurance import AssuranceLedger
 from tau.contracts.broker import AutoMergeChecker
@@ -651,8 +652,8 @@ def pr_bookkeeping_render(*, coverage_file: Path | None = None, diff_file: Path 
     return pr_bookkeeping.render(coverage_file=coverage_file, diff_file=diff_file, mutation_file=mutation_file, base_file=base_file, run_url=run_url)
 
 
-def pr_bookkeeping_run(root: Path, diff_file: Path, *, python: str = sys.executable, workers: int | None = None) -> MutationReport:
-    return pr_bookkeeping.run(root, diff_file, python=python, workers=workers, process=composition.process())
+def pr_bookkeeping_run(root: Path, diff_file: Path, *, python: str = sys.executable, workers: int | None = None, mutant_timeout: float = DEFAULT_MUTANT_TIMEOUT_S) -> MutationReport:
+    return pr_bookkeeping.run(root, diff_file, python=python, workers=workers, mutant_timeout=mutant_timeout, process=composition.process())
 
 
 def pr_bookkeeping_update(pr_number: int, given: Mapping[str, str], *, pulls: Pulls, thread: Thread) -> None:

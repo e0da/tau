@@ -30,7 +30,9 @@ class _FakeGitProcess:
         cwd: Path | None = None,
         stdin: bytes = b"",
         env: Mapping[str, str] | None = None,
+        timeout: float | None = None,
     ) -> Exit:
+        del timeout
         cmd = tuple(argv)
         if cmd[:3] == ("git", "remote", "get-url"):
             return Exit(argv=cmd, status=0, stdout=f"{self._remote_url}\n".encode(), stderr=b"")

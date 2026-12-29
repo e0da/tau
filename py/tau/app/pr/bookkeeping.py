@@ -10,11 +10,12 @@ import sys
 import tempfile
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
 from tau.contracts.pr import Pulls, Thread
-from tau.contracts.process import Process
+from tau.contracts.process import Process, ProcessTimeoutError
 from tau.domain.bookkeeping import (
     checks_section,
     coverage_section,
@@ -75,6 +76,14 @@ def _select_tests(tests_dir: Path, stem: str) -> tuple[list[str], list[str]]:
 
 _PYTEST_ERROR_CODES = frozenset({3, 4})
 _PYTEST_NO_TESTS = 5
+DEFAULT_MUTANT_TIMEOUT_S = 30.0
+
+
+@dataclass(frozen=True, slots=True)
+class _MutantRunner:
+    process: Process
+    python: str
+    timeout: float
 
 
 def _pytest_argv(python: str, tests: list[str]) -> list[str]:
@@ -95,8 +104,13 @@ def _pytest_argv(python: str, tests: list[str]) -> list[str]:
     ]
 
 
-def _pytest_kills(process: Process, python: str, tests: list[str], cwd: Path) -> bool:
-    result = process.run(_pytest_argv(python, tests), cwd=cwd)
+def _pytest_kills(runner: _MutantRunner, tests: list[str], cwd: Path) -> bool:
+    try:
+        result = runner.process.run(
+            _pytest_argv(runner.python, tests), cwd=cwd, timeout=runner.timeout
+        )
+    except ProcessTimeoutError:
+        return True
     if result.status in _PYTEST_ERROR_CODES:
         stderr = result.stderr.decode(errors="replace").strip()
         raise RuntimeError(f"pytest failed with exit code {result.status}: {stderr}")
@@ -109,14 +123,13 @@ def _eval_mutant(
     source: str,
     *,
     test_phases: tuple[list[str], list[str]],
-    process: Process,
-    python: str,
+    runner: _MutantRunner,
 ) -> bool:
     primary, secondary = test_phases
     (sandbox / "tau" / "domain" / src_name).write_text(source)
-    if primary and _pytest_kills(process, python, primary, sandbox):
+    if primary and _pytest_kills(runner, primary, sandbox):
         return True
-    return bool(secondary and _pytest_kills(process, python, secondary, sandbox))
+    return bool(secondary and _pytest_kills(runner, secondary, sandbox))
 
 
 def _run_module_mutants(
@@ -125,8 +138,7 @@ def _run_module_mutants(
     *,
     sandboxes: list[Path],
     tests_dir: Path,
-    process: Process,
-    python: str,
+    runner: _MutantRunner,
 ) -> tuple[int, int, list[Survivor]]:
     if not mutants:
         return 0, 0, []
@@ -141,8 +153,7 @@ def _run_module_mutants(
             src_path.name,
             source,
             test_phases=(primary, secondary),
-            process=process,
-            python=python,
+            runner=runner,
         )
 
     if len(mutants) <= 1 or len(sandboxes) <= 1:
@@ -181,6 +192,7 @@ def run(
     process: Process,
     python: str = sys.executable,
     workers: int | None = None,
+    mutant_timeout: float = DEFAULT_MUTANT_TIMEOUT_S,
 ) -> MutationReport:
     """Run AST mutation testing on changed lines in changed `tau.domain` modules."""
     changed = changed_lines(diff_file.read_text())
@@ -215,14 +227,14 @@ def run(
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
             )
             sandboxes.append(sb)
+        runner = _MutantRunner(process=process, python=python, timeout=mutant_timeout)
         for src_path, _, mutants in plan:
             mod_killed, mod_total, mod_surv = _run_module_mutants(
                 src_path,
                 mutants,
                 sandboxes=sandboxes,
                 tests_dir=tests_dir,
-                process=process,
-                python=python,
+                runner=runner,
             )
             killed += mod_killed
             total += mod_total

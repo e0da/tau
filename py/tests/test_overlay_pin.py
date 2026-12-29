@@ -45,7 +45,9 @@ class _FakeProcess:
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
+        del timeout
         self.calls.append(tuple(argv))
         return Exit(tuple(argv), self._status, self._stdout, self._stderr)
 

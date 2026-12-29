@@ -423,6 +423,7 @@ def test_mutation_run_executes_mutants_without_editing_source_tree(
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
             argv_t = tuple(argv)
             self.calls.append((argv_t, cwd))
@@ -477,6 +478,7 @@ def test_mutation_run_ignores_pycache_and_counts_exit_5_or_no_tests_as_survivors
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
             self.calls += 1
             if cwd is not None and any(cwd.rglob("*.pyc")):
@@ -541,6 +543,7 @@ def test_mutation_run_runs_primary_tests_first_and_skips_secondary_on_kill(
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
             argv_t = tuple(argv)
             self.calls.append(argv_t)
@@ -611,6 +614,7 @@ def test_mutation_run_invokes_real_pytest_with_zero_exit_on_passing_test(
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
             cp = subprocess.run(argv, cwd=cwd, capture_output=True, check=False)
             exit_codes.append(cp.returncode)
@@ -656,6 +660,7 @@ def test_mutation_run_raises_on_pytest_usage_or_internal_error(
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
             return Exit(tuple(argv), exit_code, b"", b"ERROR: unrecognized arguments")
 
@@ -667,6 +672,98 @@ def test_mutation_run_raises_on_pytest_usage_or_internal_error(
 
     with pytest.raises(RuntimeError, match=f"exit code {exit_code}"):
         run_mutation(root, diff, process=BrokenPytestProcess(), workers=1)
+
+
+def test_mutation_run_marks_timed_out_mutant_as_killed(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from tau.app.pr.bookkeeping import run as run_mutation
+    from tau.contracts.process import Exit, ProcessTimeoutError, Running
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "tiny.py"
+    mod.parent.mkdir(parents=True)
+    mod.write_text("def is_one(x: int) -> bool:\n    return x == 1\n")
+    tests_dir = root / "py" / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_tiny.py").write_text("from tau.domain.tiny import is_one\n")
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/tiny.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    seen_timeouts: list[float | None] = []
+
+    class HangingProcess:
+        def run(
+            self,
+            argv: Sequence[str],
+            *,
+            cwd: Path | None = None,
+            env: Mapping[str, str] | None = None,
+            stdin: bytes = b"",
+            timeout: float | None = None,
+        ) -> Exit:
+            seen_timeouts.append(timeout)
+            raise ProcessTimeoutError(tuple(argv), timeout or 0.0)
+
+        def tee(self, argv: Sequence[str]) -> Exit:
+            raise NotImplementedError
+
+        def start(self, argv: Sequence[str]) -> Running:
+            raise NotImplementedError
+
+    report = run_mutation(root, diff, process=HangingProcess(), workers=1, mutant_timeout=5.0)
+    assert seen_timeouts == [5.0]
+    assert report == MutationReport(("tau.domain.tiny",), 1, 1, ())
+
+
+def test_mutation_run_kills_real_infinite_loop_mutant_within_timeout(
+    tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    from tau.adapters.config import subprocess_env
+    from tau.adapters.process.subprocess import SubprocessProcess
+    from tau.app.pr.bookkeeping import run as run_mutation
+
+    root = Path(str(tmp_path))
+    mod = root / "py" / "tau" / "domain" / "looper.py"
+    mod.parent.mkdir(parents=True)
+    (root / "py" / "tau" / "__init__.py").write_text("")
+    (root / "py" / "tau" / "domain" / "__init__.py").write_text("")
+    mod.write_text(
+        "def stop_now() -> int:\n"
+        "    keep_going = False\n"
+        "    while True:\n"
+        "        if not keep_going:\n"
+        "            break\n"
+        "    return 1\n"
+    )
+    tests_dir = root / "py" / "tests"
+    tests_dir.mkdir(parents=True)
+    (tests_dir / "test_looper.py").write_text(
+        "from tau.domain.looper import stop_now\n\n"
+        "def test_stop_now() -> None:\n"
+        "    assert stop_now() == 1\n"
+    )
+    diff = root / "pr.diff"
+    diff.write_text("+++ b/py/tau/domain/looper.py\n@@ -0,0 +1,2 @@\n+a\n+b\n")
+
+    monkeypatch.setenv("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1")
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--noconftest")
+
+    report = run_mutation(
+        root,
+        diff,
+        process=SubprocessProcess(subprocess_env),
+        workers=1,
+        mutant_timeout=0.5,
+    )
+    assert report.total == 1
+    assert report.killed == 1
+    assert report.survivors == ()
 
 
 def test_mutation_run_caps_sandboxes_to_max_mutants_and_skips_copy_for_zero(
@@ -705,6 +802,7 @@ def test_mutation_run_caps_sandboxes_to_max_mutants_and_skips_copy_for_zero(
             cwd: Path | None = None,
             env: Mapping[str, str] | None = None,
             stdin: bytes = b"",
+            timeout: float | None = None,
         ) -> Exit:
             return Exit(tuple(argv), 0, b"", b"")
 

@@ -48,7 +48,9 @@ class StubProcess:
         cwd: Path | None = None,
         env: Any = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
+        del timeout
         self.calls.append((tuple(argv), stdin))
         return self.exit_result
 

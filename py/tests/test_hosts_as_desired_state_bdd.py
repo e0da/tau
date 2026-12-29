@@ -61,7 +61,9 @@ class RecordingProcess:
         cwd: Path | None = None,
         env: Any = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
+        del timeout
         self.calls.append((tuple(argv), stdin))
         if self.responses:
             return self.responses.pop(0)

@@ -36,8 +36,9 @@ class FakeProcess:
         cwd: Path | None = None,
         env: Mapping[str, str] | None = None,
         stdin: bytes = b"",
+        timeout: float | None = None,
     ) -> Exit:
-        del cwd, env, stdin
+        del cwd, env, stdin, timeout
         key = tuple(argv)
         self.calls.append(key)
         stdout = self.responses.get(key, "").encode()
