@@ -48,6 +48,7 @@ VALID_BODY = (
     "As a **maintainer**, I can **rely on PR checks**, so that **merges stay safe**.\n\n"
     "## Summary\n\nScope: `py/tau/domain/pr_gate.py` (#527).\n\n"
     "## Verification\n\n"
+    "- **Which repo?** This change names nothing private; overlay parts go to an overlay.\n"
     "- **Observed failure (Red) / Legacy pin:** `pytest py/tests/test_pr_gate.py` failed.\n"
     "- **Passing checks (Green):** `mise run check`\n\n"
     "## Defenses\n\n- Defense: none added\n\n"
