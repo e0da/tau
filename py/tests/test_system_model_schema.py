@@ -54,6 +54,22 @@ def test_system_model_schema_vets_cleanly() -> None:
             "refuse-rollout-control-plane-after-stage1.cue",
             "conflicting values 1 and 2",
         ),
+        (
+            "refuse-ci-pool-cross-boundary-worker.cue",
+            'conflicting values "boundary.primary" and "boundary.external_advisory"',
+        ),
+        (
+            "refuse-ci-pool-non-distinct-principal.cue",
+            "not_reviewer",
+        ),
+        (
+            "refuse-ci-pool-priority-gap.cue",
+            "_priority_contiguity",
+        ),
+        (
+            "refuse-ci-pool-public-fork-execution.cue",
+            'conflicting values "private" and "public"',
+        ),
     ],
 )
 def test_system_model_negative_conformance_fixtures_fail_cue_vet(

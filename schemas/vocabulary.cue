@@ -1585,6 +1585,54 @@ vocabulary: #Vocabulary & {
 			head:         "subject"
 			group:        "Process, modeling and verification"
 		}
+		ci_worker_pool: {
+			pref_label:   "CI worker pool"
+			definition:   "Trust-boundary-scoped fleet of priority-tiered CI workers executing private-repository checks under a dedicated CI GitHub App principal (#788)."
+			source:       ["e0da/tau#788"]
+			history_note: ["Added in v2.4 (#788) for event-driven private-repository fleet CI."]
+			head:         "subject"
+			group:        "Process, modeling and verification"
+		}
+		lease_epoch: {
+			pref_label:   "Lease epoch"
+			definition:   "Monotonically increasing fencing token issued on each CI job lease grant, distinct from rerun generation, so expired or reclaimed lease holders cannot commit stale verdicts (#788)."
+			source:       ["e0da/tau#788"]
+			history_note: ["Added in v2.4 (#788) for stale-worker fencing in the fleet CI reactor."]
+			head:         "record"
+			group:        "Process, modeling and verification"
+		}
+		rerun_generation: {
+			pref_label:   "Rerun generation"
+			definition:   "Sequential attempt generation for a CI job key, where duplicate push and pull request deliveries upsert generation 1 and each authenticated same-SHA rerequest creates the next generation (#788)."
+			source:       ["e0da/tau#788"]
+			history_note: ["Added in v2.4 (#788) to separate reruns from lease-reclaim epochs."]
+			head:         "record"
+			group:        "Process, modeling and verification"
+		}
+		publish_intent: {
+			pref_label:   "Publish intent"
+			definition:   "Durable broker outbox record committed atomically with a CI verdict and correlated to GitHub via external_id so uncertain Check Run creates reconcile without duplicates (#788)."
+			source:       ["e0da/tau#788"]
+			history_note: ["Added in v2.4 (#788) for broker-owned Check Run projection."]
+			head:         "record"
+			group:        "Process, modeling and verification"
+		}
+		failover_grace_window: {
+			pref_label:   "Failover grace window"
+			definition:   "Configured interval from a CI generation original queue time during which lower-tier workers wait before competing with active, fresh higher-tier workers, bypassed immediately when higher tiers are paused, draining, or stale (#788)."
+			source:       ["e0da/tau#788"]
+			history_note: ["Added in v2.4 (#788) for priority-tiered fleet CI failover."]
+			head:         "gate"
+			group:        "Process, modeling and verification"
+		}
+		ci_worker_drain: {
+			pref_label:   "CI worker drain"
+			definition:   "Transitional worker availability state entered on pause when a live lease is active: excludes new lease grants and unlocks lower-tier failover immediately without aborting the in-flight job (#788)."
+			source:       ["e0da/tau#788"]
+			history_note: ["Added in v2.4 (#788) for non-destructive workstation reservation."]
+			head:         "gate"
+			group:        "Process, modeling and verification"
+		}
 	}
 	verbs: {
 		get:            {kind: "standard", semantics: "Fetch one resource by exact id or key; raise NotFound if absent."}

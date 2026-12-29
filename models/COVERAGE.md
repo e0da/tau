@@ -4,13 +4,13 @@
 
 ## Summary
 
-- **Total models:** 31
-- **Verified:** 17
+- **Total models:** 32
+- **Verified:** 18
 - **Simulated:** 8
 - **Prose-only:** 6
-- **Total invariants:** 153
+- **Total invariants:** 161
 - **Total parity bindings:** 6
-- **Failure-mode containment proofs:** 30
+- **Failure-mode containment proofs:** 36
 - **Bound implementation files:** 50
 - **Registered ITF drivers:** 6
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
@@ -47,6 +47,7 @@
 | `0025` | Outside-In Durable Resolver & Signal-Join Core | `simulated` | — | `py/tau/domain/durable_resolver.py`, `py/tau/domain/compute_strategy.py` | 0 | `journal`, `at_most_once_processing`, `control_plane` | `recorder`, `bus` | 6 | 0 | [doc](../docs/models/0025-durable-resolver.md) · [qnt](0025_durable_resolver/spec.qnt) |
 | `0026` | Declarative PR Review Quorum Policy & Draft-PR Chronicle | `simulated` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | `py/tau/domain/review_policy.py` | 1 | `Review group`, `Review quorum`, `Transition policy`, `Fixup commit`, `Open feedback` | — | 8 | 0 | #772 · [qnt](review_quorum_policy/review_quorum_policy.qnt) |
 | `0027` | Push-Release to Pull-Reconciled Fleet Rollout with Health-Gated Rollback | `simulated` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | `py/tau/domain/release_rollout.py` | 1 | `Rollout stage`, `Last known good`, `Release quarantine`, `Health-gated rollback`, `Rollout target` | — | 7 | 0 | #780 · [qnt](release_rollout/release_rollout.qnt) |
+| `0028` | Event-Driven Fleet CI Reactor with Priority Failover | `verified` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | — | 0 | `ci_worker_pool`, `lease_epoch`, `rerun_generation`, `publish_intent`, `failover_grace_window`, `ci_worker_drain` | `forge`, `recorder` | 8 | 0 | #788 · [qnt](fleet_ci_reactor/fleet_ci_reactor.qnt) |
 | `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py`, `py/tau/domain/issue_views.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
@@ -85,3 +86,9 @@
 | `0027` | `failed_probe_leaves_host_broken` | Failed post-switch health probe leaves target unhealthy on broken candidate instead of restoring LKG | `inv_failed_probe_restores_lkg` | Health-gated rollback atomically restores active_version to lkg_version and marks target healthy | `step_defect_failed_probe_leaves_host_broken` / `step_mitigated_failed_probe_leaves_host_broken` / `inv_progress_failed_probe_restores_lkg` |
 | `0027` | `quarantined_release_thrash_retry` | Pull reconciler retries a failed release version that is already quarantined | `inv_quarantined_release_no_thrash` | Pull reconciler excludes all quarantined versions until a newer release is published | `step_defect_quarantined_release_thrash_retry` / `step_mitigated_quarantined_release_thrash_retry` / `inv_progress_quarantined_release_no_thrash` |
 | `0027` | `silent_lkg_downgrade` | Target silently downgrades committed LKG below its highest previously committed version | `inv_monotonic_lkg` | Committed LKG advances strictly monotonically with SemVer and never regresses | `step_defect_silent_lkg_downgrade` / `step_mitigated_silent_lkg_downgrade` / `inv_progress_monotonic_lkg` |
+| `0028` | `duplicate_push_pr_creates_extra_gen` | Duplicate push and pull request delivery for the same job key creates a second initial generation | `inv_dedup_single_initial_gen` | Both push and PR admission upsert generation 1 idempotently; only authenticated rerequests advance rerun_generation | `step_defect_duplicate_push_pr_creates_extra_gen` / `step_mitigated_duplicate_push_pr_creates_extra_gen` / `inv_progress_duplicate_push_pr_creates_extra_gen` |
+| `0028` | `tier2_steals_before_grace_window` | Tier-2 fallback worker claims a queued job before the failover grace window while Tier-1 is active and fresh | `inv_priority_grace_respected` | Lower-tier workers require higher-tier workers to be paused, draining, or stale, or server_clock >= queued_at + GRACE_WINDOW | `step_defect_tier2_steals_before_grace_window` / `step_mitigated_tier2_steals_before_grace_window` / `inv_progress_tier2_steals_before_grace_window` |
+| `0028` | `pause_cancels_live_lease` | Pausing a busy Tier-1 worker abruptly cancels its active lease instead of draining to paused | `inv_pause_drain_preserves_live_lease` | Pause transitions active -> draining when a lease is live, excludes new grants immediately, and transitions to paused on completion or expiry | `step_defect_pause_cancels_live_lease` / `step_mitigated_pause_cancels_live_lease` / `inv_progress_pause_cancels_live_lease` |
+| `0028` | `stale_epoch_overwrites_verdict` | Former lease holder submits after lease expiry and reclaim, overwriting the committed verdict | `inv_stale_epoch_fenced` | Verdict commits require matching owner, current generation, monotonic lease_epoch, and unexpired server-clock lease (409 otherwise) | `step_defect_stale_epoch_overwrites_verdict` / `step_mitigated_stale_epoch_overwrites_verdict` / `inv_progress_stale_epoch_overwrites_verdict` |
+| `0028` | `uncertain_publish_duplicates_check_run` | Broker blindly retries an uncertain GitHub Check Run create without external_id reconciliation, producing duplicate runs | `inv_uncertain_create_reconciled` | Broker correlates uncertain creates by external_id before retrying or publishing newer generations | `step_defect_uncertain_publish_duplicates_check_run` / `step_mitigated_uncertain_publish_duplicates_check_run` / `inv_progress_uncertain_publish_duplicates_check_run` |
+| `0028` | `infra_exhaustion_reports_success` | Exhausted infrastructure retry budget emits a false-green success verdict instead of terminal infra_error | `inv_infra_exhaustion_never_passes` | Infra retry exhaustion commits terminal infra_error with actionable summary and never produces a passing check | `step_defect_infra_exhaustion_reports_success` / `step_mitigated_infra_exhaustion_reports_success` / `inv_progress_infra_exhaustion_reports_success` |

@@ -377,3 +377,18 @@ def test_rollout_target_missing_health_probe_fails_closed() -> None:
                 "require_attestation": True,
             },
         )
+
+
+def test_repo_extractor_loads_ci_worker_pool_and_workers() -> None:
+    port = RepoSystemModelExtractor(process=build_process())
+    model = port.load_model(SYSTEM_MODEL_CUE)
+    assert "ci_pool.primary_private" in model.ci_worker_pools
+    pool = model.ci_worker_pools["ci_pool.primary_private"]
+    assert pool.trust_boundary == "boundary.primary"
+    assert pool.ci_principal == "principal.ci_app"
+    assert pool.repo_visibility == "private"
+    assert pool.reject_fork_prs is True
+    assert "ci_worker.tier1_primary" in pool.workers
+    assert "ci_worker.tier2_fallback" in pool.workers
+    assert pool.workers["ci_worker.tier1_primary"].priority == 1
+    assert pool.workers["ci_worker.tier2_fallback"].priority == 2

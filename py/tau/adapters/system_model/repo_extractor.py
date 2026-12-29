@@ -13,6 +13,9 @@ from tau.contracts.system_model import (
     AssumptionSpec,
     BackingServiceSpec,
     BehaviorSpec,
+    CiWorkerNodeSpec,
+    CiWorkerPausePolicySpec,
+    CiWorkerPoolSpec,
     ClaimSpec,
     DraftToReadyPolicySpec,
     ExtractedFact,
@@ -215,6 +218,10 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         rpid: _parse_rollout_policy(rpid, spec)
         for rpid, spec in raw.get("rollout_policies", {}).items()
     }
+    ci_worker_pools = {
+        cpid: _parse_ci_worker_pool(cpid, spec)
+        for cpid, spec in raw.get("ci_worker_pools", {}).items()
+    }
     return SystemModel(
         processes=processes,
         backing_services=backing_services,
@@ -230,6 +237,7 @@ def _parse_system_model(raw: dict[str, Any]) -> SystemModel:
         review_groups=review_groups,
         review_policies=review_policies,
         rollout_policies=rollout_policies,
+        ci_worker_pools=ci_worker_pools,
     )
 
 
@@ -295,6 +303,49 @@ def _parse_rollout_policy(rpid: str, spec: dict[str, Any]) -> RolloutPolicySpec:
         auto_rollback_on_failure=bool(spec.get("auto_rollback_on_failure", True)),
         quarantine_failed_release=bool(spec.get("quarantine_failed_release", True)),
         require_prior_stage_healthy=bool(spec.get("require_prior_stage_healthy", True)),
+    )
+
+
+def _parse_ci_worker_node(worker_id: str, spec: dict[str, Any]) -> CiWorkerNodeSpec:
+    raw_pp = spec.get("pause_policy")
+    pause_policy = (
+        CiWorkerPausePolicySpec(
+            manual_allowed=bool(raw_pp.get("manual_allowed", True)),
+            allowed_reasons=tuple(raw_pp.get("allowed_reasons", ("manual",))),
+            drain_active_lease=bool(raw_pp.get("drain_active_lease", True)),
+            auto_pause_triggers=tuple(raw_pp.get("auto_pause_triggers", ())),
+        )
+        if raw_pp is not None
+        else None
+    )
+    return CiWorkerNodeSpec(
+        id=worker_id,
+        description=spec["description"],
+        priority=int(spec["priority"]),
+        trust_boundary=spec["trust_boundary"],
+        availability=spec["availability"],
+        capabilities=tuple(spec.get("capabilities", ())),
+        pause_policy=pause_policy,
+        pause_reason=spec.get("pause_reason"),
+    )
+
+
+def _parse_ci_worker_pool(pool_id: str, spec: dict[str, Any]) -> CiWorkerPoolSpec:
+    workers = {
+        wid: _parse_ci_worker_node(wid, wspec) for wid, wspec in spec.get("workers", {}).items()
+    }
+    return CiWorkerPoolSpec(
+        id=pool_id,
+        description=spec["description"],
+        trust_boundary=spec["trust_boundary"],
+        ci_principal=spec["ci_principal"],
+        repo_visibility=spec["repo_visibility"],
+        failover_grace_seconds=int(spec["failover_grace_seconds"]),
+        heartbeat_stale_seconds=int(spec["heartbeat_stale_seconds"]),
+        max_infra_retries=int(spec["max_infra_retries"]),
+        workers=workers,
+        reject_fork_prs=bool(spec.get("reject_fork_prs", True)),
+        pending_rerequest_blocks=bool(spec.get("pending_rerequest_blocks", True)),
     )
 
 
