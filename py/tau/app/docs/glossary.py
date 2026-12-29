@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
-from tau.adapters.docs_fs import tracked_texts
-from tau.adapters.vocabulary import load_glossary, load_vocabulary_json
-from tau.domain.glossary import forbidden, lint, render_glossary
+from tau.adapters.docs_fs import read_prose_files, tracked_texts
+from tau.adapters.vocabulary import load_glossary, load_vocabulary_json, vet_vocabulary
+from tau.domain.glossary import (
+    GlossaryLintResult,
+    forbidden,
+    lint_prose,
+    render_glossary,
+)
+from tau.domain.glossary import (
+    lint as lint_text,
+)
 from tau.domain.vocabulary import RenameManifest, derive_rename_manifest
 
 LISTS_RETIRED_WORDS = frozenset(
@@ -30,8 +39,19 @@ def check(root: Path) -> tuple[str, ...]:
         problem
         for name, text in tracked_texts(root)
         if name not in LISTS_RETIRED_WORDS
-        for problem in lint(name, text, rules)
+        for problem in lint_text(name, text, rules)
     )
+
+
+def lint(root: Path, *, excludes: Sequence[str] = ()) -> GlossaryLintResult:
+    """Validate schemas/vocabulary.cue via `cue vet -c` and lint prose files for retired terms."""
+    registry = _registry(root)
+    vet_error = vet_vocabulary(registry)
+    if vet_error is not None:
+        return GlossaryLintResult(ok=False, files_checked=0, hits=(), errors=(vet_error,))
+    glossary = load_glossary(registry)
+    rules = forbidden(glossary)
+    return lint_prose(read_prose_files(root), rules, excludes=excludes)
 
 
 def render(root: Path) -> Path:

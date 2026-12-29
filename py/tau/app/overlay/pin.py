@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Mapping
 from pathlib import Path
 
+from tau.adapters.overlay_fs import collect_overlay_pin_files, write_overlay_files_atomically
 from tau.contracts.process import Process
 from tau.domain.overlay_pin import (
     check_overlay_pins,
@@ -18,24 +18,10 @@ from tau.domain.release import parse_release_tag
 TAU_REMOTE_URL = "https://github.com/e0da/tau.git"
 
 
-def _collect_overlay_files(root: Path) -> dict[str, str]:
-    files: dict[str, str] = {}
-    wf_dir = root / ".github" / "workflows"
-    if wf_dir.is_dir():
-        for wf in sorted(wf_dir.iterdir()):
-            if wf.is_file() and wf.suffix in (".yml", ".yaml"):
-                rel = wf.relative_to(root).as_posix()
-                files[rel] = wf.read_text(encoding="utf-8")
-    pyproject = root / "pyproject.toml"
-    if pyproject.is_file():
-        files["pyproject.toml"] = pyproject.read_text(encoding="utf-8")
-    return files
-
-
 def check(*, root: Path | None = None) -> int:
-    """Verify all `e0da/tau` pins across overlay workflows and `pyproject.toml` agree."""
+    """Verify `e0da/tau` pins across workflows, `pyproject.toml`, `uv.lock`, and `mise.toml`."""
     base = root if root is not None else Path.cwd()
-    files = _collect_overlay_files(base)
+    files = collect_overlay_pin_files(base, include_lock_and_mise=True)
     result = check_overlay_pins(files)
     if not result.ok:
         for err in result.errors:
@@ -92,34 +78,6 @@ def _resolve_sync_target(
         return None, 1
 
 
-def _write_files_atomically(
-    base: Path,
-    originals: Mapping[str, str],
-    updated: Mapping[str, str],
-    changed: list[str],
-) -> None:
-    replaced: list[str] = []
-    staged: list[Path] = []
-    try:
-        for rel in changed:
-            target = base / rel
-            tmp = target.with_name(f".{target.name}.tmp")
-            tmp.write_text(updated[rel], encoding="utf-8")
-            staged.append(tmp)
-            tmp.replace(target)
-            staged.pop()
-            replaced.append(rel)
-    except OSError:
-        for tmp in staged:
-            tmp.unlink(missing_ok=True)
-        for rel in reversed(replaced):
-            target = base / rel
-            rollback_tmp = target.with_name(f".{target.name}.rollback.tmp")
-            rollback_tmp.write_text(originals[rel], encoding="utf-8")
-            rollback_tmp.replace(target)
-        raise
-
-
 def sync(
     *,
     sha: str | None = None,
@@ -134,7 +92,7 @@ def sync(
         return err_code
 
     base = root if root is not None else Path.cwd()
-    files = _collect_overlay_files(base)
+    files = collect_overlay_pin_files(base, include_lock_and_mise=False)
     if not files:
         print(
             f"ERROR: no overlay workflow or pyproject.toml files found under {base}",
@@ -151,7 +109,7 @@ def sync(
 
     changed = [rel for rel, content in rewritten.items() if content != files[rel]]
     if not dry_run:
-        _write_files_atomically(base, files, rewritten, changed)
+        write_overlay_files_atomically(base, files, rewritten, changed)
     mode = "DRY-RUN" if dry_run else "SYNCED"
     tag_note = f" ({tag})" if tag else ""
     print(f"[{mode}] {len(changed)} file(s) updated to {resolved_sha}{tag_note}")

@@ -414,6 +414,7 @@ Use the standard verbs first. A registered verb is allowed only when it names a 
 | `harvest_rework` | Registered | Batch-fetch GitHub PR rework signals (pre-fix blocker fixes, post-merge fixes/reverts, linked miss issues, and matured clean merges) and append them to the telemetry store. |
 | `record` | Registered | Append a manual ground-truth outcome record to the telemetry store. |
 | `promote_cases` | Registered | Idempotently promote confirmed outcome-joined telemetry records into CUE eval_cases with provenance. |
+| `lint` | Registered | Scan prose or source files against declarative vocabulary rules and report path:line violations. |
 | `calibrate` | Registered | Compute true-probability calibration metrics and recommend min_confidence when n >= min_samples. |
 | `drift` | Registered | Evaluate agreement and abstention drift between two model runs over shared artifacts. |
 | `explain` | Registered | Compute a read-only explanation of a decision verdict, its deciding leaf, and audit sampling. |

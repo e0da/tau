@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from tau.domain.vocabulary import Resource, collection
 
@@ -89,6 +91,66 @@ def lint(path: str, text: str, rules: Sequence[Forbidden]) -> tuple[str, ...]:
         if not line.lstrip().startswith(">")
         for pattern, use in compiled
         if (match := pattern.search(line))
+    )
+
+
+PROSE_ROOT_FILES: tuple[str, ...] = ("README.md", "AGENTS.md")
+PROSE_DIRS: tuple[str, ...] = ("harness", "docs", "plan")
+
+
+@dataclass(frozen=True, slots=True)
+class GlossaryLintResult:
+    ok: bool
+    files_checked: int
+    hits: tuple[str, ...]
+    errors: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "ok": self.ok,
+            "files_checked": self.files_checked,
+            "hits": list(self.hits),
+            "errors": list(self.errors),
+        }
+
+
+def is_excluded(rel_path: str, excludes: Sequence[str]) -> bool:
+    """Return True when `rel_path` matches any exclude path prefix or glob pattern."""
+    normalized = rel_path.lstrip("./")
+    posix = PurePosixPath(normalized)
+    for raw in excludes:
+        pattern = raw.strip().lstrip("./").rstrip("/")
+        if not pattern:
+            continue
+        if (
+            normalized == pattern
+            or normalized.startswith(f"{pattern}/")
+            or fnmatch.fnmatch(normalized, pattern)
+            or posix.match(pattern)
+        ):
+            return True
+    return False
+
+
+def lint_prose(
+    files: Mapping[str, str],
+    rules: Sequence[Forbidden],
+    *,
+    excludes: Sequence[str] = (),
+) -> GlossaryLintResult:
+    """Lint prose files against retired glossary rules, skipping excluded paths."""
+    checked = 0
+    hits: list[str] = []
+    for rel_path in sorted(files):
+        if is_excluded(rel_path, excludes):
+            continue
+        checked += 1
+        hits.extend(lint(rel_path, files[rel_path], rules))
+    return GlossaryLintResult(
+        ok=not hits,
+        files_checked=checked,
+        hits=tuple(hits),
+        errors=(),
     )
 
 
