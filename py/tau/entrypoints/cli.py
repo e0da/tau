@@ -421,6 +421,24 @@ def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
     glossary_plan.add_argument(
         "--to", dest="to_path", required=True, help="New vocabulary JSON or CUE file"
     )
+    glossary_lint = glossary_sub.add_parser(
+        "lint", help="Validate schemas/vocabulary.cue and lint prose files for retired terms"
+    )
+    glossary_lint.add_argument("--root", type=Path, default=None, help="Target repo root path")
+    glossary_lint.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="Path prefix or glob pattern to exclude (repeatable)",
+    )
+    glossary_lint.add_argument(
+        "--json",
+        dest="as_json",
+        action="store_true",
+        default=False,
+        help="Emit structured JSON output",
+    )
     migration_parser = docs_sub.add_parser(
         "migration", help="Migrate prose docs to GitHub issues (two-pass, idempotent)"
     )
@@ -681,14 +699,35 @@ def _cmd_docs_render(root: Path) -> int:
     return 0
 
 
+def _cmd_docs_glossary_lint(root: Path, args: argparse.Namespace) -> int:
+    result = actions.docs_glossary_lint(root, excludes=tuple(args.exclude))
+    if getattr(args, "as_json", False):
+        print(json.dumps(result.to_dict(), indent=2, sort_keys=True))
+        return 0 if result.ok else 1
+    for err in result.errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    for hit in result.hits:
+        print(hit, file=sys.stderr)
+    if not result.ok:
+        return 1
+    print(f"glossary lint passed ({result.files_checked} file(s) checked)")
+    return 0
+
+
+def _cmd_docs_glossary(root: Path, args: argparse.Namespace) -> int:
+    if args.glossary_action == "plan":
+        manifest = actions.docs_glossary_plan(Path(args.from_path), Path(args.to_path))
+        print(json.dumps(manifest.to_dict(), indent=2, sort_keys=True))
+        return 0
+    if args.glossary_action == "lint":
+        return _cmd_docs_glossary_lint(root, args)
+    print(f"wrote {actions.docs_glossary_render(root).relative_to(root)}")
+    return 0
+
+
 def _cmd_docs_governed(action: str, root: Path, args: argparse.Namespace) -> int:
     if action == "glossary":
-        if args.glossary_action == "plan":
-            manifest = actions.docs_glossary_plan(Path(args.from_path), Path(args.to_path))
-            print(json.dumps(manifest.to_dict(), indent=2, sort_keys=True))
-            return 0
-        print(f"wrote {actions.docs_glossary_render(root).relative_to(root)}")
-        return 0
+        return _cmd_docs_glossary(root, args)
     result = (
         actions.docs_index_render(root)
         if action == "index"

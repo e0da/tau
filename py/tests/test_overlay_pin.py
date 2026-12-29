@@ -378,3 +378,120 @@ def test_mutation_kills_for_overlay_pin_edge_cases() -> None:
     assert 'tag = "keep-tag"' in rewritten["pyproject.toml"]
     assert rewritten["pyproject.toml"].endswith(f'rev = "{SHA_B}"')
     assert not rewritten["pyproject.toml"].endswith("\n")
+
+
+def _sample_uv_pyproject(sha: str = SHA_A) -> str:
+    return (
+        f'[tool.uv.sources]\ntau = {{ git = "https://github.com/e0da/tau.git", rev = "{sha}" }}\n'
+    )
+
+
+def _sample_uv_lock(sha: str = SHA_A) -> str:
+    return (
+        "version = 1\n"
+        "[[package]]\n"
+        'name = "tau"' + "\n"
+        'version = "0.1.0"' + "\n"
+        f'source = {{ git = "https://github.com/e0da/tau.git?rev={sha}#{sha}" }}' + "\n"
+    )
+
+
+def _sample_mise_toml(uv_line: str = 'uv = "0.6.12"') -> str:
+    return f"[tools]\n{uv_line}\n"
+
+
+def test_overlay_pin_check_with_matching_uv_lock_and_mise_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tau.entrypoints.cli import main
+
+    wf_dir = tmp_path / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    (wf_dir / "ci.yml").write_text(
+        f"jobs:\n  ci:\n    uses: e0da/tau/.github/workflows/tau-ci.yml@{SHA_A}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        _sample_uv_pyproject(SHA_A),
+        encoding="utf-8",
+    )
+    (tmp_path / "uv.lock").write_text(_sample_uv_lock(SHA_A), encoding="utf-8")
+    (tmp_path / "mise.toml").write_text(_sample_mise_toml(), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as res:
+        main(["overlay", "pin", "check", "--root", str(tmp_path)])
+    assert res.value.code == 0
+    assert SHA_A in capsys.readouterr().out
+
+
+def test_overlay_pin_check_rejects_uv_lock_sha_mismatch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tau.entrypoints.cli import main
+
+    wf_dir = tmp_path / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+    (wf_dir / "ci.yml").write_text(
+        f"jobs:\n  ci:\n    uses: e0da/tau/.github/workflows/tau-ci.yml@{SHA_A}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        _sample_uv_pyproject(SHA_A),
+        encoding="utf-8",
+    )
+    (tmp_path / "uv.lock").write_text(_sample_uv_lock(SHA_B), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as res:
+        main(["overlay", "pin", "check", "--root", str(tmp_path)])
+    assert res.value.code == 1
+    err = capsys.readouterr().err
+    assert "uv.lock" in err
+    assert SHA_B in err
+
+
+def test_overlay_pin_check_rejects_uv_lock_missing_tau_package() -> None:
+    files = {
+        ".github/workflows/ci.yml": f"    uses: e0da/tau/.github/workflows/tau-ci.yml@{SHA_A}\n",
+        "pyproject.toml": (_sample_uv_pyproject(SHA_A)),
+        "uv.lock": 'version = 1\n[[package]]\nname = "other"\nversion = "1.0.0"\n',
+    }
+    result = check_overlay_pins(files)
+    assert not result.ok
+    assert any("uv.lock" in e for e in result.errors)
+
+
+def test_overlay_pin_check_rejects_unpinned_workflow_uses() -> None:
+    for bad_uses in (
+        "    uses: e0da/tau/.github/workflows/tau-ci.yml@main\n",
+        "    uses: e0da/tau/.github/workflows/tau-ci.yml@v0.1.0\n",
+        "    uses: e0da/tau/.github/workflows/tau-ci.yml\n",
+    ):
+        files = {
+            ".github/workflows/ci.yml": bad_uses,
+            "pyproject.toml": (_sample_uv_pyproject(SHA_A)),
+        }
+        result = check_overlay_pins(files)
+        assert not result.ok, bad_uses
+        assert any("40-char lowercase hex SHA" in e for e in result.errors), result.errors
+
+
+def test_overlay_pin_check_validates_mise_toml_uv_pin() -> None:
+    base = {
+        ".github/workflows/ci.yml": f"    uses: e0da/tau/.github/workflows/tau-ci.yml@{SHA_A}\n",
+        "pyproject.toml": (_sample_uv_pyproject(SHA_A)),
+    }
+
+    assert check_overlay_pins({**base, "mise.toml": _sample_mise_toml('uv = "0.6.12"')}).ok
+    assert check_overlay_pins(
+        {**base, "mise.toml": _sample_mise_toml('uv = { version = "0.6.12" }')}
+    ).ok
+
+    for bad_mise in (
+        _sample_mise_toml('uv = "latest"'),
+        _sample_mise_toml('uv = "*"'),
+        '[tools]\npython = "3.12"\n',
+        '[tasks]\ncheck = "true"\n',
+    ):
+        result = check_overlay_pins({**base, "mise.toml": bad_mise})
+        assert not result.ok, bad_mise
+        assert any("mise.toml" in e for e in result.errors), result.errors

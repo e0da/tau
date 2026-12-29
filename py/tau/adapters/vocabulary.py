@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
@@ -48,6 +49,25 @@ class _Registry(TypedDict):
     resources: dict[str, _Resource]
     events: dict[str, dict[str, str]]
     initialisms: dict[str, dict[str, str]]
+
+
+def vet_vocabulary(registry: Path) -> str | None:
+    """Validate `registry` with `cue vet -c`, returning an error message on failure."""
+    if not registry.is_file():
+        return f"vocabulary registry not found: {registry}"
+    cue = shutil.which("cue")
+    if cue is None:
+        return "cue binary not found on PATH"
+    vet = subprocess.run(
+        [cue, "vet", "-c", str(registry)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if vet.returncode != 0:
+        detail = vet.stderr.strip() or vet.stdout.strip() or f"exit {vet.returncode}"
+        return f"cue vet failed for {registry}:\n{detail}"
+    return None
 
 
 def _export(registry: Path) -> _Registry:

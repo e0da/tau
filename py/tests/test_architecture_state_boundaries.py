@@ -19,7 +19,6 @@ ALLOWED_APP_FILESYSTEM_WRITE_MODULES: frozenset[str] = frozenset(
         "py/tau/app/docs/glossary.py",
         "py/tau/app/docs/index.py",
         "py/tau/app/docs/migration.py",
-        "py/tau/app/overlay/pin.py",
         "py/tau/app/pr/bookkeeping.py",
     }
 )

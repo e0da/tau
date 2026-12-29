@@ -178,6 +178,7 @@ from tau.domain.gate import GateHook
 from tau.domain.gate import GatePlan
 from tau.domain.gate import GateRunReport
 from tau.domain.gate import GateTier
+from tau.domain.glossary import GlossaryLintResult
 from tau.domain.hook import HookResult
 from tau.domain.issue_views import BaselineDeltaView
 from tau.domain.issue_views import BaselineSnapshot
@@ -416,6 +417,10 @@ def docs_render(root: Path, *, cli_commands: Sequence[tuple[str, str]]) -> DocsR
 
 def docs_glossary_check(root: Path) -> tuple[str, ...]:
     return docs_glossary.check(root)
+
+
+def docs_glossary_lint(root: Path, *, excludes: Sequence[str] = ()) -> GlossaryLintResult:
+    return docs_glossary.lint(root, excludes=excludes)
 
 
 def docs_glossary_plan(from_path: Path, to_path: Path) -> RenameManifest:

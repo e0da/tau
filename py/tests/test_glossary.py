@@ -173,3 +173,111 @@ def test_docs_check_fails_on_a_retired_word_in_a_tracked_file(glossary_repo: Pat
     line = len(text.splitlines()) + 2
     assert result.glossary_errors == (f"README.md:{line}: {word!r} is retired; use {entry}",)
     assert not result.ok
+
+
+def _first_retired_label() -> str:
+    glossary = load_glossary(REPO_ROOT / "schemas" / "vocabulary.cue")
+    entries = (*glossary.primitives, *(t for g in glossary.groups for t in g.terms))
+    return next(label for entry in entries for label in entry.hidden_labels)
+
+
+def _setup_glossary_lint_root(tmp_path: Path) -> Path:
+    (tmp_path / "schemas").mkdir(parents=True)
+    shutil.copy(REPO_ROOT / "schemas" / "vocabulary.cue", tmp_path / "schemas" / "vocabulary.cue")
+    (tmp_path / "README.md").write_text("# Demo\n\nClean overview.\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Agents\n\nClean instructions.\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("# Guide\n\nClean prose.\n", encoding="utf-8")
+    (tmp_path / "plan").mkdir()
+    (tmp_path / "plan" / "notes.md").write_text("# Plan\n\nClean plan.\n", encoding="utf-8")
+    return tmp_path
+
+
+def test_glossary_lint_cli_clean_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    import json
+
+    root = _setup_glossary_lint_root(tmp_path)
+
+    with pytest.raises(SystemExit) as clean:
+        main(["docs", "glossary", "lint", "--root", str(root)])
+    assert clean.value.code == 0
+    assert "passed" in capsys.readouterr().out.lower()
+
+    with pytest.raises(SystemExit) as clean_json:
+        main(["docs", "glossary", "lint", "--root", str(root), "--json"])
+    assert clean_json.value.code == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == {"ok": True, "files_checked": 4, "hits": [], "errors": []}
+
+
+def test_glossary_lint_cli_forbidden_term_fails_with_path_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    root = _setup_glossary_lint_root(tmp_path)
+    retired = _first_retired_label()
+    (root / "docs" / "bad.md").write_text(
+        f"# Bad\n\nDo not use {retired} here.\n", encoding="utf-8"
+    )
+
+    with pytest.raises(SystemExit) as failed:
+        main(["docs", "glossary", "lint", "--root", str(root)])
+    assert failed.value.code != 0
+    err = capsys.readouterr().err
+    assert "docs/bad.md:3:" in err
+    assert retired in err
+
+    with pytest.raises(SystemExit) as failed_json:
+        main(["docs", "glossary", "lint", "--root", str(root), "--json"])
+    assert failed_json.value.code != 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ok"] is False
+    assert any("docs/bad.md:3:" in hit for hit in payload["hits"])
+
+
+def test_glossary_lint_cli_exclude_prefix_and_glob(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _setup_glossary_lint_root(tmp_path)
+    (root / "plan" / "sources").mkdir(parents=True)
+    retired = _first_retired_label()
+    (root / "plan" / "sources" / "legacy.md").write_text(f"Uses {retired}.\n", encoding="utf-8")
+    (root / "harness" / "drafts").mkdir(parents=True)
+    (root / "harness" / "drafts" / "old.md").write_text(f"Uses {retired}.\n", encoding="utf-8")
+
+    with pytest.raises(SystemExit) as unexcluded:
+        main(["docs", "glossary", "lint", "--root", str(root)])
+    assert unexcluded.value.code != 0
+    capsys.readouterr()
+
+    with pytest.raises(SystemExit) as excluded:
+        main(
+            [
+                "docs",
+                "glossary",
+                "lint",
+                "--root",
+                str(root),
+                "--exclude",
+                "plan/sources",
+                "--exclude",
+                "harness/drafts/*.md",
+            ]
+        )
+    assert excluded.value.code == 0
+
+
+def test_glossary_lint_cli_broken_vocabulary_fails_loud(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _setup_glossary_lint_root(tmp_path)
+    (root / "schemas" / "vocabulary.cue").write_text(
+        "package broken\nvocabulary: { invalid: [ }\n", encoding="utf-8"
+    )
+
+    with pytest.raises(SystemExit) as broken:
+        main(["docs", "glossary", "lint", "--root", str(root)])
+    assert broken.value.code == 1
+    err = capsys.readouterr().err
+    assert "cue vet" in err.lower()

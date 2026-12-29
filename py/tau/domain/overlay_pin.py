@@ -16,6 +16,13 @@ _WORKFLOW_USES_RE = re.compile(
     r"(?P<ref>[^\s#'\"]+)(?P<quote>['\"]?)"
     r"(?P<trailing>[ \t]*#(?P<comment>.*))?[ \t]*$"
 )
+_WORKFLOW_USES_UNPINNED_RE = re.compile(
+    r"^\s*(?:-\s*)?uses:\s*['\"]?e0da/tau(?:/[^@\s'\"]*)?['\"]?(?:\s+#.*)?\s*$"
+)
+_UV_LOCK_TAU_GIT_RE = re.compile(
+    r"^(?:git\+)?https://github\.com/e0da/tau(?:\.git)?(?:\?[^#]*)?#(?P<sha>[0-9a-f]{40})$"
+)
+_UNPINNED_MISE_VERSIONS = frozenset({"latest", "*", "any"})
 _PYPROJECT_GIT_URL_RE = re.compile(
     r"(?P<prefix>git\+https://github\.com/e0da/tau(?:\.git)?@)"
     r"(?P<ref>[^'\"\s#]+)"
@@ -73,7 +80,7 @@ class PinReference:
 
     file: str
     line: int
-    kind: Literal["workflow", "pyproject"]
+    kind: Literal["workflow", "pyproject", "uv_lock"]
     ref: str
     comment_tag: str | None = None
 
@@ -99,6 +106,16 @@ def _is_workflow_path(path: str) -> bool:
 def _is_pyproject_path(path: str) -> bool:
     normalized = path.replace("\\", "/")
     return normalized == "pyproject.toml" or normalized.endswith("/pyproject.toml")
+
+
+def _is_uv_lock_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    return normalized == "uv.lock" or normalized.endswith("/uv.lock")
+
+
+def _is_mise_toml_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    return normalized == "mise.toml" or normalized.endswith("/mise.toml")
 
 
 def _extract_comment_tag(comment: str | None) -> str | None:
@@ -149,17 +166,18 @@ def _extract_workflow_pins(path: str, text: str) -> list[PinReference]:
     pins: list[PinReference] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         match = _WORKFLOW_USES_RE.match(line)
-        if match is None:
-            continue
-        pins.append(
-            PinReference(
-                file=path,
-                line=lineno,
-                kind="workflow",
-                ref=match.group("ref"),
-                comment_tag=_extract_comment_tag(match.group("comment")),
+        if match is not None:
+            pins.append(
+                PinReference(
+                    file=path,
+                    line=lineno,
+                    kind="workflow",
+                    ref=match.group("ref"),
+                    comment_tag=_extract_comment_tag(match.group("comment")),
+                )
             )
-        )
+        elif _WORKFLOW_USES_UNPINNED_RE.match(line):
+            pins.append(PinReference(file=path, line=lineno, kind="workflow", ref="<unpinned>"))
     return pins
 
 
@@ -237,8 +255,92 @@ def _extract_pyproject_pins(path: str, text: str) -> list[PinReference]:
     return pins
 
 
+def _extract_uv_lock_pins(path: str, text: str) -> tuple[list[PinReference], list[str]]:
+    data = cast(dict[str, object], tomllib.loads(text))
+    raw_packages = data.get("package")
+    if not isinstance(raw_packages, list):
+        return [], [f"{path}: missing [[package]] list"]
+
+    pins: list[PinReference] = []
+    errors: list[str] = []
+    for item in cast(list[object], raw_packages):
+        if not isinstance(item, dict):
+            continue
+        pkg = cast(dict[str, object], item)
+        if pkg.get("name") != "tau":
+            continue
+        source = pkg.get("source")
+        git_spec = cast(dict[str, object], source).get("git") if isinstance(source, dict) else None
+        if not isinstance(git_spec, str):
+            errors.append(f"{path}: package 'tau' is missing a source.git pin")
+            continue
+        match = _UV_LOCK_TAU_GIT_RE.fullmatch(git_spec)
+        if match is None:
+            errors.append(
+                f"{path}: package 'tau' source.git {git_spec!r} must pin a "
+                "40-char lowercase hex SHA"
+            )
+            continue
+        pins.append(PinReference(file=path, line=1, kind="uv_lock", ref=match.group("sha")))
+    return pins, errors
+
+
+def _check_uv_lock_consistency(
+    lock_files: list[str],
+    lock_pins: list[PinReference],
+    py_pins: list[PinReference],
+    workflow_sha: str | None,
+) -> list[str]:
+    if not lock_files:
+        return []
+    if not lock_pins:
+        return [f"{path}: no 'tau' package entry found" for path in lock_files]
+
+    errors: list[str] = []
+    lock_shas = {p.ref for p in lock_pins}
+    if len(lock_shas) > 1:
+        errors.append(f"uv.lock e0da/tau pins disagree: {', '.join(sorted(lock_shas))}")
+
+    py_shas = sorted({p.ref for p in py_pins if is_full_sha(p.ref)})
+    for lp in lock_pins:
+        for py_sha in py_shas:
+            if lp.ref != py_sha:
+                errors.append(
+                    f"{lp.file}:{lp.line}: uv.lock pin {lp.ref!r} disagrees with "
+                    f"pyproject.toml pin {py_sha!r}"
+                )
+        if workflow_sha is not None and lp.ref != workflow_sha:
+            errors.append(
+                f"{lp.file}:{lp.line}: uv.lock pin {lp.ref!r} disagrees with "
+                f"workflow pin {workflow_sha!r}"
+            )
+    return errors
+
+
+def _extract_mise_uv_version(raw: object) -> str | None:
+    if isinstance(raw, str):
+        return raw.strip()
+    if isinstance(raw, dict):
+        ver = cast(dict[str, object], raw).get("version")
+        return ver.strip() if isinstance(ver, str) else None
+    return None
+
+
+def _check_mise_toml(path: str, text: str) -> list[str]:
+    data = cast(dict[str, object], tomllib.loads(text))
+    tools = data.get("tools")
+    if not isinstance(tools, dict):
+        return [f"{path}: missing [tools] table declaring a pinned 'uv' version"]
+    uv_pin = _extract_mise_uv_version(cast(dict[str, object], tools).get("uv"))
+    if not uv_pin:
+        return [f"{path}: [tools] must declare a pinned 'uv' version"]
+    if uv_pin.lower() in _UNPINNED_MISE_VERSIONS:
+        return [f"{path}: [tools].uv must be pinned to a concrete version, got {uv_pin!r}"]
+    return []
+
+
 def extract_overlay_pins(files: Mapping[str, str]) -> tuple[PinReference, ...]:
-    """Extract all `e0da/tau` pin references from overlay workflow and pyproject files."""
+    """Extract all `e0da/tau` pin references from overlay workflow, pyproject, and uv.lock files."""
     pins: list[PinReference] = []
     for path in sorted(files):
         text = files[path]
@@ -246,6 +348,9 @@ def extract_overlay_pins(files: Mapping[str, str]) -> tuple[PinReference, ...]:
             pins.extend(_extract_workflow_pins(path, text))
         elif _is_pyproject_path(path):
             pins.extend(_extract_pyproject_pins(path, text))
+        elif _is_uv_lock_path(path):
+            lock_pins, _ = _extract_uv_lock_pins(path, text)
+            pins.extend(lock_pins)
     return tuple(pins)
 
 
@@ -304,12 +409,40 @@ def _check_pyproject_against_workflow(
     return errors
 
 
+def _check_pyproject_pins(py_pins: list[PinReference]) -> list[str]:
+    errors: list[str] = []
+    for p in py_pins:
+        if not _is_valid_pyproject_pin(p.ref):
+            errors.append(
+                f"{p.file}:{p.line}: pyproject.toml pin {p.ref!r} must be a 40-char lowercase "
+                "hex SHA or valid release tag (<cli>/vX.Y.Z)"
+            )
+    py_refs = {p.ref for p in py_pins}
+    if len(py_refs) > 1:
+        errors.append(f"pyproject.toml e0da/tau pins disagree: {', '.join(sorted(py_refs))}")
+    return errors
+
+
+def _collect_aux_checks(files: Mapping[str, str]) -> tuple[list[str], list[str], list[str]]:
+    lock_files: list[str] = []
+    lock_errors: list[str] = []
+    mise_errors: list[str] = []
+    for path in sorted(files):
+        if _is_uv_lock_path(path):
+            lock_files.append(path)
+            _, errs = _extract_uv_lock_pins(path, files[path])
+            lock_errors.extend(errs)
+        elif _is_mise_toml_path(path):
+            mise_errors.extend(_check_mise_toml(path, files[path]))
+    return lock_files, lock_errors, mise_errors
+
+
 def check_overlay_pins(
     files: Mapping[str, str],
     *,
     tag_sha_map: Mapping[str, str] | None = None,
 ) -> PinCheckResult:
-    """Verify every `e0da/tau` pin across workflows and `pyproject.toml` agrees."""
+    """Verify `e0da/tau` pins across workflows, `pyproject.toml`, `uv.lock`, and `mise.toml`."""
     pins = extract_overlay_pins(files)
     if not pins:
         return PinCheckResult(
@@ -322,21 +455,19 @@ def check_overlay_pins(
 
     wf_pins = [p for p in pins if p.kind == "workflow"]
     py_pins = [p for p in pins if p.kind == "pyproject"]
+    lock_pins = [p for p in pins if p.kind == "uv_lock"]
 
     workflow_sha, workflow_tag, errors = _check_workflow_pins(wf_pins)
-    for p in py_pins:
-        if not _is_valid_pyproject_pin(p.ref):
-            errors.append(
-                f"{p.file}:{p.line}: pyproject.toml pin {p.ref!r} must be a 40-char lowercase "
-                "hex SHA or valid release tag (<cli>/vX.Y.Z)"
-            )
-    py_refs = {p.ref for p in py_pins}
-    if len(py_refs) > 1:
-        errors.append(f"pyproject.toml e0da/tau pins disagree: {', '.join(sorted(py_refs))}")
+    errors.extend(_check_pyproject_pins(py_pins))
     if workflow_sha is not None:
         errors.extend(
             _check_pyproject_against_workflow(py_pins, workflow_sha, workflow_tag, tag_sha_map)
         )
+    lock_files, lock_errors, mise_errors = _collect_aux_checks(files)
+    errors.extend(lock_errors)
+    errors.extend(mise_errors)
+    if not lock_errors:
+        errors.extend(_check_uv_lock_consistency(lock_files, lock_pins, py_pins, workflow_sha))
 
     return PinCheckResult(
         ok=not errors,

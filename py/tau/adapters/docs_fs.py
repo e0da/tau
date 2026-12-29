@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
 from tau.domain.docs import KIND_BY_DIR, GovernedDoc, extract_frontmatter
+from tau.domain.glossary import PROSE_DIRS, PROSE_ROOT_FILES
 
 
 def validate_and_parse_yaml(yaml_text: str, schema_file: Path, rel_path: str) -> dict[str, object]:
@@ -87,3 +89,25 @@ def load_governed_docs(root: Path, schema_file: Path) -> tuple[list[GovernedDoc]
                 errors.append(str(err))
 
     return docs, errors
+
+
+def read_prose_files(
+    root: Path,
+    *,
+    root_files: Sequence[str] = PROSE_ROOT_FILES,
+    dirs: Sequence[str] = PROSE_DIRS,
+) -> dict[str, str]:
+    """Read repository prose markdown files under `root` keyed by POSIX relative path."""
+    files: dict[str, str] = {}
+    for name in root_files:
+        candidate = root / name
+        if candidate.is_file():
+            files[name] = candidate.read_text(encoding="utf-8")
+    for folder in dirs:
+        base = root / folder
+        if not base.is_dir():
+            continue
+        for md in sorted(base.rglob("*.md")):
+            rel = md.relative_to(root).as_posix()
+            files[rel] = md.read_text(encoding="utf-8")
+    return files
