@@ -13,6 +13,8 @@ from typing import cast
 DEFAULT_SHOWN = 10
 DEFAULT_STATS_RUNS = 20
 DEFAULT_STATS_SHOWN = 20
+_TRUTHY_FLAGS = frozenset({"1", "true", "yes", "on"})
+_FALSY_FLAGS = frozenset({"0", "false", "no", "off"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +66,18 @@ def parse_positive_int(raw: str | None, *, default: int) -> int:
     if value <= 0:
         raise ValueError(f"setting must be a positive integer, got {raw!r}")
     return value
+
+
+def parse_flag(raw: str | None, *, default: bool = False) -> bool:
+    """Parse a boolean setting from env/ini text or return default when unset."""
+    if raw is None or not raw.strip():
+        return default
+    normalized = raw.strip().lower()
+    if normalized in _TRUTHY_FLAGS:
+        return True
+    if normalized in _FALSY_FLAGS:
+        return False
+    raise ValueError(f"setting must be a boolean flag (true/false/1/0), got {raw!r}")
 
 
 def evaluate_durations(

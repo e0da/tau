@@ -5,9 +5,12 @@ Load with `-p tau.testing.plugin` in `pyproject.toml` or on the pytest command l
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 import tempfile
+import time
 import uuid
+from collections.abc import Generator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,10 +26,16 @@ from tau.domain.test_durations import (
     format_jsonl_lines,
     format_terminal_lines,
     parse_budget,
+    parse_flag,
     parse_positive_int,
 )
 
-_FALSY = frozenset({"0", "false", "no", "off"})
+_SLEEP_EXEMPT_MARKERS = frozenset({"integration", "conformance", "allow_sleep"})
+_SLEEP_ERROR = (
+    "Wall-clock sleep is forbidden in unit tests (TAU_NO_SLEEP); "
+    "mark @pytest.mark.integration, @pytest.mark.conformance, or @pytest.mark.allow_sleep "
+    "if real I/O wait is required"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +44,7 @@ class _PluginSettings:
     log_path: Path | None
     shown: int
     isolated_basetemp: bool
+    no_sleep: bool
 
 
 def _is_controller(config: pytest.Config) -> bool:
@@ -56,12 +66,18 @@ def _load_settings(config: pytest.Config) -> _PluginSettings:
         _setting(config, env, "TAU_TEST_SLOWEST", "tau_test_slowest"),
         default=DEFAULT_SHOWN,
     )
-    raw_iso = _setting(config, env, "TAU_ISOLATED_BASETEMP", "tau_isolated_basetemp").strip()
+    raw_iso = _setting(config, env, "TAU_ISOLATED_BASETEMP", "tau_isolated_basetemp")
+    cli_no_sleep = bool(getattr(config.option, "tau_no_sleep", False))
+    no_sleep = cli_no_sleep or parse_flag(
+        _setting(config, env, "TAU_NO_SLEEP", "tau_no_sleep"),
+        default=False,
+    )
     return _PluginSettings(
         budget_seconds=budget,
         log_path=Path(raw_log) if raw_log else None,
         shown=shown,
-        isolated_basetemp=raw_iso.lower() not in _FALSY,
+        isolated_basetemp=parse_flag(raw_iso, default=True),
+        no_sleep=no_sleep,
     )
 
 
@@ -140,8 +156,41 @@ class _DurationTracker:
                 handle.write(f"{line}\n")
 
 
+def _forbid_sleep(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError(_SLEEP_ERROR)
+
+
+async def _forbid_async_sleep(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError(_SLEEP_ERROR)
+
+
+class _SleepGuard:
+    """Opt-in runtime guard blocking time.sleep and asyncio.sleep in non-exempt unit tests."""
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_call(self, item: pytest.Item) -> Generator[None]:
+        if any(item.get_closest_marker(marker) is not None for marker in _SLEEP_EXEMPT_MARKERS):
+            yield
+            return
+        orig_sleep = time.sleep
+        orig_async_sleep = asyncio.sleep
+        time.sleep = _forbid_sleep  # type: ignore[assignment]
+        asyncio.sleep = _forbid_async_sleep  # type: ignore[assignment]
+        try:
+            yield
+        finally:
+            time.sleep = orig_sleep
+            asyncio.sleep = orig_async_sleep
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
-    """Register ini options for duration budgets, JSONL logging, and basetemp isolation."""
+    """Register CLI and ini options for duration budgets, logging, basetemp, and sleep guard."""
+    parser.addoption(
+        "--tau-no-sleep",
+        action="store_true",
+        default=False,
+        help="Fail non-exempt unit tests that call time.sleep or asyncio.sleep",
+    )
     parser.addini(
         "tau_test_budget",
         "Opt-in per-test wall-clock budget in seconds (overridden by TAU_TEST_BUDGET)",
@@ -162,11 +211,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "Give each pytest process an isolated basetemp unless --basetemp is passed",
         default="true",
     )
+    parser.addini(
+        "tau_no_sleep",
+        "Opt-in runtime zero-sleep guard for unit tests (overridden by TAU_NO_SLEEP)",
+        default="false",
+    )
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """Isolate --basetemp per process and register session-scoped duration tracking."""
+    """Isolate --basetemp per process and register session-scoped hooks."""
     settings = _load_settings(config)
     _configure_basetemp(config, enabled=settings.isolated_basetemp)
     config.pluginmanager.register(_DurationTracker(config, settings), name="tau_duration_tracker")
+    if settings.no_sleep:
+        config.pluginmanager.register(_SleepGuard(), name="tau_sleep_guard")

@@ -180,7 +180,13 @@ def _run_pytest_with_plugin(
     from tau.adapters.config import subprocess_env
 
     env = subprocess_env(env_overrides)
-    for key in ("TAU_TEST_BUDGET", "TAU_TEST_LOG", "TAU_TEST_SLOWEST", "TAU_ISOLATED_BASETEMP"):
+    for key in (
+        "TAU_TEST_BUDGET",
+        "TAU_TEST_LOG",
+        "TAU_TEST_SLOWEST",
+        "TAU_ISOLATED_BASETEMP",
+        "TAU_NO_SLEEP",
+    ):
         if env_overrides is None or key not in env_overrides:
             env.pop(key, None)
     argv = [
@@ -328,7 +334,13 @@ def test_plugin_xdist_worker_skips_basetemp_recording_logging_and_summary(
         def pytest_sessionfinish(self, session: pytest.Session) -> None: ...
         def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None: ...
 
-    for key in ("TAU_TEST_BUDGET", "TAU_TEST_LOG", "TAU_TEST_SLOWEST", "TAU_ISOLATED_BASETEMP"):
+    for key in (
+        "TAU_TEST_BUDGET",
+        "TAU_TEST_LOG",
+        "TAU_TEST_SLOWEST",
+        "TAU_ISOLATED_BASETEMP",
+        "TAU_NO_SLEEP",
+    ):
         monkeypatch.delenv(key, raising=False)
 
     worker_log = tmp_path / "worker.jsonl"
@@ -391,3 +403,96 @@ def test_plugin_xdist_worker_skips_basetemp_recording_logging_and_summary(
     ctrl_reporter = _FakeTerminalReporter()
     ctrl_tracker.pytest_terminal_summary(cast(pytest.TerminalReporter, ctrl_reporter))
     assert any("slowest 1 tests" in line for line in ctrl_reporter.lines)
+
+
+def test_parse_flag_variants_and_invalid() -> None:
+    from tau.domain.test_durations import parse_flag
+
+    assert parse_flag(None, default=False) is False
+    assert parse_flag("", default=True) is True
+    for raw in ("1", "true", "TRUE", "yes", "on"):
+        assert parse_flag(raw) is True
+    for raw in ("0", "false", "FALSE", "no", "off"):
+        assert parse_flag(raw, default=True) is False
+    with pytest.raises(ValueError, match="boolean flag"):
+        parse_flag("maybe")
+
+
+def test_plugin_no_sleep_opt_in_blocks_unit_sleeps_and_respects_exemptions(
+    tmp_path: Path,
+) -> None:
+    import time as stdlib_time
+
+    test_file = tmp_path / "test_sample.py"
+    test_file.write_text(
+        "import asyncio\n"
+        "import time\n"
+        "import pytest\n\n"
+        "def _transitive_sleep() -> None:\n"
+        "    time.sleep(5.0)\n\n"
+        "def test_unit_sync_sleep() -> None:\n"
+        "    _transitive_sleep()\n\n"
+        "def test_unit_async_sleep() -> None:\n"
+        "    asyncio.run(asyncio.sleep(5.0))\n\n"
+        "@pytest.mark.integration\n"
+        "def test_integration_exempt() -> None:\n"
+        "    time.sleep(0.0)\n\n"
+        "@pytest.mark.conformance\n"
+        "def test_conformance_exempt() -> None:\n"
+        "    asyncio.run(asyncio.sleep(0.0))\n\n"
+        "@pytest.mark.allow_sleep\n"
+        "def test_allow_sleep_exempt() -> None:\n"
+        "    time.sleep(0.0)\n",
+        encoding="utf-8",
+    )
+
+    # Disabled by default: exempt test (and zero-duration sleep) passes without opt-in.
+    default_run = _run_pytest_with_plugin(tmp_path, extra_args=["-k", "test_integration_exempt"])
+    assert default_run.returncode == 0, default_run.stdout + default_run.stderr
+
+    # Enabled via TAU_NO_SLEEP=1: both sync (transitive) and async unit sleeps fail immediately,
+    # while all 3 exempt markers pass cleanly (proving sleep is restored after guarded failures).
+    t0 = stdlib_time.perf_counter()
+    guarded = _run_pytest_with_plugin(
+        tmp_path,
+        env_overrides={"TAU_NO_SLEEP": "1"},
+        extra_args=[
+            "-o",
+            "markers=integration\nconformance\nallow_sleep",
+        ],
+    )
+    elapsed = stdlib_time.perf_counter() - t0
+    assert guarded.returncode == 1, guarded.stdout + guarded.stderr
+    assert elapsed < 4.0, f"expected immediate failure without 5s sleep, took {elapsed:.2f}s"
+    assert "Wall-clock sleep is forbidden" in guarded.stdout
+    assert "2 failed, 3 passed" in guarded.stdout
+
+    # Also works via CLI flag --tau-no-sleep.
+    cli_guarded = _run_pytest_with_plugin(
+        tmp_path,
+        extra_args=["--tau-no-sleep", "-k", "test_unit_sync_sleep"],
+    )
+    assert cli_guarded.returncode == 1, cli_guarded.stdout + cli_guarded.stderr
+    assert "Wall-clock sleep is forbidden" in cli_guarded.stdout
+
+
+def test_plugin_registers_sleep_guard_on_xdist_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from typing import cast
+
+    from tau.testing import plugin as tau_plugin
+
+    monkeypatch.setenv("TAU_NO_SLEEP", "1")
+    worker_cfg = _FakeConfig(
+        ini={
+            "tau_test_budget": "",
+            "tau_test_log": "",
+            "tau_test_slowest": "10",
+            "tau_isolated_basetemp": "true",
+            "tau_no_sleep": "false",
+        },
+        worker=True,
+    )
+    tau_plugin.pytest_configure(cast(pytest.Config, worker_cfg))
+    assert "tau_sleep_guard" in worker_cfg.pluginmanager.plugins
