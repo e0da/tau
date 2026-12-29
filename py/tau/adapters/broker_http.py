@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -104,6 +105,8 @@ class HttpCredentialBroker:
                 exc.close()
         except (
             urllib.error.URLError,
+            http.client.HTTPException,
+            OSError,
             TimeoutError,
             UnicodeDecodeError,
             json.JSONDecodeError,
@@ -114,9 +117,12 @@ class HttpCredentialBroker:
             raise BrokerHttpError("broker returned non-object JSON response")
         return status, cast(dict[str, Any], decoded)
 
-    def mint_git_credential(self, *, principal: str, repo: str) -> MintedGitCredential:
+    def mint_git_credential(
+        self, *, principal: str, repo: str, capability: str
+    ) -> MintedGitCredential:
         _, raw = self._post_json(
-            "/v1/broker/git-credential", {"principal": principal, "repo": repo}
+            "/v1/broker/git-credential",
+            {"principal": principal, "repo": repo, "capability": capability},
         )
         username = raw.get("username")
         token = raw.get("password")
@@ -154,7 +160,7 @@ class HttpCredentialBroker:
             raise BrokerHttpError("broker returned malformed auto-merge check response")
         if status == _HTTP_FORBIDDEN and allowed is not False:
             raise BrokerHttpError("broker returned contradictory 403 response")
-        raw_reason = raw.get("error") or raw.get("reason")
+        raw_reason = raw.get("error")
         reason = (
             str(raw_reason)
             if isinstance(raw_reason, str) and raw_reason

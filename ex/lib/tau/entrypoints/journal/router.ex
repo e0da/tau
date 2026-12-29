@@ -313,24 +313,27 @@ defmodule Tau.Entrypoints.Journal.Router do
   defp authenticate(conn) do
     case conn.private.tau_auth_fn.(conn) do
       {:ok, allowed} when is_list(allowed) -> {:ok, allowed}
-      {:ok, %{visibilities: allowed}} when is_list(allowed) -> {:ok, allowed}
       _ -> :unauthorized
     end
   end
 
   defp authenticate_broker(conn) do
-    auth_fn = conn.private.tau_broker_auth_fn || conn.private.tau_auth_fn
+    case conn.private.tau_broker_auth_fn do
+      auth_fn when is_function(auth_fn, 1) ->
+        case auth_fn.(conn) do
+          {:ok, %{visibilities: allowed, principal: principal}}
+          when is_list(allowed) and is_binary(principal) and principal != "" ->
+            {:ok, allowed, principal}
 
-    case auth_fn.(conn) do
-      {:ok, %{visibilities: allowed, principal: principal}}
-      when is_list(allowed) and is_binary(principal) and principal != "" ->
-        {:ok, allowed, principal}
+          {:ok, allowed} when is_list(allowed) ->
+            {:error, :forbidden_principal}
 
-      {:ok, allowed} when is_list(allowed) ->
-        {:error, :forbidden_principal}
+          {:ok, %{visibilities: allowed}} when is_list(allowed) ->
+            {:error, :forbidden_principal}
 
-      {:ok, %{visibilities: allowed}} when is_list(allowed) ->
-        {:error, :forbidden_principal}
+          _ ->
+            :unauthorized
+        end
 
       _ ->
         :unauthorized
@@ -429,49 +432,37 @@ defmodule Tau.Entrypoints.Journal.Router do
     "approve_pr" => :approve_pr,
     "bypass_protect_main" => :bypass_protect_main
   }
-  @review_principals ["principal.review_app", "principal.reviewer_app"]
+  @review_principal "principal.review_app"
 
   defp parse_git_credential_request(%{"repo" => repo} = body, caller_principal)
        when is_binary(repo) and repo != "" do
     with {:ok, principal} <- resolve_requested_principal(body, caller_principal),
-         {:ok, capability} <- resolve_requested_capability(body, principal) do
+         {:ok, capability} <- resolve_requested_capability(body) do
       {:ok, principal, repo, capability}
     end
   end
 
   defp parse_git_credential_request(_, _), do: {:error, :invalid_request}
 
-  defp resolve_requested_capability(%{"capability" => nil}, principal),
-    do: {:ok, default_git_credential_capability(principal)}
-
-  defp resolve_requested_capability(%{"capability" => raw}, _principal) when is_binary(raw) do
+  defp resolve_requested_capability(%{"capability" => raw}) when is_binary(raw) do
     case Map.fetch(@broker_credential_capabilities, raw) do
       {:ok, cap} -> {:ok, cap}
       :error -> {:error, :invalid_request}
     end
   end
 
-  defp resolve_requested_capability(%{"capability" => _}, _principal),
-    do: {:error, :invalid_request}
-
-  defp resolve_requested_capability(_body, principal),
-    do: {:ok, default_git_credential_capability(principal)}
-
-  defp default_git_credential_capability(principal) when principal in @review_principals,
-    do: :post_review_check
-
-  defp default_git_credential_capability(_principal), do: :push_branch
+  defp resolve_requested_capability(_body), do: {:error, :invalid_request}
 
   defp authorize_credential_capability(_principal, cap)
        when cap in [:approve_pr, :bypass_protect_main],
        do: {:error, :human_sovereignty_violation}
 
-  defp authorize_credential_capability(principal, cap)
-       when principal in @review_principals and cap in [:post_review_check, :post_pr_review],
+  defp authorize_credential_capability(@review_principal, cap)
+       when cap in [:post_review_check, :post_pr_review],
        do: :ok
 
   defp authorize_credential_capability(principal, :push_branch)
-       when principal not in @review_principals,
+       when principal != @review_principal,
        do: :ok
 
   defp authorize_credential_capability(_principal, _cap), do: {:error, :capability_denied}

@@ -778,12 +778,15 @@ def test_gh_app_review_token_fails_closed_on_broker_error(
 
     with _fake_broker_server(DeniedHandler) as base_url:
         monkeypatch.setenv("TAU_BROKER_URL", base_url)
-        monkeypatch.setenv("TAU_BROKER_TOKEN", "secret")
+        monkeypatch.setenv("TAU_BROKER_REVIEW_BEARER_TOKEN", "review-secret")
         monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
         monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
-        with env.scope({"TAU_BROKER_URL": base_url, "TAU_BROKER_TOKEN": "secret"}):
+        with env.scope(
+            {"TAU_BROKER_URL": base_url, "TAU_BROKER_REVIEW_BEARER_TOKEN": "review-secret"}
+        ):
             monkeypatch.setattr(gh_app, "config", load_config())
-            assert gh_app.review_token("e0da/tau") is None
+            with pytest.raises(BrokerHttpError, match="HTTP 403"):
+                gh_app.review_token("e0da/tau")
         assert hits == 1
 
 
@@ -1174,10 +1177,205 @@ def test_review_token_fails_closed_without_broker_even_with_legacy_env_var(
     with env.scope(
         {
             "TAU_BROKER_URL": "",
-            "TAU_BROKER_TOKEN": "",
-            "TAU_BROKER_REVIEW_TOKEN": "",
+            "TAU_BROKER_BEARER_TOKEN": "",
+            "TAU_BROKER_REVIEW_BEARER_TOKEN": "",
             "TAU_PR_REVIEW_TOKEN_COMMAND": "echo legacy-token",
         }
     ):
         monkeypatch.setattr(gh_app, "config", load_config())
         assert gh_app.review_token("e0da/tau") is None
+
+
+def test_broker_http_requires_error_key_and_sends_capability() -> None:
+    captured: list[tuple[str, dict[str, Any]]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            captured.append((self.path, body))
+            if self.path == "/v1/broker/git-credential":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        {
+                            "username": "x-access-token",
+                            "password": "tok",
+                            "expires_at": "2026-12-29T00:00:00Z",
+                        }
+                    ).encode("utf-8")
+                )
+            else:
+                self.send_response(403)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps({"allowed": False, "reason": "legacy_alias"}).encode("utf-8")
+                )
+
+    with _fake_broker_server(Handler) as base_url:
+        broker = HttpCredentialBroker(base_url=base_url, bearer_token="tok-secret")  # noqa: S106
+        broker.mint_git_credential(
+            principal="principal.integrator_app",
+            repo="e0da/tau",
+            capability="push_branch",
+        )
+        denied = broker.check_auto_merge(
+            principal="principal.integrator_app",
+            repo="e0da/tau",
+            pr_number=7,
+            base_branch="feat/stack-1",
+        )
+    assert captured[0] == (
+        "/v1/broker/git-credential",
+        {
+            "principal": "principal.integrator_app",
+            "repo": "e0da/tau",
+            "capability": "push_branch",
+        },
+    )
+    assert denied == AutoMergeCheckResult(allowed=False, reason="denied", audit_id=None)
+
+
+def test_composition_and_pr_ready_refuse_journal_fallback_and_blank_principal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau import composition
+    from tau.adapters import env
+    from tau.adapters.config import config
+
+    with (
+        env.scope(
+            {
+                "TAU_BROKER_URL": "",
+                "TAU_BROKER_BEARER_TOKEN": "",
+                "TAU_JOURNAL_URL": "http://127.0.0.1:4099",
+                "TAU_JOURNAL_TOKEN": "journal-secret",
+            }
+        ),
+        monkeypatch.context() as mp,
+    ):
+        mp.setattr("tau.adapters.config.config", load_config())
+        assert composition.auto_merge_checker() is None
+
+    with (
+        config.scope({"pr": {"integrator_principal": "   "}}),
+        pytest.raises(ValueError, match=r"pr\.integrator_principal"),
+    ):
+        composition.pr_integrator_principal()
+
+    main_pr = PullRequest(
+        author_login="alice",
+        base_ref_name="main",
+        head_ref_oid="abc1234",
+        is_draft=True,
+        merge_state_status="CLEAN",
+        mergeable="MERGEABLE",
+        review_decision="APPROVED",
+        unresolved_threads=0,
+        body=_VALID_PR_BODY,
+        status_check_rollup=(
+            {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ),
+    )
+
+    class _NeverChecker:
+        def check_auto_merge(self, **_: object) -> AutoMergeCheckResult:
+            pytest.fail("check_auto_merge must not run without an explicit principal")
+
+    with pytest.raises(ValueError, match="principal is required"):
+        pr_ready(
+            12,
+            gh=_FakeReadyForge(main_pr),
+            git=_FakeGit(),
+            arm_auto_merge=True,
+            auto_merge_checker=_NeverChecker(),
+            principal=None,
+        )
+
+
+def test_cli_check_run_and_stack_report_broker_and_principal_errors_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from tau.adapters.config import config
+    from tau.composition import actions
+    from tau.entrypoints.cli import main as cli_main
+
+    def _fail_create(**_: object) -> int:
+        raise BrokerHttpError("review broker bearer token is not configured")
+
+    def _fail_check(**_: object) -> int:
+        raise ValueError("pr.review_principal must not be empty")
+
+    monkeypatch.setattr(actions, "ci_check_run_create", _fail_create)
+    monkeypatch.setattr(actions, "ci_check_run_check", _fail_check)
+
+    with pytest.raises(SystemExit) as create_exc:
+        cli_main(
+            [
+                "ci",
+                "check-run",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--sha",
+                "abc1234",
+                "--name",
+                "tau / review",
+                "--conclusion",
+                "success",
+            ]
+        )
+    assert create_exc.value.code == 1
+    assert "ERROR: review broker bearer token is not configured" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as check_exc:
+        cli_main(
+            [
+                "ci",
+                "check-run",
+                "check",
+                "--repo",
+                "e0da/tau",
+                "--name",
+                "tau / review",
+                "--max-age-hours",
+                "24",
+            ]
+        )
+    assert check_exc.value.code == 1
+    assert "ERROR: pr.review_principal must not be empty" in capsys.readouterr().err
+
+    with (
+        config.scope({"pr": {"integrator_principal": "   "}}),
+        pytest.raises(SystemExit) as stack_exc,
+    ):
+        cli_main(["stack", "status"])
+    assert stack_exc.value.code == 1
+    assert "ERROR: pr.integrator_principal must not be empty" in capsys.readouterr().err
+
+
+def test_broker_http_wraps_remote_disconnected_as_broker_http_error() -> None:
+    class DropConnectionHandler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.close_connection = True
+
+    with _fake_broker_server(DropConnectionHandler) as base_url:
+        broker = HttpCredentialBroker(base_url=base_url, bearer_token="tok")  # noqa: S106
+        with pytest.raises(BrokerHttpError, match="broker request failed"):
+            broker.mint_git_credential(
+                principal="principal.integrator_app",
+                repo="e0da/tau",
+                capability="push_branch",
+            )

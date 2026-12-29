@@ -37,4 +37,6 @@ class AutoMergeChecker(Protocol):
 class CredentialBrokerPort(Protocol):
     """Port for requesting short-lived single-repo Git credentials from the control plane."""
 
-    def mint_git_credential(self, *, principal: str, repo: str) -> MintedGitCredential: ...
+    def mint_git_credential(
+        self, *, principal: str, repo: str, capability: str
+    ) -> MintedGitCredential: ...

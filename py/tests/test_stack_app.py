@@ -241,8 +241,8 @@ def test_gh_stack_tool_submit_pr_passes_broker_gh_token(
             calls.append((list(argv), dict(env) if env is not None else None))
             return Exit(argv=tuple(argv), status=0, stdout=b"", stderr=b"")
 
-    def _mint(principal: str, repo: str) -> str:
-        return f"tok:{principal}:{repo}"
+    def _mint(principal: str, repo: str, *, capability: str) -> str:
+        return f"tok:{principal}:{repo}:{capability}"
 
     monkeypatch.setattr(composition, "process", _RecordingProcess)
     monkeypatch.setattr(gh_app, "broker_token", _mint)
@@ -253,6 +253,6 @@ def test_gh_stack_tool_submit_pr_passes_broker_gh_token(
     argv, env = calls[0]
     assert argv[:3] == ["gh", "pr", "create"]
     assert env is not None
-    expected = "tok:principal.integrator_app:e0da/tau"
+    expected = "tok:principal.integrator_app:e0da/tau:push_branch"
     assert env["GH_TOKEN"] == expected
     assert env["GH_REPO"] == "e0da/tau"

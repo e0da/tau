@@ -560,7 +560,11 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       |> Router.init()
 
     req =
-      conn(:post, "/v1/broker/git-credential", JSON.encode!(%{"repo" => "example/policy-e2e"}))
+      conn(
+        :post,
+        "/v1/broker/git-credential",
+        JSON.encode!(%{"repo" => "example/policy-e2e", "capability" => "push_branch"})
+      )
       |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret")
       |> Plug.Conn.put_req_header("content-type", "application/json")
       |> Router.call(router_opts)
@@ -699,7 +703,11 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         |> Router.init()
 
       req =
-        conn(:post, "/v1/broker/git-credential", JSON.encode!(%{"repo" => "example/repo"}))
+        conn(
+          :post,
+          "/v1/broker/git-credential",
+          JSON.encode!(%{"repo" => "example/repo", "capability" => "push_branch"})
+        )
         |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret")
         |> Plug.Conn.put_req_header("content-type", "application/json")
         |> Router.call(router_opts)

@@ -19,7 +19,9 @@ def get(
 ) -> str:
     """Parse Git credential stdin, mint a short-lived token, and emit protocol lines."""
     req = parse_git_credential_request(raw_stdin)
-    minted = broker.mint_git_credential(principal=principal, repo=req.repo)
+    minted = broker.mint_git_credential(
+        principal=principal, repo=req.repo, capability="push_branch"
+    )
     wire = format_git_credential(minted.username, minted.token)
     if out_stream is not None:
         out_stream.write(wire)

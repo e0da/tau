@@ -9,9 +9,22 @@ from pathlib import Path
 import pytest
 
 PY = Path(__file__).resolve().parents[1]
+REPO_ROOT = PY.parent
 SLEEP_MODULES = {"asyncio", "time"}
 IO_LAYERS = {"pytest.mark.integration", "pytest.mark.conformance"}
 SHARED_READINESS = {"serve", "wait_for_leaf_ready"}
+FORBIDDEN_TAU_TOKENS = (
+    "TAU_BROKER_TOKEN",
+    "TAU_BROKER_REVIEW_TOKEN",
+    "TAU_PR_REVIEW_TOKEN_COMMAND",
+    "review_token_command",
+    "principal.reviewer_app",
+)
+FORBIDDEN_EX_TOKENS = (
+    "TAU_BROKER_TOKEN",
+    "TAU_BROKER_REVIEW_TOKEN",
+    "principal.reviewer_app",
+)
 
 
 def test_pytest_rejects_unknown_markers() -> None:
@@ -192,4 +205,59 @@ def test_wall_clock_sleep_requires_an_io_layer() -> None:
             and ast.unparse(node.func) in names
             and _waits_on_wall_clock(node)
         )
+    assert not violations, violations
+
+
+def _find_forbidden_fallback_violations(py_tau_root: Path) -> list[str]:
+    violations: list[str] = []
+    py_files = sorted(py_tau_root.rglob("*.py"))
+    assert py_files
+    for path in py_files:
+        source = path.read_text(encoding="utf-8")
+        rel = path.relative_to(py_tau_root.parent)
+        for token in FORBIDDEN_TAU_TOKENS:
+            if token in source:
+                violations.append(f"{rel}: forbidden token {token!r}")
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Assign)
+                and any(
+                    isinstance(t, ast.Name) and t.id == "VALID_AUTHORITY_MODES"
+                    for t in node.targets
+                )
+                and any(
+                    isinstance(c, ast.Constant) and c.value == "legacy"
+                    for c in ast.walk(node.value)
+                )
+            ):
+                violations.append(f"{rel}:{node.lineno}: 'legacy' in VALID_AUTHORITY_MODES")
+            if (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and node.target.id == "VALID_AUTHORITY_MODES"
+                and node.value is not None
+                and any(
+                    isinstance(c, ast.Constant) and c.value == "legacy"
+                    for c in ast.walk(node.value)
+                )
+            ):
+                violations.append(f"{rel}:{node.lineno}: 'legacy' in VALID_AUTHORITY_MODES")
+    return violations
+
+
+def test_no_removed_broker_fallbacks_or_legacy_mode_in_tau() -> None:
+    from tau.domain.pr_gate import VALID_AUTHORITY_MODES
+
+    assert "legacy" not in VALID_AUTHORITY_MODES
+    violations = _find_forbidden_fallback_violations(PY / "tau")
+    ex_lib = REPO_ROOT / "ex" / "lib"
+    ex_files = sorted(ex_lib.rglob("*.ex"))
+    assert ex_files
+    for path in ex_files:
+        source = path.read_text(encoding="utf-8")
+        rel = path.relative_to(REPO_ROOT)
+        for token in FORBIDDEN_EX_TOKENS:
+            if token in source:
+                violations.append(f"{rel}: forbidden token {token!r}")
     assert not violations, violations

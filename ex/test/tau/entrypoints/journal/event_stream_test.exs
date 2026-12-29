@@ -66,6 +66,17 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
     wrong = get_stream(db, pubsub, "/v1/events/stream?repo=example/private-repo", token: "wrong")
     assert wrong.status == 401
     assert JSON.decode!(wrong.resp_body) == %{"error" => "unauthorized"}
+
+    no_broker_auth =
+      get_stream(db, pubsub, "/v1/events/stream?repo=example/private-repo",
+        auth_fn: fn _ ->
+          {:ok, %{visibilities: ["public", "private:ring"], principal: "local"}}
+        end,
+        broker_auth_fn: nil
+      )
+
+    assert no_broker_auth.status == 401
+    assert JSON.decode!(no_broker_auth.resp_body) == %{"error" => "unauthorized"}
   end
 
   test "fails closed with 403 for missing principal, missing policy, missing read_repo, or cross-boundary access",
@@ -517,12 +528,14 @@ defmodule Tau.Entrypoints.Journal.EventStreamTest do
     token = Keyword.get(opts, :token, @local_token)
     policy = Keyword.get(opts, :policy, @policy)
     replay_page_size = Keyword.get(opts, :replay_page_size)
+    auth_fn = Keyword.get(opts, :auth_fn, fn _ -> :error end)
+    broker_auth_fn = Keyword.get(opts, :broker_auth_fn, &test_broker_auth/1)
 
     router =
       Router.init(
         conn: db,
-        auth_fn: fn _ -> :error end,
-        broker_auth_fn: &test_broker_auth/1,
+        auth_fn: auth_fn,
+        broker_auth_fn: broker_auth_fn,
         authority_policy: policy,
         pubsub: pubsub
       )

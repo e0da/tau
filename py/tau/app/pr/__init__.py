@@ -1056,7 +1056,7 @@ def ready(  # noqa: PLR0911, PLR0913
     arm_auto_merge: bool = False,
     armed_prs: tuple[int, ...] | None = None,
     repo: str | None = None,
-    principal: str = "principal.integrator_app",
+    principal: str | None = None,
     auto_merge_checker: AutoMergeChecker | None = None,
     authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
@@ -1090,9 +1090,11 @@ def ready(  # noqa: PLR0911, PLR0913
             _report(pr_number, errors)
             return 1
         if arm_auto_merge and auto_merge_checker is not None:
+            if not principal or not principal.strip():
+                raise ValueError("principal is required when checking auto-merge with the broker")
             resolved_repo = _resolve_repo_slug(port, repo)
             check_result = auto_merge_checker.check_auto_merge(
-                principal=principal,
+                principal=principal.strip(),
                 repo=resolved_repo,
                 pr_number=pr_number,
                 base_branch=target.base_ref_name,
