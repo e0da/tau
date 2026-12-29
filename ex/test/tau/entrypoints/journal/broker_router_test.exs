@@ -605,6 +605,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       "JOURNAL_BEARER_TOKEN" => "reused-secret",
       "TAU_BROKER_BEARER_TOKEN" => "reused-secret",
       "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+      "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
       "TAU_DASHBOARD_ENABLED" => "false"
     }
 
@@ -670,6 +671,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       "JOURNAL_BEARER_TOKEN" => "journal-test-token",
       "TAU_BROKER_BEARER_TOKEN" => "broker-test-token",
       "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:org",
+      "TAU_BROKER_ALLOWED_VISIBILITIES" => "public,private:org",
       "TAU_DASHBOARD_ENABLED" => "false"
     }
 
@@ -922,6 +924,7 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
       "TAU_BROKER_BEARER_TOKEN" => "integrator-dual-token",
       "TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-dual-token",
       "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:org",
+      "TAU_BROKER_ALLOWED_VISIBILITIES" => "public,private:org",
       "TAU_DASHBOARD_ENABLED" => "false"
     }
 
@@ -1222,5 +1225,195 @@ defmodule Tau.Entrypoints.Journal.BrokerRouterTest do
 
     assert journal_res.status == 401
     assert JSON.decode!(journal_res.resp_body)["error"] == "unauthorized"
+  end
+
+  test "TAU_BROKER_ALLOWED_VISIBILITIES isolates broker visibilities from JOURNAL_ALLOWED_VISIBILITIES end-to-end",
+       %{db: db} do
+    split_policy = %{
+      principals: %{
+        "principal.integrator_app" => %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:open_pr, :push_branch, :arm_auto_merge, :read_repo]
+        },
+        "principal.review_app" => %{
+          kind: :github_app,
+          trust_boundary: "boundary.primary",
+          capabilities: [:post_review_check, :post_pr_review, :read_repo]
+        }
+      },
+      repos: %{
+        "example/public-repo" => %{trust_boundary: "boundary.primary", visibility: "public"},
+        "example/private-a" => %{trust_boundary: "boundary.primary", visibility: "private:a"},
+        "example/private-b" => %{trust_boundary: "boundary.primary", visibility: "private:b"}
+      }
+    }
+
+    webhook_secret = "split-webhook-secret"
+
+    env = %{
+      "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+      "JOURNAL_BEARER_TOKEN" => "journal-split-token",
+      "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:a",
+      "TAU_BROKER_BEARER_TOKEN" => "integrator-split-token",
+      "TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-split-token",
+      "TAU_BROKER_ALLOWED_VISIBILITIES" => "public,private:a,private:b",
+      "GITHUB_WEBHOOK_SECRET" => webhook_secret,
+      "TAU_DASHBOARD_ENABLED" => "false"
+    }
+
+    {Bandit, bandit_opts} = Runtime.children_from_env(env) |> List.last()
+    {Router, plug_opts} = bandit_opts[:plug]
+
+    router_opts =
+      Router.init(
+        conn: db,
+        auth_fn: Keyword.fetch!(plug_opts, :auth_fn),
+        broker_auth_fn: Keyword.fetch!(plug_opts, :broker_auth_fn),
+        github_webhook_verifier: Keyword.fetch!(plug_opts, :github_webhook_verifier),
+        authority_policy: split_policy,
+        broker_fn: fn _principal, _repo ->
+          {:ok, %{token: "split-minted-secret", expires_at: "2026-12-29T20:00:00Z"}}
+        end
+      )
+
+    # Broker mints push_branch, post_pr_review, and post_review_check for both private:a and private:b
+    for {token, principal, capability} <- [
+          {"integrator-split-token", "principal.integrator_app", "push_branch"},
+          {"review-split-token", "principal.review_app", "post_pr_review"},
+          {"review-split-token", "principal.review_app", "post_review_check"}
+        ],
+        repo <- ["example/private-a", "example/private-b"] do
+      res =
+        conn(
+          :post,
+          "/v1/broker/git-credential",
+          JSON.encode!(%{
+            "principal" => principal,
+            "repo" => repo,
+            "capability" => capability
+          })
+        )
+        |> put_req_header("authorization", "Bearer " <> token)
+        |> put_req_header("content-type", "application/json")
+        |> Router.call(router_opts)
+
+      assert res.status == 200
+      assert JSON.decode!(res.resp_body)["password"] == "split-minted-secret"
+    end
+
+    # Broker auto-merge/check succeeds for private:b
+    am_res =
+      conn(
+        :post,
+        "/v1/broker/auto-merge/check",
+        JSON.encode!(%{
+          "principal" => "principal.integrator_app",
+          "repo" => "example/private-b",
+          "base_ref" => "main",
+          "armed_prs" => [],
+          "pr_number" => 42
+        })
+      )
+      |> put_req_header("authorization", "Bearer integrator-split-token")
+      |> Router.call(router_opts)
+
+    assert am_res.status == 200
+    assert JSON.decode!(am_res.resp_body) == %{"allowed" => true}
+
+    # Audit records exist in both private:a and private:b
+    a_records = Journal.query(db, ["private:a"], %{kind: "verdict"})
+    b_records = Journal.query(db, ["private:b"], %{kind: "verdict"})
+    assert Enum.any?(a_records, &(&1["subject"]["repo"] == "example/private-a"))
+    assert Enum.any?(b_records, &(&1["subject"]["repo"] == "example/private-b"))
+
+    # Ordinary Journal token (JOURNAL_ALLOWED_VISIBILITIES="public,private:a") CANNOT read private:b
+    query_res =
+      conn(:get, "/v1/journal/records?kind=verdict")
+      |> put_req_header("authorization", "Bearer journal-split-token")
+      |> Router.call(router_opts)
+
+    assert query_res.status == 200
+    visible_records = JSON.decode!(query_res.resp_body)["records"]
+    assert Enum.any?(visible_records, &(&1["subject"]["repo"] == "example/private-a"))
+    refute Enum.any?(visible_records, &(&1["subject"]["repo"] == "example/private-b"))
+    refute Enum.any?(visible_records, &(&1["subject"]["visibility"] == "private:b"))
+
+    # Ordinary Journal token CANNOT read checkpoint for private:b (returns 0), while private:a > 0
+    cp_a =
+      conn(:get, "/v1/journal/checkpoint/private:a")
+      |> put_req_header("authorization", "Bearer journal-split-token")
+      |> Router.call(router_opts)
+
+    assert cp_a.status == 200
+    assert JSON.decode!(cp_a.resp_body)["journal_seq"] > 0
+
+    cp_b =
+      conn(:get, "/v1/journal/checkpoint/private:b")
+      |> put_req_header("authorization", "Bearer journal-split-token")
+      |> Router.call(router_opts)
+
+    assert cp_b.status == 200
+    assert JSON.decode!(cp_b.resp_body)["journal_seq"] == 0
+
+    # Ordinary Journal token CANNOT capture a record in private:b
+    capture_b =
+      conn(
+        :post,
+        "/v1/journal/records",
+        JSON.encode!(%{
+          "schema_version" => "1.0.0",
+          "journal_seq" => 1,
+          "record_id" => "rec_private_b_denied",
+          "subject" => %{
+            "visibility" => "private:b",
+            "repo" => "example/private-b",
+            "kind" => "verdict",
+            "external_id" => "ext_private_b_denied"
+          },
+          "content_hash" => String.duplicate("a", 64),
+          "source_updated_at" => "2026-12-29T20:00:00Z",
+          "observed_at" => "2026-12-29T20:00:00Z",
+          "payload" => %{"status" => "denied"}
+        })
+      )
+      |> put_req_header("authorization", "Bearer journal-split-token")
+      |> Router.call(router_opts)
+
+    assert capture_b.status == 403
+    assert JSON.decode!(capture_b.resp_body)["error"] == "forbidden_visibility"
+
+    # Ordinary Journal token CANNOT open SSE stream for private:b
+    sse_res =
+      conn(:get, "/v1/events/stream?repo=example/private-b&timeout_ms=100")
+      |> put_req_header("authorization", "Bearer journal-split-token")
+      |> Router.call(router_opts)
+
+    assert sse_res.status == 401
+    assert JSON.decode!(sse_res.resp_body)["error"] == "unauthorized"
+
+    # Webhooks do not gain visibilities from TAU_BROKER_ALLOWED_VISIBILITIES (repo outside policy is rejected)
+    webhook_body =
+      JSON.encode!(%{
+        "action" => "opened",
+        "repository" => %{"full_name" => "example/unregistered-b"},
+        "pull_request" => %{"number" => 1, "updated_at" => "2026-12-29T20:00:00Z"}
+      })
+
+    sig =
+      "sha256=" <>
+        (:crypto.mac(:hmac, :sha256, webhook_secret, webhook_body)
+         |> Base.encode16(case: :lower))
+
+    webhook_res =
+      conn(:post, "/v1/webhooks/github", webhook_body)
+      |> put_req_header("content-type", "application/json")
+      |> put_req_header("x-hub-signature-256", sig)
+      |> put_req_header("x-github-delivery", "delivery-split-1")
+      |> put_req_header("x-github-event", "pull_request")
+      |> Router.call(router_opts)
+
+    assert webhook_res.status == 422
+    assert JSON.decode!(webhook_res.resp_body) == %{"error" => "invalid_payload"}
   end
 end

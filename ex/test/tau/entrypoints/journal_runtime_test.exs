@@ -331,6 +331,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
           %{
             "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
             "JOURNAL_BEARER_TOKEN" => "journal-secret",
+            "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
             "TAU_DASHBOARD_ENABLED" => "false"
           },
           env_override
@@ -354,7 +355,8 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
           %{
             "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
             "JOURNAL_BEARER_TOKEN" => "journal-secret",
-            "JOURNAL_ALLOWED_VISIBILITIES" => "public, private:ops",
+            "JOURNAL_ALLOWED_VISIBILITIES" => "public, private:a",
+            "TAU_BROKER_ALLOWED_VISIBILITIES" => "public, private:b",
             "TAU_BROKER_BEARER_TOKEN" => "broker-secret-token",
             "TAU_DASHBOARD_ENABLED" => "false"
           },
@@ -364,17 +366,24 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       children = Runtime.children_from_env(env)
       {Bandit, bandit_opts} = List.last(children)
       {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+      auth_fn = Keyword.fetch!(plug_opts, :auth_fn)
       broker_auth_fn = Keyword.fetch!(plug_opts, :broker_auth_fn)
 
       assert is_function(broker_auth_fn, 1)
       refute inspect(bandit_opts) =~ "broker-secret-token"
+
+      journal_read_conn =
+        conn(:get, "/v1/journal/records")
+        |> Plug.Conn.put_req_header("authorization", "Bearer journal-secret")
+
+      assert {:ok, ["public", "private:a"]} = auth_fn.(journal_read_conn)
 
       ok_conn =
         conn(:post, "/v1/broker/git-credential")
         |> Plug.Conn.put_req_header("authorization", "Bearer broker-secret-token")
 
       assert {:ok,
-              %{visibilities: ["public", "private:ops"], principal: "principal.integrator_app"}} =
+              %{visibilities: ["public", "private:b"], principal: "principal.integrator_app"}} =
                broker_auth_fn.(ok_conn)
 
       journal_conn =
@@ -395,6 +404,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
         "JOURNAL_BEARER_TOKEN" => "journal-secret",
         "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+        "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
         "TAU_BROKER_BEARER_TOKEN" => "broker-secret-custom",
         "TAU_BROKER_PRINCIPAL" => "  principal.release_app  ",
         "TAU_DASHBOARD_ENABLED" => "false"
@@ -420,6 +430,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
         "JOURNAL_BEARER_TOKEN" => "shared-secret",
         "TAU_BROKER_BEARER_TOKEN" => "shared-secret",
+        "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
         "TAU_DASHBOARD_ENABLED" => "false"
       })
 
@@ -528,6 +539,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "JOURNAL_BEARER_TOKEN" => "journal-secret",
         "TAU_BROKER_BEARER_TOKEN" => "broker-secret",
         "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+        "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
         "TAU_AUTHORITY_POLICY_PATH" => policy_path,
         "TAU_DASHBOARD_ENABLED" => "false"
       })
@@ -686,6 +698,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
           "JOURNAL_BEARER_TOKEN" => "journal-secret",
           "TAU_BROKER_BEARER_TOKEN" => "broker-secret",
           "JOURNAL_ALLOWED_VISIBILITIES" => "public",
+          "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
           "TAU_AUTHORITY_POLICY_PATH" => bad_path,
           "TAU_DASHBOARD_ENABLED" => "false"
         })
@@ -722,7 +735,8 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
       Runtime.children_from_env(%{
         "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
         "JOURNAL_BEARER_TOKEN" => "journal-secret",
-        "JOURNAL_ALLOWED_VISIBILITIES" => "public, private:ops",
+        "JOURNAL_ALLOWED_VISIBILITIES" => "public, private:a",
+        "TAU_BROKER_ALLOWED_VISIBILITIES" => "public, private:b",
         "TAU_BROKER_BEARER_TOKEN" => "integrator-secret-token",
         "TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-secret-token",
         "TAU_DASHBOARD_ENABLED" => "false"
@@ -730,6 +744,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
     {Bandit, bandit_opts} = List.last(children)
     {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+    auth_fn = Keyword.fetch!(plug_opts, :auth_fn)
     broker_auth_fn = Keyword.fetch!(plug_opts, :broker_auth_fn)
 
     assert is_function(broker_auth_fn, 1)
@@ -738,19 +753,24 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     refute inspected =~ "integrator-secret-token"
     refute inspected =~ "review-secret-token"
 
+    journal_read_conn =
+      conn(:get, "/v1/journal/records")
+      |> Plug.Conn.put_req_header("authorization", "Bearer journal-secret")
+
+    assert {:ok, ["public", "private:a"]} = auth_fn.(journal_read_conn)
+
     integrator_conn =
       conn(:post, "/v1/broker/git-credential")
       |> Plug.Conn.put_req_header("authorization", "Bearer integrator-secret-token")
 
-    assert {:ok,
-            %{visibilities: ["public", "private:ops"], principal: "principal.integrator_app"}} =
+    assert {:ok, %{visibilities: ["public", "private:b"], principal: "principal.integrator_app"}} =
              broker_auth_fn.(integrator_conn)
 
     review_conn =
       conn(:post, "/v1/broker/git-credential")
       |> Plug.Conn.put_req_header("authorization", "Bearer review-secret-token")
 
-    assert {:ok, %{visibilities: ["public", "private:ops"], principal: "principal.review_app"}} =
+    assert {:ok, %{visibilities: ["public", "private:b"], principal: "principal.review_app"}} =
              broker_auth_fn.(review_conn)
 
     journal_conn =
@@ -773,6 +793,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
         "JOURNAL_BEARER_TOKEN" => "journal-secret",
         "TAU_BROKER_BEARER_TOKEN" => "   ",
         "TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-only-secret",
+        "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
         "TAU_DASHBOARD_ENABLED" => "false"
       })
 
@@ -807,6 +828,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
           %{
             "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
             "JOURNAL_BEARER_TOKEN" => "journal-secret",
+            "TAU_BROKER_ALLOWED_VISIBILITIES" => "public",
             "TAU_DASHBOARD_ENABLED" => "false"
           },
           env_override
@@ -826,6 +848,74 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
         assert :unauthorized == broker_auth_fn.(req)
       end
+    end
+  end
+
+  test "children_from_env raises ArgumentError when broker tokens are configured without valid TAU_BROKER_ALLOWED_VISIBILITIES" do
+    base_env = %{
+      "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+      "JOURNAL_BEARER_TOKEN" => "journal-secret",
+      "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:a",
+      "TAU_DASHBOARD_ENABLED" => "false"
+    }
+
+    token_configs = [
+      %{"TAU_BROKER_BEARER_TOKEN" => "integrator-secret"},
+      %{"TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-secret"},
+      %{
+        "TAU_BROKER_BEARER_TOKEN" => "integrator-secret",
+        "TAU_BROKER_REVIEW_BEARER_TOKEN" => "review-secret"
+      }
+    ]
+
+    invalid_broker_visibilities = [
+      %{},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => ""},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => "   "},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => " , "},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => "invalid"},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => "public,private:"},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => "public,PRIVATE:A"},
+      %{"TAU_BROKER_ALLOWED_VISIBILITIES" => "public,private:bad/slash"}
+    ]
+
+    for token_cfg <- token_configs, vis_cfg <- invalid_broker_visibilities do
+      env = base_env |> Map.merge(token_cfg) |> Map.merge(vis_cfg)
+
+      assert_raise ArgumentError, ~r/TAU_BROKER_ALLOWED_VISIBILITIES/, fn ->
+        Runtime.children_from_env(env)
+      end
+    end
+  end
+
+  test "children_from_env does not require TAU_BROKER_ALLOWED_VISIBILITIES when no broker tokens are configured" do
+    for env_override <- [
+          %{},
+          %{"TAU_BROKER_BEARER_TOKEN" => " ", "TAU_BROKER_REVIEW_BEARER_TOKEN" => ""}
+        ] do
+      env =
+        Map.merge(
+          %{
+            "DATABASE_URL" => "postgres://u:p@localhost:5432/tau_journal",
+            "JOURNAL_BEARER_TOKEN" => "journal-secret",
+            "JOURNAL_ALLOWED_VISIBILITIES" => "public,private:a",
+            "TAU_DASHBOARD_ENABLED" => "false"
+          },
+          env_override
+        )
+
+      children = Runtime.children_from_env(env)
+      {Bandit, bandit_opts} = List.last(children)
+      {Tau.Entrypoints.Journal.Router, plug_opts} = bandit_opts[:plug]
+      assert Keyword.fetch!(plug_opts, :broker_auth_fn) == nil
+
+      auth_fn = Keyword.fetch!(plug_opts, :auth_fn)
+
+      req =
+        conn(:get, "/v1/journal/records")
+        |> Plug.Conn.put_req_header("authorization", "Bearer journal-secret")
+
+      assert {:ok, ["public", "private:a"]} = auth_fn.(req)
     end
   end
 end
