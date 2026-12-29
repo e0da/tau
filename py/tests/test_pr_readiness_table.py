@@ -720,7 +720,7 @@ class TestAppAndCliReadinessTable:
                 "--readiness-table cannot be combined",
             ),
             (
-                ["pr", "check", "--readiness-table", "--authority-mode", "legacy"],
+                ["pr", "check", "--readiness-table", "--authority-mode", "three_principal"],
                 "--readiness-table cannot be combined",
             ),
             (

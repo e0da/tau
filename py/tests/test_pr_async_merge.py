@@ -47,7 +47,15 @@ def _view_payload(pr_num: int) -> dict[str, object]:
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
                 "startedAt": "2026-12-17T01:00:00Z",
-            }
+            },
+            {
+                "__typename": "CheckRun",
+                "name": "tau / review",
+                "workflowName": "",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-17T01:00:00Z",
+            },
         ],
     }
 

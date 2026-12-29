@@ -42,7 +42,8 @@ class _FakePoster:
 
 def test_pr_review_create_fails_loudly_when_app_token_missing(capsys: Any) -> None:
     poster = _FakePoster()
-    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: None)
+    checks = _FakeChecks()
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: None, checks=checks)
 
     rc = pr_review.create(
         repo="e0da/tau",
@@ -50,12 +51,14 @@ def test_pr_review_create_fails_loudly_when_app_token_missing(capsys: Any) -> No
         commit_id="abc1234",
         event="APPROVE",
         body="LGTM",
+        as_check_run=True,
         ports=ports,
     )
 
     assert rc == pr_review.AUTH_REQUIRED_EXIT
     assert poster.calls == []
-    assert "pr.review_token_command" in capsys.readouterr().err
+    assert checks.calls == []
+    assert "broker unset or denied request" in capsys.readouterr().err
 
 
 def test_pr_review_create_rejects_invalid_event() -> None:
@@ -156,6 +159,7 @@ def test_cli_pr_review_create_exits_auth_required_without_token(
                 "abc1234",
                 "--event",
                 "APPROVE",
+                "--check-run",
                 "--body",
                 "ok",
             ]

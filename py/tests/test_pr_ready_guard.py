@@ -117,7 +117,7 @@ def test_evaluate_ready_guard_refuses_unapproved_non_draft_pr() -> None:
     )
     errors = evaluate_ready_guard(pr)
     assert errors
-    assert any("REVIEW_REQUIRED" in err for err in errors)
+    assert any(REVIEW_CHECK_NAME in err for err in errors)
     assert any("gh pr ready --undo" in err for err in errors)
 
 
@@ -179,6 +179,7 @@ def test_evaluate_ready_guard_allows_approved_non_draft_pr_with_in_progress_chec
         unresolved_threads=0,
         status_check_rollup=(
             _check_run("Repo Checks", status="COMPLETED", conclusion="SUCCESS"),
+            _check_run(REVIEW_CHECK_NAME, workflow=""),
             _check_run("pr-ready-guard", status="IN_PROGRESS", conclusion=""),
         ),
     )
@@ -235,6 +236,7 @@ def test_evaluate_ready_guard_supports_stacked_pr_approval_at_head() -> None:
         is_draft=False,
         review_decision="",
         unresolved_threads=0,
+        status_check_rollup=(_check_run(REVIEW_CHECK_NAME, workflow=""),),
         reviews=(
             {
                 "author": {"login": "e0da-review[bot]"},
@@ -369,7 +371,7 @@ def test_cli_refuses_no_draft_and_wires_ready_guard(
                 "--repo",
                 "e0da/tau",
                 "--authority-mode",
-                "legacy",
+                "three_principal",
             ]
         )
     assert ok_exit.value.code == 0
@@ -377,7 +379,7 @@ def test_cli_refuses_no_draft_and_wires_ready_guard(
         {
             "pr_number": 193,
             "ready_guard": True,
-            "authority_mode": "legacy",
+            "authority_mode": "three_principal",
             "repo": "e0da/tau",
         }
     ]

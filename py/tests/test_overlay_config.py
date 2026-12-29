@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 from tau.contracts.overlay import ConfigContribution, OverlayConflict
 from tau.domain.overlay import merge_config
 
-BASE = frozenset({"pr.review_token_command", "bus.url", "rex.block"})
+BASE = frozenset({"pr.review_principal", "bus.url", "rex.block"})
 
 names = st.text(alphabet="abcdefgh", min_size=1, max_size=4)
 
@@ -26,14 +26,18 @@ def contribution(
 
 def test_a_declared_override_of_a_base_default_takes_effect() -> None:
     top = contribution(
-        "top", {"pr.review_token_command": "mint"}, {"pr.review_token_command": "our App"}
+        "top",
+        {"pr.review_principal": "principal.custom_review"},
+        {"pr.review_principal": "our App"},
     )
-    assert merge_config(BASE, [top], base_guarantees={}) == {"pr.review_token_command": "mint"}
+    assert merge_config(BASE, [top], base_guarantees={}) == {
+        "pr.review_principal": "principal.custom_review"
+    }
 
 
 def test_an_undeclared_override_of_a_base_default_is_refused() -> None:
-    top = contribution("top", {"pr.review_token_command": "mint"})
-    with pytest.raises(OverlayConflict, match=re.escape("pr.review_token_command")):
+    top = contribution("top", {"pr.review_principal": "principal.custom_review"})
+    with pytest.raises(OverlayConflict, match=re.escape("pr.review_principal")):
         merge_config(BASE, [top], base_guarantees={})
 
 

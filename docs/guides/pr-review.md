@@ -56,10 +56,10 @@ Stateful or persisted features must be designed and stored through Tau's shared 
 
 ## Posting Verdicts as the Review App
 
-Reviewers submit verdicts through `tau pr review create`, which authenticates exclusively with the configured review App installation token and never falls back to personal `gh` credentials:
+Reviewers submit verdicts through `tau pr review create`, which authenticates exclusively with a control-plane broker-minted review App installation token and never falls back to personal `gh` credentials:
 
-- **Configuration (`pr.review_token_command`):** Configure `pr.review_token_command` in the host or overlay `tau` config (`tau.toml` / `TAU_PR_REVIEW_TOKEN_COMMAND`). The command must print a fresh GitHub App installation token on stdout and exit `0`.
-- **Fail-closed behavior:** If `pr.review_token_command` is unset or prints an empty string, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`).
+- **Configuration (`broker.url` + `broker.review_bearer_token`):** Configure `broker.url` (`TAU_BROKER_URL`) and `broker.review_bearer_token` (`TAU_BROKER_REVIEW_TOKEN`, falling back to `broker.bearer_token` / `TAU_BROKER_TOKEN`) in the host or overlay `tau` config.
+- **Fail-closed behavior:** If the broker is unconfigured or denies the request, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`).
 - **Pinned submission example:**
   ```sh
   tau pr review create \

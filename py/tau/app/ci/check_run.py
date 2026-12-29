@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from tau.adapters.gh_app import app_token
+from tau.adapters.gh_app import review_token
 from tau.adapters.gh_check_run import GhCheckRuns
 from tau.contracts.ci import CheckRuns
 from tau.domain.ci_check_run import freshest, staleness
@@ -27,12 +27,16 @@ class Ports:
     """What a check-run action touches; tests pass fakes."""
 
     checks: CheckRuns = field(default_factory=GhCheckRuns)
-    token: Callable[[], str | None] = app_token
+    token: Callable[[], str | None] | None = None
     now: Callable[[], datetime] = _now
 
 
 def _no_token() -> int:
-    print("ERROR: pr.review_token_command is unset or printed no token.", file=sys.stderr)
+    print(
+        "ERROR: review App token is unavailable (broker unset or denied request); "
+        "refusing to fall back to personal credentials.",
+        file=sys.stderr,
+    )
     return AUTH_REQUIRED_EXIT
 
 
@@ -47,7 +51,7 @@ def create(
 ) -> int:
     """Post a completed check run on `sha` as the review App."""
     ports = ports or Ports()
-    secret = ports.token()
+    secret = ports.token() if ports.token is not None else review_token(repo)
     if secret is None:
         return _no_token()
     summary = summary_file.read_text(encoding="utf-8") if summary_file else ""
@@ -73,7 +77,7 @@ def check(
     """Exit 0 when a check run named `name` completed within the budget on `ref`'s head or any
     commit of `ref` from inside the budget, so a merge after the run does not make it stale."""
     ports = ports or Ports()
-    secret = ports.token()
+    secret = ports.token() if ports.token is not None else review_token(repo)
     if secret is None:
         return _no_token()
     now, budget = ports.now(), timedelta(hours=max_age_hours)

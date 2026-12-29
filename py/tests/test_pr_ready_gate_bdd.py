@@ -121,6 +121,14 @@ def _draft_pr(ctx: _Ctx, mergeable: str) -> None:
                 "conclusion": "SUCCESS",
                 "startedAt": "2026-12-10T01:00:00Z",
             },
+            {
+                "__typename": "CheckRun",
+                "name": "tau / review",
+                "workflowName": "",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-10T01:00:00Z",
+            },
         ),
         body=VALID_BODY,
     )

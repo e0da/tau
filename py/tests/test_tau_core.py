@@ -163,7 +163,7 @@ def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
     config_file = cfg_dir / "config.toml"
     local_file = cfg_dir / "local.toml"
     config_file.write_text(
-        '[pr]\nreview_token_command = "from-config"\n\n'
+        '[pr]\nintegrator_principal = "principal.custom_integrator"\n\n'
         '[broker]\nurl = "https://config.example"\n'
         'bearer_token = "cfg-tok"\n'
         'review_bearer_token = "cfg-rev"\n',
@@ -176,7 +176,7 @@ def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
         assert cfg.get("broker.bearer_token") == "local-tok"
         assert cfg.get("broker.url") == "https://config.example"
         assert cfg.get("broker.review_bearer_token") == "cfg-rev"
-        assert cfg.get("pr.review_token_command") == "from-config"
+        assert cfg.get("pr.integrator_principal") == "principal.custom_integrator"
         assert cfg.get("pr.wip_cap") == 4
         assert cfg.get("paths.local_config_file") == local_file
 
@@ -197,13 +197,13 @@ def test_local_toml_precedence_and_section_merge(tmp_path: Path) -> None:
     ):
         xdg_cfg = config_adapter.load_config()
         assert xdg_cfg.get("broker.bearer_token") == "local-tok"
-        assert xdg_cfg.get("pr.review_token_command") == "from-config"
+        assert xdg_cfg.get("pr.integrator_principal") == "principal.custom_integrator"
         assert xdg_cfg.get("paths.local_config_file") == local_file
 
 
 def test_malformed_local_toml_fails_loud(tmp_path: Path) -> None:
     config_file = tmp_path / "config.toml"
-    config_file.write_text('[pr]\nreview_token_command = "ok"\n', encoding="utf-8")
+    config_file.write_text("[pr]\nwip_cap = 4\n", encoding="utf-8")
     (tmp_path / "local.toml").write_text("[broker\nbearer_token = broken\n", encoding="utf-8")
 
     with pytest.raises(tomllib.TOMLDecodeError):

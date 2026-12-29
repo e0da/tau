@@ -165,8 +165,8 @@ def test_overlay_sync_leaves_local_toml_untouched_and_load_config_merges_broker_
 ) -> None:
     repo, target = overlay(
         tmp_path,
-        '[pr]\nreview_token_command = "mint-review"\n'
-        '[overrides]\n"pr.review_token_command" = "Use the review app."\n',
+        '[pr]\nreview_principal = "principal.custom_review"\n'
+        '[overrides]\n"pr.review_principal" = "Use the review app."\n',
     )
     local_file = target.with_name("local.toml")
     local_file.parent.mkdir(parents=True)
@@ -183,7 +183,7 @@ def test_overlay_sync_leaves_local_toml_untouched_and_load_config_merges_broker_
     assert local_file.read_text(encoding="utf-8") == local_content
 
     cfg = load_config(config_file=target)
-    assert cfg.get("pr.review_token_command") == "mint-review"
+    assert cfg.get("pr.review_principal") == "principal.custom_review"
     assert cfg.get("broker.url") == "https://broker.example"
     assert cfg.get("broker.bearer_token") == "host-tok"
     assert cfg.get("broker.review_bearer_token") == "host-rev"

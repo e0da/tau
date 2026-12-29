@@ -50,11 +50,10 @@ _VALID_PR_BODY = (
 # ---------------------------------------------------------------------------
 
 
-def test_check_review_authority_legacy_allows_approve() -> None:
-    assert check_review_authority(event="APPROVE", authority_mode="legacy") is None
-    assert (
-        check_review_authority(event="APPROVE", authority_mode="legacy", as_check_run=True) is None
-    )
+def test_check_review_authority_legacy_is_rejected() -> None:
+    err = check_review_authority(event="APPROVE", authority_mode="legacy")
+    assert err is not None
+    assert "Invalid authority_mode" in err
 
 
 def test_check_review_authority_three_principal_blocks_approve_without_check_run() -> None:
@@ -353,7 +352,7 @@ def test_config_registers_broker_and_pr_authority_keys() -> None:
     cfg = load_config()
     assert cfg.get("broker.url") == ""
     assert cfg.get("broker.bearer_token") == ""
-    assert cfg.get("pr.authority_mode") == "legacy"
+    assert cfg.get("pr.authority_mode") == "three_principal"
     assert cfg.get("pr.integrator_principal") == "principal.integrator_app"
     assert cfg.get("pr.review_principal") == "principal.review_app"
 
@@ -536,6 +535,7 @@ def test_pr_ready_arm_auto_merge_blocks_non_main_and_allows_main() -> None:
         body=_VALID_PR_BODY,
         status_check_rollup=(
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
         ),
     )
     forge_non_main = _FakeReadyForge(non_main_pr)
@@ -558,6 +558,7 @@ def test_pr_ready_arm_auto_merge_blocks_non_main_and_allows_main() -> None:
         body=_VALID_PR_BODY,
         status_check_rollup=(
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
         ),
     )
     forge_main = _FakeReadyForge(main_pr)
@@ -654,7 +655,7 @@ def test_gh_rulesets_rejects_invalid_repo_slug() -> None:
 
 def test_subprocess_gh_injection_guards_and_fail_closed_token() -> None:
     gh = SubprocessGh(repo="e0da/tau", token_provider=lambda: None, require_token=True)
-    with pytest.raises(RuntimeError, match="three_principal"):
+    with pytest.raises(RuntimeError, match="broker token is required"):
         gh.mark_ready(1)
 
     def _noop_run(argv: list[str], **_kw: Any) -> subprocess.CompletedProcess[str]:
@@ -775,23 +776,14 @@ def test_gh_app_review_token_fails_closed_on_broker_error(
             self.send_response(403)
             self.end_headers()
 
-    app_token_called = False
-
-    def fake_run(*_a: Any, **_kw: Any) -> Any:
-        nonlocal app_token_called
-        app_token_called = True
-        return subprocess.CompletedProcess([], 0, stdout="fallback-tok", stderr="")
-
     with _fake_broker_server(DeniedHandler) as base_url:
         monkeypatch.setenv("TAU_BROKER_URL", base_url)
         monkeypatch.setenv("TAU_BROKER_TOKEN", "secret")
         monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
         monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
-        monkeypatch.setenv("TAU_PR_REVIEW_TOKEN_COMMAND", "echo fallback")
         with env.scope({"TAU_BROKER_URL": base_url, "TAU_BROKER_TOKEN": "secret"}):
             monkeypatch.setattr(gh_app, "config", load_config())
-            assert gh_app.review_token("e0da/tau", run=fake_run) is None
-        assert app_token_called is False
+            assert gh_app.review_token("e0da/tau") is None
         assert hits == 1
 
 
@@ -915,7 +907,7 @@ def test_unknown_pr_authority_mode() -> None:
     )
 
 
-@pytest.mark.parametrize("mode", ["legacy", "three_principal"])
+@pytest.mark.parametrize("mode", ["three_principal"])
 def test_stacked_ready_respects_latest_review_verdict(mode: str) -> None:
     from dataclasses import replace
 
@@ -1123,3 +1115,69 @@ def test_stacked_ready_sorts_reviews_by_submitted_at_for_out_of_order_changes_re
     )
     errors = evaluate_pr(pr, allow_draft=True, authority_mode="three_principal")
     assert any("CHANGES_REQUESTED" in err for err in errors), errors
+
+
+def test_legacy_authority_mode_is_rejected_everywhere() -> None:
+    from tau import composition
+    from tau.adapters.config import config
+    from tau.app.pr import sync
+    from tau.domain.pr_gate import VALID_AUTHORITY_MODES, evaluate_ready_guard
+
+    assert frozenset({"three_principal", "review_quorum"}) == VALID_AUTHORITY_MODES
+    assert "legacy" not in VALID_AUTHORITY_MODES
+    with (
+        config.scope({"pr": {"authority_mode": "legacy"}}),
+        pytest.raises(ValueError, match="Unsupported authority_mode 'legacy'"),
+    ):
+        composition.pr_authority_mode()
+    assert check_review_authority(event="APPROVE", authority_mode="legacy") is not None
+    assert any(
+        "Unsupported authority_mode" in err
+        for err in evaluate_pr(PullRequest(), allow_draft=True, authority_mode="legacy")
+    )
+    assert any(
+        "Unsupported authority_mode" in err
+        for err in evaluate_ready_guard(PullRequest(), authority_mode="legacy")
+    )
+    with pytest.raises(ValueError, match="Unsupported authority_mode 'legacy'"):
+        sync(1, gh=_FakeReadyForge(PullRequest()), git=_FakeGit(), authority_mode="legacy")
+
+
+def test_pr_creator_and_pr_forge_fail_closed_without_broker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau import composition
+    from tau.adapters.config import config
+
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
+    monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
+    with config.scope({"broker": {"url": "", "bearer_token": ""}}):
+        creator = composition.pr_creator(repo="e0da/tau")
+        forge = composition.pr_forge(repo="e0da/tau")
+        with pytest.raises(RuntimeError, match="broker token is required"):
+            creator.create_pr(title="t", body="b", base="main", draft=True)
+        with pytest.raises(RuntimeError, match="broker token is required"):
+            forge.mark_ready(1)
+
+    monkeypatch.setattr(composition, "origin_repo_slug", lambda: None)
+    with pytest.raises(ValueError, match="Cannot resolve GitHub repository"):
+        composition.pr_creator()
+
+
+def test_review_token_fails_closed_without_broker_even_with_legacy_env_var(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tau.adapters import env, gh_app
+
+    monkeypatch.delenv("TAU_JOURNAL_URL", raising=False)
+    monkeypatch.delenv("TAU_JOURNAL_TOKEN", raising=False)
+    with env.scope(
+        {
+            "TAU_BROKER_URL": "",
+            "TAU_BROKER_TOKEN": "",
+            "TAU_BROKER_REVIEW_TOKEN": "",
+            "TAU_PR_REVIEW_TOKEN_COMMAND": "echo legacy-token",
+        }
+    ):
+        monkeypatch.setattr(gh_app, "config", load_config())
+        assert gh_app.review_token("e0da/tau") is None

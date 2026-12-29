@@ -43,7 +43,6 @@ from tau.adapters.config import codex_home, config, subprocess_env
 from tau.adapters.deck_journal import JournalDeckStore
 from tau.adapters.devserver_http import HttpDevServerFetcher
 from tau.adapters.gate_runner.local import LocalGateRunner
-from tau.adapters.gh_app import app_token as app_token
 from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
 from tau.adapters.gh_pr_review import GhPrReviews
 from tau.adapters.git.cli import CliGit
@@ -197,7 +196,8 @@ def pulls(*, repo: str | None = None) -> Pulls:
 
 
 def pr_creator(*, repo: str | None = None) -> PRCreator:
-    return SubprocessGh(repo=repo)
+    """Wire `SubprocessGh` with fail-closed broker auth for PR creation."""
+    return _broker_forge(repo=repo)
 
 
 def pr_wip_cap() -> int:
@@ -388,7 +388,7 @@ def pr_review_ports(*, repo: str | None = None) -> ReviewPorts:
 
 
 def pr_authority_mode() -> str:
-    """Return configured PR authority mode (`legacy` or `three_principal`)."""
+    """Return configured PR authority mode (`three_principal` or `review_quorum`)."""
     from tau.adapters.config import config
 
     mode = str(config.get("pr.authority_mode")).strip()
@@ -409,16 +409,8 @@ def pr_integrator_principal() -> str:
     )
 
 
-def pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> SubprocessGh:
-    """Wire `SubprocessGh` with fail-closed broker auth in `three_principal` mode."""
-    mode = pr_authority_mode() if authority_mode is None else authority_mode
-    if mode not in VALID_AUTHORITY_MODES:
-        raise ValueError(
-            f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
-        )
+def _broker_forge(*, repo: str | None = None) -> SubprocessGh:
     resolved_repo = repo or origin_repo_slug()
-    if mode == "legacy":
-        return SubprocessGh(repo=resolved_repo)
     if not resolved_repo:
         raise ValueError("Cannot resolve GitHub repository from origin. Use a GitHub checkout.")
     from tau.adapters.gh_app import broker_token
@@ -429,6 +421,16 @@ def pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> S
         token_provider=lambda: broker_token(principal, resolved_repo),
         require_token=True,
     )
+
+
+def pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> SubprocessGh:
+    """Wire `SubprocessGh` with fail-closed broker auth."""
+    mode = pr_authority_mode() if authority_mode is None else authority_mode
+    if mode not in VALID_AUTHORITY_MODES:
+        raise ValueError(
+            f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        )
+    return _broker_forge(repo=repo)
 
 
 def peel_git() -> GitPeelPort:
@@ -543,9 +545,29 @@ def default_deck_path() -> Path:
     return Path(configured) if configured else Path("deck.jsonl")
 
 
-def stack() -> GhStackTool:
-    """Wire the `gh` + `git` stack tool adapter."""
-    return GhStackTool(process())
+def stack(*, repo: str | None = None) -> GhStackTool:
+    """Wire the `gh` + `git` stack tool adapter with fail-closed broker auth for writes."""
+    from tau.adapters.gh_app import broker_token
+    from tau.contracts.stack import StackError
+
+    principal = pr_integrator_principal()
+
+    def _mint_token() -> str | None:
+        resolved_repo = repo or origin_repo_slug()
+        if not resolved_repo:
+            raise StackError(
+                "Cannot resolve GitHub repository from origin; "
+                "refusing to fall back to ambient gh credentials."
+            )
+        return broker_token(principal, resolved_repo)
+
+    return GhStackTool(
+        process(),
+        repo=repo,
+        token_provider=_mint_token,
+        env_provider=subprocess_env,
+        require_token=True,
+    )
 
 
 def system_model() -> SystemModelPort:

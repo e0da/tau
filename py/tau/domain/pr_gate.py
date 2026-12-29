@@ -32,7 +32,7 @@ POLICY_CHECK_NAME = "tau / policy"
 DEFAULT_REVIEW_POLICY_ID = "review_policy.default_managed"
 _APP_SELF_REFERENTIAL_CHECKS = frozenset({POLICY_CHECK_NAME, REVIEW_CHECK_NAME})
 _WORKFLOW_SELF_REFERENTIAL_CHECKS = frozenset({"pr-ready-guard", "ci / pr-ready-guard"})
-VALID_AUTHORITY_MODES = frozenset({"legacy", "three_principal", "review_quorum"})
+VALID_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
 VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
@@ -569,7 +569,7 @@ def check_review_authority(
     authority_mode: str,
     as_check_run: bool = False,
 ) -> str | None:
-    """Enforce review authority across legacy, three_principal, and review_quorum modes.
+    """Enforce review authority across three_principal and review_quorum modes.
 
     In ``three_principal`` mode (Model 0023), github_app review principals cannot post native
     ``APPROVE`` PR reviews and must post the ``tau / review`` Check Run instead.
@@ -828,7 +828,6 @@ def _review_gate_errors(
     head: str,
     same_change: frozenset[str],
     allow_draft: bool,
-    authority_mode: str,
 ) -> list[str]:
     decision = pr.review_decision.upper()
     latest = _latest_decisive_reviews(pr)
@@ -843,13 +842,6 @@ def _review_gate_errors(
     human_approved = decision == "APPROVED" or (
         stacked and not decision and _approved_at_head(latest, pr.author_login, head, same_change)
     )
-    if authority_mode != "three_principal":
-        if not human_approved:
-            return [
-                f"Review decision is {decision or 'NONE'}; the PR needs a current approval "
-                "(GitHub can report NONE while a review thread is unresolved)."
-            ]
-        return []
     errors: list[str] = []
     if not _has_review_check_pass(pr):
         errors.append(
@@ -869,14 +861,12 @@ def _evaluate_standard_pr(
     head: str,
     same_change: frozenset[str],
     allow_draft: bool,
-    authority_mode: str,
 ) -> list[str]:
     errors = _review_gate_errors(
         pr,
         head=head,
         same_change=same_change,
         allow_draft=allow_draft,
-        authority_mode=authority_mode,
     )
     threads = pr.unresolved_threads
     if not isinstance(threads, int) or threads:
@@ -894,7 +884,7 @@ def evaluate_pr(  # noqa: PLR0913
     same_change: frozenset[str] = frozenset(),
     ladder_report: LadderReport | None = None,
     changed_files: Sequence[str] | None = None,
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     review_policy: ReviewPolicySpec | None = None,
     review_groups: Mapping[str, ReviewGroupSpec] | None = None,
     principals: Mapping[str, PrincipalSpec] | None = None,
@@ -951,7 +941,6 @@ def evaluate_pr(  # noqa: PLR0913
             head=head,
             same_change=same_change,
             allow_draft=allow_draft,
-            authority_mode=authority_mode,
         )
     errors.extend(pr_body_errors(pr.body, changed_files=files))
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
@@ -979,14 +968,12 @@ def _evaluate_standard_ready_guard(
     *,
     head: str,
     same_change: frozenset[str],
-    authority_mode: str,
 ) -> list[str]:
     errors = _review_gate_errors(
         pr,
         head=head,
         same_change=same_change,
         allow_draft=True,
-        authority_mode=authority_mode,
     )
     threads = pr.unresolved_threads
     if not isinstance(threads, int) or threads:
@@ -1021,7 +1008,7 @@ def evaluate_ready_guard(  # noqa: PLR0913
     pr: PullRequest,
     *,
     same_change: frozenset[str] = frozenset(),
-    authority_mode: str = "legacy",
+    authority_mode: str = "three_principal",
     review_policy: ReviewPolicySpec | None = None,
     review_groups: Mapping[str, ReviewGroupSpec] | None = None,
     principals: Mapping[str, PrincipalSpec] | None = None,
@@ -1070,7 +1057,6 @@ def evaluate_ready_guard(  # noqa: PLR0913
             pr,
             head=head,
             same_change=same_change,
-            authority_mode=authority_mode,
         )
     if errors:
         errors.append(
