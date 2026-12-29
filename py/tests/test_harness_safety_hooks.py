@@ -355,3 +355,58 @@ def test_app_check_mise_shims_and_cli_dispatch(
         cli_main(["harness-hook", "check", "mise-shims"])
     assert exc_info.value.code == 1
     assert "mise-shims" in capsys.readouterr().err
+
+
+def test_extract_write_targets_unwraps_recursive_shell_c_commands() -> None:
+    cwd = Path("/work/agents/repo")
+    cmd = (
+        'bash -c "cd /work/canonical/repo && git commit -m bad" && '
+        'sh -c "git commit -m bad2" && '
+        'zsh -lc "cd /work/canonical/other && git worktree add ../wt -b feat"'
+    )
+    targets = extract_write_targets(cmd, cwd)
+    assert [target_dir for _, target_dir in targets] == [
+        Path("/work/canonical/repo"),
+        Path("/work/agents/repo"),
+        Path("/work/canonical/other"),
+    ]
+
+
+def test_extract_write_targets_handles_git_cd_and_env_flag_forms() -> None:
+    cwd = Path("/work/agents/repo")
+    cases = [
+        ("git -C/work/canonical/attached commit -m bad", Path("/work/canonical/attached")),
+        ("git --git-dir=/work/canonical/eq/.git commit -m bad", Path("/work/canonical/eq")),
+        ("git --git-dir /work/canonical/sp/.git commit -m bad", Path("/work/canonical/sp")),
+        ("GIT_DIR=/work/canonical/env/.git git commit -m bad", Path("/work/canonical/env")),
+        ("cd -P /work/canonical/cdp && git commit -m bad", Path("/work/canonical/cdp")),
+        ("cd -L -- /work/canonical/cdl && git commit -m bad", Path("/work/canonical/cdl")),
+        ("env -u FOO -i -C /work/canonical/envc git commit -m bad", Path("/work/canonical/envc")),
+        ("env -C/work/canonical/envc2 git commit -m bad", Path("/work/canonical/envc2")),
+        (
+            "env -i GIT_DIR=/work/canonical/envgit/.git git commit -m bad",
+            Path("/work/canonical/envgit"),
+        ),
+        (
+            "env -C /work/canonical/envsh bash -lc 'git commit -m bad'",
+            Path("/work/canonical/envsh"),
+        ),
+    ]
+    for command, expected in cases:
+        targets = extract_write_targets(command, cwd)
+        assert [target_dir for _, target_dir in targets] == [expected], command
+
+
+def test_evaluate_hooks_on_normalizes_githooks_path() -> None:
+    repo = Path("/work/agents/repo")
+    for raw_path in ("./.githooks", ".githooks/", f"{repo}/.githooks/"):
+        assert (
+            evaluate_hooks_on(
+                repo_root=repo,
+                has_githooks_dir=True,
+                hooks_path=raw_path,
+                has_lefthook_config=False,
+                git_hooks_dir_has_lefthook=False,
+            )
+            is None
+        ), raw_path

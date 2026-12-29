@@ -66,7 +66,11 @@ def _load_settings(config: pytest.Config) -> _PluginSettings:
 
 
 def _configure_basetemp(config: pytest.Config, *, enabled: bool) -> None:
-    if not enabled or cast(str | None, config.option.basetemp) is not None:
+    if (
+        not enabled
+        or not _is_controller(config)
+        or cast(str | None, config.option.basetemp) is not None
+    ):
         return
     root = Path(tempfile.mkdtemp(prefix="tau-pytest-"))
     config.option.basetemp = str(root / "tmp")
@@ -81,6 +85,7 @@ class _DurationTracker:
         self._settings = settings
         self._seconds: dict[str, float] = {}
         self._failed: set[str] = set()
+        self._skipped: set[str] = set()
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if not _is_controller(self._config):
@@ -88,6 +93,8 @@ class _DurationTracker:
         self._seconds[report.nodeid] = self._seconds.get(report.nodeid, 0.0) + report.duration
         if report.failed:
             self._failed.add(report.nodeid)
+        elif report.skipped:
+            self._skipped.add(report.nodeid)
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_sessionfinish(self, session: pytest.Session) -> None:
@@ -123,6 +130,7 @@ class _DurationTracker:
         records = build_jsonl_records(
             self._seconds,
             self._failed,
+            skipped=self._skipped,
             run_id=uuid.uuid4().hex,
             recorded_at=datetime.now(UTC).isoformat(timespec="seconds"),
         )

@@ -235,3 +235,159 @@ def test_plugin_logs_jsonl_and_enforces_opt_in_budget(tmp_path: Path) -> None:
     assert over.returncode == 1, over.stdout + over.stderr
     assert "over the" in over.stdout
     assert len(log_file.read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_build_jsonl_records_tracks_skipped_outcome() -> None:
+    records = build_jsonl_records(
+        {"t::pass": 0.1, "t::fail": 0.2, "t::skip": 0.01},
+        {"t::fail"},
+        skipped={"t::skip"},
+        run_id="run456",
+        recorded_at="2026-01-01T00:00:00+00:00",
+    )
+    assert [(r.test, r.outcome) for r in records] == [
+        ("t::fail", "failed"),
+        ("t::pass", "passed"),
+        ("t::skip", "skipped"),
+    ]
+
+
+def test_plugin_records_skipped_outcome_in_jsonl(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_sample.py"
+    test_file.write_text(
+        "import pytest\n\n"
+        "@pytest.mark.skip(reason='not needed')\n"
+        "def test_skipped() -> None:\n"
+        "    assert False\n",
+        encoding="utf-8",
+    )
+    log_file = tmp_path / "logs" / "skipped.jsonl"
+    done = _run_pytest_with_plugin(tmp_path, env_overrides={"TAU_TEST_LOG": str(log_file)})
+    assert done.returncode == 0, done.stdout + done.stderr
+    rows = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "skipped"
+
+
+class _FakePluginManager:
+    def __init__(self) -> None:
+        self.plugins: dict[str, object] = {}
+
+    def register(self, plugin: object, name: str | None = None) -> str:
+        key = name or type(plugin).__name__
+        self.plugins[key] = plugin
+        return key
+
+
+class _FakeTerminalReporter:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def write_sep(self, sep: str, title: str) -> None:
+        self.lines.append(f"{sep}:{title}")
+
+    def write_line(self, line: str, *, red: bool = False) -> None:
+        self.lines.append(f"{'ERR:' if red else ''}{line}")
+
+
+class _FakeConfig:
+    def __init__(
+        self,
+        *,
+        ini: dict[str, str],
+        worker: bool,
+    ) -> None:
+        from types import SimpleNamespace
+
+        self._ini = ini
+        self.option = SimpleNamespace(basetemp=None)
+        self.cleanups: list[object] = []
+        self.pluginmanager = _FakePluginManager()
+        if worker:
+            self.workerinput: dict[str, str] = {"workerid": "gw0"}
+
+    def getini(self, name: str) -> str:
+        return self._ini.get(name, "")
+
+    def add_cleanup(self, func: object) -> None:
+        self.cleanups.append(func)
+
+
+def test_plugin_xdist_worker_skips_basetemp_recording_logging_and_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from collections.abc import Callable
+    from types import SimpleNamespace
+    from typing import Protocol, cast
+
+    from tau.testing import plugin as tau_plugin
+
+    class _TrackerHooks(Protocol):
+        def pytest_runtest_logreport(self, report: pytest.TestReport) -> None: ...
+        def pytest_sessionfinish(self, session: pytest.Session) -> None: ...
+        def pytest_terminal_summary(self, terminalreporter: pytest.TerminalReporter) -> None: ...
+
+    for key in ("TAU_TEST_BUDGET", "TAU_TEST_LOG", "TAU_TEST_SLOWEST", "TAU_ISOLATED_BASETEMP"):
+        monkeypatch.delenv(key, raising=False)
+
+    worker_log = tmp_path / "worker.jsonl"
+    worker_cfg = _FakeConfig(
+        ini={
+            "tau_test_budget": "0.001",
+            "tau_test_log": str(worker_log),
+            "tau_test_slowest": "5",
+            "tau_isolated_basetemp": "true",
+        },
+        worker=True,
+    )
+    tau_plugin.pytest_configure(cast(pytest.Config, worker_cfg))
+    assert worker_cfg.option.basetemp is None
+    assert worker_cfg.cleanups == []
+
+    worker_tracker = cast(_TrackerHooks, worker_cfg.pluginmanager.plugins["tau_duration_tracker"])
+    report = cast(
+        pytest.TestReport,
+        SimpleNamespace(
+            nodeid="tests/test_x.py::test_slow",
+            duration=5.0,
+            failed=False,
+            skipped=False,
+        ),
+    )
+    worker_tracker.pytest_runtest_logreport(report)
+
+    worker_session = cast(pytest.Session, SimpleNamespace(exitstatus=pytest.ExitCode.OK))
+    worker_tracker.pytest_sessionfinish(worker_session)
+    assert not worker_log.exists()
+    assert worker_session.exitstatus == pytest.ExitCode.OK
+
+    worker_reporter = _FakeTerminalReporter()
+    worker_tracker.pytest_terminal_summary(cast(pytest.TerminalReporter, worker_reporter))
+    assert worker_reporter.lines == []
+
+    ctrl_log = tmp_path / "controller.jsonl"
+    ctrl_cfg = _FakeConfig(
+        ini={
+            "tau_test_budget": "0.001",
+            "tau_test_log": str(ctrl_log),
+            "tau_test_slowest": "5",
+            "tau_isolated_basetemp": "true",
+        },
+        worker=False,
+    )
+    tau_plugin.pytest_configure(cast(pytest.Config, ctrl_cfg))
+    assert ctrl_cfg.option.basetemp is not None
+    assert len(ctrl_cfg.cleanups) == 1
+    cast(Callable[[], None], ctrl_cfg.cleanups[0])()
+
+    ctrl_tracker = cast(_TrackerHooks, ctrl_cfg.pluginmanager.plugins["tau_duration_tracker"])
+    ctrl_tracker.pytest_runtest_logreport(report)
+    ctrl_session = cast(pytest.Session, SimpleNamespace(exitstatus=pytest.ExitCode.OK))
+    ctrl_tracker.pytest_sessionfinish(ctrl_session)
+    assert ctrl_log.is_file()
+    assert ctrl_session.exitstatus == pytest.ExitCode.TESTS_FAILED
+
+    ctrl_reporter = _FakeTerminalReporter()
+    ctrl_tracker.pytest_terminal_summary(cast(pytest.TerminalReporter, ctrl_reporter))
+    assert any("slowest 1 tests" in line for line in ctrl_reporter.lines)

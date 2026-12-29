@@ -91,6 +91,7 @@ def build_jsonl_records(
     durations: Mapping[str, float],
     failed: AbstractSet[str],
     *,
+    skipped: AbstractSet[str] = frozenset(),
     run_id: str,
     recorded_at: str,
 ) -> tuple[DurationRecord, ...]:
@@ -101,7 +102,7 @@ def build_jsonl_records(
             at=recorded_at,
             test=test,
             seconds=round(took, 3),
-            outcome="failed" if test in failed else "passed",
+            outcome="failed" if test in failed else ("skipped" if test in skipped else "passed"),
         )
         for test, took in sorted(durations.items())
     )
