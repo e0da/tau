@@ -763,8 +763,12 @@ models: #ModelsRegistry & {
 		schemas: [
 			"schemas/system_model_defs.cue",
 			"schemas/system_model.cue",
+			"schemas/verdict_record.cue",
 		]
-		implementations:    ["py/tau/domain/review_policy.py"]
+		implementations: [
+			"py/tau/domain/review_policy.py",
+			"py/tau/domain/verdict_record.py",
+		]
 		itf_drivers:        ["py/tests/test_review_quorum_policy_itf_replay.py"]
 		conformance_bridge: "py/tests/test_review_policy_conformance.py"
 		terms: [
