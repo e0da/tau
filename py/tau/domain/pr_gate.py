@@ -39,9 +39,23 @@ _REQUIRED_SELF_REFERENTIAL_CHECKS = frozenset(
     {"pr-ready-guard", "ci / pr-ready-guard", "pr-stack-membership", "ci / pr-stack-membership"}
 )
 VALID_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
+DEFAULT_PR_BODY_PROFILE = "software_pr"
+VALID_PR_BODY_PROFILES = frozenset({"software_pr", "research_paper"})
 VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
+_RESEARCH_CONCLUSION_HEADINGS = frozenset({"discussion and conclusion", "discussion", "conclusion"})
+_TLDR_LEAD_RE = re.compile(r"^\*\*TL;DR:?\*\*:?\s*(.*)$")
+_ABSTRACT_LEAD_RE = re.compile(r"^\*\*Abstract:?\*\*:?\s*(.*)$")
+_SUBHEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_MAX_FENCE_INDENT = 3
+_GITHUB_BLOB_PATH_RE = re.compile(
+    r"https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/blob/"
+    r"[A-Za-z0-9_.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.[A-Za-z0-9_+-]+"
+    r"(?:#L\d+(?:-L?\d+)?)?",
+    re.IGNORECASE,
+)
 _USER_STORY_RE = re.compile(
     r"^As an? \*\*(?P<role>[^*\n]+?)\*\*, I can \*\*(?P<capability>[^*\n]+?)\*\*, "
     r"so that \*\*(?P<outcome>[^*\n]+?)\*\*\.$"
@@ -354,6 +368,10 @@ def _group_top_level_bullets(lines: list[str]) -> list[str]:
     return ["\n".join(group).strip() for group in entries]
 
 
+def _has_defense_location(entry: str) -> bool:
+    return bool(_extract_cited_paths(entry) or _GITHUB_BLOB_PATH_RE.search(entry))
+
+
 def _defenses_section_errors(lines: list[str]) -> list[str]:
     entries = _group_top_level_bullets(lines)
     if not entries:
@@ -363,14 +381,14 @@ def _defenses_section_errors(lines: list[str]) -> list[str]:
     errors: list[str] = []
     for idx, entry in enumerate(entries, start=1):
         if _SOLE_NONE_DEFENSE_RE.fullmatch(entry.strip()) is not None or (
-            _ANY_NONE_DEFENSE_RE.search(entry) is not None and not _extract_cited_paths(entry)
+            _ANY_NONE_DEFENSE_RE.search(entry) is not None and not _has_defense_location(entry)
         ):
             errors.append(
                 "PR body section '## Defenses' mixes 'none added' with other entries; "
                 "'none added' must be the sole declaration (#527)."
             )
             continue
-        if not _extract_cited_paths(entry):
+        if not _has_defense_location(entry):
             errors.append(
                 f"PR body section '## Defenses' entry #{idx} must name a repository "
                 "`path:line` or `path/to/file` location and the requirement it serves (#527)."
@@ -428,11 +446,46 @@ def _tier_applicable_body_errors(
     return errors
 
 
+def _update_fence_state(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:
+    if fence is None:
+        match = _FENCE_OPEN_RE.match(line)
+        if match is not None:
+            marker, info = match.group(1), match.group(2)
+            if marker[0] == "~" or "`" not in info:
+                return (marker[0], len(marker))
+        return None
+    char, length = fence
+    stripped = line.lstrip(" ")
+    leading_spaces = len(line) - len(stripped)
+    closing = stripped.rstrip(" \t")
+    if leading_spaces <= _MAX_FENCE_INDENT and len(closing) >= length and set(closing) == {char}:
+        return None
+    return fence
+
+
+def _scan_markdown_lines(lines: Sequence[str]) -> list[tuple[str, bool]]:
+    uncommented = _HTML_COMMENT_RE.sub("", "\n".join(lines)).splitlines()
+    scanned: list[tuple[str, bool]] = []
+    fence: tuple[str, int] | None = None
+    for line in uncommented:
+        if fence is not None:
+            scanned.append((line, True))
+            fence = _update_fence_state(line, fence)
+            continue
+        opened = _update_fence_state(line, None)
+        if opened is not None:
+            fence = opened
+            scanned.append((line, True))
+        else:
+            scanned.append((line, False))
+    return scanned
+
+
 def _parse_sections(lines: list[str]) -> dict[str, list[str]]:
     sections: dict[str, list[str]] = {}
     current: str | None = None
-    for line in lines:
-        heading = _HEADING_RE.match(line)
+    for line, in_fence in _scan_markdown_lines(lines):
+        heading = None if in_fence else _HEADING_RE.match(line)
         if heading is not None:
             title = heading.group(1)
             current = title
@@ -442,9 +495,116 @@ def _parse_sections(lines: list[str]) -> dict[str, list[str]]:
     return sections
 
 
-def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]:
-    """Validate that a PR body opens with a bold-slot 'I can' user story and required sections."""
+def _body_profile_error(body_profile: str) -> str | None:
+    if body_profile in VALID_PR_BODY_PROFILES:
+        return None
+    return (
+        f"Unsupported pr.body_profile {body_profile!r}; "
+        f"expected one of {sorted(VALID_PR_BODY_PROFILES)}."
+    )
+
+
+def _preamble_paragraphs(lines: list[str]) -> list[list[str]]:
+    preamble_lines: list[str] = []
+    for line, in_fence in _scan_markdown_lines(lines):
+        if not in_fence and _HEADING_RE.match(line) is not None:
+            break
+        preamble_lines.append(line)
+    blocks = re.split(r"\n\s*\n", "\n".join(preamble_lines).strip())
+    return [[ln.strip() for ln in b.splitlines() if ln.strip()] for b in blocks if b.strip()]
+
+
+def _has_lead(paragraph: list[str], pattern: re.Pattern[str]) -> bool:
+    match = pattern.match(paragraph[0])
+    return match is not None and any(
+        _is_meaningful_line(p) for p in (match.group(1), *paragraph[1:])
+    )
+
+
+def _find_defenses_lines(lines: list[str]) -> list[str] | None:
+    level: int | None = None
+    collected: list[str] = []
+    for line, in_fence in _scan_markdown_lines(lines):
+        if not in_fence and (match := _SUBHEADING_RE.match(line)) is not None:
+            cur_level, title = len(match.group(1)), match.group(2).strip().lower()
+            if level is not None and cur_level <= level:
+                break
+            if level is None and title == "defenses":
+                level = cur_level
+                continue
+        if level is not None:
+            collected.append(line)
+    return collected if level is not None else None
+
+
+def _reproduce_own_lines(lines: Sequence[str]) -> list[str]:
+    own: list[str] = []
+    in_defenses = False
+    for line, in_fence in _scan_markdown_lines(lines):
+        if not in_fence and (match := _SUBHEADING_RE.match(line)) is not None:
+            in_defenses = match.group(2).strip().lower() == "defenses"
+            continue
+        if not in_defenses:
+            own.append(line)
+    return own
+
+
+def _research_defenses_errors(lines: list[str]) -> list[str]:
+    defenses = _find_defenses_lines(lines)
+    if defenses is None:
+        return ["Research paper PR body is missing '## Defenses' or '### Defenses'."]
+    if not _section_has_content(defenses):
+        return ["Research paper PR body 'Defenses' section must not be empty."]
+    return _blank_labelled_field_errors("Defenses", defenses) + _defenses_section_errors(defenses)
+
+
+def _research_paper_body_errors(lines: list[str], sections: dict[str, list[str]]) -> list[str]:
+    errors: list[str] = []
+    paragraphs = _preamble_paragraphs(lines)
+    if not paragraphs or not _has_lead(paragraphs[0], _TLDR_LEAD_RE):
+        errors.append("Research paper PR body must open with a substantive '**TL;DR**' paragraph.")
+    if not any(_has_lead(p, _ABSTRACT_LEAD_RE) for p in paragraphs):
+        errors.append("Research paper PR body must include a substantive '**Abstract**' paragraph.")
+    conclusions = [
+        s for h, s in sections.items() if h.strip().lower() in _RESEARCH_CONCLUSION_HEADINGS
+    ]
+    if not conclusions:
+        errors.append(
+            "Research paper PR body is missing a conclusion section "
+            "('## Discussion and conclusion', '## Discussion', or '## Conclusion')."
+        )
+    elif not any(_section_has_content(sec) for sec in conclusions):
+        errors.append("Research paper PR body conclusion section must not be empty.")
+    reproduce = [sec for h, sec in sections.items() if h.strip().lower() == "reproduce"]
+    if not reproduce:
+        errors.append("Research paper PR body is missing required section '## Reproduce'.")
+    elif not any(_section_has_content(_reproduce_own_lines(sec)) for sec in reproduce):
+        errors.append("Research paper PR body section '## Reproduce' must not be empty.")
+    return errors + _research_defenses_errors(lines)
+
+
+def pr_body_errors(
+    body: str,
+    *,
+    changed_files: Sequence[str] = (),
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
+) -> list[str]:
+    """Validate a PR body against `pr.body_profile` and universal PR hygiene rules."""
+    if (profile_err := _body_profile_error(body_profile)) is not None:
+        return [profile_err]
     lines = body.replace("\r\n", "\n").splitlines()
+    sections = _parse_sections(lines)
+    profile_errors = (
+        _research_paper_body_errors(lines, sections)
+        if body_profile == "research_paper"
+        else _software_pr_body_errors(lines, sections, changed_files=changed_files)
+    )
+    return profile_errors + _universal_pr_body_errors(body, changed_files=changed_files)
+
+
+def _software_pr_body_errors(
+    lines: list[str], sections: dict[str, list[str]], *, changed_files: Sequence[str]
+) -> list[str]:
     first_line = next((line.strip() for line in lines if line.strip()), "")
     errors: list[str] = []
     match = _USER_STORY_RE.fullmatch(first_line)
@@ -456,7 +616,6 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
             "PR body must open with 'As a/an **...**, I can **...**, so that **...**.' "
             "(plain sentence-case boilerplate, bold slot contents, no 'I want')."
         )
-    sections = _parse_sections(lines)
     if "Summary" in sections:
         if not _section_has_content(sections["Summary"]):
             errors.append("PR body section '## Summary' must not be empty.")
@@ -470,6 +629,11 @@ def pr_body_errors(body: str, *, changed_files: Sequence[str] = ()) -> list[str]
         else:
             errors.extend(_blank_labelled_field_errors(section, sections[section]))
     errors.extend(_tier_applicable_body_errors(sections, changed_files=changed_files))
+    return errors
+
+
+def _universal_pr_body_errors(body: str, *, changed_files: Sequence[str]) -> list[str]:
+    errors: list[str] = []
     if any(is_ui_file(path) for path in changed_files) and not body_has_visual_evidence(body):
         errors.append(
             "PR touches UI surface files but body lacks inline visual evidence "
@@ -1327,6 +1491,7 @@ def evaluate_pr(  # noqa: PLR0913
     required_checks: Sequence[str | RequiredCheck] = (),
     pr_number: int | None = None,
     system_model: SystemModel | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -1336,11 +1501,15 @@ def evaluate_pr(  # noqa: PLR0913
     the reviews. A reviewer's latest change request and unresolved review threads block on
     any base.
     """
-    if authority_mode not in VALID_AUTHORITY_MODES:
-        return [
-            f"Unsupported authority_mode {authority_mode!r}; "
-            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
-        ]
+    if authority_mode not in VALID_AUTHORITY_MODES or body_profile not in VALID_PR_BODY_PROFILES:
+        return (
+            [
+                f"Unsupported authority_mode {authority_mode!r}; "
+                f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
+            ]
+            if authority_mode not in VALID_AUTHORITY_MODES
+            else [_body_profile_error(body_profile) or ""]
+        )
     head = pr.head_ref_oid.strip()
     if not head:
         return ["PR payload has no head SHA; cannot pin the merge."]
@@ -1385,7 +1554,7 @@ def evaluate_pr(  # noqa: PLR0913
             authority_mode=authority_mode,
         )
     )
-    errors.extend(pr_body_errors(pr.body, changed_files=files))
+    errors.extend(pr_body_errors(pr.body, changed_files=files, body_profile=body_profile))
     if pr_number is not None:
         errors.extend(
             validate_pr_verdict_record(
@@ -1440,6 +1609,7 @@ def _ready_guard_precheck(
     pr: PullRequest,
     *,
     authority_mode: str,
+    body_profile: str,
     review_policy: ReviewPolicySpec | None,
     review_groups: Mapping[str, ReviewGroupSpec] | None,
 ) -> list[str] | None:
@@ -1449,6 +1619,8 @@ def _ready_guard_precheck(
             f"Unsupported authority_mode {authority_mode!r}; "
             f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
         ]
+    elif (profile_err := _body_profile_error(body_profile)) is not None:
+        result = [profile_err]
     elif pr.is_draft:
         result = []
     elif not pr.head_ref_oid.strip():
@@ -1472,6 +1644,7 @@ def evaluate_ready_guard(  # noqa: PLR0913
     head_order: Mapping[str, int] | None = None,
     pr_number: int | None = None,
     system_model: SystemModel | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     """Fail closed when a non-draft PR lacks required review approval or has failing CI (#594).
 
@@ -1483,6 +1656,7 @@ def evaluate_ready_guard(  # noqa: PLR0913
     precheck = _ready_guard_precheck(
         pr,
         authority_mode=authority_mode,
+        body_profile=body_profile,
         review_policy=review_policy,
         review_groups=review_groups,
     )

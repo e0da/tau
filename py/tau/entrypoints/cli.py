@@ -2337,6 +2337,11 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
     check_parser.add_argument("pr_number", type=int, nargs="?", default=None)
     check_parser.add_argument("--body", default=None)
     check_parser.add_argument("--body-file", type=Path, default=None)
+    check_parser.add_argument(
+        "--body-profile",
+        default=None,
+        help="Override pr.body_profile (software_pr or research_paper)",
+    )
     check_parser.add_argument("--fix-claim-file", type=Path, default=None)
     check_parser.add_argument("--commit", default=None)
     check_parser.add_argument(
@@ -2995,6 +3000,13 @@ def _cmd_pr_check_stack_membership(args: argparse.Namespace) -> int:
     )
 
 
+def _resolve_body_profile(args: argparse.Namespace | None = None) -> str:
+    from tau import composition
+
+    override = getattr(args, "body_profile", None) if args is not None else None
+    return str(override) if override is not None else composition.pr_body_profile()
+
+
 def _cmd_pr_check_body(args: argparse.Namespace) -> int:
     sources = sum(1 for item in (args.pr_number, args.body, args.body_file) if item is not None)
     if sources != 1:
@@ -3013,8 +3025,13 @@ def _cmd_pr_check_body(args: argparse.Namespace) -> int:
         if args.body is not None
         else None
     )
+    try:
+        body_profile = _resolve_body_profile(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     pr_number = int(args.pr_number) if args.pr_number is not None else None
-    return actions.pr_check(pr_number, body=body, repo=args.repo)
+    return actions.pr_check(pr_number, body=body, repo=args.repo, body_profile=body_profile)
 
 
 def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
@@ -3029,6 +3046,11 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
         if args.authority_mode is not None
         else composition.pr_authority_mode()
     )
+    try:
+        body_profile = _resolve_body_profile(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if authority_mode == "review_quorum":
         try:
             principal_map = parse_principal_map(args.principal_map)
@@ -3036,22 +3058,26 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
-        return actions.pr_check(
+        code = actions.pr_check(
             int(args.pr_number),
             ready_guard=True,
             authority_mode=authority_mode,
+            body_profile=body_profile,
             repo=args.repo,
             system_model=composition.system_model(),
             policy_id=policy_id,
             principal_map=principal_map,
         )
-    return actions.pr_check(
-        int(args.pr_number),
-        ready_guard=True,
-        authority_mode=authority_mode,
-        repo=args.repo,
-        system_model=composition.system_model(),
-    )
+    else:
+        code = actions.pr_check(
+            int(args.pr_number),
+            ready_guard=True,
+            authority_mode=authority_mode,
+            body_profile=body_profile,
+            repo=args.repo,
+            system_model=composition.system_model(),
+        )
+    return code
 
 
 def _cmd_pr_check_review_policy(args: argparse.Namespace) -> int:
@@ -3267,6 +3293,11 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
     from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
+    try:
+        body_profile = _resolve_body_profile(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     gh_port = composition.pr_forge(repo=args.repo, authority_mode=mode)
     checker = composition.auto_merge_checker() if args.arm_auto_merge else None
     if mode == "review_quorum":
@@ -3285,6 +3316,7 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
             principal=composition.pr_integrator_principal(),
             auto_merge_checker=checker,
             authority_mode=mode,
+            body_profile=body_profile,
             system_model=composition.system_model(),
             policy_id=policy_id,
             principal_map=principal_map,
@@ -3298,6 +3330,7 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
         principal=composition.pr_integrator_principal(),
         auto_merge_checker=checker,
         authority_mode=mode,
+        body_profile=body_profile,
         system_model=composition.system_model(),
     )
 
@@ -3307,6 +3340,11 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
 
     mode = composition.pr_authority_mode()
+    try:
+        body_profile = _resolve_body_profile(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     forge = composition.pr_forge(authority_mode=mode)
     if mode == "review_quorum":
         try:
@@ -3319,6 +3357,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
             int(args.pr_number),
             gh=forge,
             authority_mode=mode,
+            body_profile=body_profile,
             system_model=composition.system_model(),
             policy_id=policy_id,
             principal_map=principal_map,
@@ -3327,6 +3366,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
         int(args.pr_number),
         gh=forge,
         authority_mode=mode,
+        body_profile=body_profile,
         system_model=composition.system_model(),
     )
 
