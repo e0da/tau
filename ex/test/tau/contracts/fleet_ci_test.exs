@@ -201,6 +201,13 @@ defmodule Tau.Contracts.FleetCiTest do
     assert {:error, :invalid_params} = FleetCi.validate_renew_params(:bad)
     assert {:error, :invalid_params} = FleetCi.validate_now_param(:bad)
     assert {:error, :invalid_params} = FleetCi.validate_now_param(%{now: "not-dt"})
+
+    struct_val = ~U[2026-01-01 00:00:00Z]
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_registration(struct_val)
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_action(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_claim_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_renew_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_now_param(struct_val)
   end
 
   test "check_lease_renewal enforces verdict, generation, epoch, expiry, and owner" do

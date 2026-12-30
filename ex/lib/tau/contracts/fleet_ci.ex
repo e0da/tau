@@ -164,7 +164,7 @@ defmodule Tau.Contracts.FleetCi do
   @renew_keys ~w(worker_id repo_id commit_sha check_name generation lease_epoch lease_ttl_seconds)a
 
   @spec validate_worker_registration(term()) :: {:ok, map()} | {:error, :invalid_worker}
-  def validate_worker_registration(p) when is_map(p) do
+  def validate_worker_registration(p) when is_map(p) and not is_struct(p) do
     ok? =
       non_empty?(p[:worker_id]) and non_empty?(p[:trust_boundary]) and
         valid_checks?(p[:capabilities]) and pos_int?(p[:priority_tier]) and valid_now?(p[:now])
@@ -181,7 +181,7 @@ defmodule Tau.Contracts.FleetCi do
   def validate_worker_registration(_), do: {:error, :invalid_worker}
 
   @spec validate_worker_action(term()) :: {:ok, map()} | {:error, :invalid_worker}
-  def validate_worker_action(%{worker_id: wid} = p) do
+  def validate_worker_action(%{worker_id: wid} = p) when not is_struct(p) do
     if non_empty?(wid) and valid_now?(p[:now]),
       do: {:ok, %{worker_id: wid, now: p[:now]}},
       else: {:error, :invalid_worker}
@@ -190,7 +190,7 @@ defmodule Tau.Contracts.FleetCi do
   def validate_worker_action(_), do: {:error, :invalid_worker}
 
   @spec validate_claim_params(term()) :: {:ok, map()} | {:error, :invalid_params}
-  def validate_claim_params(p) when is_map(p) do
+  def validate_claim_params(p) when is_map(p) and not is_struct(p) do
     ok? =
       non_empty?(p[:worker_id]) and pos_int?(p[:lease_ttl_seconds]) and
         pos_int?(p[:heartbeat_ttl_seconds]) and non_neg_int?(p[:grace_seconds]) and
@@ -202,7 +202,7 @@ defmodule Tau.Contracts.FleetCi do
   def validate_claim_params(_), do: {:error, :invalid_params}
 
   @spec validate_renew_params(term()) :: {:ok, map()} | {:error, :invalid_params}
-  def validate_renew_params(p) when is_map(p) do
+  def validate_renew_params(p) when is_map(p) and not is_struct(p) do
     ok? =
       Enum.all?([p[:worker_id], p[:repo_id], p[:check_name]], &non_empty?/1) and
         valid_commit_sha?(p[:commit_sha]) and valid_now?(p[:now]) and
@@ -214,7 +214,7 @@ defmodule Tau.Contracts.FleetCi do
   def validate_renew_params(_), do: {:error, :invalid_params}
 
   @spec validate_now_param(term()) :: {:ok, DateTime.t() | nil} | {:error, :invalid_params}
-  def validate_now_param(p) when is_map(p),
+  def validate_now_param(p) when is_map(p) and not is_struct(p),
     do: if(valid_now?(p[:now]), do: {:ok, p[:now]}, else: {:error, :invalid_params})
 
   def validate_now_param(_), do: {:error, :invalid_params}
@@ -273,7 +273,7 @@ defmodule Tau.Contracts.FleetCi do
     max_dt(now, min_dt(DateTime.add(queued_at, opts.grace_seconds, :second), stale))
   end
 
-  defp put_now(p, keys), do: Map.put(Map.take(p, keys), :now, p[:now])
+  defp put_now(p, keys), do: Map.put(Map.take(p, keys), :now, Map.get(p, :now))
   defp pos_int?(v), do: is_integer(v) and v >= 1
   defp non_neg_int?(v), do: is_integer(v) and v >= 0
   defp min_dt(a, b), do: if(DateTime.compare(a, b) === :lt, do: a, else: b)

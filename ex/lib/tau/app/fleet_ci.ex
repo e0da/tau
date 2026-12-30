@@ -1,6 +1,7 @@
 defmodule Tau.App.FleetCi do
   @moduledoc """
-  Transport-agnostic application context for Fleet CI Reactor Peel 2a admission (`#788`).
+  Transport-agnostic application context for Fleet CI Reactor admission,
+  worker registry, priority failover, and lease fencing (`#788`).
   """
 
   @spec migrate!(module(), Postgrex.conn()) :: :ok

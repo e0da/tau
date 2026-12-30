@@ -576,4 +576,97 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert lease.lease_owner == "w-capable-t2"
     assert lease.lease_epoch == 1
   end
+
+  test "superseded generations are never claimed and ignored by next_eligibility_at", %{
+    conn: conn
+  } do
+    gen1 = admit_gen1!(conn)
+    t0 = gen1.queued_at
+
+    # Backdate gen 1 queued_at so its grace window is already elapsed
+    t_old = DateTime.add(t0, -60, :second)
+
+    Postgrex.query!(
+      conn,
+      "UPDATE fleet_ci_generations SET queued_at = $1 WHERE generation = 1",
+      [t_old]
+    )
+
+    {:ok, :admitted, _} = FleetCi.admit(conn, policy("pol-v2"), rerequest_event(%{}))
+    [_, gen2] = FleetCi.generations(conn, "acme/private-app", @sha, "tau / ci")
+    t2 = gen2.queued_at
+
+    register_tier!(conn, "w-tier1", 1, t2)
+    register_tier!(conn, "w-tier2", 2, t2)
+
+    # Tier 2 is blocked by gen 2's grace window (superseded gen 1's elapsed grace is ignored)
+    assert {:ok, :none_available, next_at} =
+             FleetCi.claim_lease(conn, claim_opts("w-tier2", DateTime.add(t2, 5, :second)))
+
+    assert next_at == DateTime.add(t2, 15, :second)
+
+    # Tier 1 claims gen 2 (never superseded gen 1)
+    assert {:ok, :claimed, lease} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t2))
+    assert lease.generation == 2
+
+    # Subsequent claim sees gen 2 is leased and never claims superseded gen 1
+    assert {:ok, :none_available, next_after} =
+             FleetCi.claim_lease(conn, claim_opts("w-tier1", DateTime.add(t2, 1, :second)))
+
+    assert next_after == lease.lease_expires_at
+  end
+
+  test "concurrent claim_lease and pause_worker never leaves a paused worker holding a live lease",
+       %{conn: conn, socket_dir: socket_dir} do
+    conn2 =
+      start_supervised!(
+        {Postgrex, socket_dir: socket_dir, username: "tau_app", database: "tau_test"}
+      )
+
+    for i <- 1..10 do
+      Postgrex.query!(
+        conn,
+        "TRUNCATE fleet_ci_generations, fleet_ci_admissions, fleet_ci_consumer_cursors, fleet_ci_workers",
+        []
+      )
+
+      gen1 = admit_gen1!(conn)
+      t0 = gen1.queued_at
+      register_tier!(conn, "w-race-#{i}", 1, t0)
+
+      t_claim = Task.async(fn -> FleetCi.claim_lease(conn, claim_opts("w-race-#{i}", t0)) end)
+
+      t_pause =
+        Task.async(fn -> FleetCi.pause_worker(conn2, %{worker_id: "w-race-#{i}", now: t0}) end)
+
+      claim_res = Task.await(t_claim)
+      {:ok, _} = Task.await(t_pause)
+      {:ok, w} = FleetCi.worker(conn, "w-race-#{i}")
+
+      case claim_res do
+        {:ok, :claimed, _} -> assert w.availability == "draining"
+        {:error, :worker_not_active} -> assert w.availability == "paused"
+      end
+    end
+  end
+
+  test "rejects trust_boundary change on re-registration while worker holds an active lease", %{
+    conn: conn
+  } do
+    gen1 = admit_gen1!(conn)
+    t0 = gen1.queued_at
+    register_tier!(conn, "w-pinned", 1, t0)
+    assert {:ok, :claimed, _} = FleetCi.claim_lease(conn, claim_opts("w-pinned", t0))
+
+    assert {:error, :worker_has_active_lease} =
+             FleetCi.register_worker(conn, %{
+               worker_id: "w-pinned",
+               trust_boundary: "tb.other",
+               capabilities: ["linux"],
+               priority_tier: 1,
+               now: DateTime.add(t0, 5, :second)
+             })
+
+    assert {:ok, %{trust_boundary: "tb.acme"}} = FleetCi.worker(conn, "w-pinned")
+  end
 end

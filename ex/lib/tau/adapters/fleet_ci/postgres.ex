@@ -1,7 +1,7 @@
 defmodule Tau.Adapters.FleetCi.Postgres do
   @moduledoc """
-  PostgreSQL adapter for Fleet CI Reactor Peel 2a atomic job admission, generation upsert,
-  and durable consumer cursor advancement (`#788`).
+  PostgreSQL adapter for Fleet CI Reactor admission, cursor durability,
+  worker registry, priority failover, and lease fencing (`#788`).
   """
 
   alias Tau.Contracts.FleetCi
@@ -129,9 +129,9 @@ defmodule Tau.Adapters.FleetCi.Postgres do
 
   @sql_heartbeat "UPDATE fleet_ci_workers SET last_heartbeat_at = $2 WHERE worker_id = $1 RETURNING #{@worker_cols}"
   @sql_resume "UPDATE fleet_ci_workers SET availability = 'active', last_heartbeat_at = $2 WHERE worker_id = $1 RETURNING #{@worker_cols}"
-  @sql_pause "UPDATE fleet_ci_workers SET availability = CASE WHEN EXISTS (SELECT 1 FROM fleet_ci_generations WHERE lease_owner = $1 AND verdict = 'none' AND lease_expires_at > $2) THEN 'draining' ELSE 'paused' END WHERE worker_id = $1 RETURNING #{@worker_cols}"
+  @current_gen_sql "NOT EXISTS (SELECT 1 FROM fleet_ci_generations newer WHERE newer.repo_id = g.repo_id AND newer.commit_sha = g.commit_sha AND newer.check_name = g.check_name AND newer.generation > g.generation)"
 
-  @spec register_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, :invalid_worker}
+  @spec register_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
   def register_worker(conn, params) do
     with {:ok, w} <- FleetCi.validate_worker_registration(params),
          do: tx(conn, &do_register_worker(&1, w))
@@ -141,7 +141,10 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   def heartbeat_worker(conn, params), do: update_worker(conn, params, @sql_heartbeat)
 
   @spec pause_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
-  def pause_worker(conn, params), do: update_worker(conn, params, @sql_pause)
+  def pause_worker(conn, params) do
+    with {:ok, a} <- FleetCi.validate_worker_action(params),
+         do: tx(conn, &do_pause_worker(&1, a))
+  end
 
   @spec resume_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
   def resume_worker(conn, params), do: update_worker(conn, params, @sql_resume)
@@ -393,20 +396,57 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp do_register_worker(tx, w) do
+    now = resolve_now!(tx, w.now)
+
+    row =
+      q!(tx, "SELECT trust_boundary FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE", [
+        w.worker_id
+      ])
+
+    if match?([[tb]] when tb !== w.trust_boundary, row) and
+         worker_has_live_lease?(tx, w.worker_id, now),
+       do: {:error, :worker_has_active_lease},
+       else: upsert_worker!(tx, w, now)
+  end
+
+  defp upsert_worker!(tx, w, now) do
     sql =
       "INSERT INTO fleet_ci_workers (worker_id, trust_boundary, capabilities, priority_tier, availability, last_heartbeat_at, registered_at) VALUES ($1, $2, $3, $4, 'active', $5, $5) ON CONFLICT (worker_id) DO UPDATE SET trust_boundary = EXCLUDED.trust_boundary, capabilities = EXCLUDED.capabilities, priority_tier = EXCLUDED.priority_tier, last_heartbeat_at = EXCLUDED.last_heartbeat_at RETURNING #{@worker_cols}"
 
-    [row] =
-      q!(tx, sql, [
-        w.worker_id,
-        w.trust_boundary,
-        w.capabilities,
-        w.priority_tier,
-        resolve_now!(tx, w.now)
-      ])
-
+    [row] = q!(tx, sql, [w.worker_id, w.trust_boundary, w.capabilities, w.priority_tier, now])
     {:ok, zip_row(@worker_fields, row)}
   end
+
+  defp do_pause_worker(tx, a) do
+    now = resolve_now!(tx, a.now)
+
+    case q!(tx, "SELECT worker_id FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE", [
+           a.worker_id
+         ]) do
+      [] ->
+        {:error, :unknown_worker}
+
+      [[_]] ->
+        next = if worker_has_live_lease?(tx, a.worker_id, now), do: "draining", else: "paused"
+
+        [row] =
+          q!(
+            tx,
+            "UPDATE fleet_ci_workers SET availability = $2 WHERE worker_id = $1 RETURNING #{@worker_cols}",
+            [a.worker_id, next]
+          )
+
+        {:ok, zip_row(@worker_fields, row)}
+    end
+  end
+
+  defp worker_has_live_lease?(tx, wid, now),
+    do:
+      q!(
+        tx,
+        "SELECT 1 FROM fleet_ci_generations WHERE lease_owner = $1 AND verdict = 'none' AND lease_expires_at > $2 LIMIT 1",
+        [wid, now]
+      ) != []
 
   defp update_worker(conn, params, sql) do
     with {:ok, a} <- FleetCi.validate_worker_action(params),
@@ -444,7 +484,11 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp fetch_eligible_worker(tx, worker_id, now, hb_ttl) do
-    case q!(tx, "SELECT #{@worker_cols} FROM fleet_ci_workers WHERE worker_id = $1", [worker_id]) do
+    case q!(
+           tx,
+           "SELECT #{@worker_cols} FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE",
+           [worker_id]
+         ) do
       [] -> {:error, :unknown_worker}
       [row] -> check_worker_active_fresh(zip_row(@worker_fields, row), now, hb_ttl)
     end
@@ -463,7 +507,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   defp find_claimable_generation(tx, w, now, p) do
     sql = """
     SELECT g.repo_id, g.commit_sha, g.check_name, g.generation, g.lease_owner FROM fleet_ci_generations g
-    WHERE g.verdict = 'none' AND g.trust_boundary = $1 AND $2::text[] @> g.required_capabilities AND (g.lease_owner IS NULL OR g.lease_expires_at <= $3)
+    WHERE g.verdict = 'none' AND #{@current_gen_sql} AND g.trust_boundary = $1 AND $2::text[] @> g.required_capabilities AND (g.lease_owner IS NULL OR g.lease_expires_at <= $3)
       AND (g.queued_at + ($4 * interval '1 second') <= $3 OR NOT EXISTS (
         SELECT 1 FROM fleet_ci_workers h WHERE h.priority_tier < $5 AND h.availability = 'active' AND h.trust_boundary = g.trust_boundary AND h.capabilities @> g.required_capabilities AND h.last_heartbeat_at + ($6 * interval '1 second') > $3
       )) ORDER BY g.queued_at ASC, g.generation ASC FOR UPDATE OF g SKIP LOCKED LIMIT 1
@@ -483,7 +527,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
 
   defp compute_next_eligibility(tx, w, now, p) do
     g_sql =
-      "SELECT queued_at, required_capabilities, lease_owner, lease_expires_at FROM fleet_ci_generations WHERE verdict = 'none' AND trust_boundary = $1 AND $2::text[] @> required_capabilities"
+      "SELECT g.queued_at, g.required_capabilities, g.lease_owner, g.lease_expires_at FROM fleet_ci_generations g WHERE g.verdict = 'none' AND #{@current_gen_sql} AND g.trust_boundary = $1 AND $2::text[] @> g.required_capabilities"
 
     h_sql =
       "SELECT last_heartbeat_at, capabilities FROM fleet_ci_workers WHERE priority_tier < $1 AND availability = 'active' AND trust_boundary = $2 AND last_heartbeat_at + ($3 * interval '1 second') > $4"
