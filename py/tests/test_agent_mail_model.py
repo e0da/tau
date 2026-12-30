@@ -8,6 +8,7 @@ from enum import StrEnum
 
 MESSAGES = 2
 FAULTS = 1
+DEFAULT_ENDPOINT = "sock-default"
 
 
 class EndpointStatus(StrEnum):
@@ -47,6 +48,7 @@ class Protocol:
 @dataclass(frozen=True, slots=True)
 class Agent:
     binding: Binding
+    loaded_on: str | None
     status: EndpointStatus
     phase: BridgePhase
     unread: int
@@ -60,20 +62,20 @@ class State:
     faults: int = FAULTS
     alarm: bool = False
     stale_work: bool = False
-    illegal_wake: bool = False
-    premature_drain: bool = False
 
 
 INITIAL = State(
     agents=(
         Agent(
             binding=Binding("codex", "thread-0", "sock-0"),
+            loaded_on="sock-0",
             status=EndpointStatus.ACTIVE,
             phase=BridgePhase.ARMED,
             unread=0,
         ),
         Agent(
             binding=Binding("codex", "thread-1", "sock-1"),
+            loaded_on="sock-1",
             status=EndpointStatus.ACTIVE,
             phase=BridgePhase.ARMED,
             unread=0,
@@ -91,18 +93,30 @@ def _watcher_fires(p: Protocol, a: Agent) -> bool:
     return a.phase is BridgePhase.ARMED and (a.unread > 0 if p.level else a.pinged)
 
 
+def _is_owned_loaded(a: Agent) -> bool:
+    return a.loaded_on == a.binding.owning_endpoint and a.status in (
+        EndpointStatus.ACTIVE,
+        EndpointStatus.IDLE,
+    )
+
+
 def _watcher_exited_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
-    if a.status is EndpointStatus.IDLE:
+    if _is_owned_loaded(a) and a.status is EndpointStatus.IDLE:
         woken = replace(a, status=EndpointStatus.ACTIVE, phase=BridgePhase.HARNESS_NOTIFIED)
         return [_with(s, i, woken)]
-    if a.status is EndpointStatus.ACTIVE:
+    if _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE:
         steered = replace(a, phase=BridgePhase.HARNESS_NOTIFIED)
         stale = replace(a, status=EndpointStatus.IDLE)
         return [_with(s, i, steered), _with(s, i, stale)]
     if p.strict_not_loaded:
         return [replace(s, alarm=True)]
-    illegal = replace(a, status=EndpointStatus.ACTIVE, phase=BridgePhase.HARNESS_NOTIFIED)
-    return [replace(_with(s, i, illegal), illegal_wake=True)]
+    substituted = replace(
+        a,
+        loaded_on=DEFAULT_ENDPOINT,
+        status=EndpointStatus.ACTIVE,
+        phase=BridgePhase.HARNESS_NOTIFIED,
+    )
+    return [_with(s, i, substituted)]
 
 
 def _bridge_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
@@ -114,50 +128,71 @@ def _bridge_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
             collapsed = replace(
                 a, status=EndpointStatus.ACTIVE, phase=BridgePhase.UNARMED, unread=0, pinged=False
             )
-            out.append(replace(_with(s, i, collapsed), premature_drain=True))
+            out.append(_with(s, i, collapsed))
     if a.phase is BridgePhase.WATCHER_EXITED:
         out.extend(_watcher_exited_steps(p, s, i, a))
     if a.phase is BridgePhase.HARNESS_NOTIFIED:
         out.append(_with(s, i, replace(a, phase=BridgePhase.UNARMED, unread=0, pinged=False)))
-    if p.steer and a.status is EndpointStatus.ACTIVE and a.phase is BridgePhase.UNARMED:
+    if (
+        p.steer
+        and _is_owned_loaded(a)
+        and a.status is EndpointStatus.ACTIVE
+        and a.phase is BridgePhase.UNARMED
+    ):
         out.append(_with(s, i, replace(a, phase=BridgePhase.ARMED)))
     return out
 
 
-def _agent_steps(p: Protocol, s: State, i: int, a: Agent, b: Agent) -> list[State]:
-    out = _bridge_steps(p, s, i, a)
-    if a.status is EndpointStatus.ACTIVE and s.budget > 0:
-        peer = replace(b, unread=b.unread + 1, pinged=b.pinged or b.phase is BridgePhase.ARMED)
-        out.append(replace(_with(s, 1 - i, peer), budget=s.budget - 1))
-    if (
-        a.status is EndpointStatus.ACTIVE
-        and (a.phase is BridgePhase.ARMED or not p.steer)
-        and not _watcher_fires(p, a)
-    ):
-        out.append(replace(s, stale_work=s.stale_work or a.unread > 0))
-    if a.status is EndpointStatus.ACTIVE and (a.unread == 0 or not p.level):
-        out.append(_with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.ARMED)))
-    if a.status is EndpointStatus.ACTIVE and s.faults > 0:
+def _fault_steps(s: State, i: int, a: Agent) -> list[State]:
+    if s.faults <= 0 or a.status not in (EndpointStatus.ACTIVE, EndpointStatus.IDLE):
+        return []
+    out = [
+        replace(
+            _with(s, i, replace(a, status=EndpointStatus.NOT_LOADED, loaded_on=DEFAULT_ENDPOINT)),
+            faults=s.faults - 1,
+        ),
+        replace(
+            _with(s, i, replace(a, status=EndpointStatus.UNAVAILABLE, loaded_on=None)),
+            faults=s.faults - 1,
+        ),
+    ]
+    if a.status is EndpointStatus.ACTIVE:
         out.append(
             replace(
                 _with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.UNARMED)),
                 faults=s.faults - 1,
             )
         )
-        out.append(
-            replace(_with(s, i, replace(a, status=EndpointStatus.NOT_LOADED)), faults=s.faults - 1)
-        )
-        out.append(
-            replace(_with(s, i, replace(a, status=EndpointStatus.UNAVAILABLE)), faults=s.faults - 1)
-        )
-    if p.watchdog and a.phase is BridgePhase.ARMED and a.status is EndpointStatus.IDLE:
+    return out
+
+
+def _agent_steps(p: Protocol, s: State, i: int, a: Agent, b: Agent) -> list[State]:
+    out = _bridge_steps(p, s, i, a) + _fault_steps(s, i, a)
+    if _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE and s.budget > 0:
+        peer = replace(b, unread=b.unread + 1, pinged=b.pinged or b.phase is BridgePhase.ARMED)
+        out.append(replace(_with(s, 1 - i, peer), budget=s.budget - 1))
+    if (
+        _is_owned_loaded(a)
+        and a.status is EndpointStatus.ACTIVE
+        and (a.phase is BridgePhase.ARMED or not p.steer)
+        and not _watcher_fires(p, a)
+    ):
+        out.append(replace(s, stale_work=s.stale_work or a.unread > 0))
+    if _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE and (a.unread == 0 or not p.level):
+        out.append(_with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.ARMED)))
+    if (
+        p.watchdog
+        and a.phase is BridgePhase.ARMED
+        and _is_owned_loaded(a)
+        and a.status is EndpointStatus.IDLE
+    ):
         next_phase = BridgePhase.ARMED if p.steer else BridgePhase.UNARMED
         out.append(_with(s, i, replace(a, status=EndpointStatus.ACTIVE, phase=next_phase)))
     peer_stuck = b.unread > 0 and (
         (b.status is EndpointStatus.IDLE and b.phase is BridgePhase.UNARMED)
-        or b.status in (EndpointStatus.NOT_LOADED, EndpointStatus.UNAVAILABLE)
+        or not _is_owned_loaded(b)
     )
-    if p.watchdog and a.status is EndpointStatus.ACTIVE and peer_stuck:
+    if p.watchdog and _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE and peer_stuck:
         out.append(replace(s, alarm=True))
     return out
 
@@ -195,6 +230,44 @@ def _stuck(p: Protocol) -> set[State]:
     return seen - can_settle
 
 
+def _not_loaded_violations(
+    seen: set[State], edges: dict[State, list[State]]
+) -> tuple[int, list[tuple[State, State]]]:
+    candidates = [
+        (state, i, agent)
+        for state in seen
+        for i, agent in enumerate(state.agents)
+        if agent.phase is BridgePhase.WATCHER_EXITED and not _is_owned_loaded(agent)
+    ]
+    violations = [
+        (state, nxt)
+        for state, i, agent in candidates
+        for nxt in edges[state]
+        if nxt.agents[i].phase is BridgePhase.HARNESS_NOTIFIED
+        or nxt.agents[i].status is EndpointStatus.ACTIVE
+        or (nxt.alarm and nxt.agents[i].unread < agent.unread)
+    ]
+    return len(candidates), violations
+
+
+def _premature_drain_violations(
+    p: Protocol, seen: set[State], edges: dict[State, list[State]]
+) -> tuple[int, list[tuple[State, State]]]:
+    firing = [
+        (state, i, agent)
+        for state in seen
+        for i, agent in enumerate(state.agents)
+        if _watcher_fires(p, agent)
+    ]
+    violations = [
+        (state, nxt)
+        for state, i, agent in firing
+        for nxt in edges[state]
+        if nxt.agents[i].phase is BridgePhase.UNARMED and nxt.agents[i].unread < agent.unread
+    ]
+    return len(firing), violations
+
+
 def test_model_mail_never_silently_stops() -> None:
     """Every reachable state can still settle; each seeded bug leaves a stuck state."""
     assert not _stuck(Protocol())
@@ -210,47 +283,27 @@ def test_model_mail_steers_a_busy_agent() -> None:
     assert any(s.stale_work for s in buggy)
 
 
-def _assert_not_loaded_refused(agent: Agent, nxt_agent: Agent, alarmed: bool) -> None:
-    assert nxt_agent.phase is not BridgePhase.HARNESS_NOTIFIED
-    assert nxt_agent.status is not EndpointStatus.ACTIVE
-    if alarmed:
-        assert nxt_agent.unread >= agent.unread
-
-
 def test_model_not_loaded_never_transitions_to_turn_start() -> None:
     """notLoaded/unavailable never transitions to turn/start or default-daemon substitution."""
-    seen, edges = _explore(Protocol())
-    assert not any(s.illegal_wake for s in seen)
-    blocked = (EndpointStatus.NOT_LOADED, EndpointStatus.UNAVAILABLE)
-    candidates = [
-        (state, i, agent)
-        for state in seen
-        for i, agent in enumerate(state.agents)
-        if agent.phase is BridgePhase.WATCHER_EXITED and agent.status in blocked
-    ]
-    for state, i, agent in candidates:
-        for nxt in edges[state]:
-            _assert_not_loaded_refused(agent, nxt.agents[i], nxt.alarm)
-    buggy, _ = _explore(Protocol(strict_not_loaded=False))
-    assert any(s.illegal_wake for s in buggy)
+    candidates, violations = _not_loaded_violations(*_explore(Protocol()))
+    assert candidates > 0
+    assert violations == []
+
+    buggy_candidates, buggy_violations = _not_loaded_violations(
+        *_explore(Protocol(strict_not_loaded=False))
+    )
+    assert buggy_candidates > 0
+    assert buggy_violations
 
 
 def test_model_watcher_exit_never_marks_drained_or_woken() -> None:
     """Watcher exit alone preserves unread mail and never skips native wake/steer acceptance."""
-    seen, edges = _explore(Protocol())
-    assert not any(s.premature_drain for s in seen)
-    for state in seen:
-        for i, agent in enumerate(state.agents):
-            if _watcher_fires(Protocol(), agent):
-                exited = [
-                    nxt.agents[i]
-                    for nxt in edges[state]
-                    if nxt.agents[i].phase is BridgePhase.WATCHER_EXITED
-                ]
-                assert exited
-                assert all(
-                    after.unread == agent.unread and after.status is agent.status
-                    for after in exited
-                )
-    buggy, _ = _explore(Protocol(split_fire=False))
-    assert any(s.premature_drain for s in buggy)
+    clean = Protocol()
+    firing, violations = _premature_drain_violations(clean, *_explore(clean))
+    assert firing > 0
+    assert violations == []
+
+    buggy = Protocol(split_fire=False)
+    buggy_firing, buggy_violations = _premature_drain_violations(buggy, *_explore(buggy))
+    assert buggy_firing > 0
+    assert buggy_violations

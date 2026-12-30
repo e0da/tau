@@ -99,7 +99,7 @@ Feature: The Bus
     And "reviewer" is bound to native harness "codex" thread "thr-idle" on owning endpoint "sock-reviewer" in state "idle"
     When "builder" sends "please review" to "reviewer"
     And the native bridge runs one wake/steer cycle for "reviewer"
-    Then the bridge records separate watcher_exit, native "turn/start", and drain ACK for "please review"
+    Then the bridge for "reviewer" records separate watcher_exit, native "turn/start", and drain ACK for "please review"
     And "reviewer" is rearmed with no terminal composer injection
 
   Scenario: Bridge steers an active harness on its owning endpoint via native turn/steer
@@ -108,7 +108,7 @@ Feature: The Bus
     And "reviewer" is bound to native harness "codex" thread "thr-active" on owning endpoint "sock-reviewer" in state "active" with turn "turn-1"
     When "builder" sends "adjust lint" to "reviewer"
     And the native bridge runs one wake/steer cycle for "reviewer"
-    Then the bridge records separate watcher_exit, native "turn/steer", and drain ACK for "adjust lint"
+    Then the bridge for "reviewer" records separate watcher_exit, native "turn/steer", and drain ACK for "adjust lint"
     And "reviewer" is rearmed with no terminal composer injection
 
   Scenario: Restarted watcher recovers mail that arrived while unarmed via level check
@@ -117,7 +117,7 @@ Feature: The Bus
     And "reviewer" is bound to native harness "codex" thread "thr-rearm" on owning endpoint "sock-reviewer" in state "idle"
     When "builder" sends "arrived during restart" to "reviewer" while its watcher is down
     And the watcher restarts and the native bridge runs one wake/steer cycle for "reviewer"
-    Then the bridge records separate watcher_exit, native "turn/start", and drain ACK for "arrived during restart"
+    Then the bridge for "reviewer" records separate watcher_exit, native "turn/start", and drain ACK for "arrived during restart"
     And "reviewer" is rearmed with no terminal composer injection
 
   Scenario: Bridge falls back from a stale active turn to native turn/start on the owning endpoint
@@ -126,7 +126,7 @@ Feature: The Bus
     And "reviewer" is bound to native harness "codex" thread "thr-stale" on owning endpoint "sock-reviewer" in state "stale_turn" with turn "turn-old"
     When "builder" sends "turn ended mid-steer" to "reviewer"
     And the native bridge runs one wake/steer cycle for "reviewer"
-    Then the bridge records separate watcher_exit, native "turn/start", and drain ACK for "turn ended mid-steer"
+    Then the bridge for "reviewer" records stale-turn rejection, frontier re-read, native "turn/start", and drain ACK for "turn ended mid-steer"
     And "reviewer" is rearmed with no terminal composer injection
 
   Scenario: Bridge deduplicates transport redelivery and notifies the harness at most once
@@ -137,7 +137,8 @@ Feature: The Bus
     And the native bridge runs one wake/steer cycle for "reviewer"
     And the transport redelivers it after its dedupe window
     And the native bridge runs one wake/steer cycle for "reviewer"
-    Then the bridge records native delivery count 1 for "deliver once"
+    Then the bridge for "reviewer" records native delivery count 1 for "deliver once"
+    And draining "reviewer" again yields nothing
     And "reviewer" is rearmed with no terminal composer injection
 
   Scenario: Bridge refuses turn/start on notLoaded non-owning daemon and raises an alarm without draining
@@ -146,5 +147,5 @@ Feature: The Bus
     And "reviewer" is bound to native harness "codex" thread "thr-missing" on owning endpoint "sock-reviewer" in state "notLoaded"
     When "builder" sends "do not misroute" to "reviewer"
     And the native bridge runs one wake/steer cycle for "reviewer"
-    Then the bridge refuses native wake with an alarm and zero native start/steer calls
+    Then the bridge for "reviewer" refuses native wake with an alarm and zero native start/steer calls
     And "reviewer" still has "do not misroute" undrained with no terminal composer injection
