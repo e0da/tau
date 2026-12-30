@@ -102,11 +102,13 @@ def test_domain_validation_ledger_serde_and_probe_branches() -> None:
     ).to_dict()
     restored = WakeLedger.from_dict(raw)
     assert restored.dispatched_ids == frozenset({"d1"})
-    assert WakeLedger.from_dict({}).dispatched_ids == frozenset()
+    assert WakeLedger.from_dict(None) == WakeLedger()
+    with pytest.raises(ValueError, match="missing"):
+        WakeLedger.from_dict({})
     with pytest.raises(ValueError, match="expected list of strings"):
-        WakeLedger.from_dict({"dispatched_ids": "bad"})
+        WakeLedger.from_dict({**raw, "dispatched_ids": "bad"})
     with pytest.raises(ValueError, match="all elements must be strings"):
-        WakeLedger.from_dict({"dispatched_ids": [123]})
+        WakeLedger.from_dict({**raw, "dispatched_ids": [123]})
 
     snap = UnreadSnapshot(_MEMBER, ("m1",))
     assert "[tau-bus message_id=m1]" in format_wake_message(_MEMBER, snap)
@@ -135,6 +137,19 @@ def test_domain_validation_ledger_serde_and_probe_branches() -> None:
         settle_in_flight(l2, c2, NativeCallResult(NativeOutcome.REJECTED)).in_flight_ids
         == frozenset()
     )
+
+
+@pytest.mark.parametrize("missing", ["dispatched_ids", "in_flight_ids", "unknown_ids"])
+def test_incomplete_persisted_ledger_cannot_redispatch_unknown_id(missing: str) -> None:
+    raw = WakeLedger(unknown_ids=frozenset({"msg_A"})).to_dict()
+    snapshot = UnreadSnapshot(_MEMBER, ("msg_A", "msg_B"))
+    plan = plan_dispatch(snapshot, WakeLedger.from_dict(raw), SessionProbe(SessionStatus.IDLE))
+    assert plan.pending_ids == ("msg_B",)
+    assert plan.ambiguous_ids == ("msg_A",)
+
+    del raw[missing]
+    with pytest.raises(ValueError, match=f"missing.*{missing}"):
+        WakeLedger.from_dict(raw)
 
 
 def test_domain_claim_and_settle_transitions() -> None:

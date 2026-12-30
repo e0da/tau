@@ -41,7 +41,9 @@ class WakeLedger:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, object]) -> WakeLedger:
+    def from_dict(cls, data: Mapping[str, object] | None) -> WakeLedger:
+        if data is None:
+            return cls()
         return cls(
             dispatched_ids=_id_set(data, "dispatched_ids"),
             in_flight_ids=_id_set(data, "in_flight_ids"),
@@ -51,7 +53,7 @@ class WakeLedger:
 
 def _id_set(data: Mapping[str, object], field: str) -> frozenset[str]:
     if field not in data:
-        return frozenset()
+        raise ValueError(f"corrupt wake ledger: missing field {field!r}")
     raw = data[field]
     if not isinstance(raw, (list, tuple)):
         raise ValueError(f"corrupt wake ledger field {field!r}: expected list of strings")
