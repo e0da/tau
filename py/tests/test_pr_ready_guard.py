@@ -360,7 +360,11 @@ def test_cli_refuses_no_draft_and_wires_ready_guard(
         calls.append({"pr_number": pr_number, **kwargs})
         return 0
 
+    from tau import composition
+
+    model_port = object()
     monkeypatch.setattr("tau.composition.actions.pr_check", _fake_pr_check)
+    monkeypatch.setattr(composition, "system_model", lambda: model_port)
     with pytest.raises(SystemExit) as ok_exit:
         cli_main(
             [
@@ -381,5 +385,6 @@ def test_cli_refuses_no_draft_and_wires_ready_guard(
             "ready_guard": True,
             "authority_mode": "three_principal",
             "repo": "e0da/tau",
+            "system_model": model_port,
         }
     ]

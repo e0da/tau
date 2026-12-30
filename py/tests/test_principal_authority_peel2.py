@@ -879,7 +879,20 @@ def test_cli_pr_review_create_passes_repo_slug_to_composition(
             unresolved_blockers=0,
         )
     )
+
+    class _FakeReviewForge:
+        def view_pr(self, pr_number: int) -> PullRequest:
+            del pr_number
+            return PullRequest(author_login="alice", head_ref_oid=sha, body="", files=())
+
+    def fake_forge(
+        *, repo: str | None = None, authority_mode: str | None = None
+    ) -> _FakeReviewForge:
+        del repo, authority_mode
+        return _FakeReviewForge()
+
     monkeypatch.setattr(composition, "pr_review_ports", fake_ports)
+    monkeypatch.setattr(composition, "pr_forge", fake_forge)
     with pytest.raises(SystemExit) as exc:
         cli_main(
             [
@@ -1071,7 +1084,7 @@ def test_cli_pr_ready_wires_three_principal(
     from tau.entrypoints.cli import main as cli_main
 
     calls: list[tuple[str, object]] = []
-    forge, checker = object(), object()
+    forge, checker, model_port = object(), object(), object()
     principal = "principal.integrator_app"
 
     def make_forge(**kwargs: object) -> object:
@@ -1088,6 +1101,7 @@ def test_cli_pr_ready_wires_three_principal(
     monkeypatch.setattr(composition, "pr_forge", make_forge)
     monkeypatch.setattr(composition, "auto_merge_checker", lambda: checker)
     monkeypatch.setattr(composition, "pr_integrator_principal", lambda: principal)
+    monkeypatch.setattr(composition, "system_model", lambda: model_port)
     monkeypatch.setattr(actions, "pr_ready", ready)
     with pytest.raises(SystemExit) as exc:
         cli_main(["pr", "ready", "10", "--repo", "e0da/tau", "--arm-auto-merge"])
@@ -1111,6 +1125,7 @@ def test_cli_pr_ready_wires_three_principal(
                         "principal": principal,
                         "auto_merge_checker": checker,
                         "authority_mode": "three_principal",
+                        "system_model": model_port,
                     },
                 ),
             ),

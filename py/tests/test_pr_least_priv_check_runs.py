@@ -124,12 +124,19 @@ def _verdict_summary(pr_number: int = 42, head_sha: str = HEAD_SHA) -> str:
             ),
             axis_3_falsification=FalsificationEvidence(
                 verdict="pass",
-                hypotheses=(
+                hypotheses=tuple(
                     FalsificationHypothesis(
-                        lens_id="hostile_input",
-                        hypothesis="Malformed REST check-run payload or missing app metadata.",
-                        why_resisted="Adapter rejects non-object check runs and fails closed.",
-                    ),
+                        lens_id=lens_id,
+                        hypothesis=f"Attempted to break {lens_id} in REST check-runs adapter.",
+                        why_resisted=f"Verified fail-closed guard for {lens_id}.",
+                    )
+                    for lens_id in (
+                        "deployment_reality",
+                        "hostile_input",
+                        "concurrency_crash_replay",
+                        "security_trust_boundary",
+                        "silent_fallback_tautology",
+                    )
                 ),
             ),
             unresolved_blockers=0,

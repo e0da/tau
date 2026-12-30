@@ -26,7 +26,7 @@ from tau.domain.review_policy import (
     evaluate_draft_to_ready,
     evaluate_ready_to_merge,
 )
-from tau.domain.verdict_record import validate_verdict_record
+from tau.domain.verdict_record import parse_verdict_record, validate_verdict_record
 
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
@@ -1165,10 +1165,30 @@ def _check_run_summary_text(check: Mapping[str, object]) -> str | None:
     return None
 
 
-def _extract_review_check_summary(pr: PullRequest) -> str | None:
+def _pinned_review_app_ids(required_checks: Sequence[str | RequiredCheck]) -> frozenset[int]:
+    return frozenset(
+        spec.integration_id
+        for spec in required_checks
+        if isinstance(spec, RequiredCheck)
+        and spec.context == REVIEW_CHECK_NAME
+        and spec.integration_id is not None
+    )
+
+
+def _extract_review_check_summary(
+    pr: PullRequest,
+    *,
+    required_checks: Sequence[str | RequiredCheck] = (),
+) -> str | None:
     head = pr.head_ref_oid.strip().lower()
-    for check in latest_runs(list(pr.status_check_rollup)):
-        if not _is_review_app_check_run(check):
+    pinned_ids = _pinned_review_app_ids(required_checks)
+    candidates = [
+        check
+        for check in pr.status_check_rollup
+        if _is_review_app_check_run(check) and (not pinned_ids or check.get("appId") in pinned_ids)
+    ]
+    for check in latest_runs(candidates):
+        if str(check.get("status") or "").upper() != "COMPLETED":
             continue
         if str(check.get("conclusion") or "").upper() != "SUCCESS":
             continue
@@ -1181,31 +1201,62 @@ def _extract_review_check_summary(pr: PullRequest) -> str | None:
     return None
 
 
-def _extract_current_head_review_body(
+def _review_author_login(review: Mapping[str, object]) -> str:
+    author = review.get("author")
+    if not isinstance(author, Mapping):
+        return ""
+    return str(cast(Mapping[str, object], author).get("login") or "").strip()
+
+
+def _review_commit_oid(review: Mapping[str, object]) -> str:
+    commit = review.get("commit")
+    if not isinstance(commit, Mapping):
+        return ""
+    return str(cast(Mapping[str, object], commit).get("oid") or "").strip().lower()
+
+
+def _eligible_approved_review(
+    review: Mapping[str, object],
+    *,
+    pr_author: str,
+    accepted: set[str],
+) -> tuple[str, str] | None:
+    if str(review.get("state") or "").upper() != "APPROVED":
+        return None
+    login = _review_author_login(review)
+    if not login or (pr_author and login.lower() == pr_author):
+        return None
+    if accepted and _review_commit_oid(review) not in accepted:
+        return None
+    body = str(review.get("body") or "").strip()
+    return (body, login) if body else None
+
+
+def _extract_current_head_review(
     pr: PullRequest,
     *,
     same_change: frozenset[str] = frozenset(),
-) -> str | None:
+) -> tuple[str, str] | None:
     head = pr.head_ref_oid.strip().lower()
     accepted: set[str] = {sha.strip().lower() for sha in same_change if sha.strip()}
     if head:
         accepted.add(head)
-    for review in reversed(pr.reviews):
-        commit = review.get("commit")
-        commit_oid = (
-            str(cast(Mapping[str, object], commit).get("oid") or "").strip().lower()
-            if isinstance(commit, Mapping)
-            else ""
-        )
-        if accepted and commit_oid not in accepted:
+    pr_author = pr.author_login.strip().lower()
+    ordered = sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or ""))
+    fallback: tuple[str, str] | None = None
+    for review in reversed(ordered):
+        match = _eligible_approved_review(review, pr_author=pr_author, accepted=accepted)
+        if match is None:
             continue
-        body = str(review.get("body") or "").strip()
-        if body:
-            return body
-    return None
+        parsed, _ = parse_verdict_record(match[0])
+        if parsed is not None:
+            return match
+        if fallback is None:
+            fallback = match
+    return fallback
 
 
-def validate_pr_verdict_record(
+def validate_pr_verdict_record(  # noqa: PLR0913
     pr: PullRequest,
     *,
     pr_number: int,
@@ -1213,6 +1264,7 @@ def validate_pr_verdict_record(
     expected_reviewer: str | None = None,
     changed_files: Sequence[str] | None = None,
     same_change: frozenset[str] = frozenset(),
+    required_checks: Sequence[str | RequiredCheck] = (),
 ) -> list[str]:
     """Validate the structured verdict record on a PR using the canonical validator (#535)."""
     paths = (
@@ -1221,9 +1273,19 @@ def validate_pr_verdict_record(
         else tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
     )
     selection = select_attack_lenses(paths, model=system_model)
-    candidate_body = _extract_review_check_summary(pr) or _extract_current_head_review_body(
-        pr,
-        same_change=same_change,
+    check_summary = _extract_review_check_summary(pr, required_checks=required_checks)
+    review_match = (
+        None
+        if check_summary is not None
+        else _extract_current_head_review(pr, same_change=same_change)
+    )
+    candidate_body = (
+        check_summary
+        if check_summary is not None
+        else (review_match[0] if review_match is not None else None)
+    )
+    effective_reviewer = expected_reviewer or (
+        review_match[1] if review_match is not None else None
     )
     if candidate_body is None:
         lenses_text = ", ".join(selection.lens_ids) or "none"
@@ -1237,7 +1299,7 @@ def validate_pr_verdict_record(
             pr_number=pr_number,
             head_sha=pr.head_ref_oid,
             pr_author=pr.author_login,
-            expected_reviewer=expected_reviewer,
+            expected_reviewer=effective_reviewer,
             pr_body=pr.body,
             required_lenses=selection.lens_ids,
             requires_red_team=selection.requires_red_team,
@@ -1332,6 +1394,7 @@ def evaluate_pr(  # noqa: PLR0913
                 system_model=system_model,
                 changed_files=files,
                 same_change=same_change,
+                required_checks=required_checks,
             )
         )
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):

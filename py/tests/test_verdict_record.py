@@ -1028,3 +1028,340 @@ def test_composed_subprocess_gh_rest_output_summary_positive_and_negative_contro
         )
         assert pr_app.check(811, ready_guard=True, gh=gh_guard_bad, git=FakeGit(())) == 1, label
         assert expected_err in capsys.readouterr().err, label
+
+
+def test_pr_833_review_selection_blocks_author_forgery_and_ignores_later_human_lgtm() -> None:
+    """#833 Blocker 1: human LGTM does not shadow bot verdict record; author forgery rejected."""
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    valid_body = _valid_record(lenses=selection.lens_ids, reviewer="e0da-review[bot]")
+
+    # Positive: bot APPROVED with valid verdict record, later maintainer APPROVED "LGTM"
+    pr_multi = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=PR_811_HEAD_SHA,
+        is_draft=False,
+        mergeable="MERGEABLE",
+        merge_state_status="CLEAN",
+        review_decision="APPROVED",
+        unresolved_threads=0,
+        body=VALID_PR_BODY,
+        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+        reviews=(
+            {
+                "author": {"login": "maintainer"},
+                "state": "APPROVED",
+                "body": "LGTM",
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:05:00Z",
+            },
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "APPROVED",
+                "body": valid_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+        ),
+    )
+    assert validate_pr_verdict_record(pr_multi, pr_number=811) == []
+
+    # Negative: PR author posts COMMENTED review forging e0da-review[bot] verdict record
+    pr_author_forged = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=PR_811_HEAD_SHA,
+        is_draft=False,
+        body=VALID_PR_BODY,
+        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+        reviews=(
+            {
+                "author": {"login": "e0da-tau[bot]"},
+                "state": "COMMENTED",
+                "body": valid_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+        ),
+    )
+    errs_forged = validate_pr_verdict_record(pr_author_forged, pr_number=811)
+    assert any("missing structured verdict record" in e for e in errs_forged)
+
+    # Negative: non-author APPROVED review spoofing a different reviewer identity in record JSON
+    pr_wrong_actor = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=PR_811_HEAD_SHA,
+        is_draft=False,
+        body=VALID_PR_BODY,
+        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+        reviews=(
+            {
+                "author": {"login": "rogue-user"},
+                "state": "APPROVED",
+                "body": valid_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+        ),
+    )
+    errs_wrong = validate_pr_verdict_record(pr_wrong_actor, pr_number=811)
+    assert any("wrong reviewer identity" in e for e in errs_wrong)
+
+
+def test_pr_833_pinned_app_id_and_completed_status_filter_spoofed_review_check_run() -> None:
+    """#833 Blocker 2: unpinned non-Actions App spoofing output.summary is filtered out."""
+    from tau.domain.pr_gate import RequiredCheck
+
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    valid_body = _valid_record(lenses=selection.lens_ids)
+    pinned = (RequiredCheck(context=REVIEW_CHECK_NAME, integration_id=999001),)
+
+    pr_spoofed = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=PR_811_HEAD_SHA,
+        is_draft=False,
+        body=VALID_PR_BODY,
+        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+        status_check_rollup=(
+            {
+                "__typename": "CheckRun",
+                "name": REVIEW_CHECK_NAME,
+                "workflowName": "",
+                "appId": 777777,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-29T07:10:00Z",
+                "headSha": PR_811_HEAD_SHA,
+                "output": {"summary": valid_body},
+            },
+        ),
+    )
+    errs_spoof = validate_pr_verdict_record(pr_spoofed, pr_number=811, required_checks=pinned)
+    assert any("missing structured verdict record" in e for e in errs_spoof)
+
+    pr_in_progress = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=PR_811_HEAD_SHA,
+        is_draft=False,
+        body=VALID_PR_BODY,
+        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+        status_check_rollup=(
+            {
+                "__typename": "CheckRun",
+                "name": REVIEW_CHECK_NAME,
+                "workflowName": "",
+                "appId": 999001,
+                "status": "IN_PROGRESS",
+                "conclusion": "SUCCESS",
+                "startedAt": "2026-12-29T07:10:00Z",
+                "headSha": PR_811_HEAD_SHA,
+                "output": {"summary": valid_body},
+            },
+        ),
+    )
+    errs_prog = validate_pr_verdict_record(pr_in_progress, pr_number=811, required_checks=pinned)
+    assert any("missing structured verdict record" in e for e in errs_prog)
+
+
+def test_pr_833_downstack_short_prose_blocks_upstack_ready(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#833 Blocker 3: downstack PR lacking verdict record blocks upstack `tau pr ready`."""
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    downstack_bad = _make_pr(check_summary=PR_811_ESCAPED_SHORT_COMMENT)
+    upstack_good = _make_pr(check_summary=_valid_record(pr_number=812, lenses=selection.lens_ids))
+
+    class _StackForge:
+        def __init__(self) -> None:
+            self.marked: list[int] = []
+
+        def view_pr(self, pr_number: int) -> PullRequest:
+            return downstack_bad if pr_number == 811 else upstack_good
+
+        def stack_prs(self, pr_number: int) -> list[int]:
+            del pr_number
+            return [811, 812]
+
+        def reviews(self, pr_number: int) -> list[Review]:
+            del pr_number
+            return []
+
+        def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
+            del pr_number, head_sha, body
+            return 0
+
+        def mark_ready(self, pr_number: int) -> int:
+            self.marked.append(pr_number)
+            return 0
+
+        def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+            del pr_number, head_sha
+            return 0
+
+    forge = _StackForge()
+    assert pr_app.ready(812, gh=forge, git=FakeGit(())) == 1
+    assert forge.marked == []
+    err = capsys.readouterr().err
+    assert "Downstack PR #811" in err and "missing structured verdict record block" in err
+
+
+def test_pr_833_cli_pr_review_create_fetches_metadata_and_rejects_empty_axis3_or_stale_body(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#833 Blocker 4: real `cli_main(['pr', 'review', 'create'])` validates metadata & Axis 3."""
+    from tau import composition
+    from tau.entrypoints.cli import main as cli_main
+
+    pr_811 = _make_pr()
+    checks = _FakeChecks()
+    poster = _FakePoster()
+
+    class _MetaForge:
+        def __init__(self, *, fail: bool = False) -> None:
+            self._fail = fail
+
+        def view_pr(self, pr_number: int) -> PullRequest:
+            del pr_number
+            if self._fail:
+                raise RuntimeError("gh api failed")
+            return pr_811
+
+    active_fail = [False]
+
+    def _fake_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _MetaForge:
+        del repo, authority_mode
+        return _MetaForge(fail=active_fail[0])
+
+    def _fake_ports(*, repo: str | None = None) -> pr_review.ReviewPorts:
+        del repo
+        return pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+
+    monkeypatch.setattr(composition, "pr_authority_mode", lambda: "three_principal")
+    monkeypatch.setattr(composition, "pr_forge", _fake_forge)
+    monkeypatch.setattr(composition, "pr_review_ports", _fake_ports)
+
+    # 1. Empty Axis 3 lenses on Tier-2 touched paths MUST fail closed
+    empty_lenses_body = _valid_record(lenses=())
+    with pytest.raises(SystemExit) as exc_axis3:
+        cli_main(
+            [
+                "pr",
+                "review",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--pr",
+                "811",
+                "--commit-id",
+                PR_811_HEAD_SHA,
+                "--event",
+                "APPROVE",
+                "--check-run",
+                "--body",
+                empty_lenses_body,
+            ]
+        )
+    assert exc_axis3.value.code == 1
+    assert checks.calls == []
+    assert "missing falsification hypotheses" in capsys.readouterr().err
+
+    # 2. Mismatched pr_body_sha256 MUST fail closed
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    stale_body_record = _valid_record(lenses=selection.lens_ids, pr_body="different body")
+    with pytest.raises(SystemExit) as exc_body:
+        cli_main(
+            [
+                "pr",
+                "review",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--pr",
+                "811",
+                "--commit-id",
+                PR_811_HEAD_SHA,
+                "--event",
+                "APPROVE",
+                "--check-run",
+                "--body",
+                stale_body_record,
+            ]
+        )
+    assert exc_body.value.code == 1
+    assert checks.calls == []
+    assert "PR body/evidence changed since review" in capsys.readouterr().err
+
+    # 3. Metadata fetch failure MUST fail closed
+    active_fail[0] = True
+    valid_body = _valid_record(lenses=selection.lens_ids)
+    with pytest.raises(SystemExit) as exc_meta:
+        cli_main(
+            [
+                "pr",
+                "review",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--pr",
+                "811",
+                "--commit-id",
+                PR_811_HEAD_SHA,
+                "--event",
+                "APPROVE",
+                "--check-run",
+                "--body",
+                valid_body,
+            ]
+        )
+    assert exc_meta.value.code == 1
+    assert checks.calls == []
+    assert "failed to fetch PR metadata" in capsys.readouterr().err
+
+
+def test_pr_833_cli_three_principal_passes_system_model_into_ready_merge_and_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#833 Blocker 5: three_principal CLI entrypoints thread composition.system_model()."""
+    from tau import composition
+    from tau.entrypoints.cli import main as cli_main
+
+    loaded_calls: list[str] = []
+    real_model = composition.system_model().load_model()
+
+    class _SpyModelPort:
+        def load_model(self, repo_root: Path | None = None) -> Any:
+            del repo_root
+            loaded_calls.append("loaded")
+            return real_model
+
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS, model=real_model)
+    good_pr = _make_pr(check_summary=_valid_record(lenses=selection.lens_ids))
+    forge = _CliForge(good_pr)
+
+    def _fake_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _CliForge:
+        del repo, authority_mode
+        return forge
+
+    def _fake_subprocess_gh(*, repo: str | None = None) -> _CliForge:
+        del repo
+        return forge
+
+    monkeypatch.setattr(composition, "pr_authority_mode", lambda: "three_principal")
+    monkeypatch.setattr(composition, "system_model", lambda: _SpyModelPort())
+    monkeypatch.setattr(composition, "git", lambda: FakeGit(()))
+    monkeypatch.setattr(composition, "pr_forge", _fake_forge)
+    monkeypatch.setattr(pr_app, "SubprocessGh", _fake_subprocess_gh)
+
+    for argv in (
+        ["pr", "ready", "811", "--repo", "e0da/tau"],
+        ["pr", "merge", "811"],
+        ["pr", "check", "811", "--ready-guard", "--repo", "e0da/tau"],
+    ):
+        with pytest.raises(SystemExit) as exc:
+            cli_main(argv)
+        assert exc.value.code == 0, argv
+    assert len(loaded_calls) == 3

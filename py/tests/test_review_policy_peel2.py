@@ -1034,7 +1034,14 @@ def test_cli_pr_review_create_and_repo_sync_review_quorum(
         _ = repo
         return pr_review.ReviewPorts(reviews=poster, token=lambda: "ghs_tok", checks=checks)
 
+    def _fake_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _FakeForge:
+        _ = (repo, authority_mode)
+        return _FakeForge(
+            PullRequest(author_login="e0da-tau[bot]", head_ref_oid=HEAD_SHA, body="", files=())
+        )
+
     monkeypatch.setattr(composition, "pr_review_ports", _fake_ports)
+    monkeypatch.setattr(composition, "pr_forge", _fake_forge)
 
     # Native APPROVE allowed in review_quorum mode (with valid structured verdict record)
     valid_record = render_verdict_record_block(

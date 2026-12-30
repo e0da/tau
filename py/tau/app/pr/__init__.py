@@ -160,7 +160,7 @@ def _evaluate(  # noqa: PLR0913
     git: Git,
     *,
     allow_draft: bool,
-    pr_number: int | None = None,
+    pr_number: int,
     authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
@@ -169,6 +169,7 @@ def _evaluate(  # noqa: PLR0913
 ) -> list[str]:
     same_change = _same_change(pr, git)
     if authority_mode != "review_quorum":
+        loaded_model = system_model.load_model() if system_model is not None else None
         return evaluate_pr(
             pr,
             allow_draft=allow_draft,
@@ -176,6 +177,7 @@ def _evaluate(  # noqa: PLR0913
             authority_mode=authority_mode,
             required_checks=required_checks,
             pr_number=pr_number,
+            system_model=loaded_model,
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required."]
@@ -310,11 +312,13 @@ def _ready_guard_errors(  # noqa: PLR0913
     principal_map: Mapping[str, str] | None,
 ) -> list[str]:
     if authority_mode != "review_quorum":
+        loaded_model = system_model.load_model() if system_model is not None else None
         return evaluate_ready_guard(
             pr,
             same_change=same_change,
             authority_mode=authority_mode,
             pr_number=pr_number,
+            system_model=loaded_model,
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required for --ready-guard."]
@@ -1049,6 +1053,7 @@ def _downstack_ready_errors(  # noqa: PLR0913
             downstack,
             git,
             allow_draft=True,
+            pr_number=num,
             authority_mode=authority_mode,
             system_model=system_model,
             policy_id=policy_id,

@@ -170,14 +170,30 @@ def test_cli_pr_review_create_exits_auth_required_without_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from tau import composition
+    from tau.contracts.pr import PullRequest
 
     poster = _FakePoster()
+
+    class _FakeForge:
+        def view_pr(self, pr_number: int) -> PullRequest:
+            del pr_number
+            return PullRequest(
+                author_login="e0da-tau[bot]",
+                head_ref_oid=_TEST_HEAD_SHA,
+                body="PR body",
+                files=(),
+            )
 
     def _fake_ports(*, repo: str | None = None) -> pr_review.ReviewPorts:
         del repo
         return pr_review.ReviewPorts(reviews=poster, token=lambda: None)
 
+    def _fake_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _FakeForge:
+        del repo, authority_mode
+        return _FakeForge()
+
     monkeypatch.setattr(composition, "pr_review_ports", _fake_ports)
+    monkeypatch.setattr(composition, "pr_forge", _fake_forge)
 
     with pytest.raises(SystemExit) as exc_info:
         cli_main(
