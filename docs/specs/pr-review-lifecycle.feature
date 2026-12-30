@@ -33,3 +33,13 @@ Feature: Publish a reviewable revision and collect merge evidence in parallel
     Given the lifecycle witness "authorAndOpenFeedbackCannotPassTheMergeGateTest"
     When the Ready and merge transitions are evaluated
     Then the model rejects an author quorum vote, an unresolved thread or decision, and an active change request
+
+  Scenario: Ready requires validation of the current packet and its metadata
+    Given the lifecycle witness "unvalidatedPacketCannotPublishTest"
+    When the Ready and merge transitions are evaluated
+    Then the model rejects absent, invalid and stale validation after a same-head edit until the current metadata is validated
+
+  Scenario: Merge resolves current required checks and reuses proven equivalent evidence
+    Given the lifecycle witness "obsoleteRequirementsCannotAuthorizeMergeTest"
+    When the Ready and merge transitions are evaluated
+    Then the model rejects obsolete requirement scope and old head-sensitive reports while accepting unchanged per-check inputs
