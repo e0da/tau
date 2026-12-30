@@ -81,6 +81,31 @@ Feature: Declarative PR Body Profile
     When I validate the PR body with profile "research_paper"
     Then validation fails mentioning "visual evidence"
 
+  Scenario: research_paper profile rejects disallowed LaTeX macro in inline math
+    Given a research paper PR body with disallowed inline math macro
+    When I validate the PR body with profile "research_paper"
+    Then validation fails mentioning "\operatorname"
+
+  Scenario: research_paper profile rejects disallowed LaTeX macro in display math
+    Given a research paper PR body with disallowed display math macro
+    When I validate the PR body with profile "research_paper"
+    Then validation fails mentioning "\operatorname"
+
+  Scenario: research_paper profile rejects disallowed LaTeX macro in fenced math block
+    Given a research paper PR body with disallowed fenced math macro
+    When I validate the PR body with profile "research_paper"
+    Then validation fails mentioning "\operatorname"
+
+  Scenario: research_paper profile accepts supported math and code snippets mentioning disallowed macros
+    Given a research paper PR body with supported math and code snippets mentioning disallowed macros
+    When I validate the PR body with profile "research_paper"
+    Then validation succeeds with no errors
+
+  Scenario: software_pr profile does not reject LaTeX math macros
+    Given a valid software PR body containing a LaTeX math macro
+    When I validate the PR body with profile "software_pr"
+    Then validation succeeds with no errors
+
   Scenario: Unknown pr.body_profile fails closed instead of falling back
     Given a valid software PR body
     When I validate the PR body with profile "unknown_profile"
