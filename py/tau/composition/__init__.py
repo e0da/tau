@@ -117,7 +117,12 @@ from tau.domain.gate import (
 from tau.domain.gate import (
     gate_run_report_payload as gate_run_report_payload,
 )
-from tau.domain.pr_gate import VALID_AUTHORITY_MODES, VALID_PR_BODY_PROFILES
+from tau.domain.pr_gate import (
+    VALID_AUTHORITY_MODES,
+    VALID_PR_BODY_PROFILES,
+    parse_principal_map,
+    parse_principal_map_config,
+)
 from tau.domain.prepush_gate import (
     PrePushConfigError as PrePushConfigError,
 )
@@ -433,6 +438,19 @@ def pr_integrator_principal() -> str:
             "(set TAU_PR_INTEGRATOR_PRINCIPAL or pr.integrator_principal)"
         )
     return principal
+
+
+def pr_principal_map(overrides: Sequence[str] | None = None) -> dict[str, str]:
+    """Return configured `pr.principal_map` merged with optional CLI `--principal-map` overrides."""
+    from tau.adapters.config import config
+
+    merged = parse_principal_map_config(config.get("pr.principal_map"))
+    if overrides:
+        override_map = parse_principal_map(overrides)
+        override_lower = {k.lower() for k in override_map}
+        merged = {k: v for k, v in merged.items() if k.lower() not in override_lower}
+        merged.update(override_map)
+    return merged
 
 
 def _broker_forge(*, repo: str | None = None) -> SubprocessGh:

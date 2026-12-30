@@ -307,4 +307,43 @@ defmodule Tau.Domain.GithubEventTest do
       assert GithubEvent.wake("workflow_run", non_terminal) == :observe
     end
   end
+
+  test "emits fail-closed policy recheck wakes on dismiss, body edit, synchronize, and draft conversion (#772, #845)" do
+    assert GithubEvent.wake("pull_request_review", %{
+             "action" => "dismissed",
+             "review" => %{"state" => "dismissed"}
+           }) == :check_ready
+
+    assert GithubEvent.wake("pull_request_review", %{
+             "action" => "dismissed",
+             "review" => %{"state" => "changes_requested"}
+           }) == :check_ready
+
+    assert GithubEvent.wake("pull_request_review", %{
+             "action" => "submitted",
+             "review" => %{"state" => "changes_requested"}
+           }) == :wake_fixup
+
+    assert GithubEvent.wake("pull_request", %{
+             "action" => "edited",
+             "changes" => %{"body" => %{"from" => "old body"}}
+           }) == :check_ready
+
+    assert GithubEvent.wake("pull_request", %{
+             "action" => "edited",
+             "changes" => %{"title" => %{"from" => "old title"}}
+           }) == :observe
+
+    assert GithubEvent.wake("pull_request", %{
+             "action" => "edited",
+             "changes" => %{
+               "base" => %{"ref" => %{"from" => "stack"}},
+               "body" => %{"from" => "old body"}
+             },
+             "pull_request" => %{"base" => %{"ref" => "main"}}
+           }) == :advance_auto_merge_pointer
+
+    assert GithubEvent.wake("pull_request", %{"action" => "synchronize"}) == :check_ready
+    assert GithubEvent.wake("pull_request", %{"action" => "converted_to_draft"}) == :check_ready
+  end
 end

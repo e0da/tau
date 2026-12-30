@@ -311,7 +311,7 @@ def test_pr_watch_post_check_invokes_callback_for_matching_pr_and_skips_others(
     stream = _fake_stream(
         [
             _make_event(seq=20, wake="check_ready", external_id="pr:example/repo#99"),
-            _make_event(seq=21, wake="wake_fixup", external_id="pr:example/repo#42"),
+            _make_event(seq=21, wake="observe", external_id="pr:example/repo#42"),
             _make_event(seq=22, wake="check_ready", external_id="pr:example/repo#42"),
         ]
     )

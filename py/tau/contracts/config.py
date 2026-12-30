@@ -101,19 +101,26 @@ class TauConfig:
     @overload
     def get(self, path: Literal["pr.review_principal"]) -> str: ...
     @overload
+    def get(self, path: Literal["pr.principal_map"]) -> object: ...
+    @overload
     def get(self, path: Literal["deck.file"]) -> str: ...
     def get(self, path: str) -> object:
         raw = self._backend.get(path)
+        result: object
         if path in _PATH_KEYS:
-            return raw.expanduser() if isinstance(raw, Path) else Path(str(raw)).expanduser()
-        if path == "pr.wip_cap":
-            return int(str(raw))
-        if path == "ci.run.tier":
+            result = raw.expanduser() if isinstance(raw, Path) else Path(str(raw)).expanduser()
+        elif path == "pr.wip_cap":
+            result = int(str(raw))
+        elif path == "pr.principal_map":
+            result = raw
+        elif path == "ci.run.tier":
             val = str(raw)
             if val not in ("main", "pr"):
                 raise ValueError(f"Invalid ci.run.tier value: {val!r}")
-            return val
-        return str(raw)
+            result = val
+        else:
+            result = str(raw)
+        return result
 
     def scope(self, overrides: ConfigMap) -> AbstractContextManager[None]:
         return self._backend.scope(overrides)

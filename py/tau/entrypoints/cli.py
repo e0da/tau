@@ -2566,12 +2566,19 @@ def _add_pr_watch_parser(parser: argparse.ArgumentParser) -> None:
         "--post-check",
         action="store_true",
         default=False,
-        help="Run `tau pr check --review-policy --post-check` on matching check_ready events",
+        help="Run `tau pr check --review-policy --post-check` on policy-relevant PR wakes",
     )
     parser.add_argument(
         "--policy",
         default=None,
         help="Review policy ID for --post-check (default: review_policy.default_managed)",
+    )
+    parser.add_argument(
+        "--principal-map",
+        action="append",
+        default=None,
+        metavar="LOGIN=PRINCIPAL_ID",
+        help="Override or extend configured pr.principal_map for --post-check (repeatable)",
     )
 
 
@@ -3041,7 +3048,7 @@ def _cmd_pr_check_body(args: argparse.Namespace) -> int:
 
 def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
     from tau import composition
-    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID
 
     if args.pr_number is None:
         print("error: PR_NUMBER is required with --ready-guard", file=sys.stderr)
@@ -3058,7 +3065,7 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
         return 1
     if authority_mode == "review_quorum":
         try:
-            principal_map = parse_principal_map(args.principal_map)
+            principal_map = composition.pr_principal_map(args.principal_map)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
@@ -3087,16 +3094,21 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
 
 def _cmd_pr_check_review_policy(args: argparse.Namespace) -> int:
     from tau import composition
-    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID
 
     if args.pr_number is None:
         print("error: PR_NUMBER is required with --review-policy", file=sys.stderr)
         return 2
     try:
-        principal_map = parse_principal_map(args.principal_map)
+        principal_map = composition.pr_principal_map(args.principal_map)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    try:
+        body_profile = _resolve_body_profile(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     policy_id = str(args.policy_id) if args.policy_id is not None else DEFAULT_REVIEW_POLICY_ID
     transition = str(args.transition) if args.transition is not None else "ready_to_merge"
     checks_port = None
@@ -3112,6 +3124,7 @@ def _cmd_pr_check_review_policy(args: argparse.Namespace) -> int:
         transition=transition,
         post_check=bool(args.post_check),
         principal_map=principal_map,
+        body_profile=body_profile,
         as_json=bool(args.as_json),
         repo=args.repo,
         system_model=composition.system_model(),
@@ -3295,7 +3308,7 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
 
 def _cmd_pr_ready(args: argparse.Namespace) -> int:
     from tau import composition
-    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID
 
     mode = composition.pr_authority_mode()
     try:
@@ -3307,7 +3320,7 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
     checker = composition.auto_merge_checker() if args.arm_auto_merge else None
     if mode == "review_quorum":
         try:
-            principal_map = parse_principal_map(args.principal_map)
+            principal_map = composition.pr_principal_map(args.principal_map)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
@@ -3342,7 +3355,7 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
 
 def _cmd_pr_merge(args: argparse.Namespace) -> int:
     from tau import composition
-    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID, parse_principal_map
+    from tau.domain.pr_gate import DEFAULT_REVIEW_POLICY_ID
 
     mode = composition.pr_authority_mode()
     try:
@@ -3353,7 +3366,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     forge = composition.pr_forge(repo=args.repo, authority_mode=mode)
     if mode == "review_quorum":
         try:
-            principal_map = parse_principal_map(args.principal_map)
+            principal_map = composition.pr_principal_map(args.principal_map)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
@@ -3390,6 +3403,16 @@ def _cmd_pr_watch(args: argparse.Namespace) -> int:
 
     check_fn: Callable[[int], int] | None = None
     if args.post_check:
+        try:
+            principal_map = composition.pr_principal_map(args.principal_map)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        try:
+            body_profile = composition.pr_body_profile()
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         policy_id = str(args.policy) if args.policy is not None else DEFAULT_REVIEW_POLICY_ID
         repo_slug = str(args.repo)
         as_json = bool(args.as_json)
@@ -3403,6 +3426,8 @@ def _cmd_pr_watch(args: argparse.Namespace) -> int:
                     policy_id=policy_id,
                     transition="ready_to_merge",
                     post_check=True,
+                    principal_map=principal_map,
+                    body_profile=body_profile,
                     as_json=as_json,
                     repo=repo_slug,
                     system_model=composition.system_model(),

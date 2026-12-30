@@ -46,6 +46,7 @@ _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("body_profile", "TAU_PR_BODY_PROFILE"),
     ("integrator_principal", "TAU_PR_INTEGRATOR_PRINCIPAL"),
     ("review_principal", "TAU_PR_REVIEW_PRINCIPAL"),
+    ("principal_map", "TAU_PR_PRINCIPAL_MAP"),
 )
 _DECK_ENV_KEYS: tuple[tuple[str, str], ...] = (("file", "TAU_DECK_FILE"),)
 
@@ -207,6 +208,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
             "body_profile": "software_pr",
             "integrator_principal": "principal.integrator_app",
             "review_principal": "principal.review_app",
+            "principal_map": "",
         },
         "deck": {"file": ""},
     }

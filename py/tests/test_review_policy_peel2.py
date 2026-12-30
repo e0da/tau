@@ -780,14 +780,27 @@ def test_app_pr_check_review_policy_live_system_model_and_post_check(
 ) -> None:
     live_model_port = composition.system_model()
 
+    valid_body = (
+        "As a **maintainer**, I can **enforce declarative review quorums**, "
+        "so that **tier-1 and tier-2 reviews stay fail-closed**.\n\n"
+        "## Verification\n- pytest\n\n"
+        "## Defenses\n- none added\n\n"
+        "## Principles Cited\n- Prove It Works\n"
+    )
     passing_pr = PullRequest(
         author_login="e0da-tau[bot]",
         base_ref_name="main",
         head_ref_oid=HEAD_SHA,
         is_draft=False,
         unresolved_threads=0,
+        body=valid_body,
         reviews=(
-            _review("e0da-review[bot]", "APPROVED", submitted_at="2026-12-26T10:00:00Z"),
+            _review(
+                "e0da-review[bot]",
+                "APPROVED",
+                submitted_at="2026-12-26T10:00:00Z",
+                body=_verdict_body(772, body=valid_body),
+            ),
             _review("maintainer", "APPROVED", submitted_at="2026-12-26T10:05:00Z"),
         ),
         status_check_rollup=(_check_run("ci / tau CI", status="COMPLETED", conclusion="SUCCESS"),),
@@ -828,7 +841,14 @@ def test_app_pr_check_review_policy_live_system_model_and_post_check(
         head_ref_oid=HEAD_SHA,
         is_draft=False,
         unresolved_threads=0,
-        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        body=valid_body,
+        reviews=(
+            _review(
+                "e0da-review[bot]",
+                "APPROVED",
+                body=_verdict_body(772, body=valid_body),
+            ),
+        ),
         status_check_rollup=(_check_run("ci / tau CI", status="COMPLETED", conclusion="SUCCESS"),),
     )
     fail_checks = _FakeChecks()

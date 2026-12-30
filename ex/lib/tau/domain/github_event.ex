@@ -168,7 +168,14 @@ defmodule Tau.Domain.GithubEvent do
       when from != "main",
       do: :advance_auto_merge_pointer
 
-  def wake("pull_request", %{"action" => "ready_for_review"}), do: :check_ready
+  def wake("pull_request", %{"action" => "edited", "changes" => %{"body" => _}}),
+    do: :check_ready
+
+  def wake("pull_request", %{"action" => action})
+      when action in ~w(ready_for_review synchronize converted_to_draft),
+      do: :check_ready
+
+  def wake("pull_request_review", %{"action" => "dismissed"}), do: :check_ready
 
   def wake("pull_request_review", %{"review" => %{"state" => "changes_requested"}}),
     do: :wake_fixup

@@ -18,6 +18,7 @@ PR_WATCH_EVENT_TYPES: tuple[str, ...] = (
     "pull_request_review_comment",
     "check_suite",
 )
+PR_POLICY_RECHECK_WAKES: frozenset[str] = frozenset({"check_ready", "wake_fixup"})
 ROLLOUT_WATCH_EVENT_TYPES: tuple[str, ...] = ("release", "workflow_run")
 
 _PR_EXTERNAL_ID_RE = re.compile(r"^pr:[^#]+#([1-9][0-9]*)$")
@@ -102,6 +103,16 @@ def matches_watch_filter(
     if wakes is not None and event.wake not in wakes:
         return False
     return not (pr_number is not None and extract_pr_number(event) != pr_number)
+
+
+def should_recheck_pr_policy(event: GithubWakeEvent) -> bool:
+    """Return True when a PR wake event must re-evaluate `tau / policy` (#772, #845)."""
+    if event.wake in PR_POLICY_RECHECK_WAKES:
+        return True
+    if event.wake == "advance_auto_merge_pointer" and event.event_type == "pull_request":
+        body = _record_body(event)
+        return body is not None and body.get("action") == "edited"
+    return False
 
 
 def format_watch_event_payload(

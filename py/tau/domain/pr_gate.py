@@ -1134,9 +1134,23 @@ def check_review_authority(
     return None
 
 
+def _insert_principal_mapping(
+    mapping: dict[str, str],
+    seen_lower: set[str],
+    login: str,
+    principal_id: str,
+) -> None:
+    lowered = login.lower()
+    if lowered in seen_lower:
+        raise ValueError(f"Duplicate or conflicting principal mapping for login {login!r}.")
+    seen_lower.add(lowered)
+    mapping[login] = principal_id
+
+
 def parse_principal_map(entries: Sequence[str] | None) -> dict[str, str]:
     """Parse repeatable `login=principal_id` CLI mappings deterministically."""
     mapping: dict[str, str] = {}
+    seen_lower: set[str] = set()
     if not entries:
         return mapping
     for raw in entries:
@@ -1149,8 +1163,48 @@ def parse_principal_map(entries: Sequence[str] | None) -> dict[str, str]:
             raise ValueError(
                 f"Invalid principal mapping {raw!r}; expected non-empty LOGIN=PRINCIPAL_ID."
             )
-        mapping[login] = principal_id
+        _insert_principal_mapping(mapping, seen_lower, login, principal_id)
     return mapping
+
+
+def _parse_principal_map_mapping(raw: Mapping[object, object]) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    seen_lower: set[str] = set()
+    for k, v in raw.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            raise ValueError(
+                f"Invalid pr.principal_map entry {k!r}={v!r}; expected non-empty strings."
+            )
+        login = k.strip()
+        principal_id = v.strip()
+        if not login or not principal_id:
+            raise ValueError(
+                f"Invalid pr.principal_map entry {k!r}={v!r}; expected non-empty strings."
+            )
+        _insert_principal_mapping(mapping, seen_lower, login, principal_id)
+    return mapping
+
+
+def parse_principal_map_config(raw: object) -> dict[str, str]:
+    """Parse configured `pr.principal_map` from a TOML table, sequence, or delimited string."""
+    if raw is None:
+        return {}
+    if isinstance(raw, str):
+        entries = [part.strip() for part in re.split(r"[,\n]", raw) if part.strip()]
+        return parse_principal_map(entries)
+    if isinstance(raw, Mapping):
+        return _parse_principal_map_mapping(cast(Mapping[object, object], raw))
+    if isinstance(raw, Sequence):
+        items = list(cast(Sequence[object], raw))
+        if not all(isinstance(entry, str) for entry in items):
+            raise ValueError(
+                "Invalid pr.principal_map sequence entry; expected LOGIN=PRINCIPAL_ID string."
+            )
+        return parse_principal_map(cast(list[str], items))
+    raise ValueError(
+        f"Invalid pr.principal_map value of type {type(raw).__name__}; "
+        "expected mapping, sequence of LOGIN=PRINCIPAL_ID, or comma-separated string."
+    )
 
 
 def _snapshot_status(pr: PullRequest) -> PrLifecycleStatus:
@@ -1228,10 +1282,21 @@ def _is_ci_green_for_snapshot(
     return ran_ok
 
 
+def _normalize_principal_map(principal_map: Mapping[str, str] | None) -> dict[str, str]:
+    if not principal_map:
+        return {}
+    return {login.strip().lower(): principal_id for login, principal_id in principal_map.items()}
+
+
+def _resolve_principal_id(login: str, normalized_map: Mapping[str, str]) -> str:
+    return normalized_map.get(login.lower(), login)
+
+
 def _extract_principal_reviews(
     pr: PullRequest,
     principal_map: Mapping[str, str],
 ) -> tuple[PrincipalReview, ...]:
+    normalized_map = _normalize_principal_map(principal_map)
     decisive: list[tuple[str, int, str, str, ReviewVerdict]] = []
     for item in pr.reviews:
         state = str(item.get("state") or "").upper()
@@ -1249,7 +1314,7 @@ def _extract_principal_reviews(
         submitted_at = str(item.get("submittedAt") or "")
         verdict: ReviewVerdict = "APPROVED" if state == "APPROVED" else "CHANGES_REQUESTED"
         tie_rank = 1 if verdict == "CHANGES_REQUESTED" else 0
-        mapped_principal = principal_map.get(login, login)
+        mapped_principal = _resolve_principal_id(login, normalized_map)
         decisive.append((submitted_at, tie_rank, mapped_principal, head_id, verdict))
     decisive.sort(key=lambda entry: (entry[0], entry[1], entry[2], entry[3]))
     return tuple(
@@ -1275,9 +1340,9 @@ def pr_to_review_snapshot(  # noqa: PLR0913
     ignore_in_progress: bool = False,
 ) -> PrReviewSnapshot:
     """Bridge a GitHub `PullRequest` snapshot into a pure `PrReviewSnapshot` (#772)."""
-    mapping = principal_map or {}
+    normalized_map = _normalize_principal_map(principal_map)
     raw_author = pr.author_login.strip()
-    mapped_author = mapping.get(raw_author, raw_author)
+    mapped_author = _resolve_principal_id(raw_author, normalized_map)
     files = (
         tuple(changed_files)
         if changed_files is not None
@@ -1295,7 +1360,7 @@ def pr_to_review_snapshot(  # noqa: PLR0913
         ci_green=_is_ci_green_for_snapshot(pr, ignore_in_progress=ignore_in_progress),
         open_threads=open_threads,
         unresolved_decisions=unresolved_decisions,
-        reviews=_extract_principal_reviews(pr, mapping),
+        reviews=_extract_principal_reviews(pr, normalized_map),
         changed_files=files,
         same_change_heads=same_change_heads,
         stacked=pr.base_ref_name != PROTECTED_BASE,
@@ -1487,18 +1552,53 @@ def _review_commit_oid(review: Mapping[str, object]) -> str:
     return str(cast(Mapping[str, object], commit).get("oid") or "").strip().lower()
 
 
+def policy_verdict_principals(
+    review_policy: ReviewPolicySpec,
+    review_groups: Mapping[str, ReviewGroupSpec],
+) -> frozenset[str]:
+    """Return principal IDs authorized to author structured verdict records for a policy."""
+    members: set[str] = set()
+    for quorum in review_policy.draft_to_ready.quorums:
+        group = review_groups.get(quorum.group)
+        if group is not None:
+            members.update(group.members)
+    return frozenset(members)
+
+
+def _latest_decisive_review_states(pr: PullRequest) -> dict[str, str]:
+    ordered = sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or ""))
+    latest: dict[str, str] = {}
+    for review in ordered:
+        state = str(review.get("state") or "").upper()
+        if state in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED") and (
+            login := _review_author_login(review)
+        ):
+            latest[login.lower()] = state
+    return latest
+
+
 def _eligible_approved_review(
     review: Mapping[str, object],
     *,
     pr_author: str,
     accepted: set[str],
+    latest_states: Mapping[str, str],
+    allowed_principals: frozenset[str] | None,
+    principal_map: Mapping[str, str],
 ) -> tuple[str, str] | None:
-    if str(review.get("state") or "").upper() != "APPROVED":
-        return None
     login = _review_author_login(review)
-    if not login or (pr_author and login.lower() == pr_author):
-        return None
-    if accepted and _review_commit_oid(review) not in accepted:
+    eligible = (
+        str(review.get("state") or "").upper() == "APPROVED"
+        and bool(login)
+        and (not pr_author or login.lower() != pr_author)
+        and latest_states.get(login.lower()) == "APPROVED"
+        and (
+            allowed_principals is None
+            or _resolve_principal_id(login, principal_map) in allowed_principals
+        )
+        and (not accepted or _review_commit_oid(review) in accepted)
+    )
+    if not eligible:
         return None
     body = str(review.get("body") or "").strip()
     return (body, login) if body else None
@@ -1508,16 +1608,27 @@ def _extract_current_head_review(
     pr: PullRequest,
     *,
     same_change: frozenset[str] = frozenset(),
+    allowed_principals: frozenset[str] | None = None,
+    principal_map: Mapping[str, str] | None = None,
 ) -> tuple[str, str] | None:
     head = pr.head_ref_oid.strip().lower()
     accepted: set[str] = {sha.strip().lower() for sha in same_change if sha.strip()}
     if head:
         accepted.add(head)
     pr_author = pr.author_login.strip().lower()
+    latest_states = _latest_decisive_review_states(pr)
+    mapping = _normalize_principal_map(principal_map)
     ordered = sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or ""))
     fallback: tuple[str, str] | None = None
     for review in reversed(ordered):
-        match = _eligible_approved_review(review, pr_author=pr_author, accepted=accepted)
+        match = _eligible_approved_review(
+            review,
+            pr_author=pr_author,
+            accepted=accepted,
+            latest_states=latest_states,
+            allowed_principals=allowed_principals,
+            principal_map=mapping,
+        )
         if match is None:
             continue
         parsed, _ = parse_verdict_record(match[0])
@@ -1745,6 +1856,8 @@ def validate_pr_verdict_record(  # noqa: PLR0913
     same_change: frozenset[str] = frozenset(),
     required_checks: Sequence[str | RequiredCheck] = (),
     authority_mode: str = "three_principal",
+    allowed_principals: frozenset[str] | None = None,
+    principal_map: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Validate the structured verdict record on a PR using the canonical validator (#535)."""
     if authority_mode not in VALID_AUTHORITY_MODES:
@@ -1776,7 +1889,12 @@ def validate_pr_verdict_record(  # noqa: PLR0913
     review_match = (
         None
         if check_summary is not None
-        else _extract_current_head_review(pr, same_change=same_change)
+        else _extract_current_head_review(
+            pr,
+            same_change=same_change,
+            allowed_principals=allowed_principals,
+            principal_map=principal_map,
+        )
     )
     candidate_body = (
         check_summary
@@ -1891,6 +2009,13 @@ def evaluate_pr(  # noqa: PLR0913
     )
     errors.extend(pr_body_errors(pr.body, changed_files=files, body_profile=body_profile))
     if pr_number is not None:
+        allowed_verdict_principals = (
+            policy_verdict_principals(review_policy, review_groups)
+            if authority_mode == "review_quorum"
+            and review_policy is not None
+            and review_groups is not None
+            else None
+        )
         errors.extend(
             validate_pr_verdict_record(
                 pr,
@@ -1900,6 +2025,8 @@ def evaluate_pr(  # noqa: PLR0913
                 same_change=same_change,
                 required_checks=required_checks,
                 authority_mode=authority_mode,
+                allowed_principals=allowed_verdict_principals,
+                principal_map=principal_map,
             )
         )
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
@@ -2025,6 +2152,13 @@ def evaluate_ready_guard(  # noqa: PLR0913
             same_change=same_change,
         )
     if pr_number is not None:
+        allowed_verdict_principals = (
+            policy_verdict_principals(review_policy, review_groups)
+            if authority_mode == "review_quorum"
+            and review_policy is not None
+            and review_groups is not None
+            else None
+        )
         errors.extend(
             validate_pr_verdict_record(
                 pr,
@@ -2033,6 +2167,8 @@ def evaluate_ready_guard(  # noqa: PLR0913
                 changed_files=changed_files,
                 same_change=same_change,
                 authority_mode=authority_mode,
+                allowed_principals=allowed_verdict_principals,
+                principal_map=principal_map,
             )
         )
     if errors:
