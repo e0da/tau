@@ -4,25 +4,53 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, replace
+from enum import StrEnum
 
-# Small scope: two agents, at most three messages in flight, at most one fail-open fault.
-MESSAGES = 3
+MESSAGES = 2
 FAULTS = 1
+DEFAULT_ENDPOINT = "sock-default"
+
+
+class EndpointStatus(StrEnum):
+    ACTIVE = "active"
+    IDLE = "idle"
+    NOT_LOADED = "notLoaded"
+    UNAVAILABLE = "unavailable"
+
+
+class BridgePhase(StrEnum):
+    ARMED = "armed"
+    WATCHER_EXITED = "watcher_exited"
+    HARNESS_NOTIFIED = "harness_notified"
+    UNARMED = "unarmed"
+
+
+@dataclass(frozen=True, slots=True)
+class Binding:
+    """Owning-endpoint binding: member -> (harness, session/thread, owning_endpoint)."""
+
+    harness: str
+    thread: str
+    owning_endpoint: str
 
 
 @dataclass(frozen=True, slots=True)
 class Protocol:
-    """The protocol's choices; each seeded bug flips exactly one."""
+    """Protocol choices; each seeded bug flips exactly one."""
 
-    level: bool = True  # the listener fires on unread files, not on a one-shot ping
-    steer: bool = True  # the listener stays armed while the agent is busy
-    watchdog: bool = True  # an armed listener times out and checks the peer's heartbeat
+    level: bool = True
+    steer: bool = True
+    watchdog: bool = True
+    strict_not_loaded: bool = True
+    split_fire: bool = True
 
 
 @dataclass(frozen=True, slots=True)
 class Agent:
-    busy: bool
-    armed: bool
+    binding: Binding
+    loaded_on: str | None
+    status: EndpointStatus
+    phase: BridgePhase
     unread: int
     pinged: bool = False
 
@@ -33,11 +61,26 @@ class State:
     budget: int = MESSAGES
     faults: int = FAULTS
     alarm: bool = False
-    stale_work: bool = False  # a busy agent worked while it had unread mail
+    stale_work: bool = False
 
 
 INITIAL = State(
-    agents=(Agent(busy=True, armed=True, unread=0), Agent(busy=True, armed=True, unread=0))
+    agents=(
+        Agent(
+            binding=Binding("codex", "thread-0", "sock-0"),
+            loaded_on="sock-0",
+            status=EndpointStatus.ACTIVE,
+            phase=BridgePhase.ARMED,
+            unread=0,
+        ),
+        Agent(
+            binding=Binding("codex", "thread-1", "sock-1"),
+            loaded_on="sock-1",
+            status=EndpointStatus.ACTIVE,
+            phase=BridgePhase.ARMED,
+            unread=0,
+        ),
+    )
 )
 
 
@@ -46,36 +89,116 @@ def _with(state: State, i: int, agent: Agent) -> State:
     return replace(state, agents=agents)
 
 
-def _fires(p: Protocol, a: Agent) -> bool:
-    return a.armed and (a.unread > 0 if p.level else a.pinged)
+def _watcher_fires(p: Protocol, a: Agent) -> bool:
+    return a.phase is BridgePhase.ARMED and (a.unread > 0 if p.level else a.pinged)
 
 
-def _steps(p: Protocol, s: State) -> list[State]:  # noqa: C901 - one branch per protocol step
+def _is_owned_loaded(a: Agent) -> bool:
+    return a.loaded_on == a.binding.owning_endpoint and a.status in (
+        EndpointStatus.ACTIVE,
+        EndpointStatus.IDLE,
+    )
+
+
+def _watcher_exited_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
+    if _is_owned_loaded(a) and a.status is EndpointStatus.IDLE:
+        woken = replace(a, status=EndpointStatus.ACTIVE, phase=BridgePhase.HARNESS_NOTIFIED)
+        return [_with(s, i, woken)]
+    if _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE:
+        steered = replace(a, phase=BridgePhase.HARNESS_NOTIFIED)
+        stale = replace(a, status=EndpointStatus.IDLE)
+        return [_with(s, i, steered), _with(s, i, stale)]
+    if p.strict_not_loaded:
+        return [replace(s, alarm=True)]
+    substituted = replace(
+        a,
+        loaded_on=DEFAULT_ENDPOINT,
+        status=EndpointStatus.ACTIVE,
+        phase=BridgePhase.HARNESS_NOTIFIED,
+    )
+    return [_with(s, i, substituted)]
+
+
+def _bridge_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
     out: list[State] = []
-    for i in (0, 1):
-        a, b = s.agents[i], s.agents[1 - i]
-        if a.busy and s.budget > 0:  # send: write a file into the peer's inbox
-            peer = replace(b, unread=b.unread + 1, pinged=b.pinged or b.armed)
-            out.append(replace(_with(s, 1 - i, peer), budget=s.budget - 1))
-        if _fires(p, a):  # the listener exits; the agent wakes or is steered, and reads its inbox
-            out.append(_with(s, i, Agent(busy=True, armed=False, unread=0)))
-        if p.steer and a.busy and not a.armed:  # re-arm the listener before any more work
-            out.append(_with(s, i, replace(a, armed=True)))
-        if (
-            a.busy and (a.armed or not p.steer) and not _fires(p, a)
-        ):  # work; mail lands at tool boundary
-            out.append(replace(s, stale_work=s.stale_work or a.unread > 0))
-        if a.busy and (a.unread == 0 or not p.level):  # go idle: the gate re-arms and re-checks
-            out.append(_with(s, i, replace(a, busy=False, armed=True)))
-        if a.busy and s.faults > 0:  # fail open: idle without a listener
-            out.append(
-                replace(_with(s, i, replace(a, busy=False, armed=False)), faults=s.faults - 1)
+    if _watcher_fires(p, a):
+        if p.split_fire:
+            out.append(_with(s, i, replace(a, phase=BridgePhase.WATCHER_EXITED)))
+        else:
+            collapsed = replace(
+                a, status=EndpointStatus.ACTIVE, phase=BridgePhase.UNARMED, unread=0, pinged=False
             )
-        if p.watchdog and a.armed and not a.busy:  # heartbeat timeout wakes the agent
-            out.append(_with(s, i, replace(a, busy=True, armed=p.steer)))
-        if p.watchdog and a.busy and not b.busy and not b.armed and b.unread > 0:
-            out.append(replace(s, alarm=True))  # stale peer heartbeat: tell the human
+            out.append(_with(s, i, collapsed))
+    if a.phase is BridgePhase.WATCHER_EXITED:
+        out.extend(_watcher_exited_steps(p, s, i, a))
+    if a.phase is BridgePhase.HARNESS_NOTIFIED:
+        out.append(_with(s, i, replace(a, phase=BridgePhase.UNARMED, unread=0, pinged=False)))
+    if (
+        p.steer
+        and _is_owned_loaded(a)
+        and a.status is EndpointStatus.ACTIVE
+        and a.phase is BridgePhase.UNARMED
+    ):
+        out.append(_with(s, i, replace(a, phase=BridgePhase.ARMED)))
     return out
+
+
+def _fault_steps(s: State, i: int, a: Agent) -> list[State]:
+    if s.faults <= 0 or a.status not in (EndpointStatus.ACTIVE, EndpointStatus.IDLE):
+        return []
+    out = [
+        replace(
+            _with(s, i, replace(a, status=EndpointStatus.NOT_LOADED, loaded_on=DEFAULT_ENDPOINT)),
+            faults=s.faults - 1,
+        ),
+        replace(
+            _with(s, i, replace(a, status=EndpointStatus.UNAVAILABLE, loaded_on=None)),
+            faults=s.faults - 1,
+        ),
+    ]
+    if a.status is EndpointStatus.ACTIVE:
+        out.append(
+            replace(
+                _with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.UNARMED)),
+                faults=s.faults - 1,
+            )
+        )
+    return out
+
+
+def _agent_steps(p: Protocol, s: State, i: int, a: Agent, b: Agent) -> list[State]:
+    out = _bridge_steps(p, s, i, a) + _fault_steps(s, i, a)
+    if _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE and s.budget > 0:
+        peer = replace(b, unread=b.unread + 1, pinged=b.pinged or b.phase is BridgePhase.ARMED)
+        out.append(replace(_with(s, 1 - i, peer), budget=s.budget - 1))
+    if (
+        _is_owned_loaded(a)
+        and a.status is EndpointStatus.ACTIVE
+        and (a.phase is BridgePhase.ARMED or not p.steer)
+        and not _watcher_fires(p, a)
+    ):
+        out.append(replace(s, stale_work=s.stale_work or a.unread > 0))
+    if _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE and (a.unread == 0 or not p.level):
+        out.append(_with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.ARMED)))
+    if (
+        p.watchdog
+        and a.phase is BridgePhase.ARMED
+        and _is_owned_loaded(a)
+        and a.status is EndpointStatus.IDLE
+    ):
+        next_phase = BridgePhase.ARMED if p.steer else BridgePhase.UNARMED
+        out.append(_with(s, i, replace(a, status=EndpointStatus.ACTIVE, phase=next_phase)))
+    peer_stuck = b.unread > 0 and (
+        (b.status is EndpointStatus.IDLE and b.phase is BridgePhase.UNARMED)
+        or not _is_owned_loaded(b)
+    )
+    if p.watchdog and _is_owned_loaded(a) and a.status is EndpointStatus.ACTIVE and peer_stuck:
+        out.append(replace(s, alarm=True))
+    return out
+
+
+def _steps(p: Protocol, s: State) -> list[State]:
+    return [nxt for i in (0, 1) for nxt in _agent_steps(p, s, i, s.agents[i], s.agents[1 - i])]
 
 
 def _explore(p: Protocol) -> tuple[set[State], dict[State, list[State]]]:
@@ -97,7 +220,6 @@ def _settled(s: State) -> bool:
 
 
 def _stuck(p: Protocol) -> set[State]:
-    """Reachable states from which no settled state is reachable: work silently stops."""
     seen, edges = _explore(p)
     can_settle = {s for s in seen if _settled(s)}
     changed = True
@@ -108,18 +230,80 @@ def _stuck(p: Protocol) -> set[State]:
     return seen - can_settle
 
 
+def _not_loaded_violations(
+    seen: set[State], edges: dict[State, list[State]]
+) -> tuple[int, list[tuple[State, State]]]:
+    candidates = [
+        (state, i, agent)
+        for state in seen
+        for i, agent in enumerate(state.agents)
+        if agent.phase is BridgePhase.WATCHER_EXITED and not _is_owned_loaded(agent)
+    ]
+    violations = [
+        (state, nxt)
+        for state, i, agent in candidates
+        for nxt in edges[state]
+        if nxt.agents[i].phase is BridgePhase.HARNESS_NOTIFIED
+        or nxt.agents[i].status is EndpointStatus.ACTIVE
+        or (nxt.alarm and nxt.agents[i].unread < agent.unread)
+    ]
+    return len(candidates), violations
+
+
+def _premature_drain_violations(
+    p: Protocol, seen: set[State], edges: dict[State, list[State]]
+) -> tuple[int, list[tuple[State, State]]]:
+    firing = [
+        (state, i, agent)
+        for state in seen
+        for i, agent in enumerate(state.agents)
+        if _watcher_fires(p, agent)
+    ]
+    violations = [
+        (state, nxt)
+        for state, i, agent in firing
+        for nxt in edges[state]
+        if nxt.agents[i].phase is BridgePhase.UNARMED and nxt.agents[i].unread < agent.unread
+    ]
+    return len(firing), violations
+
+
 def test_model_mail_never_silently_stops() -> None:
-    """Prove every reachable state can still settle; each seeded bug leaves a stuck state."""
+    """Every reachable state can still settle; each seeded bug leaves a stuck state."""
     assert not _stuck(Protocol())
-    # Seeded bug: a one-shot ping misses mail that landed while the listener was down.
     assert _stuck(Protocol(level=False))
-    # Seeded bug: without the heartbeat, a fail-open hook leaves mail unread forever.
     assert _stuck(Protocol(watchdog=False))
 
 
 def test_model_mail_steers_a_busy_agent() -> None:
-    """Prove no agent works past unread mail; an idle-only listener lets it (seeded bug)."""
+    """No active agent works past unread mail; an idle-only watcher lets it (seeded bug)."""
     seen, _ = _explore(Protocol())
     assert not any(s.stale_work for s in seen)
     buggy, _ = _explore(Protocol(steer=False))
     assert any(s.stale_work for s in buggy)
+
+
+def test_model_not_loaded_never_transitions_to_turn_start() -> None:
+    """notLoaded/unavailable never transitions to turn/start or default-daemon substitution."""
+    candidates, violations = _not_loaded_violations(*_explore(Protocol()))
+    assert candidates > 0
+    assert violations == []
+
+    buggy_candidates, buggy_violations = _not_loaded_violations(
+        *_explore(Protocol(strict_not_loaded=False))
+    )
+    assert buggy_candidates > 0
+    assert buggy_violations
+
+
+def test_model_watcher_exit_never_marks_drained_or_woken() -> None:
+    """Watcher exit alone preserves unread mail and never skips native wake/steer acceptance."""
+    clean = Protocol()
+    firing, violations = _premature_drain_violations(clean, *_explore(clean))
+    assert firing > 0
+    assert violations == []
+
+    buggy = Protocol(split_fire=False)
+    buggy_firing, buggy_violations = _premature_drain_violations(buggy, *_explore(buggy))
+    assert buggy_firing > 0
+    assert buggy_violations
