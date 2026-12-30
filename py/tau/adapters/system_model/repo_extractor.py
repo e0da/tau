@@ -31,6 +31,7 @@ from tau.contracts.system_model import (
     StoreSpec,
     SurfaceSpec,
     SystemModel,
+    SystemModelNotFoundError,
     TransitionalStoreAdapterSpec,
     TrustBoundarySpec,
 )
@@ -44,12 +45,15 @@ _EX_SUPERVISED_CHILD_RE = re.compile(
 )
 
 
-def _find_repo_root(start: Path | None = None) -> Path:
+def _find_repo_root(start: Path | None = None) -> Path | None:
     cur = (start or Path.cwd()).resolve()
-    for candidate in (cur, *cur.parents):
+    search_start = cur.parent if cur.is_file() else cur
+    for candidate in (search_start, *search_start.parents):
         if (candidate / "schemas" / "system_model.cue").is_file():
             return candidate
-    return cur
+        if (candidate / ".git").exists():
+            return None
+    return None
 
 
 class RepoSystemModelExtractor:
@@ -59,7 +63,10 @@ class RepoSystemModelExtractor:
         self._process = process
 
     def load_model(self, repo_root: Path | None = None) -> SystemModel:
-        root = _find_repo_root(repo_root)
+        start = (repo_root or Path.cwd()).resolve()
+        root = _find_repo_root(start)
+        if root is None:
+            raise SystemModelNotFoundError(start)
         result = self._process.run(
             ["cue", "export", "-e", "system_model", "./schemas"],
             cwd=root,
@@ -74,7 +81,12 @@ class RepoSystemModelExtractor:
         model: SystemModel,
         repo_root: Path | None = None,
     ) -> tuple[ExtractedFact, ...]:
-        root = _find_repo_root(repo_root)
+        start = (repo_root or Path.cwd()).resolve()
+        root = _find_repo_root(start)
+        if root is None:
+            if repo_root is None:
+                raise SystemModelNotFoundError(start)
+            root = start
         facts: list[ExtractedFact] = []
         facts.extend(_extract_local_store_writes(model, root))
         facts.extend(_extract_elixir_supervision_facts(root))

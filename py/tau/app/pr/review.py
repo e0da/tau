@@ -9,7 +9,11 @@ from dataclasses import dataclass
 from tau.contracts.ci import CheckRuns
 from tau.contracts.pr import PullRequest
 from tau.contracts.pr_review import ReviewPoster
-from tau.contracts.system_model import SystemModelPort
+from tau.contracts.system_model import (
+    SystemModel,
+    SystemModelNotFoundError,
+    SystemModelPort,
+)
 from tau.domain.attack_lenses import select_attack_lenses
 from tau.domain.pr_gate import REVIEW_CHECK_NAME, check_review_authority
 from tau.domain.verdict_record import validate_verdict_record
@@ -131,6 +135,21 @@ def _create_as_check_run(  # noqa: PLR0913
     return review_rc if review_rc != 0 else check_rc
 
 
+def _load_review_system_model(
+    system_model: SystemModelPort | None,
+    *,
+    authority_mode: str,
+) -> SystemModel | None:
+    if system_model is None:
+        return None
+    if authority_mode == "review_quorum":
+        return system_model.load_model()
+    try:
+        return system_model.load_model()
+    except SystemModelNotFoundError:
+        return None
+
+
 def _validate_approve_verdict_record(  # noqa: PLR0913
     *,
     body: str,
@@ -141,11 +160,12 @@ def _validate_approve_verdict_record(  # noqa: PLR0913
     pr_body: str | None,
     touched_paths: Sequence[str] | None,
     system_model: SystemModelPort | None,
+    authority_mode: str = "three_principal",
 ) -> tuple[str, ...]:
     required_lenses = ()
     requires_red_team = False
     if touched_paths is not None:
-        loaded = system_model.load_model() if system_model is not None else None
+        loaded = _load_review_system_model(system_model, authority_mode=authority_mode)
         selection = select_attack_lenses(touched_paths, model=loaded)
         required_lenses = selection.lens_ids
         requires_red_team = selection.requires_red_team
@@ -202,6 +222,7 @@ def _check_approve_verdict_record(  # noqa: PLR0913
     touched_paths: Sequence[str] | None,
     system_model: SystemModelPort | None,
     pr_reader: Callable[[int, str], PullRequest] | None,
+    authority_mode: str = "three_principal",
 ) -> int:
     resolved, fetch_err = _resolve_pr_metadata(
         pr_number=pr_number,
@@ -224,6 +245,7 @@ def _check_approve_verdict_record(  # noqa: PLR0913
         pr_body=eff_body,
         touched_paths=eff_paths,
         system_model=system_model,
+        authority_mode=authority_mode,
     )
     if record_errors:
         for err in record_errors:
@@ -276,6 +298,7 @@ def create(  # noqa: PLR0911, PLR0913
             touched_paths=touched_paths,
             system_model=system_model,
             pr_reader=ports.pr_reader,
+            authority_mode=authority_mode,
         )
         if rc != 0:
             return rc

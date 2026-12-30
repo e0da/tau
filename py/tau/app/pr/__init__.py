@@ -25,7 +25,11 @@ from tau.contracts.pr import (
     StackMembership,
     WipCapError,
 )
-from tau.contracts.system_model import SystemModel, SystemModelPort
+from tau.contracts.system_model import (
+    SystemModel,
+    SystemModelNotFoundError,
+    SystemModelPort,
+)
 from tau.domain.attack_lenses import (
     DEFAULT_TRUST_BOUNDARY,
     AttackLensBrief,
@@ -156,6 +160,15 @@ def sync(
     return 0
 
 
+def _load_optional_system_model(system_model: SystemModelPort | None) -> SystemModel | None:
+    if system_model is None:
+        return None
+    try:
+        return system_model.load_model()
+    except SystemModelNotFoundError:
+        return None
+
+
 def _evaluate(  # noqa: PLR0913
     pr: PullRequest,
     git: Git,
@@ -171,7 +184,7 @@ def _evaluate(  # noqa: PLR0913
 ) -> list[str]:
     same_change = _same_change(pr, git)
     if authority_mode != "review_quorum":
-        loaded_model = system_model.load_model() if system_model is not None else None
+        loaded_model = _load_optional_system_model(system_model)
         return evaluate_pr(
             pr,
             allow_draft=allow_draft,
@@ -317,7 +330,7 @@ def _ready_guard_errors(  # noqa: PLR0913
     body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     if authority_mode != "review_quorum":
-        loaded_model = system_model.load_model() if system_model is not None else None
+        loaded_model = _load_optional_system_model(system_model)
         return evaluate_ready_guard(
             pr,
             same_change=same_change,

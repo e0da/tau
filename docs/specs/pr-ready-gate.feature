@@ -18,6 +18,18 @@ Feature: Guarded PR ready mergeability and thin lefthook bridge
     When tau pr ready runs on that PR
     Then tau pr ready marks the PR ready
 
+  Scenario: tau pr ready succeeds from an overlay checkout without schemas/system_model.cue
+    Given an overlay checkout without schemas/system_model.cue
+    And an approved green draft PR with a valid body and mergeable "MERGEABLE"
+    When tau pr ready runs on that PR from the overlay checkout
+    Then tau pr ready marks the PR ready
+
+  Scenario: tau pr ready in review_quorum mode fails closed from an overlay checkout without schemas/system_model.cue
+    Given an overlay checkout without schemas/system_model.cue
+    And an approved green draft PR with a valid body and mergeable "MERGEABLE"
+    When tau pr ready runs on that PR in review_quorum mode from the overlay checkout
+    Then tau pr ready refuses the transition with a missing system model error
+
   Scenario: tau pr ready marks a mergeable draft PR ready when merge state is BLOCKED with REVIEW_REQUIRED
     Given a green draft PR with mergeable "MERGEABLE", merge state "BLOCKED", and review decision "REVIEW_REQUIRED"
     When tau pr ready runs on that PR
