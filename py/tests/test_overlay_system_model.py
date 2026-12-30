@@ -140,6 +140,7 @@ class _RecordingForge:
     def __init__(self, pr: PullRequest) -> None:
         self._pr = pr
         self.marked_ready: list[int] = []
+        self.merged: list[int] = []
 
     def view_pr(self, pr_number: int) -> PullRequest:
         return self._pr
@@ -158,6 +159,7 @@ class _RecordingForge:
         return 0
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+        self.merged.append(pr_number)
         return 0
 
 
@@ -459,3 +461,263 @@ def test_positive_repo_with_system_model_loads_normally() -> None:
     extractor = RepoSystemModelExtractor(process=composition.process())
     model = extractor.load_model(repo_root=REPO_ROOT)
     assert "review_policy.default_managed" in model.review_policies
+
+
+def _make_ready_clean_pr(pr_number: int = 42) -> PullRequest:
+    base = _make_draft_pr(pr_number)
+    return PullRequest(
+        base_ref_name=base.base_ref_name,
+        head_ref_oid=base.head_ref_oid,
+        is_draft=False,
+        merge_state_status="CLEAN",
+        mergeable="MERGEABLE",
+        review_decision="APPROVED",
+        unresolved_threads=0,
+        status_check_rollup=base.status_check_rollup,
+        body=base.body,
+        files=base.files,
+    )
+
+
+def _git(repo: Path, *args: str) -> None:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+    }
+    subprocess.run(["git", "-C", str(repo), *args], check=True, env=env, capture_output=True)
+
+
+def _make_tracked_model_repo(root: Path, name: str, *, origin_repo: str = "e0da/tau") -> Path:
+    repo = root / name
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "remote", "add", "origin", f"https://github.com/{origin_repo}.git")
+    schemas = repo / "schemas"
+    schemas.mkdir()
+    (schemas / "system_model.cue").write_text(
+        "package schemas\nsystem_model: {}\n", encoding="utf-8"
+    )
+    _git(repo, "add", "schemas/system_model.cue")
+    _git(repo, "commit", "-q", "-m", "chore: track system model")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return repo
+
+
+def test_pass3_positive_overlay_succeeds_across_all_four_pr_gates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Positive: legitimate matching overlay succeeds across ready, ready-guard, merge, review."""
+    overlay = _make_overlay_repo(tmp_path, origin_repo=SAMPLE_REPO)
+    monkeypatch.chdir(overlay)
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.delenv("GIT_DIR", raising=False)
+
+    # 1. ready
+    ready_forge = _RecordingForge(_make_draft_pr(42))
+    _install_ready_stubs(monkeypatch, forge=ready_forge, authority_mode="three_principal")
+    with pytest.raises(SystemExit) as ready_exc:
+        cli_main(["pr", "ready", "--repo", SAMPLE_REPO, "42"])
+    assert ready_exc.value.code == 0, capsys.readouterr().err
+    assert ready_forge.marked_ready == [42]
+
+    # 2. check --ready-guard
+    guard_forge = _RecordingForge(_make_ready_clean_pr(42))
+    monkeypatch.setattr(composition, "pr_authority_mode", lambda: "three_principal")
+    monkeypatch.setattr(composition, "pr_body_profile", lambda: "software_pr")
+    from tau.app import pr as pr_app
+
+    rc_guard = pr_app.check(
+        42,
+        ready_guard=True,
+        repo=SAMPLE_REPO,
+        gh=guard_forge,
+        git=FakeGit(()),
+        system_model=composition.system_model(),
+    )
+    assert rc_guard == 0, capsys.readouterr().err
+
+    # 3. merge
+    merge_forge = _RecordingForge(_make_ready_clean_pr(42))
+    _install_ready_stubs(monkeypatch, forge=merge_forge, authority_mode="three_principal")
+    with pytest.raises(SystemExit) as merge_exc:
+        cli_main(["pr", "merge", "42"])
+    assert merge_exc.value.code == 0, capsys.readouterr().err
+    assert merge_forge.merged == [42]
+
+    # 4. review create
+    bin_dir, log_path = _install_fake_gh(tmp_path, repo=SAMPLE_REPO)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(gh_app, "review_token", _fixed_review_token)
+    with pytest.raises(SystemExit) as review_exc:
+        cli_main(
+            [
+                "pr",
+                "review",
+                "create",
+                "--repo",
+                SAMPLE_REPO,
+                "--pr",
+                "42",
+                "--commit-id",
+                HEAD_SHA,
+                "--event",
+                "APPROVE",
+                "--check-run",
+                "--body",
+                _verdict_body(pr_number=42),
+            ]
+        )
+    assert review_exc.value.code == 0, capsys.readouterr().err
+    assert len(_read_gh_log(log_path)) == 3
+
+
+def test_pass3_negative_deleted_sparse_branch_removed_and_broken_symlink_fail_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Pass 3 B1: tracked/deleted/sparse/branch-removed/broken-symlink system_model fails closed."""
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.delenv("GIT_DIR", raising=False)
+
+    # (a) Dirty deletion: rm schemas/system_model.cue
+    dirty_del = _make_tracked_model_repo(tmp_path, "dirty-del")
+    (dirty_del / "schemas" / "system_model.cue").unlink()
+
+    # (b) Sparse checkout omitting schemas/system_model.cue
+    sparse_src = _make_tracked_model_repo(tmp_path, "sparse-src")
+    sparse_dst = tmp_path / "sparse-dst"
+    subprocess.run(
+        ["git", "clone", "-q", "--no-checkout", str(sparse_src), str(sparse_dst)],
+        check=True,
+    )
+    _git(sparse_dst, "remote", "set-url", "origin", "https://github.com/e0da/tau.git")
+    _git(sparse_dst, "sparse-checkout", "init", "--cone")
+    _git(sparse_dst, "sparse-checkout", "set", "docs")
+    _git(sparse_dst, "checkout", "-q", "main")
+    assert not (sparse_dst / "schemas" / "system_model.cue").exists()
+
+    # (c) Branch deletion: git rm + commit while origin/main still tracks it
+    branch_del = _make_tracked_model_repo(tmp_path, "branch-del")
+    _git(branch_del, "checkout", "-q", "-b", "drop-model")
+    _git(branch_del, "rm", "-q", "schemas/system_model.cue")
+    _git(branch_del, "commit", "-q", "-m", "chore: remove model on branch")
+
+    # (d1) Broken symlink at schemas/system_model.cue
+    broken_link = _make_overlay_repo(tmp_path / "link-wrap", origin_repo=SAMPLE_REPO)
+    (broken_link / "schemas" / "system_model.cue").symlink_to(tmp_path / "does-not-exist.cue")
+
+    # (d2) Directory at schemas/system_model.cue
+    dir_entry = _make_overlay_repo(tmp_path / "dir-wrap", origin_repo=SAMPLE_REPO)
+    (dir_entry / "schemas" / "system_model.cue").mkdir()
+
+    for label, workdir, target_repo in (
+        ("dirty_deletion", dirty_del, "e0da/tau"),
+        ("sparse_checkout", sparse_dst, "e0da/tau"),
+        ("branch_deletion", branch_del, "e0da/tau"),
+        ("broken_symlink", broken_link, SAMPLE_REPO),
+        ("directory_entry", dir_entry, SAMPLE_REPO),
+    ):
+        forge = _RecordingForge(_make_draft_pr(42))
+        _install_ready_stubs(monkeypatch, forge=forge, authority_mode="three_principal")
+        monkeypatch.chdir(workdir)
+        with pytest.raises(SystemExit) as exc:
+            cli_main(["pr", "ready", "--repo", target_repo, "42"])
+        assert exc.value.code == 1, f"expected fail-closed ready for {label}"
+        assert forge.marked_ready == [], f"must not mark ready for {label}"
+        err = capsys.readouterr().err
+        assert "schemas/system_model.cue" in err, (label, err)
+
+
+def test_pass3_negative_ambient_gh_repo_fails_closed_across_all_four_gates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Pass 3 B2: ambient GH_REPO=e0da/tau with omitted --repo fails closed on all four gates."""
+    overlay = _make_overlay_repo(tmp_path, origin_repo=SAMPLE_REPO)
+    monkeypatch.chdir(overlay)
+    monkeypatch.setenv("GH_REPO", "e0da/tau")
+    monkeypatch.delenv("GIT_DIR", raising=False)
+
+    # 1. ready (omitted --repo)
+    ready_forge = _RecordingForge(_make_draft_pr(42))
+    _install_ready_stubs(monkeypatch, forge=ready_forge, authority_mode="three_principal")
+    with pytest.raises(SystemExit) as ready_exc:
+        cli_main(["pr", "ready", "42"])
+    assert ready_exc.value.code == 1
+    assert ready_forge.marked_ready == []
+    assert "e0da/tau" in capsys.readouterr().err
+
+    # 2. check --ready-guard (omitted repo)
+    from tau.app import pr as pr_app
+
+    guard_forge = _RecordingForge(_make_ready_clean_pr(42))
+    rc_guard = pr_app.check(
+        42,
+        ready_guard=True,
+        gh=guard_forge,
+        git=FakeGit(()),
+        system_model=composition.system_model(),
+    )
+    assert rc_guard == 1
+    assert "e0da/tau" in capsys.readouterr().err
+
+    # 3. merge (omitted --repo)
+    merge_forge = _RecordingForge(_make_ready_clean_pr(42))
+    _install_ready_stubs(monkeypatch, forge=merge_forge, authority_mode="three_principal")
+    with pytest.raises(SystemExit) as merge_exc:
+        cli_main(["pr", "merge", "42"])
+    assert merge_exc.value.code == 1
+    assert merge_forge.merged == []
+    assert "e0da/tau" in capsys.readouterr().err
+
+    # 4. review.create (blank repo falling back to ambient GH_REPO)
+    from tau.app.pr import review as pr_review
+
+    class _NoopPoster:
+        def create(self, *args: object, **kwargs: object) -> int:
+            raise AssertionError("must not post review")
+
+    rc_review = pr_review.create(
+        repo="",
+        pr_number=42,
+        commit_id=HEAD_SHA,
+        event="APPROVE",
+        body=_verdict_body(pr_number=42),
+        as_check_run=True,
+        pr_author="sample-author",
+        pr_body=VALID_PR_BODY,
+        touched_paths=("docs/notes.md",),
+        system_model=composition.system_model(),
+        ports=pr_review.ReviewPorts(reviews=_NoopPoster(), token=lambda: REVIEW_TOKEN),
+    )
+    assert rc_review == 1
+    assert "e0da/tau" in capsys.readouterr().err
+
+
+def test_pass3_negative_git_dir_split_brain_from_non_git_cwd_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Pass 3 B3: GIT_DIR pointing to a repo while cwd is a non-git dir fails closed."""
+    outside = tmp_path / "outside-non-git"
+    outside.mkdir()
+    overlay = _make_overlay_repo(tmp_path, origin_repo=SAMPLE_REPO)
+    monkeypatch.chdir(outside)
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.setenv("GIT_DIR", str(overlay / ".git"))
+
+    forge = _RecordingForge(_make_draft_pr(42))
+    _install_ready_stubs(monkeypatch, forge=forge, authority_mode="three_principal")
+    with pytest.raises(SystemExit) as ready_exc:
+        cli_main(["pr", "ready", "--repo", SAMPLE_REPO, "42"])
+    assert ready_exc.value.code == 1
+    assert forge.marked_ready == []
+    assert "schemas/system_model.cue" in capsys.readouterr().err

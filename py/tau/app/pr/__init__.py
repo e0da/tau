@@ -8,7 +8,8 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
+from tau.adapters.gh_pr import SubprocessGh
+from tau.adapters.system_model.repo_extractor import load_optional_system_model
 from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.ci import CheckRuns
 from tau.contracts.git import Git, GitError
@@ -27,7 +28,6 @@ from tau.contracts.pr import (
 )
 from tau.contracts.system_model import (
     SystemModel,
-    SystemModelNotFoundError,
     SystemModelPort,
 )
 from tau.domain.attack_lenses import (
@@ -66,7 +66,6 @@ from tau.domain.pr_gate import (
     evaluate_pr,
     evaluate_ready_guard,
     merge_state_error,
-    optional_system_model_checkout_error,
     pr_body_errors,
     pr_to_review_snapshot,
     ready_mergeability_error,
@@ -161,33 +160,13 @@ def sync(
     return 0
 
 
-def _load_optional_system_model(
-    system_model: SystemModelPort | None,
-    *,
-    target_repo: str | None = None,
-) -> SystemModel | None:
-    if system_model is None:
-        return None
-    try:
-        return system_model.load_model()
-    except SystemModelNotFoundError as exc:
-        err = optional_system_model_checkout_error(
-            local_repo_slug=origin_repo_slug(),
-            target_repo=target_repo,
-            detail=str(exc),
-        )
-        if err is not None:
-            raise RuntimeError(err) from exc
-        return None
-
-
 def _load_optional_or_error(
     system_model: SystemModelPort | None,
     *,
     target_repo: str | None = None,
 ) -> tuple[SystemModel | None, str | None]:
     try:
-        return _load_optional_system_model(system_model, target_repo=target_repo), None
+        return load_optional_system_model(system_model, target_repo=target_repo), None
     except RuntimeError as exc:
         return None, str(exc)
 
@@ -1351,6 +1330,7 @@ def merge(  # noqa: PLR0913
     *,
     gh: Forge | None = None,
     git: Git,
+    repo: str | None = None,
     authority_mode: str = "three_principal",
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
@@ -1389,6 +1369,7 @@ def merge(  # noqa: PLR0913
             principal_map=principal_map,
             required_checks=required,
             body_profile=body_profile,
+            repo=repo,
         )
         if (state_err := merge_state_error(pr)) is not None:
             errors.append(state_err)

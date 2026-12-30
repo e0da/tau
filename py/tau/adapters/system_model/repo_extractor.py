@@ -5,9 +5,12 @@ from __future__ import annotations
 import ast
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any, cast
 
+from tau.adapters.config import gh_repo, subprocess_env
+from tau.adapters.gh_pr import parse_github_repo_slug
 from tau.contracts.process import Process
 from tau.contracts.system_model import (
     AssumptionSpec,
@@ -32,10 +35,12 @@ from tau.contracts.system_model import (
     SurfaceSpec,
     SystemModel,
     SystemModelNotFoundError,
+    SystemModelPort,
     TransitionalStoreAdapterSpec,
     TrustBoundarySpec,
 )
 from tau.domain.cue_errors import format_cue_error
+from tau.domain.pr_gate import optional_system_model_checkout_error
 
 _WRITE_MODE_CHARS = frozenset({"w", "a", "x", "+"})
 _EX_DEFMODULE_RE = re.compile(r"^\s*defmodule\s+([A-Z][A-Za-z0-9_.]+)\s+do", re.MULTILINE)
@@ -45,15 +50,138 @@ _EX_SUPERVISED_CHILD_RE = re.compile(
 )
 
 
+_SYSTEM_MODEL_REL = "schemas/system_model.cue"
+_TRACKED_MODEL_REFS: tuple[str, ...] = ("HEAD", "origin/HEAD", "origin/main")
+_GIT_OVERRIDE_ENV_KEYS = frozenset({"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"})
+
+
+def _clean_git_env() -> dict[str, str]:
+    return {k: v for k, v in subprocess_env().items() if k not in _GIT_OVERRIDE_ENV_KEYS}
+
+
 def _find_repo_root(start: Path | None = None) -> Path | None:
     cur = (start or Path.cwd()).resolve()
     search_start = cur.parent if cur.is_file() else cur
     for candidate in (search_start, *search_start.parents):
-        if (candidate / "schemas" / "system_model.cue").is_file():
+        model_path = candidate / "schemas" / "system_model.cue"
+        if model_path.is_file():
             return candidate
+        if model_path.is_symlink() or model_path.exists():
+            raise RuntimeError(
+                f"invalid {_SYSTEM_MODEL_REL} at {model_path}: "
+                "expected a regular file, found a broken symlink or non-file entry"
+            )
         if (candidate / ".git").exists() or (candidate / ".git").is_symlink():
             return None
     return None
+
+
+def _verified_worktree_root(cwd: Path) -> Path | None:
+    env = _clean_git_env()
+    inside = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if inside.returncode != 0 or inside.stdout.strip() != "true":
+        return None
+    top = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if top.returncode != 0 or not top.stdout.strip():
+        return None
+    toplevel = Path(top.stdout.strip()).resolve()
+    if not cwd.is_relative_to(toplevel):
+        return None
+    git_marker = toplevel / ".git"
+    return toplevel if (git_marker.exists() or git_marker.is_symlink()) else None
+
+
+def _tracked_system_model_ref(toplevel: Path) -> str | None:
+    env = _clean_git_env()
+    in_index = subprocess.run(
+        ["git", "-C", str(toplevel), "ls-files", "--error-unmatch", _SYSTEM_MODEL_REL],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if in_index.returncode == 0:
+        return "git index"
+    for ref in _TRACKED_MODEL_REFS:
+        res = subprocess.run(
+            ["git", "-C", str(toplevel), "cat-file", "-e", f"{ref}:{_SYSTEM_MODEL_REL}"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0:
+            return ref
+    return None
+
+
+def verified_worktree_origin_and_model_tracking(
+    start: Path | None = None,
+) -> tuple[str | None, str | None]:
+    """Return `(origin_slug, tracked_model_ref)` only when `start` is inside a git worktree."""
+    cwd = (start or Path.cwd()).resolve()
+    toplevel = _verified_worktree_root(cwd)
+    if toplevel is None:
+        return None, None
+    remote = subprocess.run(
+        ["git", "-C", str(toplevel), "remote", "get-url", "origin"],
+        env=_clean_git_env(),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    local_slug = parse_github_repo_slug(remote.stdout) if remote.returncode == 0 else None
+    if local_slug is None:
+        return None, None
+    return local_slug, _tracked_system_model_ref(toplevel)
+
+
+def resolve_effective_target_repo(repo: str | None) -> str | None:
+    """Return explicit repo override or ambient `GH_REPO`, if configured."""
+    cleaned = (repo or "").strip()
+    if cleaned:
+        return cleaned
+    return gh_repo()
+
+
+def load_optional_system_model(
+    system_model: SystemModelPort | None,
+    *,
+    authority_mode: str = "three_principal",
+    target_repo: str | None = None,
+) -> SystemModel | None:
+    """Load system model; allow `None` only for verified non-model checkouts outside quorum mode."""
+    if system_model is None:
+        return None
+    if authority_mode == "review_quorum":
+        return system_model.load_model()
+    try:
+        return system_model.load_model()
+    except SystemModelNotFoundError as exc:
+        local_slug, tracked_ref = verified_worktree_origin_and_model_tracking()
+        err = optional_system_model_checkout_error(
+            local_repo_slug=local_slug,
+            target_repo=resolve_effective_target_repo(target_repo),
+            tracked_model_ref=tracked_ref,
+            detail=str(exc),
+        )
+        if err is not None:
+            raise RuntimeError(err) from exc
+        return None
 
 
 class RepoSystemModelExtractor:
