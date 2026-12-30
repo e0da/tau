@@ -331,3 +331,77 @@ def test_view_pr_paginates_over_100_check_runs_and_fails_closed_on_api_error() -
     )
     with pytest.raises(subprocess.CalledProcessError):
         gh_denied.view_pr(42)
+
+
+def test_view_pr_orders_descending_rest_check_runs_by_id_ascending() -> None:
+    """REST returns descending id; sorting ascending prevents same-second false pass."""
+    same_ts = "2026-12-30T03:59:00Z"
+    newer_failed = {
+        **_review_app_check_run("tau / review"),
+        "id": 200,
+        "conclusion": "failure",
+        "started_at": same_ts,
+        "completed_at": same_ts,
+    }
+    older_passed = {
+        **_review_app_check_run("tau / review"),
+        "id": 100,
+        "conclusion": "success",
+        "started_at": same_ts,
+        "completed_at": same_ts,
+    }
+    gh = SubprocessGh(
+        run=LeastPrivFakeGh(
+            check_runs=[
+                _actions_check_run("Repo Checks"),
+                newer_failed,
+                older_passed,
+            ]
+        ),
+        repo="e0da/tau",
+    )
+    pr = gh.view_pr(42)
+    errors = evaluate_pr(pr, allow_draft=True, authority_mode="three_principal")
+    assert any("tau / review" in err for err in errors)
+
+    # Null started_at timestamps also sort by id ascending so a newer failure/queued run wins.
+    null_newer_failed = {
+        **_review_app_check_run("tau / review"),
+        "id": 201,
+        "status": "completed",
+        "conclusion": "failure",
+        "started_at": None,
+        "completed_at": None,
+    }
+    null_older_passed = {
+        **_review_app_check_run("tau / review"),
+        "id": 101,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": None,
+        "completed_at": None,
+    }
+    pr_null = SubprocessGh(
+        run=LeastPrivFakeGh(
+            check_runs=[
+                _actions_check_run("Repo Checks"),
+                null_newer_failed,
+                null_older_passed,
+            ]
+        ),
+        repo="e0da/tau",
+    ).view_pr(42)
+    errors_null = evaluate_pr(pr_null, allow_draft=True, authority_mode="three_principal")
+    assert any("tau / review" in err for err in errors_null)
+
+    zero_app_id = {
+        **_review_app_check_run("tau / review"),
+        "id": 300,
+        "app": {"id": 0},
+    }
+    pr_zero = SubprocessGh(
+        run=LeastPrivFakeGh(check_runs=[_actions_check_run("Repo Checks"), zero_app_id]),
+        repo="e0da/tau",
+    ).view_pr(42)
+    review_entry = next(c for c in pr_zero.status_check_rollup if c["name"] == "tau / review")
+    assert review_entry["workflowName"] == "unknown"

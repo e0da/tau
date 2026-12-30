@@ -147,7 +147,7 @@ def _check_run_workflow_name(raw: dict[str, object]) -> str:
     app_id = app_dict.get("id")
     if slug == _GITHUB_ACTIONS_APP_SLUG or app_id == _GITHUB_ACTIONS_APP_ID:
         return str(app_dict.get("name") or "").strip() or "GitHub Actions"
-    if slug or (isinstance(app_id, int) and not isinstance(app_id, bool)):
+    if slug or (isinstance(app_id, int) and not isinstance(app_id, bool) and app_id > 0):
         return ""
     return "unknown"
 
@@ -307,15 +307,24 @@ class SubprocessGh:
             env=self._env(),
             check=True,
         )
-        projected: list[dict[str, object]] = []
-        for line in result.stdout.splitlines():
+        raw_items: list[tuple[int, dict[str, object]]] = []
+        for idx, line in enumerate(result.stdout.splitlines()):
             if not line.strip():
                 continue
             item = json.loads(line)
             if not isinstance(item, dict):
                 raise RuntimeError("GitHub check-runs API returned a non-object check run entry.")
-            projected.append(_project_check_run(cast(dict[str, object], item)))
-        return tuple(projected)
+            raw_items.append((idx, cast(dict[str, object], item)))
+
+        def _sort_key(pair: tuple[int, dict[str, object]]) -> tuple[int, int]:
+            idx, item = pair
+            raw_id = item.get("id")
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+                return (0, raw_id)
+            return (1, idx)
+
+        raw_items.sort(key=_sort_key)
+        return tuple(_project_check_run(item) for _, item in raw_items)
 
     def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
         """Read only PR body and changed file paths (requires only `pull-requests: read`)."""
