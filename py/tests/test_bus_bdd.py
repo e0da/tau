@@ -38,18 +38,23 @@ def test_nats_cluster_starts_once_per_session(nats_cluster: str) -> None:
     assert nats_starts["starts"] == 1
 
 
+class _BridgeRefusedError(RuntimeError):
+    """Raised inside on_messages so NATS leaves messages un-ACKed on native refusal."""
+
+
 class _BridgeTarget:
-    def __init__(self, thread: str, endpoint: str, state: str, turn: str | None) -> None:
+    def __init__(
+        self, thread: str, endpoint: str, state: str, turn: str | None, composer_writes: list[str]
+    ) -> None:
         self.thread = thread
         self.endpoint = endpoint
         self.state = state
         self.turn = turn
         self.rearmed = True
-        self.composer_injected = False
+        self.composer_writes = composer_writes
         self.alarm = False
         self.events: list[tuple[str, str]] = []
-        self.native_calls: list[tuple[str, str, str]] = []
-        self.seen_ids: set[str] = set()
+        self.native_calls: list[tuple[str, str, str, str | None, str]] = []
 
 
 class World:
@@ -60,6 +65,7 @@ class World:
         self.watched: bool | None = None
         self.last_env: Envelope | None = None
         self.bridges: dict[str, _BridgeTarget] = {}
+        self.composer_writes: dict[str, list[str]] = {}
 
     def ep(self, name: str) -> str:
         return self.labels.get(name) or self.members[name]
@@ -359,21 +365,27 @@ def _leaf_reaches_hub(host_env: dict[str, str]) -> None:
     assert asyncio.run(reachable())
 
 
-def _deliver_native(target: _BridgeTarget, body: str) -> str | None:
-    if target.state in ("notLoaded", "unavailable"):
-        target.alarm = True
-        return None
+def _deliver_native(target: _BridgeTarget, body: str) -> None:
     if target.state == "active":
-        target.native_calls.append(("turn/steer", target.endpoint, body))
+        assert target.turn is not None
+        target.native_calls.append(
+            ("turn/steer", target.endpoint, target.thread, target.turn, body)
+        )
         target.events.append(("native", "turn/steer"))
-        return "turn/steer"
+        return
     if target.state == "stale_turn":
+        assert target.turn is not None
+        target.events.append(("native_rejected", f"stale_turn:{target.turn}"))
         target.state = "idle"
         target.turn = None
-    target.state = "active"
-    target.native_calls.append(("turn/start", target.endpoint, body))
-    target.events.append(("native", "turn/start"))
-    return "turn/start"
+        target.events.append(("frontier_reread", "idle"))
+    if target.state == "idle":
+        target.state = "active"
+        target.native_calls.append(("turn/start", target.endpoint, target.thread, None, body))
+        target.events.append(("native", "turn/start"))
+        return
+    target.alarm = True
+    raise _BridgeRefusedError(f"refused native wake on {target.endpoint}: {target.state}")
 
 
 def _run_bridge_cycle(world: World, who: str) -> None:
@@ -383,16 +395,17 @@ def _run_bridge_cycle(world: World, who: str) -> None:
         return
     target.events.append(("watcher_exit", who))
     target.rearmed = False
-    if target.state in ("notLoaded", "unavailable"):
-        target.alarm = True
+
+    def _on_messages(batch: tuple[Envelope, ...]) -> None:
+        for env_ in batch:
+            _deliver_native(target, env_.body)
+
+    try:
+        drained = actions.bus_inbox_drain(member, wait_s=0.05, on_messages=_on_messages)
+    except _BridgeRefusedError:
         return
-    batch = actions.bus_inbox_drain(member, wait_s=0.05)
-    for env_ in batch:
-        if env_.id in target.seen_ids:
-            continue
-        target.seen_ids.add(env_.id)
-        if _deliver_native(target, env_.body) is not None:
-            target.events.append(("drain_ack", env_.body))
+    for env_ in drained:
+        target.events.append(("drain_ack", env_.body))
     target.rearmed = True
 
 
@@ -406,7 +419,8 @@ def _run_bridge_cycle(world: World, who: str) -> None:
 def _bind_bridge(
     world: World, who: str, thread: str, endpoint: str, state: str, turn: str | None
 ) -> None:
-    world.bridges[who] = _BridgeTarget(thread, endpoint, state, turn)
+    writes = world.composer_writes.setdefault(who, [])
+    world.bridges[who] = _BridgeTarget(thread, endpoint, state, turn, writes)
 
 
 @when(parsers.parse('"{who}" sends "{body}" to "{target}" while its watcher is down'))
@@ -432,28 +446,49 @@ def _watcher_restarts_cycle(world: World, who: str) -> None:
 
 @then(
     parsers.parse(
-        'the bridge records separate watcher_exit, native "{method}", and drain ACK for "{body}"'
+        'the bridge for "{who}" records separate watcher_exit, native "{method}", '
+        'and drain ACK for "{body}"'
     )
 )
-def _assert_separate_milestones(world: World, method: str, body: str) -> None:
-    target = next(iter(world.bridges.values()))
+def _assert_separate_milestones(world: World, who: str, method: str, body: str) -> None:
+    target = world.bridges[who]
     kinds = [kind for kind, _ in target.events]
     assert kinds == ["watcher_exit", "native", "drain_ack"]
     assert ("native", method) in target.events
     assert ("drain_ack", body) in target.events
-    assert target.native_calls == [(method, target.endpoint, body)]
+    expected_turn = target.turn if method == "turn/steer" else None
+    assert target.native_calls == [(method, target.endpoint, target.thread, expected_turn, body)]
 
 
-@then(parsers.parse('the bridge records native delivery count {count:d} for "{body}"'))
-def _assert_delivery_count(world: World, count: int, body: str) -> None:
-    target = next(iter(world.bridges.values()))
-    matching = [call for call in target.native_calls if call[2] == body]
+@then(
+    parsers.parse(
+        'the bridge for "{who}" records stale-turn rejection, frontier re-read, '
+        'native "{method}", and drain ACK for "{body}"'
+    )
+)
+def _assert_stale_turn_fallback(world: World, who: str, method: str, body: str) -> None:
+    target = world.bridges[who]
+    kinds = [kind for kind, _ in target.events]
+    assert kinds == ["watcher_exit", "native_rejected", "frontier_reread", "native", "drain_ack"]
+    assert ("native", method) in target.events
+    assert ("drain_ack", body) in target.events
+    assert target.native_calls == [(method, target.endpoint, target.thread, None, body)]
+
+
+@then(parsers.parse('the bridge for "{who}" records native delivery count {count:d} for "{body}"'))
+def _assert_delivery_count(world: World, who: str, count: int, body: str) -> None:
+    target = world.bridges[who]
+    matching = [call for call in target.native_calls if call[4] == body]
     assert len(matching) == count
 
 
-@then("the bridge refuses native wake with an alarm and zero native start/steer calls")
-def _assert_refused_with_alarm(world: World) -> None:
-    target = next(iter(world.bridges.values()))
+@then(
+    parsers.parse(
+        'the bridge for "{who}" refuses native wake with an alarm and zero native start/steer calls'
+    )
+)
+def _assert_refused_with_alarm(world: World, who: str) -> None:
+    target = world.bridges[who]
     assert target.alarm is True
     assert target.native_calls == []
     assert [kind for kind, _ in target.events] == ["watcher_exit"]
@@ -463,11 +498,11 @@ def _assert_refused_with_alarm(world: World) -> None:
 def _assert_rearmed_no_composer(world: World, who: str) -> None:
     target = world.bridges[who]
     assert target.rearmed is True
-    assert target.composer_injected is False
+    assert target.composer_writes == []
 
 
 @then(parsers.parse('"{who}" still has "{body}" undrained with no terminal composer injection'))
 def _assert_undrained_no_composer(world: World, who: str, body: str) -> None:
     target = world.bridges[who]
-    assert target.composer_injected is False
+    assert target.composer_writes == []
     assert _drained(world, who, expected_count=1) == [body]
