@@ -17,6 +17,7 @@ from uuid import UUID
 
 import pytest
 
+from tau.adapters.harness import codex_socket
 from tau.adapters.harness.codex_socket import CodexSocketWakeAdapter
 from tau.contracts.harness import (
     NativeOutcome,
@@ -599,3 +600,78 @@ def test_adapter_reports_state_from_owning_thread(
         probe = CodexSocketWakeAdapter().probe(_binding(endpoint))
         assert probe.status is expected
         assert probe.active_turn_id == ("turn_active" if expected is SessionStatus.ACTIVE else None)
+
+
+class _ScriptedDeadlineSocket:
+    def __init__(self, slow_stage: str) -> None:
+        self.stage = ""
+        self.slow_stage = slow_stage
+        self.clock = 0.0
+        self.response = bytearray()
+
+    def settimeout(self, timeout: float) -> None:
+        assert 0 < timeout <= 1.0
+
+    def connect(self, endpoint: str) -> None:
+        assert endpoint == "/scripted.sock"
+
+    def sendall(self, data: bytes) -> None:
+        if not self.stage:
+            self.stage = "upgrade"
+            key = data.split(b"Sec-WebSocket-Key: ", 1)[1].split(b"\r\n", 1)[0]
+            header = (
+                "HTTP/1.1 101 Switching Protocols\r\n"
+                f"Sec-WebSocket-Accept: {_ws_accept(key.decode())}\r\n\r\n"
+            )
+            self.response.extend(header.encode())
+        elif self.stage == "upgrade":
+            self.stage = "initialize"
+            self.response.extend(_encode_server_frame(b'{"id":1,"result":{}}'))
+        elif self.stage == "initialize":
+            self.stage = "initialized"
+        else:
+            self.stage = "start"
+            self.response.extend(
+                _encode_server_frame(b'{"id":2,"result":{"turn":{"id":"turn_1"}}}')
+            )
+
+    def recv(self, size: int) -> bytes:
+        if self.stage == self.slow_stage:
+            size = min(size, 1)
+            self.clock += 0.4
+        elif self.slow_stage == "start-last-byte" and self.stage == "start":
+            if len(self.response) == 1:
+                self.clock += 1.1
+            elif len(self.response) <= size:
+                size = len(self.response) - 1
+        result = bytes(self.response[:size])
+        del self.response[:size]
+        return result
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize(
+    ("slow_stage", "expected"),
+    [
+        ("", NativeOutcome.ACKED),
+        ("upgrade", NativeOutcome.UNAVAILABLE),
+        ("start", NativeOutcome.UNKNOWN),
+        ("start-last-byte", NativeOutcome.UNKNOWN),
+    ],
+)
+def test_adapter_enforces_absolute_deadline_with_receives_that_make_progress(
+    monkeypatch: pytest.MonkeyPatch, slow_stage: str, expected: NativeOutcome
+) -> None:
+    scripted = _ScriptedDeadlineSocket(slow_stage)
+
+    def scripted_socket(_family: int, _kind: int) -> _ScriptedDeadlineSocket:
+        return scripted
+
+    monkeypatch.setattr(codex_socket.time, "monotonic", lambda: scripted.clock)
+    monkeypatch.setattr(codex_socket.socket, "socket", scripted_socket)
+    adapter = CodexSocketWakeAdapter(connect_timeout_s=1.0, call_timeout_s=1.0)
+    result = adapter.start(_binding("/scripted.sock"), "synthetic")
+    assert result.outcome is expected
+    assert result.turn_id == ("turn_1" if expected is NativeOutcome.ACKED else None)

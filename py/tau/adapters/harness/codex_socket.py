@@ -51,14 +51,28 @@ class _RpcRejectedError(Exception):
         self.message = message
 
 
-def _read_http_headers(sock: socket.socket) -> tuple[bytes, bytes]:
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("socket deadline expired")
+    return remaining
+
+
+def _recv_before(sock: socket.socket, count: int, deadline: float) -> bytes:
+    sock.settimeout(_remaining(deadline))
+    chunk = sock.recv(count)
+    _remaining(deadline)
+    return chunk
+
+
+def _read_http_headers(sock: socket.socket, deadline: float) -> tuple[bytes, bytes]:
     buf = bytearray()
     while True:
         sep = buf.find(b"\r\n\r\n")
         if sep != -1:
             end = sep + 4
             return bytes(buf[:end]), bytes(buf[end:])
-        chunk = sock.recv(4096)
+        chunk = _recv_before(sock, 4096, deadline)
         if not chunk:
             raise _UnreachableError("socket closed during WebSocket upgrade")
         buf.extend(chunk)
@@ -66,7 +80,7 @@ def _read_http_headers(sock: socket.socket) -> tuple[bytes, bytes]:
             raise _UnreachableError("WebSocket upgrade header too large")
 
 
-def _ws_handshake(sock: socket.socket) -> bytes:
+def _ws_handshake(sock: socket.socket, deadline: float) -> bytes:
     key = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
     req = (
         "GET / HTTP/1.1\r\n"
@@ -76,8 +90,9 @@ def _ws_handshake(sock: socket.socket) -> bytes:
         f"Sec-WebSocket-Key: {key}\r\n"
         "Sec-WebSocket-Version: 13\r\n\r\n"
     ).encode("ascii")
+    sock.settimeout(_remaining(deadline))
     sock.sendall(req)
-    header_bytes, leftover = _read_http_headers(sock)
+    header_bytes, leftover = _read_http_headers(sock, deadline)
     raw = header_bytes.decode("latin-1")
     lines = raw.split("\r\n")
     status_parts = lines[0].split(" ", 2) if lines else []
@@ -97,6 +112,7 @@ def _ws_handshake(sock: socket.socket) -> bytes:
     }
     if headers.get("sec-websocket-accept") != expected:
         raise _UnreachableError("invalid Sec-WebSocket-Accept header")
+    _remaining(deadline)
     return leftover
 
 
@@ -125,9 +141,9 @@ class _CodexRpcSession:
         self._next_id = 0
         self._buf = bytearray(initial_buffer)
 
-    def _recv_exact(self, count: int) -> bytes:
+    def _recv_exact(self, count: int, deadline: float) -> bytes:
         while len(self._buf) < count:
-            chunk = self._sock.recv(count - len(self._buf))
+            chunk = _recv_before(self._sock, count - len(self._buf), deadline)
             if not chunk:
                 raise _UnknownOutcomeError("socket closed mid-frame")
             self._buf.extend(chunk)
@@ -135,56 +151,56 @@ class _CodexRpcSession:
         del self._buf[:count]
         return out
 
-    def _read_frame(self) -> tuple[bool, int, bytes]:
-        first, second = self._recv_exact(2)
+    def _read_frame(self, deadline: float) -> tuple[bool, int, bytes]:
+        first, second = self._recv_exact(2, deadline)
         fin = bool(first & 0x80)
         opcode = first & 0x0F
         masked = bool(second & 0x80)
         length = second & 0x7F
         if length == _LEN_EXT16:
-            (length,) = struct.unpack("!H", self._recv_exact(2))
+            (length,) = struct.unpack("!H", self._recv_exact(2, deadline))
         elif length == _LEN_EXT64:
-            (length,) = struct.unpack("!Q", self._recv_exact(8))
+            (length,) = struct.unpack("!Q", self._recv_exact(8, deadline))
         if opcode >= _OP_CLOSE and (not fin or length > _MAX_CONTROL_PAYLOAD):
             raise _UnknownOutcomeError("invalid RFC 6455 control frame")
         if length > _MAX_FRAME_BYTES:
             raise _UnknownOutcomeError("WebSocket frame exceeds limit")
-        mask = self._recv_exact(4) if masked else b""
-        payload = self._recv_exact(length)
+        mask = self._recv_exact(4, deadline) if masked else b""
+        payload = self._recv_exact(length, deadline)
         if masked:
             payload = bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
         return fin, opcode, payload
 
-    def _send_checked(self, opcode: int, payload: bytes, context: str) -> None:
+    def _send_checked(self, opcode: int, payload: bytes, context: str, deadline: float) -> None:
         try:
+            self._sock.settimeout(_remaining(deadline))
             _send_frame(self._sock, opcode, payload)
+            _remaining(deadline)
         except OSError as err:
             raise _UnknownOutcomeError(f"send failed for {context}: {err}") from err
 
     def notify(self, method: str) -> None:
         body = json.dumps({"method": method}).encode("utf-8")
-        self._send_checked(_OP_TEXT, body, method)
+        self._send_checked(_OP_TEXT, body, method, time.monotonic() + self._timeout_s)
 
     def call(self, method: str, params: dict[str, object]) -> dict[str, object]:
         self._next_id += 1
         req_id = self._next_id
         body = json.dumps({"id": req_id, "method": method, "params": params}).encode("utf-8")
-        self._send_checked(_OP_TEXT, body, method)
-        return self._await_response(req_id, method)
+        deadline = time.monotonic() + self._timeout_s
+        self._send_checked(_OP_TEXT, body, method, deadline)
+        return self._await_response(req_id, method, deadline)
 
     def _read_next_frame(self, deadline: float, method: str) -> tuple[bool, int, bytes]:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise _UnknownOutcomeError(f"timeout awaiting {method}")
-        self._sock.settimeout(remaining)
         try:
-            return self._read_frame()
+            _remaining(deadline)
+            return self._read_frame(deadline)
         except (OSError, _UnknownOutcomeError) as err:
             raise _UnknownOutcomeError(f"no response to {method}: {err}") from err
 
-    def _handle_control(self, opcode: int, payload: bytes, method: str) -> bool:
+    def _handle_control(self, opcode: int, payload: bytes, method: str, deadline: float) -> bool:
         if opcode == _OP_PING:
-            self._send_checked(_OP_PONG, payload, f"pong during {method}")
+            self._send_checked(_OP_PONG, payload, f"pong during {method}", deadline)
             return True
         if opcode == _OP_PONG:
             return True
@@ -206,7 +222,7 @@ class _CodexRpcSession:
         frag_buf = bytearray()
         while True:
             fin, opcode, payload = self._read_next_frame(deadline, method)
-            if self._handle_control(opcode, payload, method):
+            if self._handle_control(opcode, payload, method, deadline):
                 continue
             if opcode == _OP_CONT:
                 op = self._append_fragment(frag_opcode, frag_buf, payload)
@@ -220,14 +236,17 @@ class _CodexRpcSession:
             frag_opcode = opcode
             frag_buf.extend(payload)
 
-    def _await_response(self, req_id: int, method: str) -> dict[str, object]:
-        deadline = time.monotonic() + self._timeout_s
+    def _await_response(self, req_id: int, method: str, deadline: float) -> dict[str, object]:
         while True:
             opcode, payload = self._read_message(deadline, method)
             if opcode != _OP_TEXT:
                 continue
-            parsed = self._handle_text(req_id, payload)
+            parsed = self._handle_text(req_id, payload, deadline)
             if parsed is not None:
+                try:
+                    _remaining(deadline)
+                except TimeoutError as err:
+                    raise _UnknownOutcomeError(f"timeout awaiting {method}") from err
                 return parsed
 
     @staticmethod
@@ -246,7 +265,9 @@ class _CodexRpcSession:
             raise _UnknownOutcomeError("malformed JSON-RPC response: missing object result")
         return cast("dict[str, object]", msg["result"])
 
-    def _handle_text(self, req_id: int, payload: bytes) -> dict[str, object] | None:
+    def _handle_text(
+        self, req_id: int, payload: bytes, deadline: float
+    ) -> dict[str, object] | None:
         try:
             raw: object = json.loads(payload.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as err:
@@ -260,7 +281,7 @@ class _CodexRpcSession:
                 "error": {"code": _METHOD_NOT_FOUND, "message": "tau wake refuses server requests"},
             }
             self._send_checked(
-                _OP_TEXT, json.dumps(refusal).encode("utf-8"), "server request refusal"
+                _OP_TEXT, json.dumps(refusal).encode("utf-8"), "server request refusal", deadline
             )
             return None
         msg_id = msg.get("id")
@@ -304,10 +325,11 @@ class CodexSocketWakeAdapter:
 
     def _run_session[T](self, endpoint: str, fn: Callable[[_CodexRpcSession], T]) -> T:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(self._connect_timeout_s)
+        deadline = time.monotonic() + self._connect_timeout_s
         try:
+            sock.settimeout(_remaining(deadline))
             sock.connect(endpoint)
-            leftover = _ws_handshake(sock)
+            leftover = _ws_handshake(sock, deadline)
         except (OSError, _UnreachableError) as err:
             sock.close()
             raise _UnreachableError(f"endpoint unreachable at {endpoint}: {err}") from err
