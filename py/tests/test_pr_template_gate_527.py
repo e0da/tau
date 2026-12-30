@@ -306,7 +306,35 @@ def test_packet_validation_rejects_truncated_scope_and_requires_visual_evidence(
     assert any("changed-file scope" in error for error in errors)
 
 
-def test_packet_cli_reads_only_current_packet_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("head", ["abc1234", "a" * 39, "a" * 39 + "z", "a" * 40 + "\n"])
+def test_packet_validation_requires_an_exact_head(head: str) -> None:
+    packet = PullRequest(
+        title="feat(pr): verify the review packet",
+        head_ref_oid=head,
+        body=PR_811_ACCEPTED_REPLACEMENT,
+        files=tuple({"path": path} for path in PR_811_FILES),
+        changed_file_count=len(PR_811_FILES),
+    )
+    assert any("head SHA" in error for error in evaluate_review_packet(packet))
+
+
+@pytest.mark.parametrize(
+    ("override", "exit_code"),
+    [
+        ({}, 0),
+        ({"headRefOid": ["a" * 40]}, 1),
+        ({"changedFiles": 0, "files": None}, 1),
+        ({"changedFiles": 0, "files": []}, 0),
+        (
+            {"changedFiles": 1, "files": [{"path": "README.md"}, "web/src/Card.tsx"]},
+            1,
+        ),
+        ({"changedFiles": 1, "files": [{"path": False}]}, 1),
+    ],
+)
+def test_packet_cli_reads_only_current_packet_fields(
+    monkeypatch: pytest.MonkeyPatch, override: dict[str, object], exit_code: int
+) -> None:
     import json
     import subprocess
 
@@ -330,6 +358,7 @@ def test_packet_cli_reads_only_current_packet_fields(monkeypatch: pytest.MonkeyP
             "changedFiles": len(PR_811_FILES),
             "files": [{"path": path} for path in PR_811_FILES],
             "state": "OPEN",
+            **override,
         }
         return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
 
@@ -350,4 +379,4 @@ def test_packet_cli_reads_only_current_packet_fields(monkeypatch: pytest.MonkeyP
                 "software_pr",
             ]
         )
-    assert outcome.value.code == 0
+    assert outcome.value.code == exit_code

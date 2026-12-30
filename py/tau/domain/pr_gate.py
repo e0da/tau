@@ -709,8 +709,8 @@ def evaluate_review_packet(
     pr: PullRequest, *, body_profile: str = DEFAULT_PR_BODY_PROFILE
 ) -> list[str]:
     """Check the reviewable publication inputs without consulting merge evidence."""
-    if pr.state != "OPEN" or not pr.head_ref_oid.strip():
-        return ["Review packet must identify an open PR and its current head SHA."]
+    if pr.state != "OPEN" or re.fullmatch(r"[0-9a-fA-F]{40}", pr.head_ref_oid) is None:
+        return ["Review packet must identify an open PR and its full 40-hex current head SHA."]
 
     paths = tuple(
         path for entry in pr.files if isinstance(path := entry.get("path"), str) and path.strip()

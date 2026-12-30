@@ -463,11 +463,26 @@ class SubprocessGh:
         if not isinstance(raw, dict):
             raise RuntimeError(f"GitHub returned a non-object review packet for PR #{pr_number}.")
         payload = cast(dict[str, object], raw)
-        if not isinstance(payload.get("state"), str):
-            raise RuntimeError(
-                f"GitHub returned a review packet without state for PR #{pr_number}."
-            )
-        return _parse_pull_request(payload, unresolved_threads=None)
+        head, state = payload.get("headRefOid"), payload.get("state")
+        title, body = payload.get("title"), payload.get("body")
+        if not isinstance(head, str) or not isinstance(state, str):
+            raise RuntimeError(f"GitHub returned invalid head or state for PR #{pr_number}.")
+        if not isinstance(title, str) or not isinstance(body, str):
+            raise RuntimeError(f"GitHub returned invalid title or body for PR #{pr_number}.")
+        files = payload.get("files")
+        if not isinstance(files, list) or not all(
+            isinstance(row, dict) for row in cast(list[object], files)
+        ):
+            raise RuntimeError(f"GitHub returned invalid changed-file records for PR #{pr_number}.")
+        return PullRequest(
+            head_ref_oid=head,
+            state=state,
+            title=title,
+            body=body,
+            files=tuple(cast(list[dict[str, object]], files)),
+            changed_file_count=_changed_file_count(payload.get("changedFiles")),
+            unresolved_threads=None,
+        )
 
     def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
         """Read only PR body and changed file paths (requires only `pull-requests: read`)."""
