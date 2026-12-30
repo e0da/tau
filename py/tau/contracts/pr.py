@@ -123,6 +123,14 @@ class PRCheck:
     link: str
 
 
+@dataclass(frozen=True, slots=True)
+class RequiredCheck:
+    """One required status check from branch rulesets or classic branch protection."""
+
+    context: str
+    integration_id: int | None = None
+
+
 class Pulls(Protocol):
     """Port for the repository's open pull requests and each one's state."""
 

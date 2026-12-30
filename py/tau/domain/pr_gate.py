@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Literal, cast
 
 from tau.contracts.classification import LadderReport
-from tau.contracts.pr import PullRequest, Review
+from tau.contracts.pr import PullRequest, RequiredCheck, Review
 from tau.contracts.system_model import (
     MergeMethod,
     PrincipalSpec,
@@ -33,6 +33,9 @@ POLICY_CHECK_NAME = "tau / policy"
 DEFAULT_REVIEW_POLICY_ID = "review_policy.default_managed"
 _APP_SELF_REFERENTIAL_CHECKS = frozenset({POLICY_CHECK_NAME, REVIEW_CHECK_NAME})
 _WORKFLOW_SELF_REFERENTIAL_CHECKS = frozenset({"pr-ready-guard", "ci / pr-ready-guard"})
+_REQUIRED_SELF_REFERENTIAL_CHECKS = frozenset(
+    {"pr-ready-guard", "ci / pr-ready-guard", "pr-stack-membership", "ci / pr-stack-membership"}
+)
 VALID_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
 VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -620,6 +623,76 @@ def _check_error(check: dict[str, object]) -> tuple[str | None, bool]:
     return None, conclusion != "SKIPPED"
 
 
+def _valid_app_id(raw: object) -> int | None:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else None
+
+
+def _check_runs_pass_errors(context: str, runs: Sequence[dict[str, object]]) -> list[str]:
+    errors: list[str] = []
+    for check in runs:
+        err, ran_ok = _check_error(check)
+        if err is not None:
+            errors.append(f"Required check {context!r} did not pass: {err}")
+        elif not ran_ok:
+            errors.append(f"Required check {context!r} was SKIPPED; required checks must pass.")
+    return errors
+
+
+def _unobserved_required_check_error(context: str) -> str:
+    return (
+        f"Required check {context!r} was not observed on this head "
+        "(missing or legacy StatusContext unavailable via REST check runs)."
+    )
+
+
+def _pinned_required_check_errors(
+    spec: RequiredCheck,
+    folded: str,
+    rollup: Sequence[dict[str, object]],
+) -> list[str]:
+    attributed = [
+        check
+        for check in rollup
+        if not _is_status_context(check)
+        and _check_key(check)[1].strip().casefold() == folded
+        and _valid_app_id(check.get("appId")) == spec.integration_id
+    ]
+    if attributed:
+        return _check_runs_pass_errors(spec.context, latest_runs(attributed))
+    has_name = any(_check_key(check)[1].strip().casefold() == folded for check in rollup)
+    if has_name:
+        return [
+            f"Required check {spec.context!r} (integration_id={spec.integration_id}) "
+            "has no matching check run from the pinned app (unattributed or wrong appId)."
+        ]
+    return [_unobserved_required_check_error(spec.context)]
+
+
+def _required_check_errors(
+    pr: PullRequest,
+    required_checks: Sequence[str | RequiredCheck],
+) -> list[str]:
+    if not required_checks:
+        return []
+    rollup = list(pr.status_check_rollup)
+    latest = latest_runs(rollup)
+    errors: list[str] = []
+    for item in required_checks:
+        spec = RequiredCheck(context=item.strip()) if isinstance(item, str) else item
+        folded = spec.context.strip().casefold()
+        if not folded or folded in _REQUIRED_SELF_REFERENTIAL_CHECKS:
+            continue
+        if spec.integration_id is not None:
+            errors.extend(_pinned_required_check_errors(spec, folded, rollup))
+            continue
+        matched = [check for check in latest if _check_key(check)[1].strip().casefold() == folded]
+        if not matched:
+            errors.append(_unobserved_required_check_error(spec.context))
+            continue
+        errors.extend(_check_runs_pass_errors(spec.context, matched))
+    return errors
+
+
 def _check_errors(pr: PullRequest) -> list[str]:
     checks = latest_runs(list(pr.status_check_rollup))
     if not checks:
@@ -1057,6 +1130,7 @@ def evaluate_pr(  # noqa: PLR0913
     unresolved_decisions: int = 0,
     merge_method: MergeMethod | None = None,
     head_order: Mapping[str, int] | None = None,
+    required_checks: Sequence[str | RequiredCheck] = (),
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -1107,6 +1181,7 @@ def evaluate_pr(  # noqa: PLR0913
             same_change=same_change,
             allow_draft=allow_draft,
         )
+    errors.extend(_required_check_errors(pr, required_checks))
     errors.extend(pr_body_errors(pr.body, changed_files=files))
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
         errors.append(ladder_err)

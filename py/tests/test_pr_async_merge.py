@@ -35,6 +35,7 @@ def _view_payload(pr_num: int) -> dict[str, object]:
         "headRefName": "branch-1" if pr_num == 481 else "branch-2",
         "headRefOid": sha,
         "isDraft": False,
+        "mergeable": "MERGEABLE",
         "mergeStateStatus": "CLEAN",
         "reviewDecision": "APPROVED",
         "reviews": [],
@@ -174,6 +175,13 @@ class FakeAsyncForge:
             )
         return self._handle_api(args)
 
+    def _handle_branch_rules(self, args: list[str]) -> subprocess.CompletedProcess[str] | None:
+        if args[:2] == ["gh", "api"] and "/rules/branches/" in args[2]:
+            return subprocess.CompletedProcess(args, 0, stdout="[]", stderr="")
+        if args[:2] == ["gh", "api"] and "/protection/required_status_checks" in args[2]:
+            return subprocess.CompletedProcess(args, 1, stdout="", stderr="HTTP 403: Forbidden")
+        return None
+
     def _handle_api(self, args: list[str]) -> subprocess.CompletedProcess[str]:
         if args[:3] == ["gh", "api", "--paginate"]:
             return self._handle_paginate(args)
@@ -181,6 +189,8 @@ class FakeAsyncForge:
             return self._handle_put_merge(args)
         if args[:2] == ["gh", "api"] and "/merge-async/" in args[2]:
             return self._handle_poll_merge(args)
+        if (rules_resp := self._handle_branch_rules(args)) is not None:
+            return rules_resp
         raise AssertionError(f"Unexpected gh invocation: {args}")
 
 
