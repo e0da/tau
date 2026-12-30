@@ -33,6 +33,7 @@ from tau.domain.pr_gate import (
 from tau.domain.ruleset import (
     build_protect_main_ruleset,
     diff_ruleset,
+    merge_ruleset,
     validate_ruleset_invariants,
 )
 from tau.domain.stack import plan_auto_merge_pointer
@@ -805,7 +806,12 @@ def test_diff_ruleset_noop_against_realistic_github_response() -> None:
             },
         ],
     }
-    assert diff_ruleset(live_from_github, desired) == {"action": "noop", "changed_keys": []}
+    merged = merge_ruleset(live_from_github, desired)
+    assert diff_ruleset(live_from_github, merged) == {"action": "noop", "changed_keys": []}
+    assert diff_ruleset(live_from_github, desired) == {
+        "action": "update",
+        "changed_keys": ["rules"],
+    }
 
 
 def test_broker_http_rejects_contradictory_403_allowed_true() -> None:

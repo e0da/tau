@@ -22,7 +22,6 @@ _EXCLUDED_PROTECTED_REFS = frozenset({"~DEFAULT_BRANCH", "~ALL", "refs/heads/mai
 _SERVER_ONLY_PARAM_KEYS = frozenset(
     {
         "do_not_enforce_on_create",
-        "allowed_merge_methods",
         "automatic_copilot_code_review_enabled",
         "automatic_copilot_code_review_on_push",
     }
@@ -417,6 +416,25 @@ def _apply_desired_checks(
             checks_by_context.pop(stale_pinned, None)
 
 
+def _merge_pull_request_rule(
+    current_rules: list[Mapping[str, Any]],
+    desired_rule: Mapping[str, Any],
+) -> dict[str, Any]:
+    merged_params: dict[str, Any] = {}
+    for rule in current_rules:
+        if rule.get("type") != "pull_request":
+            continue
+        raw_current_params = rule.get("parameters")
+        if isinstance(raw_current_params, Mapping):
+            merged_params.update(copy.deepcopy(dict(cast(Mapping[str, Any], raw_current_params))))
+    desired_copy = copy.deepcopy(dict(desired_rule))
+    raw_desired_params = desired_copy.get("parameters")
+    if isinstance(raw_desired_params, Mapping):
+        merged_params.update(cast(Mapping[str, Any], raw_desired_params))
+    desired_copy["parameters"] = merged_params
+    return desired_copy
+
+
 def _merge_required_status_checks_rule(
     current_rules: list[Mapping[str, Any]],
     desired_rule: Mapping[str, Any],
@@ -473,6 +491,8 @@ def merge_ruleset(
     for rule in desired_rules:
         if rule.get("type") == "required_status_checks":
             combined_rules.append(_merge_required_status_checks_rule(current_rules, rule))
+        elif rule.get("type") == "pull_request":
+            combined_rules.append(_merge_pull_request_rule(current_rules, rule))
         else:
             combined_rules.append(rule)
     combined_rules.extend(preserved_rules)

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tau.app.repo import sync as repo_ruleset_sync
-from tau.domain.pr_gate import REVIEW_CHECK_NAME
+from tau.domain.pr_gate import POLICY_CHECK_NAME, REVIEW_CHECK_NAME
 from tau.domain.ruleset import (
     build_protect_main_ruleset,
     diff_ruleset,
@@ -302,3 +302,150 @@ def test_cli_repo_sync_check_flag_keeps_default_and_preserved_checks(
         {"context": "ci / tau CI"},
         {"context": REVIEW_CHECK_NAME, "integration_id": 424242},
     ]
+
+
+def test_merge_ruleset_preserves_pull_request_parameters_on_review_quorum_upgrade() -> None:
+    current = _existing_live_ruleset(
+        review_entry={"context": REVIEW_CHECK_NAME, "integration_id": 424242}
+    )
+    current_pr = next(r for r in current["rules"] if r["type"] == "pull_request")
+    current_pr["parameters"]["allowed_merge_methods"] = ["merge", "squash", "rebase"]
+    current_pr["parameters"]["require_extra_approval_for_unattributed_changes"] = True
+
+    desired = build_protect_main_ruleset(
+        review_app_id=424242,
+        authority_mode="review_quorum",
+        required_approvals=2,
+    )
+    merged = merge_ruleset(current, desired)
+    assert (
+        validate_ruleset_invariants(merged, authority_mode="review_quorum", required_approvals=2)
+        == []
+    )
+
+    pr_rule = next(r for r in merged["rules"] if r["type"] == "pull_request")
+    assert pr_rule["parameters"]["required_approving_review_count"] == 2
+    assert pr_rule["parameters"]["allowed_merge_methods"] == ["merge", "squash", "rebase"]
+    assert pr_rule["parameters"]["require_extra_approval_for_unattributed_changes"] is True
+
+    status_rule = next(r for r in merged["rules"] if r["type"] == "required_status_checks")
+    assert status_rule["parameters"]["required_status_checks"] == [
+        {"context": "Analyze (actions)", "integration_id": 15368},
+        {"context": "Analyze (python)", "integration_id": 15368},
+        {"context": "ci / tau CI"},
+        {"context": POLICY_CHECK_NAME, "integration_id": 424242},
+    ]
+
+    assert diff_ruleset(current, merged) == {"action": "update", "changed_keys": ["rules"]}
+    assert diff_ruleset(merged, merge_ruleset(merged, desired)) == {
+        "action": "noop",
+        "changed_keys": [],
+    }
+
+    for dropped_key in ("allowed_merge_methods", "require_extra_approval_for_unattributed_changes"):
+        dropped = copy.deepcopy(merged)
+        dropped_pr = next(r for r in dropped["rules"] if r["type"] == "pull_request")
+        del dropped_pr["parameters"][dropped_key]
+        assert diff_ruleset(merged, dropped) == {"action": "update", "changed_keys": ["rules"]}
+
+
+def test_merge_ruleset_still_enforces_managed_pull_request_parameters() -> None:
+    current = _existing_live_ruleset(
+        review_entry={"context": REVIEW_CHECK_NAME, "integration_id": 424242}
+    )
+    current_pr = next(r for r in current["rules"] if r["type"] == "pull_request")
+    current_pr["parameters"].update(
+        {
+            "required_approving_review_count": 1,
+            "dismiss_stale_reviews_on_push": False,
+            "required_review_thread_resolution": False,
+            "require_code_owner_review": True,
+            "require_last_push_approval": True,
+            "allowed_merge_methods": ["merge", "squash"],
+            "require_extra_approval_for_unattributed_changes": True,
+        }
+    )
+
+    desired = build_protect_main_ruleset(
+        review_app_id=424242,
+        authority_mode="review_quorum",
+        required_approvals=2,
+    )
+    merged = merge_ruleset(current, desired)
+    assert (
+        validate_ruleset_invariants(merged, authority_mode="review_quorum", required_approvals=2)
+        == []
+    )
+
+    pr_params = next(r for r in merged["rules"] if r["type"] == "pull_request")["parameters"]
+    assert pr_params["required_approving_review_count"] == 2
+    assert pr_params["dismiss_stale_reviews_on_push"] is True
+    assert pr_params["required_review_thread_resolution"] is True
+    assert pr_params["require_code_owner_review"] is False
+    assert pr_params["require_last_push_approval"] is False
+    assert pr_params["allowed_merge_methods"] == ["merge", "squash"]
+    assert pr_params["require_extra_approval_for_unattributed_changes"] is True
+
+
+def test_repo_sync_round_trip_review_quorum_preserves_pull_request_parameters() -> None:
+    existing = _existing_live_ruleset(
+        review_entry={"context": REVIEW_CHECK_NAME, "integration_id": 424242}
+    )
+    existing_pr = next(r for r in existing["rules"] if r["type"] == "pull_request")
+    existing_pr["parameters"]["allowed_merge_methods"] = ["merge", "squash", "rebase"]
+    existing_pr["parameters"]["require_extra_approval_for_unattributed_changes"] = True
+    fake = _FakeRulesets([existing])
+
+    dry = repo_ruleset_sync(
+        "e0da/tau",
+        review_app_id=424242,
+        authority_mode="review_quorum",
+        required_approvals=2,
+        apply=False,
+        rulesets=fake,
+    )
+    assert dry["action"] == "update"
+    assert dry["changed_keys"] == ["rules"]
+    assert dry["applied"] is False
+    assert fake.updated == []
+    dry_pr = next(r for r in dry["desired"]["rules"] if r["type"] == "pull_request")
+    assert dry_pr["parameters"]["required_approving_review_count"] == 2
+    assert dry_pr["parameters"]["allowed_merge_methods"] == ["merge", "squash", "rebase"]
+    assert dry_pr["parameters"]["require_extra_approval_for_unattributed_changes"] is True
+    dry_chk = next(r for r in dry["desired"]["rules"] if r["type"] == "required_status_checks")
+    assert dry_chk["parameters"]["required_status_checks"] == [
+        {"context": "Analyze (actions)", "integration_id": 15368},
+        {"context": "Analyze (python)", "integration_id": 15368},
+        {"context": "ci / tau CI"},
+        {"context": POLICY_CHECK_NAME, "integration_id": 424242},
+    ]
+
+    applied = repo_ruleset_sync(
+        "e0da/tau",
+        review_app_id=424242,
+        authority_mode="review_quorum",
+        required_approvals=2,
+        apply=True,
+        rulesets=fake,
+    )
+    assert applied["action"] == "update"
+    assert applied["applied"] is True
+    assert len(fake.updated) == 1
+    _, updated_payload = fake.updated[0]
+    updated_pr = next(r for r in updated_payload["rules"] if r["type"] == "pull_request")
+    assert updated_pr["parameters"]["required_approving_review_count"] == 2
+    assert updated_pr["parameters"]["allowed_merge_methods"] == ["merge", "squash", "rebase"]
+    assert updated_pr["parameters"]["require_extra_approval_for_unattributed_changes"] is True
+
+    rerun = repo_ruleset_sync(
+        "e0da/tau",
+        review_app_id=424242,
+        authority_mode="review_quorum",
+        required_approvals=2,
+        apply=True,
+        rulesets=fake,
+    )
+    assert rerun["action"] == "noop"
+    assert rerun["changed_keys"] == []
+    assert rerun["applied"] is False
+    assert len(fake.updated) == 1
