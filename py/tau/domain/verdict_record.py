@@ -311,8 +311,16 @@ def _parse_axis_3(raw: Mapping[str, Any], errors: list[str]) -> FalsificationEvi
             f"(got {verdict_raw!r})"
         )
         verdict = "fail"
-    hypotheses = _parse_hypotheses(rec.get("hypotheses", []), errors)
-    breaks = _parse_breaks(rec.get("breaks", []), errors)
+    if "hypotheses" not in rec:
+        errors.append("verdict record 'axis_3_falsification.hypotheses' is required")
+        hypotheses: tuple[FalsificationHypothesis, ...] = ()
+    else:
+        hypotheses = _parse_hypotheses(rec["hypotheses"], errors)
+    if "breaks" not in rec:
+        errors.append("verdict record 'axis_3_falsification.breaks' is required")
+        breaks: tuple[FalsificationBreak, ...] = ()
+    else:
+        breaks = _parse_breaks(rec["breaks"], errors)
     return FalsificationEvidence(verdict=verdict, hypotheses=hypotheses, breaks=breaks)
 
 
@@ -380,10 +388,8 @@ def parse_verdict_record(body: str) -> tuple[VerdictRecord | None, tuple[str, ..
     )
 
 
-def _validate_approval_fields(record: VerdictRecord) -> list[str]:
+def _validate_approve_invariants(record: VerdictRecord) -> list[str]:
     errors: list[str] = []
-    if record.verdict != "APPROVE":
-        errors.append(f"verdict record verdict {record.verdict!r} cannot satisfy APPROVE gate")
     if record.unresolved_blockers != 0:
         errors.append(f"verdict record has {record.unresolved_blockers} unresolved blocker(s)")
     if not record.axis_1_2.checked:
@@ -394,6 +400,24 @@ def _validate_approval_fields(record: VerdictRecord) -> list[str]:
             "verdict record model_evidence_checklist requires model_checked, "
             "tests_verified, and negative_controls_verified to all be true"
         )
+    if record.axis_3_falsification.verdict != "pass":
+        errors.append("verdict record axis_3_falsification.verdict must be 'pass' for APPROVE")
+    return errors
+
+
+def _validate_unconditional_invariants(record: VerdictRecord) -> list[str]:
+    errors: list[str] = []
+    if record.axis_3_falsification.verdict == "pass":
+        if record.axis_3_falsification.breaks:
+            errors.append(
+                "verdict record axis_3_falsification.breaks must be empty when "
+                "axis_3_falsification.verdict is 'pass' "
+                f"(found {len(record.axis_3_falsification.breaks)} break(s))"
+            )
+    else:
+        errors.extend(validate_falsification_evidence(record.axis_3_falsification))
+    if record.verdict == "APPROVE":
+        errors.extend(_validate_approve_invariants(record))
     return errors
 
 
@@ -478,15 +502,10 @@ def validate_verdict_record(  # noqa: PLR0913
             expected_reviewer=expected_reviewer,
         )
     )
+    errors.extend(_validate_unconditional_invariants(record))
     if require_approve:
-        errors.extend(_validate_approval_fields(record))
-        if record.axis_3_falsification.verdict != "pass":
-            errors.append("verdict record axis_3_falsification.verdict must be 'pass' for APPROVE")
-        if record.axis_3_falsification.breaks:
-            errors.append(
-                "verdict record axis_3_falsification.breaks must be empty for APPROVE "
-                f"(found {len(record.axis_3_falsification.breaks)} break(s))"
-            )
+        if record.verdict != "APPROVE":
+            errors.append(f"verdict record verdict {record.verdict!r} cannot satisfy APPROVE gate")
         if requires_red_team or required_lenses:
             min_hyp = max(2, len(set(required_lenses))) if requires_red_team else 1
             errors.extend(

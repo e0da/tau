@@ -348,6 +348,113 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
         assert errs, f"expected deterministic rejection for {label}"
 
 
+def test_unconditional_invariants_and_strict_axis3_keys_when_require_approve_false() -> None:
+    """Schema invariants and strict axis_3 keys apply regardless of require_approve (#832)."""
+    valid_break = FalsificationBreak(
+        lens_id="security_trust_boundary",
+        location="py/tau/domain/verdict_record.py:300",
+        counterexample="missing key defaulted to []",
+        violated_invariant="axis_3_falsification requires explicit hypotheses and breaks",
+    )
+
+    # Positive control: REQUEST_CHANGES + fail + valid break passes with require_approve=False
+    valid_rc = _valid_record(
+        verdict="REQUEST_CHANGES",
+        unresolved_blockers=1,
+        axis_1_2_checked=False,
+        checklist=ModelEvidenceChecklist(False, False, False),
+        lenses=(),
+        axis_3_verdict="fail",
+        breaks=(valid_break,),
+    )
+    assert (
+        validate_verdict_record(
+            valid_rc,
+            pr_number=811,
+            head_sha=PR_811_HEAD_SHA,
+            pr_author="e0da-tau[bot]",
+            pr_body=VALID_PR_BODY,
+            require_approve=False,
+        )
+        == ()
+    )
+
+    # Negative controls with require_approve=False
+    for label, body in (
+        (
+            "rc_fail_empty_breaks",
+            _valid_record(
+                verdict="REQUEST_CHANGES",
+                lenses=(),
+                axis_3_verdict="fail",
+                breaks=(),
+            ),
+        ),
+        (
+            "rc_pass_with_breaks",
+            _valid_record(
+                verdict="REQUEST_CHANGES",
+                lenses=(),
+                axis_3_verdict="pass",
+                breaks=(valid_break,),
+            ),
+        ),
+        (
+            "comment_pass_with_breaks",
+            _valid_record(
+                verdict="COMMENT",
+                lenses=(),
+                axis_3_verdict="pass",
+                breaks=(valid_break,),
+            ),
+        ),
+        (
+            "approve_with_blockers",
+            _valid_record(verdict="APPROVE", unresolved_blockers=1, lenses=()),
+        ),
+        (
+            "approve_unchecked_axis12",
+            _valid_record(verdict="APPROVE", axis_1_2_checked=False, lenses=()),
+        ),
+        (
+            "approve_incomplete_checklist",
+            _valid_record(
+                verdict="APPROVE",
+                checklist=ModelEvidenceChecklist(True, False, True),
+                lenses=(),
+            ),
+        ),
+        (
+            "approve_failed_axis3",
+            _valid_record(
+                verdict="APPROVE",
+                lenses=(),
+                axis_3_verdict="fail",
+                breaks=(valid_break,),
+            ),
+        ),
+    ):
+        errs = validate_verdict_record(
+            body,
+            pr_number=811,
+            head_sha=PR_811_HEAD_SHA,
+            pr_author="e0da-tau[bot]",
+            pr_body=VALID_PR_BODY,
+            require_approve=False,
+        )
+        assert errs, f"expected unconditional rejection for {label} with require_approve=False"
+
+    # Strict _parse_axis_3: omitted 'hypotheses' or 'breaks' keys must fail parsing
+    parsed, errs = parse_verdict_record(_valid_record(lenses=("hostile_input",)))
+    assert errs == () and parsed is not None
+    base_payload = json.loads("\n".join(render_verdict_record_block(parsed).splitlines()[1:-1]))
+    for missing_key in ("hypotheses", "breaks"):
+        mutated = json.loads(json.dumps(base_payload))
+        del mutated["axis_3_falsification"][missing_key]
+        rec, p_errs = parse_verdict_record(json.dumps(mutated))
+        assert rec is None and p_errs, f"expected parse error when omitting {missing_key!r}"
+
+
 def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve(
     tmp_path: Path,
 ) -> None:
@@ -379,6 +486,13 @@ def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve
         ("short_head_sha", dict(payload, head_sha="abc1234")),
         ("unchecked_axis12", dict(payload, axis_1_2={"checked": False, "summary": "skipped"})),
         (
+            "failed_axis3",
+            dict(
+                payload,
+                axis_3_falsification={"verdict": "fail", "hypotheses": [], "breaks": []},
+            ),
+        ),
+        (
             "pass_with_breaks",
             dict(
                 payload,
@@ -405,7 +519,44 @@ def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve
             ),
         ),
         ("whitespace_reviewer", dict(payload, reviewer="   \t\n")),
+        ("whitespace_harness", dict(payload, reviewer_harness="   ")),
         ("whitespace_summary", dict(payload, axis_1_2={"checked": True, "summary": " \n "})),
+        (
+            "whitespace_hypothesis",
+            dict(
+                payload,
+                axis_3_falsification={
+                    "verdict": "pass",
+                    "hypotheses": [
+                        {
+                            "lens_id": "security_trust_boundary",
+                            "hypothesis": "   ",
+                            "why_resisted": "ok",
+                        }
+                    ],
+                    "breaks": [],
+                },
+            ),
+        ),
+        (
+            "whitespace_break",
+            dict(
+                payload,
+                verdict="REQUEST_CHANGES",
+                axis_3_falsification={
+                    "verdict": "fail",
+                    "hypotheses": [],
+                    "breaks": [
+                        {
+                            "lens_id": "security_trust_boundary",
+                            "location": "   ",
+                            "counterexample": "x",
+                            "violated_invariant": "y",
+                        }
+                    ],
+                },
+            ),
+        ),
     ):
         bad_file = tmp_path / f"{bad_name}.json"
         bad_file.write_text(json.dumps(mutated), encoding="utf-8")
