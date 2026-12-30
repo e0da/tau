@@ -219,10 +219,14 @@ def _project_check_run(raw: dict[str, object]) -> dict[str, object]:
     return projected
 
 
+def _changed_file_count(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 def _parse_pull_request(
     raw: dict[str, object],
     *,
-    unresolved_threads: int,
+    unresolved_threads: int | None,
     status_check_rollup: tuple[dict[str, object], ...] | None = None,
 ) -> PullRequest:
     author = raw.get("author")
@@ -254,6 +258,8 @@ def _parse_pull_request(
         status_check_rollup=rollup,
         body=str(raw.get("body") or ""),
         auto_merge_enabled=bool(raw.get("autoMergeRequest")),
+        title=str(raw.get("title") or ""),
+        changed_file_count=_changed_file_count(raw.get("changedFiles")),
     )
 
 
@@ -388,13 +394,15 @@ class SubprocessGh:
             is_draft=bool(pr_dict.get("draft")),
             state=str(pr_dict.get("state") or "OPEN").upper(),
             files=tuple(files),
+            title=str(pr_dict.get("title") or ""),
+            changed_file_count=_changed_file_count(pr_dict.get("changed_files")),
         )
 
     def view_pr(self, pr_number: int) -> PullRequest:
         """Fetch PR metadata via `gh pr view` and head check runs via REST (`Checks: read`)."""
         fields = (
-            "author,autoMergeRequest,baseRefName,baseRefOid,body,commits,files,headRefName,"
-            "headRefOid,isDraft,mergeStateStatus,mergeable,reviewDecision,reviews,state"
+            "author,autoMergeRequest,baseRefName,baseRefOid,body,changedFiles,commits,files,headRefName,"
+            "headRefOid,isDraft,mergeStateStatus,mergeable,reviewDecision,reviews,state,title"
         )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],
@@ -440,6 +448,26 @@ class SubprocessGh:
 
         raw_items.sort(key=_sort_key)
         return tuple(_project_check_run(item) for _, item in raw_items)
+
+    def view_pr_packet(self, pr_number: int) -> PullRequest:
+        """Read the packet and its head together, without asking GitHub for checks or reviews."""
+        fields = "body,changedFiles,files,headRefOid,state,title"
+        result = self._run(
+            ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=True,
+        )
+        raw = json.loads(result.stdout)
+        if not isinstance(raw, dict):
+            raise RuntimeError(f"GitHub returned a non-object review packet for PR #{pr_number}.")
+        payload = cast(dict[str, object], raw)
+        if not isinstance(payload.get("state"), str):
+            raise RuntimeError(
+                f"GitHub returned a review packet without state for PR #{pr_number}."
+            )
+        return _parse_pull_request(payload, unresolved_threads=None)
 
     def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
         """Read only PR body and changed file paths (requires only `pull-requests: read`)."""

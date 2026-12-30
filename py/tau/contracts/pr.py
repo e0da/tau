@@ -27,6 +27,8 @@ class PullRequest:
     status_check_rollup: tuple[dict[str, object], ...] = ()
     body: str = ""
     auto_merge_enabled: bool = False
+    title: str = ""
+    changed_file_count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

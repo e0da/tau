@@ -66,6 +66,7 @@ from tau.domain.pr_gate import (
     approved_commits,
     evaluate_pr,
     evaluate_ready_guard,
+    evaluate_review_packet,
     merge_state_error,
     policy_verdict_principals,
     pr_body_errors,
@@ -885,6 +886,7 @@ def _validate_check_mode(  # noqa: PLR0913
     fix_claim: str | None,
     stack_membership: bool,
     ready_guard: bool,
+    packet: bool,
     attack_lenses: bool,
     readiness_table: bool,
     decision_scorecard: bool,
@@ -902,6 +904,7 @@ def _validate_check_mode(  # noqa: PLR0913
             fix_claim is not None,
             stack_membership,
             ready_guard,
+            packet,
             attack_lenses,
             readiness_table,
             decision_scorecard,
@@ -912,7 +915,7 @@ def _validate_check_mode(  # noqa: PLR0913
     if active_modes > 1:
         raise ValueError(
             "pass at most one check mode "
-            "(fix_claim, stack_membership, ready_guard, attack_lenses, "
+            "(fix_claim, stack_membership, ready_guard, packet, attack_lenses, "
             "readiness_table, decision_scorecard, review_policy)"
         )
     if scorecard_file is not None and not decision_scorecard:
@@ -938,6 +941,7 @@ def check(  # noqa: PLR0913
     commit: str | None = None,
     stack_membership: bool = False,
     ready_guard: bool = False,
+    packet: bool = False,
     attack_lenses: bool = False,
     readiness_table: bool = False,
     decision_scorecard: bool = False,
@@ -970,6 +974,7 @@ def check(  # noqa: PLR0913
         fix_claim=fix_claim,
         stack_membership=stack_membership,
         ready_guard=ready_guard,
+        packet=packet,
         attack_lenses=attack_lenses,
         readiness_table=readiness_table,
         decision_scorecard=decision_scorecard,
@@ -1053,8 +1058,23 @@ def check(  # noqa: PLR0913
             repo=repo,
             body_reader=body_reader,
             body_profile=body_profile,
+            packet=packet,
         )
     return rc
+
+
+def _check_packet(
+    pr_number: int, *, repo: str | None = None, body_profile: str = DEFAULT_PR_BODY_PROFILE
+) -> int:
+    """Inspect the current PR's review packet with no CI or review access."""
+    try:
+        pr = SubprocessGh(repo=repo).view_pr_packet(pr_number)
+    except (subprocess.CalledProcessError, RuntimeError, json.JSONDecodeError) as exc:
+        _report(pr_number, [f"Unable to retrieve review packet: {exc}"])
+        return 1
+    errors = evaluate_review_packet(pr, body_profile=body_profile)
+    _report(pr_number, errors)
+    return int(bool(errors))
 
 
 def _check_body(
@@ -1064,7 +1084,12 @@ def _check_body(
     repo: str | None = None,
     body_reader: PrBodyReader | None = None,
     body_profile: str = DEFAULT_PR_BODY_PROFILE,
+    packet: bool = False,
 ) -> int:
+    if packet:
+        if pr_number is None or body is not None:
+            raise ValueError("packet check requires a PR number without a body override")
+        return _check_packet(pr_number, repo=repo, body_profile=body_profile)
     changed_files: tuple[str, ...] = ()
     if body is None:
         if pr_number is None:
