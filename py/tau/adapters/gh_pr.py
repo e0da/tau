@@ -316,6 +316,67 @@ class SubprocessGh:
         slug = res.stdout.strip() if res.returncode == 0 else ""
         return slug if "/" in slug else ""
 
+    def view_pr_metadata(self, pr_number: int) -> PullRequest:
+        """Fetch PR metadata and paginated changed files via REST (`pull_requests: read`)."""
+        slug = self._validated_repo_slug()
+        env = self._env()
+        pr_res = self._run(
+            ["gh", "api", f"repos/{slug}/pulls/{pr_number}"],
+            text=True,
+            capture_output=True,
+            env=env,
+            check=True,
+        )
+        raw_pr = json.loads(pr_res.stdout)
+        if not isinstance(raw_pr, dict):
+            raise RuntimeError(f"GitHub pulls API returned non-object payload for PR #{pr_number}.")
+        pr_dict = cast(dict[str, object], raw_pr)
+        user = pr_dict.get("user")
+        author_login = (
+            str(cast(dict[str, object], user).get("login") or "") if isinstance(user, dict) else ""
+        )
+        head = pr_dict.get("head")
+        head_ref_oid = (
+            str(cast(dict[str, object], head).get("sha") or "") if isinstance(head, dict) else ""
+        )
+        files_res = self._run(
+            [
+                "gh",
+                "api",
+                "--paginate",
+                f"repos/{slug}/pulls/{pr_number}/files?per_page=100",
+                "--jq",
+                ".[] | tojson",
+            ],
+            text=True,
+            capture_output=True,
+            env=env,
+            check=True,
+        )
+        files: list[dict[str, object]] = []
+        for line in files_res.stdout.splitlines():
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            if not isinstance(entry, dict):
+                raise RuntimeError(
+                    f"GitHub pulls files API returned non-object entry for PR #{pr_number}."
+                )
+            filename = cast(dict[str, object], entry).get("filename")
+            if not isinstance(filename, str) or not filename:
+                raise RuntimeError(
+                    f"GitHub pulls files API returned entry without filename for PR #{pr_number}."
+                )
+            files.append({"path": filename})
+        return PullRequest(
+            author_login=author_login,
+            body=str(pr_dict.get("body") or ""),
+            head_ref_oid=head_ref_oid,
+            is_draft=bool(pr_dict.get("draft")),
+            state=str(pr_dict.get("state") or "OPEN").upper(),
+            files=tuple(files),
+        )
+
     def view_pr(self, pr_number: int) -> PullRequest:
         """Fetch PR metadata via `gh pr view` and head check runs via REST (`Checks: read`)."""
         fields = (

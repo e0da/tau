@@ -387,7 +387,7 @@ def pr_review_ports(*, repo: str | None = None) -> ReviewPorts:
             repo=resolved_repo,
             token_provider=lambda: token,
             require_token=True,
-        ).view_pr(pr_number)
+        ).view_pr_metadata(pr_number)
 
     return ReviewPorts(
         reviews=GhPrReviews(),
