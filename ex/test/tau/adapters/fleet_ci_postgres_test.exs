@@ -20,7 +20,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
   setup %{conn: conn} do
     Postgrex.query!(
       conn,
-      "TRUNCATE fleet_ci_generations, fleet_ci_admissions, fleet_ci_consumer_cursors, fleet_ci_workers",
+      "TRUNCATE fleet_ci_publish_intents, fleet_ci_generations, fleet_ci_admissions, fleet_ci_consumer_cursors, fleet_ci_workers",
       []
     )
 
@@ -338,35 +338,44 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     end
   end
 
-  test "renew_lease rejects a lease expired at the row lock fence", %{
-    conn: conn,
-    socket_dir: socket_dir
-  } do
-    admit_gen1!(conn)
-    register_tier!(conn, "w-fence", 1, nil)
-    assert {:ok, :claimed, lease} = FleetCi.claim_lease(conn, claim_opts("w-fence", nil))
+  for operation <- [:renew_lease, :submit_verdict] do
+    test "#{operation} rejects a lease expired at the row lock fence", %{
+      conn: conn,
+      socket_dir: socket_dir
+    } do
+      admit_gen1!(conn)
+      register_tier!(conn, "w-fence", 1, nil)
+      assert {:ok, :claimed, lease} = FleetCi.claim_lease(conn, claim_opts("w-fence", nil))
 
-    params =
-      lease
-      |> Map.take([:repo_id, :commit_sha, :check_name, :generation, :lease_epoch])
-      |> Map.merge(%{worker_id: "w-fence", lease_ttl_seconds: 30})
+      params =
+        case unquote(operation) do
+          :renew_lease ->
+            lease
+            |> Map.take([:repo_id, :commit_sha, :check_name, :generation, :lease_epoch])
+            |> Map.merge(%{worker_id: "w-fence", lease_ttl_seconds: 30})
 
-    {result, _} =
-      with_blocked_request(
-        conn,
-        socket_dir,
-        "SELECT 1 FROM fleet_ci_generations WHERE generation = 1 FOR UPDATE",
-        fn -> FleetCi.renew_lease(conn, params) end,
-        fn tx ->
-          Postgrex.query!(
-            tx,
-            "UPDATE fleet_ci_generations SET lease_expires_at = clock_timestamp() WHERE generation = 1",
-            []
-          )
+          :submit_verdict ->
+            verdict_opts("w-fence", lease, "success", nil)
         end
-      )
 
-    assert {:error, :lease_expired} = result
+      {result, _} =
+        with_blocked_request(
+          conn,
+          socket_dir,
+          "SELECT 1 FROM fleet_ci_generations WHERE generation = 1 FOR UPDATE",
+          fn -> apply(FleetCi, unquote(operation), [conn, params]) end,
+          fn tx ->
+            Postgrex.query!(
+              tx,
+              "UPDATE fleet_ci_generations SET lease_expires_at = clock_timestamp() WHERE generation = 1",
+              []
+            )
+          end
+        )
+
+      assert {:error, :lease_expired} = result
+      assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
+    end
   end
 
   test "default clock starts a claimed lease after waiting for the worker row", %{
@@ -707,7 +716,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     for i <- 1..10 do
       Postgrex.query!(
         conn,
-        "TRUNCATE fleet_ci_generations, fleet_ci_admissions, fleet_ci_consumer_cursors, fleet_ci_workers",
+        "TRUNCATE fleet_ci_publish_intents, fleet_ci_generations, fleet_ci_admissions, fleet_ci_consumer_cursors, fleet_ci_workers",
         []
       )
 
@@ -749,5 +758,298 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
              })
 
     assert {:ok, %{trust_boundary: "tb.acme"}} = FleetCi.worker(conn, "w-pinned")
+  end
+
+  defp verdict_opts(worker_id, lease, outcome, now, overrides \\ %{}) do
+    Map.merge(
+      %{
+        worker_id: worker_id,
+        repo_id: lease.repo_id,
+        commit_sha: lease.commit_sha,
+        check_name: lease.check_name,
+        generation: lease.generation,
+        lease_epoch: lease.lease_epoch,
+        outcome: outcome,
+        summary: "verdict: #{outcome}",
+        duration_ms: 450,
+        now: now
+      },
+      overrides
+    )
+  end
+
+  test "submit_verdict atomically commits verdict + pending publish intent, supersedes older pending intents, and finishes draining worker",
+       %{conn: conn} do
+    gen1 = admit_gen1!(conn)
+    t0 = gen1.queued_at
+    register_tier!(conn, "w-tier1", 1, t0)
+
+    assert {:ok, :claimed, lease1} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t0))
+
+    assert {:ok, %{availability: "draining"}} =
+             FleetCi.pause_worker(conn, %{worker_id: "w-tier1", now: DateTime.add(t0, 2, :second)})
+
+    t5 = DateTime.add(t0, 5, :second)
+
+    assert {:ok, :committed, intent1} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", lease1, "failure", t5))
+
+    assert intent1.external_id == gen1.external_id
+    assert intent1.verdict == "failure"
+    assert intent1.status == "pending"
+    assert intent1.duration_ms == 450
+    assert intent1.policy_revision == "pol-v1"
+    assert intent1.worker_id == "w-tier1"
+    assert intent1.lease_epoch == lease1.lease_epoch
+    assert intent1.github_check_run_id == nil
+    assert intent1.attempt_count == 0
+
+    assert {:ok, %{availability: "paused"}} = FleetCi.worker(conn, "w-tier1")
+
+    assert [%{generation: 1, verdict: "failure", lease_owner: nil, lease_expires_at: nil}] =
+             FleetCi.generations(conn, "acme/private-app", @sha, "tau / ci")
+
+    # Duplicate verdict submission is rejected loudly
+    assert {:error, :generation_decided} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", lease1, "success", t5))
+
+    # Rerequest creates gen 2; committing gen 2 supersedes gen 1's still-pending publish intent
+    {:ok, :admitted, _} = FleetCi.admit(conn, policy("pol-v2"), rerequest_event(%{}))
+
+    {:ok, _} =
+      FleetCi.resume_worker(conn, %{worker_id: "w-tier1", now: DateTime.add(t5, 1, :second)})
+
+    t6 = DateTime.add(t5, 1, :second)
+    assert {:ok, :claimed, lease2} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t6))
+    assert lease2.generation == 2
+
+    t10 = DateTime.add(t6, 4, :second)
+
+    assert {:ok, :committed, intent2} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", lease2, "success", t10))
+
+    assert intent2.generation == 2
+    assert intent2.verdict == "success"
+    assert intent2.status == "pending"
+    assert intent2.policy_revision == "pol-v2"
+
+    # Only gen 2 remains pending; gen 1 was superseded
+    assert {:ok, [only_pending]} = FleetCi.list_pending_publish_intents(conn)
+    assert only_pending.external_id == intent2.external_id
+
+    assert {:error, :invalid_publish_transition} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               external_id: intent1.external_id,
+               github_check_run_id: 77_001,
+               now: t10
+             })
+  end
+
+  test "submit_verdict fences stale lease_epoch, expired lease, wrong worker_id, and superseded generation",
+       %{conn: conn} do
+    gen1 = admit_gen1!(conn)
+    t0 = gen1.queued_at
+    register_tier!(conn, "w-tier1", 1, t0)
+    register_tier!(conn, "w-tier2", 2, t0)
+
+    assert {:ok, :claimed, lease1} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t0))
+
+    # Wrong worker_id
+    assert {:error, :not_lease_owner} =
+             FleetCi.submit_verdict(
+               conn,
+               verdict_opts("w-tier2", lease1, "success", DateTime.add(t0, 5, :second))
+             )
+
+    # Expired lease
+    t30 = DateTime.add(t0, 30, :second)
+
+    assert {:error, :lease_expired} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", lease1, "success", t30))
+
+    # Tier 2 reclaims with epoch 2; Tier 1's stale epoch 1 is fenced
+    {:ok, _} = FleetCi.heartbeat_worker(conn, %{worker_id: "w-tier2", now: t30})
+    assert {:ok, :claimed, lease2} = FleetCi.claim_lease(conn, claim_opts("w-tier2", t30))
+    assert lease2.lease_epoch == 2
+
+    assert {:error, :stale_lease_epoch} =
+             FleetCi.submit_verdict(
+               conn,
+               verdict_opts("w-tier1", lease1, "success", DateTime.add(t30, 1, :second))
+             )
+
+    # Rerequest creates gen 2; gen 1's live lease is now a stale generation
+    {:ok, :admitted, _} = FleetCi.admit(conn, policy("pol-v2"), rerequest_event(%{}))
+
+    assert {:error, :stale_generation} =
+             FleetCi.submit_verdict(
+               conn,
+               verdict_opts("w-tier2", lease2, "success", DateTime.add(t30, 2, :second))
+             )
+
+    assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
+  end
+
+  test "recoverable infra_failure requeues preserving queued_at until max_infra_retries commits terminal infra_error",
+       %{conn: conn} do
+    gen1 = admit_gen1!(conn)
+    t0 = gen1.queued_at
+    register_tier!(conn, "w-tier1", 1, t0)
+
+    # Attempt 1 -> requeued (infra_retry_count = 1 < 3)
+    assert {:ok, :claimed, l1} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t0))
+    assert l1.lease_epoch == 1
+    t5 = DateTime.add(t0, 5, :second)
+
+    assert {:ok, :requeued, r1} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", l1, "infra_failure", t5))
+
+    assert r1.infra_retry_count == 1
+    assert r1.max_infra_retries == 3
+    assert r1.queued_at == t0
+    assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
+
+    # Attempt 2 -> requeued (infra_retry_count = 2 < 3), lease_epoch bumps to 2, generation stays 1
+    assert {:ok, :claimed, l2} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t5))
+    assert l2.generation == 1
+    assert l2.lease_epoch == 2
+    assert l2.queued_at == t0
+    t10 = DateTime.add(t0, 10, :second)
+
+    assert {:ok, :requeued, r2} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", l2, "infra_failure", t10))
+
+    assert r2.infra_retry_count == 2
+    assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
+
+    # Attempt 3 -> exhausted (infra_retry_count = 3 >= 3) -> terminal infra_error + pending outbox
+    assert {:ok, :claimed, l3} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t10))
+    assert l3.lease_epoch == 3
+    t15 = DateTime.add(t0, 15, :second)
+
+    assert {:ok, :terminal_infra_error, intent} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", l3, "infra_failure", t15))
+
+    assert intent.verdict == "infra_error"
+    assert intent.status == "pending"
+    assert intent.external_id == gen1.external_id
+
+    assert [%{verdict: "infra_error", infra_retry_count: 3, max_infra_retries: 3}] =
+             FleetCi.generations(conn, "acme/private-app", @sha, "tau / ci")
+
+    assert {:ok, [pending]} = FleetCi.list_pending_publish_intents(conn)
+    assert pending.external_id == gen1.external_id
+    assert pending.verdict == "infra_error"
+  end
+
+  test "outbox lifecycle pending -> uncertain -> published persists github_check_run_id and rejects invalid transitions",
+       %{conn: conn} do
+    gen1 = admit_gen1!(conn)
+    t0 = gen1.queued_at
+    register_tier!(conn, "w-tier1", 1, t0)
+    assert {:ok, :claimed, l1} = FleetCi.claim_lease(conn, claim_opts("w-tier1", t0))
+
+    t5 = DateTime.add(t0, 5, :second)
+
+    assert {:ok, :committed, intent} =
+             FleetCi.submit_verdict(conn, verdict_opts("w-tier1", l1, "success", t5))
+
+    assert {:ok, [listed]} =
+             FleetCi.list_pending_publish_intents(conn, %{repo_id: "acme/private-app"})
+
+    assert listed.external_id == intent.external_id
+    assert listed.status == "pending"
+
+    t6 = DateTime.add(t0, 6, :second)
+
+    assert {:ok, uncertain} =
+             FleetCi.mark_publish_uncertain(conn, %{external_id: intent.external_id, now: t6})
+
+    assert uncertain.status == "uncertain"
+    assert uncertain.attempt_count == 1
+
+    # Uncertain intents remain visible for external_id reconciliation
+    assert {:ok, [still_visible]} = FleetCi.list_pending_publish_intents(conn)
+    assert still_visible.external_id == intent.external_id
+    assert still_visible.status == "uncertain"
+
+    # Cannot mark uncertain twice
+    assert {:error, :invalid_publish_transition} =
+             FleetCi.mark_publish_uncertain(conn, %{external_id: intent.external_id, now: t6})
+
+    t7 = DateTime.add(t0, 7, :second)
+
+    assert {:ok, published} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               external_id: intent.external_id,
+               github_check_run_id: 987_654,
+               now: t7
+             })
+
+    assert published.status == "published"
+    assert published.github_check_run_id == 987_654
+    assert published.attempt_count == 2
+    assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
+
+    # Already-published transition rejected
+    assert {:error, :invalid_publish_transition} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               external_id: intent.external_id,
+               github_check_run_id: 987_654,
+               now: t7
+             })
+
+    assert {:error, :unknown_publish_intent} =
+             FleetCi.mark_publish_uncertain(conn, %{external_id: "missing", now: t7})
+  end
+
+  test "emits pg_notify on tau_fleet_ci_events for admission, pause/resume, lease expiry, and verdict commit",
+       %{conn: conn, socket_dir: socket_dir} do
+    notif_conn =
+      start_supervised!(
+        {Postgrex.Notifications,
+         socket_dir: socket_dir, username: "tau_app", database: "tau_test"}
+      )
+
+    _ref = Postgrex.Notifications.listen!(notif_conn, "tau_fleet_ci_events")
+
+    gen1 = admit_gen1!(conn)
+    assert_receive {:notification, _, _, "tau_fleet_ci_events", admit_payload}, 1000
+    assert JSON.decode!(admit_payload)["event"] == "admission"
+
+    t0 = gen1.queued_at
+    register_tier!(conn, "w-sse", 1, t0)
+
+    {:ok, _} = FleetCi.pause_worker(conn, %{worker_id: "w-sse", now: t0})
+    assert_receive {:notification, _, _, "tau_fleet_ci_events", pause_payload}, 1000
+    assert JSON.decode!(pause_payload)["event"] == "worker_paused"
+
+    {:ok, _} = FleetCi.resume_worker(conn, %{worker_id: "w-sse", now: t0})
+    assert_receive {:notification, _, _, "tau_fleet_ci_events", resume_payload}, 1000
+    assert JSON.decode!(resume_payload)["event"] == "worker_resumed"
+
+    assert {:ok, :claimed, _l1} = FleetCi.claim_lease(conn, claim_opts("w-sse", t0))
+    t30 = DateTime.add(t0, 30, :second)
+    {:ok, _} = FleetCi.expire_leases(conn, %{now: t30})
+    assert_receive {:notification, _, _, "tau_fleet_ci_events", expire_payload}, 1000
+    decoded_expire = JSON.decode!(expire_payload)
+    assert decoded_expire["event"] == "leases_expired"
+    assert decoded_expire["expired_count"] == 1
+    assert decoded_expire["paused_count"] == 0
+    refute Map.has_key?(decoded_expire, "paused_workers")
+
+    {:ok, _} = FleetCi.heartbeat_worker(conn, %{worker_id: "w-sse", now: t30})
+    assert {:ok, :claimed, l2} = FleetCi.claim_lease(conn, claim_opts("w-sse", t30))
+
+    assert {:ok, :committed, _} =
+             FleetCi.submit_verdict(
+               conn,
+               verdict_opts("w-sse", l2, "success", DateTime.add(t30, 5, :second))
+             )
+
+    assert_receive {:notification, _, _, "tau_fleet_ci_events", verdict_payload}, 1000
+    decoded = JSON.decode!(verdict_payload)
+    assert decoded["event"] == "verdict_committed"
+    assert decoded["verdict"] == "success"
   end
 end

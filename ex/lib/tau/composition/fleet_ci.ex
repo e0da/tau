@@ -48,4 +48,20 @@ defmodule Tau.Composition.FleetCi do
 
   @spec expire_leases(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
   def expire_leases(conn, params \\ %{}), do: FleetCi.expire_leases(Postgres, conn, params)
+
+  @spec submit_verdict(Postgrex.conn(), map()) ::
+          {:ok, :committed | :requeued | :terminal_infra_error, map()} | {:error, atom()}
+  def submit_verdict(conn, params), do: FleetCi.submit_verdict(Postgres, conn, params)
+
+  @spec list_pending_publish_intents(Postgrex.conn(), map()) :: {:ok, [map()]} | {:error, atom()}
+  def list_pending_publish_intents(conn, params \\ %{}),
+    do: FleetCi.list_pending_publish_intents(Postgres, conn, params)
+
+  @spec mark_publish_uncertain(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def mark_publish_uncertain(conn, params),
+    do: FleetCi.mark_publish_uncertain(Postgres, conn, params)
+
+  @spec mark_publish_succeeded(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def mark_publish_succeeded(conn, params),
+    do: FleetCi.mark_publish_succeeded(Postgres, conn, params)
 end

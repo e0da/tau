@@ -262,4 +262,89 @@ defmodule Tau.Contracts.FleetCiTest do
 
     assert FleetCi.next_eligibility_at([], [tier1_fresh], now, opts) == nil
   end
+
+  test "validates verdict and publish-intent contracts fail-closed and rejects structs" do
+    valid_verdict = %{
+      worker_id: "w-1",
+      repo_id: "acme/private-app",
+      commit_sha: @sha,
+      check_name: "tau / ci",
+      generation: 1,
+      lease_epoch: 2,
+      outcome: "success",
+      summary: "all checks passed",
+      duration_ms: 1200
+    }
+
+    assert {:ok, parsed} = FleetCi.validate_verdict_params(valid_verdict)
+    assert parsed.outcome == "success"
+    assert parsed.summary == "all checks passed"
+    assert parsed.duration_ms == 1200
+
+    assert {:ok, %{summary: ""}} =
+             FleetCi.validate_verdict_params(Map.delete(valid_verdict, :summary))
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{valid_verdict | outcome: "infra_error"})
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{valid_verdict | duration_ms: -1})
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{
+               valid_verdict
+               | summary: String.duplicate("x", 8193)
+             })
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{
+               valid_verdict
+               | summary: String.duplicate("e\u0301", 5000)
+             })
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{valid_verdict | summary: <<0xFF, 0xFE>>})
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{valid_verdict | summary: "ok\0bad"})
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_verdict_params(%{valid_verdict | summary: nil})
+
+    assert {:ok, %{limit: 100, repo_id: nil}} = FleetCi.validate_list_intents_params(%{})
+
+    assert {:ok, %{limit: 10, repo_id: "acme/private-app"}} =
+             FleetCi.validate_list_intents_params(%{limit: 10, repo_id: "acme/private-app"})
+
+    assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(%{limit: 0})
+    assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(%{repo_id: ""})
+
+    assert {:ok, %{external_id: "ext-1"}} =
+             FleetCi.validate_publish_uncertain_params(%{external_id: "ext-1"})
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_publish_uncertain_params(%{external_id: ""})
+
+    assert {:ok, %{external_id: "ext-1", github_check_run_id: 999}} =
+             FleetCi.validate_publish_succeeded_params(%{
+               external_id: "ext-1",
+               github_check_run_id: 999
+             })
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_publish_succeeded_params(%{
+               external_id: "ext-1",
+               github_check_run_id: 0
+             })
+
+    struct_val = ~U[2026-01-01 00:00:00Z]
+    assert {:error, :invalid_params} = FleetCi.validate_verdict_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_publish_uncertain_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_publish_succeeded_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_verdict_params(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_publish_uncertain_params(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_publish_succeeded_params(:bad)
+  end
 end
