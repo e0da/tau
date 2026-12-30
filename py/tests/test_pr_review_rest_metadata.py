@@ -226,6 +226,8 @@ def test_subprocess_gh_view_pr_metadata_enforces_token_and_paginates_rest() -> N
                         "state": "open",
                         "draft": True,
                         "body": PR_BODY,
+                        "title": "fix(review): verify the exact packet",
+                        "changed_files": len(ALL_PR_FILES),
                         "user": {"login": "builder-app[bot]"},
                         "head": {"sha": HEAD_SHA},
                     }
@@ -253,6 +255,8 @@ def test_subprocess_gh_view_pr_metadata_enforces_token_and_paginates_rest() -> N
     pr = gh_ok.view_pr_metadata(42)
     assert pr.author_login == "builder-app[bot]"
     assert pr.body == PR_BODY
+    assert pr.title == "fix(review): verify the exact packet"
+    assert pr.changed_file_count == len(ALL_PR_FILES)
     assert pr.head_ref_oid == HEAD_SHA
     assert pr.is_draft is True
     assert pr.state == "OPEN"

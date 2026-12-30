@@ -2347,6 +2347,9 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         default=None,
         help="Override pr.body_profile (software_pr or research_paper)",
     )
+    check_parser.add_argument(
+        "--packet", action="store_true", help="Check the current PR packet without CI or review"
+    )
     check_parser.add_argument("--fix-claim-file", type=Path, default=None)
     check_parser.add_argument("--commit", default=None)
     check_parser.add_argument(
@@ -3019,6 +3022,18 @@ def _resolve_body_profile(args: argparse.Namespace | None = None) -> str:
     return str(override) if override is not None else composition.pr_body_profile()
 
 
+def _cmd_pr_check_packet(args: argparse.Namespace) -> int:
+    if args.pr_number is None or args.body is not None or args.body_file is not None:
+        print("error: --packet requires PR_NUMBER without --body or --body-file", file=sys.stderr)
+        return 2
+    try:
+        body_profile = _resolve_body_profile(args)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return actions.pr_check(args.pr_number, packet=True, repo=args.repo, body_profile=body_profile)
+
+
 def _cmd_pr_check_body(args: argparse.Namespace) -> int:
     sources = sum(1 for item in (args.pr_number, args.body, args.body_file) if item is not None)
     if sources != 1:
@@ -3253,6 +3268,7 @@ def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
             args.fix_claim_file is not None,
             args.stack_membership,
             args.ready_guard,
+            args.packet,
             args.attack_lenses,
             args.readiness_table,
             args.decision_scorecard,
@@ -3264,7 +3280,7 @@ def _pr_check_mode_error(args: argparse.Namespace) -> str | None:
     if active_modes > 1:
         err = (
             "pass at most one mode flag among --fix-claim-file, --stack-membership, "
-            "--ready-guard, --attack-lenses, --readiness-table, --decision-scorecard, "
+            "--ready-guard, --packet, --attack-lenses, --readiness-table, --decision-scorecard, "
             "and --review-policy"
         )
     elif args.paths is not None and not (args.attack_lenses or args.decision_scorecard):
@@ -3295,6 +3311,7 @@ def _cmd_pr_check(args: argparse.Namespace) -> int:
         (args.fix_claim_file is not None, _cmd_pr_check_fix_claim),
         (bool(args.stack_membership), _cmd_pr_check_stack_membership),
         (bool(args.ready_guard), _cmd_pr_check_ready_guard),
+        (bool(args.packet), _cmd_pr_check_packet),
         (bool(args.attack_lenses), _cmd_pr_check_attack_lenses),
         (bool(args.readiness_table), _cmd_pr_check_readiness_table),
         (bool(args.decision_scorecard), _cmd_pr_check_decision_scorecard),

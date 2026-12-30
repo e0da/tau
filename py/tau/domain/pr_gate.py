@@ -18,6 +18,7 @@ from tau.contracts.system_model import (
 from tau.domain.attack_lenses import AttackLensId, select_attack_lenses
 from tau.domain.ladder import ladder_freshness_error
 from tau.domain.pr_state import latest_runs
+from tau.domain.release import parse_commit
 from tau.domain.review_policy import (
     PrincipalReview,
     PrLifecycleStatus,
@@ -40,6 +41,7 @@ _REQUIRED_SELF_REFERENTIAL_CHECKS = frozenset(
 )
 VALID_AUTHORITY_MODES = frozenset({"three_principal", "review_quorum"})
 DEFAULT_PR_BODY_PROFILE = "software_pr"
+_MAX_PR_TITLE_SUMMARY_LENGTH = 72
 VALID_PR_BODY_PROFILES = frozenset({"software_pr", "research_paper"})
 VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
@@ -701,6 +703,37 @@ def pr_body_errors(
         else _software_pr_body_errors(lines, sections, changed_files=changed_files)
     )
     return profile_errors + _universal_pr_body_errors(body, changed_files=changed_files)
+
+
+def evaluate_review_packet(
+    pr: PullRequest, *, body_profile: str = DEFAULT_PR_BODY_PROFILE
+) -> list[str]:
+    """Check the reviewable publication inputs without consulting merge evidence."""
+    if pr.state != "OPEN" or re.fullmatch(r"[0-9a-fA-F]{40}", pr.head_ref_oid) is None:
+        return ["Review packet must identify an open PR and its full 40-hex current head SHA."]
+
+    paths = tuple(
+        path for entry in pr.files if isinstance(path := entry.get("path"), str) and path.strip()
+    )
+    if pr.changed_file_count != len(paths) or len(set(paths)) != len(pr.files):
+        return ["Review packet has missing or incomplete changed-file scope."]
+
+    title = pr.title.strip()
+    errors: list[str] = []
+    if not title or len(title.splitlines()) != 1:
+        errors.append("Review packet requires a non-empty single-line title.")
+    elif body_profile == DEFAULT_PR_BODY_PROFILE:
+        summary = title.partition(":")[2]
+        if (
+            parse_commit(title) is None
+            or not summary.startswith(" ")
+            or not 0 < len(summary[1:]) <= _MAX_PR_TITLE_SUMMARY_LENGTH
+        ):
+            errors.append(
+                "PR title must follow Conventional Commits with a 1-72 character summary."
+            )
+    errors.extend(pr_body_errors(pr.body, changed_files=paths, body_profile=body_profile))
+    return errors
 
 
 def _software_pr_body_errors(

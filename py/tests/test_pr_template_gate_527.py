@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from tau.app import pr as pr_app
 from tau.contracts.pr import PullRequest
-from tau.domain.pr_gate import pr_body_errors
+from tau.domain.pr_gate import evaluate_review_packet, pr_body_errors
 from tau.entrypoints.cli import main as cli_main
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -274,3 +275,108 @@ def test_subprocess_gh_view_pr_body_and_files_queries_only_body_and_files() -> N
         "body,files",
     ]
     assert "statusCheckRollup" not in " ".join(seen_cmds[0])
+
+
+def test_packet_validation_uses_exact_snapshot_before_ci_or_reviews() -> None:
+    packet = PullRequest(
+        title="feat(pr): verify the review packet",
+        head_ref_oid="a" * 40,
+        body=PR_811_ACCEPTED_REPLACEMENT,
+        files=tuple({"path": path} for path in PR_811_FILES),
+        changed_file_count=len(PR_811_FILES),
+        is_draft=True,
+        mergeable="CONFLICTING",
+    )
+    assert evaluate_review_packet(packet) == []
+
+
+def test_packet_validation_rejects_truncated_scope_and_requires_visual_evidence() -> None:
+    packet = PullRequest(
+        title="Unstructured software title",
+        head_ref_oid="a" * 40,
+        body=PR_811_ACCEPTED_REPLACEMENT,
+        files=({"path": "web/src/Card.tsx"},),
+        changed_file_count=1,
+    )
+    errors = evaluate_review_packet(packet)
+    assert any("Conventional Commits" in error for error in errors)
+    assert any("inline visual evidence" in error for error in errors)
+
+    errors = evaluate_review_packet(replace(packet, files=()))
+    assert any("changed-file scope" in error for error in errors)
+
+
+@pytest.mark.parametrize("head", ["abc1234", "a" * 39, "a" * 39 + "z", "a" * 40 + "\n"])
+def test_packet_validation_requires_an_exact_head(head: str) -> None:
+    packet = PullRequest(
+        title="feat(pr): verify the review packet",
+        head_ref_oid=head,
+        body=PR_811_ACCEPTED_REPLACEMENT,
+        files=tuple({"path": path} for path in PR_811_FILES),
+        changed_file_count=len(PR_811_FILES),
+    )
+    assert any("head SHA" in error for error in evaluate_review_packet(packet))
+
+
+@pytest.mark.parametrize(
+    ("override", "exit_code"),
+    [
+        ({}, 0),
+        ({"headRefOid": ["a" * 40]}, 1),
+        ({"changedFiles": 0, "files": None}, 1),
+        ({"changedFiles": 0, "files": []}, 0),
+        (
+            {"changedFiles": 1, "files": [{"path": "README.md"}, "web/src/Card.tsx"]},
+            1,
+        ),
+        ({"changedFiles": 1, "files": [{"path": False}]}, 1),
+    ],
+)
+def test_packet_cli_reads_only_current_packet_fields(
+    monkeypatch: pytest.MonkeyPatch, override: dict[str, object], exit_code: int
+) -> None:
+    import json
+    import subprocess
+
+    from tau.adapters.gh_pr import SubprocessGh
+
+    def run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        assert cmd == [
+            "gh",
+            "pr",
+            "view",
+            "854",
+            "-R",
+            "e0da/tau",
+            "--json",
+            "body,changedFiles,files,headRefOid,state,title",
+        ]
+        payload = {
+            "title": "feat(pr): verify the review packet",
+            "body": PR_811_ACCEPTED_REPLACEMENT,
+            "headRefOid": "a" * 40,
+            "changedFiles": len(PR_811_FILES),
+            "files": [{"path": path} for path in PR_811_FILES],
+            "state": "OPEN",
+            **override,
+        }
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(payload), stderr="")
+
+    def gh(*, repo: str | None) -> SubprocessGh:
+        return SubprocessGh(run=run, repo=repo)
+
+    monkeypatch.setattr(pr_app, "SubprocessGh", gh)
+    with pytest.raises(SystemExit) as outcome:
+        cli_main(
+            [
+                "pr",
+                "check",
+                "854",
+                "--packet",
+                "--repo",
+                "e0da/tau",
+                "--body-profile",
+                "software_pr",
+            ]
+        )
+    assert outcome.value.code == exit_code
