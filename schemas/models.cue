@@ -640,6 +640,7 @@ models: #ModelsRegistry & {
 			"inv_no_premature_stack_merge",
 			"inv_trust_boundary_isolation",
 			"inv_separation_of_duties",
+			"inv_review_visibility",
 			"inv_all",
 		]
 		failure_modes: [
@@ -669,6 +670,15 @@ models: #ModelsRegistry & {
 				routing_guard:    "Principal authority check requires principal_boundary(actor) == repo_boundary(repo)"
 				mitigated_action: "step_mitigated_cross_boundary_review"
 				progress_witness: "inv_progress_trust_boundary_isolation"
+			},
+			{
+				id:               "check_run_only_review"
+				fault:            "Reviewer bot posts check-run-only tau / review with no visible COMMENT PR review"
+				defect_action:    "step_defect_check_run_only_review"
+				broken_invariant: "inv_review_visibility"
+				routing_guard:    "three_principal requires exact-head visible COMMENT PR review alongside tau / review Check Run"
+				mitigated_action: "step_mitigated_check_run_only_review"
+				progress_witness: "inv_progress_review_visibility"
 			},
 		]
 	}

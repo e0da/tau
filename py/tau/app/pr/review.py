@@ -103,30 +103,25 @@ def _create_as_check_run(  # noqa: PLR0913
     if ports.checks is None:
         print("ERROR: CheckRuns port is not configured for --check-run.", file=sys.stderr)
         return 1
-    if event == "APPROVE":
-        return _post_review_check_run(
-            checks=ports.checks,
-            repo=repo,
-            commit_id=commit_id,
-            token=secret,
-            conclusion="success",
-            body=body,
-        )
+    review_event = "COMMENT" if event == "APPROVE" else event
+    conclusion = "success" if event == "APPROVE" else "failure"
     review_rc = _post_pr_review(
         reviews=ports.reviews,
         repo=repo,
         pr_number=pr_number,
         commit_id=commit_id,
         token=secret,
-        event=event,
+        event=review_event,
         body=body,
     )
+    if event == "APPROVE" and review_rc != 0:
+        return review_rc
     check_rc = _post_review_check_run(
         checks=ports.checks,
         repo=repo,
         commit_id=commit_id,
         token=secret,
-        conclusion="failure",
+        conclusion=conclusion,
         body=body,
     )
     return review_rc if review_rc != 0 else check_rc

@@ -36,7 +36,7 @@ _PR_BODY = (
 
 
 def _verdict_summary(pr_num: int, sha: str) -> str:
-    return render_verdict_record_block(
+    return "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=pr_num,
@@ -72,7 +72,15 @@ def _view_payload(pr_num: int) -> dict[str, object]:
         "mergeable": "MERGEABLE",
         "mergeStateStatus": "CLEAN",
         "reviewDecision": "APPROVED",
-        "reviews": [],
+        "reviews": [
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _verdict_summary(pr_num, sha),
+                "commit": {"oid": sha},
+                "submittedAt": "2026-12-17T01:00:05Z",
+            }
+        ],
         "state": "OPEN",
     }
 

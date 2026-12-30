@@ -273,10 +273,15 @@ def test_pr_review_create_check_run_prints_confirmation_and_truncates_sha(capsys
         ports=ports,
     )
     assert rc == 0
-    assert (
-        "Posted check-run 'tau / review' (conclusion=success) on e0da/tau@a1b2c3d4e5f6"
-        in capsys.readouterr().out
-    )
+    out1 = capsys.readouterr().out
+    assert "Posted PR review (COMMENT) on e0da/tau#693@a1b2c3d4e5f6" in out1
+    assert "Posted check-run 'tau / review' (conclusion=success) on e0da/tau@a1b2c3d4e5f6" in out1
+    assert len(poster.calls) == 1
+    assert poster.calls[0]["event"] == "COMMENT"
+    assert poster.calls[0]["body"] == record_body
+    assert len(checks.calls) == 1
+    assert checks.calls[0]["fields"]["conclusion"] == "success"
+    assert checks.calls[0]["fields"]["output[summary]"] == record_body
 
     rc2 = pr_review.create(
         repo="e0da/tau",
@@ -324,3 +329,27 @@ def test_pr_review_create_failure_prints_nothing_to_stdout(capsys: Any) -> None:
         == 1
     )
     assert capsys.readouterr().out == ""
+
+
+def test_pr_review_create_approve_check_run_skips_check_when_comment_review_fails() -> None:
+    """#840: if posting the visible COMMENT review fails, never post a check-run-only success."""
+    poster = _FakePoster(rc=1)
+    checks = _FakeChecks(rc=0)
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+    body = _valid_approve_body(pr_number=840, head_sha=_TEST_HEAD_SHA)
+
+    rc = pr_review.create(
+        repo="e0da/tau",
+        pr_number=840,
+        commit_id=_TEST_HEAD_SHA,
+        event="APPROVE",
+        body=body,
+        as_check_run=True,
+        authority_mode="three_principal",
+        ports=ports,
+    )
+
+    assert rc == 1
+    assert len(poster.calls) == 1
+    assert poster.calls[0]["event"] == "COMMENT"
+    assert checks.calls == []

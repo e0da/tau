@@ -33,6 +33,7 @@ Executable Quint model of three-principal GitHub authority, strict trust-boundar
 3. `inv_no_premature_stack_merge` — No PR ever merges into a non-`main` branch.
 4. `inv_trust_boundary_isolation` — Every recorded GitHub write satisfies `principal_boundary(actor) == repo_boundary(repo)`.
 5. `inv_separation_of_duties` — No `github_app` principal ever both authors and approves a PR.
+6. `inv_review_visibility` — Every PR with `review_check_passed == true` or `status == "merged"` has a visible exact-head native `COMMENT` review (`review_comment_visible == true`).
 
 ## Simulation & 3-Part Fault-Containment Proofs
 
@@ -48,3 +49,4 @@ quint run --backend=rust --seed=0x23 --max-samples=2000 --max-steps=30 \
 | `review_bot_approves` | Reviewer bot posts `APPROVED` review satisfying human approval slot | `inv_human_sovereignty` | Reviewer bot restricted to `post_review_check`; merge requires `human_approved` |
 | `arm_auto_merge_non_main` | Arming auto-merge on a stacked PR whose `base != main` | `inv_auto_merge_pointer_base_only` | Auto-merge pointer guard requires `base == main` and at most one armed PR per repo |
 | `cross_boundary_review` | Foreign principal in `boundary_b` posts a review on `repo_a` (`boundary_a`) | `inv_trust_boundary_isolation` | Principal authority check requires `principal_boundary(actor) == repo_boundary(repo)` |
+| `check_run_only_review` | Reviewer bot posts check-run-only `tau / review` with no visible `COMMENT` PR review | `inv_review_visibility` | `three_principal` requires exact-head visible `COMMENT` PR review alongside `tau / review` Check Run |

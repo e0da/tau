@@ -339,7 +339,7 @@ def test_cli_pr_review_create_uses_least_privilege_rest_and_paginates_page2_lens
         cli_main(_review_create_argv(valid_body))
     assert ok_exc.value.code == 0, capsys.readouterr().err
     calls = _read_gh_log(log_path)
-    assert len(calls) == 3
+    assert len(calls) == 4
     assert all(c["gh_token"] == REVIEW_TOKEN for c in calls)
     assert calls[0]["argv"] == ["api", f"repos/{PRIVATE_REPO}/pulls/42"]
     assert calls[1]["argv"] == [
@@ -350,7 +350,10 @@ def test_cli_pr_review_create_uses_least_privilege_rest_and_paginates_page2_lens
         ".[] | tojson",
     ]
     assert isinstance(calls[2]["argv"], list)
-    assert calls[2]["argv"][:4] == ["api", "-X", "POST", f"repos/{PRIVATE_REPO}/check-runs"]
+    assert calls[2]["argv"][:4] == ["api", "-X", "POST", f"repos/{PRIVATE_REPO}/pulls/42/reviews"]
+    assert "event=COMMENT" in calls[2]["argv"]
+    assert isinstance(calls[3]["argv"], list)
+    assert calls[3]["argv"][:4] == ["api", "-X", "POST", f"repos/{PRIVATE_REPO}/check-runs"]
 
 
 def test_cli_pr_review_create_fail_closed_controls_against_rest_metadata(

@@ -49,6 +49,18 @@ module principal_authority_defects {
     }
   }
 
+  // Defect 4: Reviewer bot posts check-run-only tau / review with no visible COMMENT PR review.
+  action defect_check_run_only_review(pr: str): bool = {
+    val st = prs.get(pr)
+    all {
+      st.status == "open",
+      not(st.review_check_passed),
+      principal_boundary("reviewer_bot") == repo_boundary(st.repo),
+      prs' = prs.set(pr, { ...st, review_check_passed: true, review_comment_visible: false }),
+      writes' = writes.union(Set({ actor: "reviewer_bot", repo: st.repo, op: "check_run" }))
+    }
+  }
+
   action step_defect_review_bot_approves = {
     nondet pr = oneOf(PRS)
     any {
@@ -81,6 +93,16 @@ module principal_authority_defects {
 
   action step_mitigated_cross_boundary_review = step
 
+  action step_defect_check_run_only_review = {
+    nondet pr = oneOf(PRS)
+    any {
+      integrator_open_pr(pr),
+      defect_check_run_only_review(pr)
+    }
+  }
+
+  action step_mitigated_check_run_only_review = step
+
   // Anti-deadlock progress witnesses (negated: violated when the guarded system makes progress).
   val inv_progress_human_sovereignty: bool =
     not(PRS.exists(p => prs.get(p).status == "merged" and prs.get(p).human_approved))
@@ -90,4 +112,7 @@ module principal_authority_defects {
 
   val inv_progress_trust_boundary_isolation: bool =
     not(writes.exists(w => w.actor == "reviewer_bot" and w.repo == "repo_a"))
+
+  val inv_progress_review_visibility: bool =
+    not(PRS.exists(p => prs.get(p).review_check_passed and prs.get(p).review_comment_visible))
 }

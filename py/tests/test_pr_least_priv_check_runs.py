@@ -65,7 +65,15 @@ def _pr_view_payload(
         "mergeStateStatus": effective_merge_state,
         "mergeable": "MERGEABLE",
         "reviewDecision": review_decision,
-        "reviews": [],
+        "reviews": [
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _verdict_summary(head_sha=head_sha),
+                "commit": {"oid": head_sha},
+                "submittedAt": "2026-12-20T01:02:05Z",
+            }
+        ],
         "state": "OPEN",
     }
 
@@ -107,7 +115,7 @@ def _actions_check_run(
 
 
 def _verdict_summary(pr_number: int = 42, head_sha: str = HEAD_SHA) -> str:
-    return render_verdict_record_block(
+    return "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=pr_number,
@@ -311,6 +319,7 @@ def test_view_pr_and_tau_pr_ready_succeed_without_status_check_rollup(
         "name": "tau / review",
         "workflowName": "",
         "appId": 999001,
+        "appSlug": "e0da-review",
         "status": "COMPLETED",
         "conclusion": "SUCCESS",
         "startedAt": "2026-12-20T01:02:00Z",

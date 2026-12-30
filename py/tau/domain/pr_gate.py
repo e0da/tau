@@ -15,7 +15,7 @@ from tau.contracts.system_model import (
     ReviewPolicySpec,
     SystemModel,
 )
-from tau.domain.attack_lenses import select_attack_lenses
+from tau.domain.attack_lenses import AttackLensId, select_attack_lenses
 from tau.domain.ladder import ladder_freshness_error
 from tau.domain.pr_state import latest_runs
 from tau.domain.review_policy import (
@@ -26,7 +26,7 @@ from tau.domain.review_policy import (
     evaluate_draft_to_ready,
     evaluate_ready_to_merge,
 )
-from tau.domain.verdict_record import parse_verdict_record, validate_verdict_record
+from tau.domain.verdict_record import VerdictRecord, parse_verdict_record, validate_verdict_record
 
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
@@ -1371,11 +1371,12 @@ def _pinned_review_app_ids(required_checks: Sequence[str | RequiredCheck]) -> fr
     )
 
 
-def _extract_review_check_summary(
+def _extract_review_check(
     pr: PullRequest,
     *,
     required_checks: Sequence[str | RequiredCheck] = (),
-) -> str | None:
+    require_head_sha: bool = False,
+) -> tuple[str, str | None] | None:
     head = pr.head_ref_oid.strip().lower()
     pinned_ids = _pinned_review_app_ids(required_checks)
     candidates = [
@@ -1384,16 +1385,22 @@ def _extract_review_check_summary(
         if _is_review_app_check_run(check) and (not pinned_ids or check.get("appId") in pinned_ids)
     ]
     for check in latest_runs(candidates):
-        if str(check.get("status") or "").upper() != "COMPLETED":
-            continue
-        if str(check.get("conclusion") or "").upper() != "SUCCESS":
-            continue
         check_head = str(check.get("headSha") or "").strip().lower()
-        if head and check_head and check_head != head:
-            continue
-        summary = _check_run_summary_text(check)
-        if summary:
-            return summary
+        head_ok = (
+            bool(head) and check_head == head
+            if require_head_sha
+            else (not head or not check_head or check_head == head)
+        )
+        is_current_pass = (
+            str(check.get("status") or "").upper() == "COMPLETED"
+            and str(check.get("conclusion") or "").upper() == "SUCCESS"
+            and head_ok
+        )
+        if not is_current_pass:
+            return None
+        if summary := _check_run_summary_text(check):
+            raw_slug = str(check.get("appSlug") or "").strip()
+            return summary, (raw_slug or None)
     return None
 
 
@@ -1452,6 +1459,213 @@ def _extract_current_head_review(
     return fallback
 
 
+_REVIEWER_HEADER_RE = re.compile(r"^Reviewer:\s*(.+?)\s*$", re.IGNORECASE)
+
+
+def _normalize_principal_login(login: str) -> str:
+    lowered = login.strip().lower()
+    return lowered[:-5] if lowered.endswith("[bot]") else lowered
+
+
+def _reviewer_header_error(body: str, *, expected_model: str, pr_number: int) -> str | None:
+    lines = body.lstrip("\ufeff").splitlines()
+    first_line = lines[0].strip() if lines else ""
+    match = _REVIEWER_HEADER_RE.fullmatch(first_line)
+    if match is None:
+        return (
+            f"PR #{pr_number}: review body must open with 'Reviewer: <model>' on line 1 "
+            f"matching verdict record reviewer {expected_model!r}"
+        )
+    header_val = match.group(1).strip()
+    if header_val.lower() == "carried":
+        return f"PR #{pr_number}: carried reviewer attribution ('Reviewer: carried') is not allowed"
+    if header_val.lower() != expected_model.strip().lower():
+        return (
+            f"PR #{pr_number}: 'Reviewer:' header {header_val!r} does not match "
+            f"verdict record reviewer {expected_model!r}"
+        )
+    return None
+
+
+def _verdict_record_mismatch_fields(
+    expected: VerdictRecord,
+    actual: VerdictRecord,
+) -> tuple[str, ...]:
+    fields: list[str] = []
+    if actual.pr_number != expected.pr_number:
+        fields.append("pr_number")
+    if actual.head_sha != expected.head_sha:
+        fields.append("head_sha")
+    if actual.pr_body_sha256 != expected.pr_body_sha256:
+        fields.append("pr_body_sha256")
+    if actual.reviewer.strip().lower() != expected.reviewer.strip().lower():
+        fields.append("reviewer")
+    if actual.verdict != expected.verdict:
+        fields.append("verdict")
+    if not fields and actual != expected:
+        fields.append("verdict_payload")
+    return tuple(fields)
+
+
+def _review_app_login(check_app_slug: str | None) -> str:
+    slug = (check_app_slug or "").strip()
+    return slug if slug else REVIEW_APP
+
+
+def _is_review_app_head_review(
+    review: Mapping[str, object],
+    *,
+    review_app_norm: str,
+    pr_author_norm: str,
+    head: str,
+) -> bool:
+    login_norm = _normalize_principal_login(_review_author_login(review))
+    if not login_norm or login_norm != review_app_norm or login_norm == pr_author_norm:
+        return False
+    return bool(head) and _review_commit_oid(review) == head
+
+
+def _latest_review_app_timeline_review(
+    pr: PullRequest,
+    *,
+    review_app_login: str,
+) -> tuple[str, str | None]:
+    """Return `(status, body)` for the latest exact-head verdict review from `review_app_login`."""
+    head = pr.head_ref_oid.strip().lower()
+    pr_author_norm = _normalize_principal_login(pr.author_login)
+    review_app_norm = _normalize_principal_login(review_app_login)
+    ordered = sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or ""))
+    latest_plain: str | None = None
+    for review in reversed(ordered):
+        if not _is_review_app_head_review(
+            review, review_app_norm=review_app_norm, pr_author_norm=pr_author_norm, head=head
+        ):
+            continue
+        state = str(review.get("state") or "").upper()
+        if state == "CHANGES_REQUESTED":
+            return "superseded", None
+        body = str(review.get("body") or "").strip()
+        if state not in ("COMMENTED", "COMMENT") or not body:
+            continue
+        parsed, parse_errs = parse_verdict_record(body)
+        if not parse_errs and parsed is not None:
+            return "verdict", body
+        if latest_plain is None:
+            latest_plain = body
+    return ("comment", latest_plain) if latest_plain is not None else ("missing", None)
+
+
+def _validate_three_principal_timeline_review(
+    pr: PullRequest,
+    *,
+    pr_number: int,
+    check_record: VerdictRecord,
+    review_app_login: str,
+) -> list[str]:
+    status, body = _latest_review_app_timeline_review(pr, review_app_login=review_app_login)
+    head = pr.head_ref_oid.strip().lower()
+    error: str | None = None
+    if status == "superseded":
+        error = (
+            f"PR #{pr_number}: latest exact-head review from {review_app_login!r} is "
+            "CHANGES_REQUESTED and supersedes prior verdict"
+        )
+    elif status == "missing" or body is None:
+        error = (
+            f"PR #{pr_number}: three_principal mode requires a visible exact-head COMMENT PR "
+            f"review from {review_app_login!r} at {head!r} matching {REVIEW_CHECK_NAME!r} "
+            "(check-run-only review is not allowed)"
+        )
+    elif status == "comment":
+        _, errs = parse_verdict_record(body)
+        detail = "; ".join(errs) if errs else "missing structured verdict record"
+        error = (
+            f"PR #{pr_number}: visible exact-head COMMENT PR review from {review_app_login!r} "
+            f"lacks a valid structured verdict record matching {REVIEW_CHECK_NAME!r}: {detail}"
+        )
+    else:
+        latest_parsed, _ = parse_verdict_record(body)
+        if latest_parsed != check_record:
+            diff_fields = (
+                ", ".join(_verdict_record_mismatch_fields(check_record, latest_parsed))
+                if latest_parsed is not None
+                else "verdict_payload"
+            )
+            error = (
+                f"PR #{pr_number}: visible exact-head COMMENT PR review from {review_app_login!r} "
+                f"does not match {REVIEW_CHECK_NAME!r} verdict record (mismatched: {diff_fields})"
+            )
+        else:
+            error = _reviewer_header_error(
+                body, expected_model=check_record.reviewer, pr_number=pr_number
+            )
+    return [error] if error is not None else []
+
+
+def _check_record_attribution_error(
+    check_summary: str,
+    check_record: VerdictRecord,
+    *,
+    pr_number: int,
+) -> str | None:
+    if check_record.reviewer.strip().lower() == "carried":
+        return (
+            f"PR #{pr_number}: carried reviewer attribution ('carried') is not allowed "
+            f"in {REVIEW_CHECK_NAME!r}"
+        )
+    return _reviewer_header_error(
+        check_summary, expected_model=check_record.reviewer, pr_number=pr_number
+    )
+
+
+def _validate_three_principal_verdict_record(
+    pr: PullRequest,
+    *,
+    pr_number: int,
+    review_check: tuple[str, str | None] | None,
+    expected_reviewer: str | None,
+    required_lenses: Sequence[AttackLensId],
+    requires_red_team: bool,
+) -> list[str]:
+    if review_check is None:
+        lenses_text = ", ".join(required_lenses) or "none"
+        return [
+            f"PR #{pr_number}: missing structured verdict record on current head "
+            f"{pr.head_ref_oid.strip()!r} (required lenses: {lenses_text})"
+        ]
+    check_summary, check_app_slug = review_check
+    check_errors = list(
+        validate_verdict_record(
+            check_summary,
+            pr_number=pr_number,
+            head_sha=pr.head_ref_oid,
+            pr_author=pr.author_login,
+            expected_reviewer=expected_reviewer,
+            pr_body=pr.body,
+            required_lenses=required_lenses,
+            requires_red_team=requires_red_team,
+            require_approve=True,
+            same_change_heads=frozenset(),
+        )
+    )
+    if check_errors:
+        return check_errors
+    check_record, parse_errs = parse_verdict_record(check_summary)
+    if check_record is None:
+        return list(parse_errs) or [f"PR #{pr_number}: missing structured verdict record"]
+    attr_err = _check_record_attribution_error(check_summary, check_record, pr_number=pr_number)
+    return (
+        [attr_err]
+        if attr_err is not None
+        else _validate_three_principal_timeline_review(
+            pr,
+            pr_number=pr_number,
+            check_record=check_record,
+            review_app_login=_review_app_login(check_app_slug),
+        )
+    )
+
+
 def validate_pr_verdict_record(  # noqa: PLR0913
     pr: PullRequest,
     *,
@@ -1461,15 +1675,35 @@ def validate_pr_verdict_record(  # noqa: PLR0913
     changed_files: Sequence[str] | None = None,
     same_change: frozenset[str] = frozenset(),
     required_checks: Sequence[str | RequiredCheck] = (),
+    authority_mode: str = "three_principal",
 ) -> list[str]:
     """Validate the structured verdict record on a PR using the canonical validator (#535)."""
+    if authority_mode not in VALID_AUTHORITY_MODES:
+        return [
+            f"Unsupported authority_mode {authority_mode!r}; "
+            f"expected one of {sorted(VALID_AUTHORITY_MODES)}"
+        ]
     paths = (
         tuple(changed_files)
         if changed_files is not None
         else tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
     )
     selection = select_attack_lenses(paths, model=system_model)
-    check_summary = _extract_review_check_summary(pr, required_checks=required_checks)
+    review_check = _extract_review_check(
+        pr,
+        required_checks=required_checks,
+        require_head_sha=(authority_mode == "three_principal"),
+    )
+    if authority_mode == "three_principal":
+        return _validate_three_principal_verdict_record(
+            pr,
+            pr_number=pr_number,
+            review_check=review_check,
+            expected_reviewer=expected_reviewer,
+            required_lenses=selection.lens_ids,
+            requires_red_team=selection.requires_red_team,
+        )
+    check_summary = review_check[0] if review_check is not None else None
     review_match = (
         None
         if check_summary is not None
@@ -1596,6 +1830,7 @@ def evaluate_pr(  # noqa: PLR0913
                 changed_files=files,
                 same_change=same_change,
                 required_checks=required_checks,
+                authority_mode=authority_mode,
             )
         )
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
@@ -1728,6 +1963,7 @@ def evaluate_ready_guard(  # noqa: PLR0913
                 system_model=system_model,
                 changed_files=changed_files,
                 same_change=same_change,
+                authority_mode=authority_mode,
             )
         )
     if errors:
