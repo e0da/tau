@@ -13,12 +13,14 @@ from tau.contracts.fleet_ci import (
     CiWorkerState,
 )
 from tau.domain.fleet_ci import (
+    admit_pr_action,
     admit_rerequest,
     admit_trigger,
     advance_clock,
     any_prior_gen_uncertain,
     any_prior_gen_unpublished,
     claim_lease,
+    evaluate_pr_delivery,
     expire_lease,
     external_id_for_generation,
     get_generation,
@@ -317,3 +319,74 @@ def test_clock_and_lookup_errors_fail_loudly() -> None:
         submit_test_verdict(s2, W1, 1, "infra_error")  # type: ignore[arg-type]
     with pytest.raises(CiReactorError, match="invalid trigger"):
         admit_trigger(s, "workflow_dispatch")  # type: ignore[arg-type]
+
+
+def test_pr_delivery_admission_equivalence_and_fail_closed_ready_for_review() -> None:
+    s0 = _make_state()
+    for action in ("opened", "synchronize", "reopened"):
+        next_s, dec = admit_pr_action(s0, action)
+        assert dec.admit_full_ci is True
+        assert dec.run_ready_guards is True
+        assert next_s.current_gen == 1
+
+    draft_s, draft_dec = admit_pr_action(s0, "converted_to_draft")
+    assert draft_dec.admit_full_ci is False
+    assert draft_dec.run_ready_guards is False
+    assert draft_s == s0
+
+    missing_dec = evaluate_pr_delivery("ready_for_review", current_job_key=s0.job_key)
+    assert missing_dec.admit_full_ci is True
+    assert missing_dec.run_ready_guards is True
+    assert "no verified Draft CI run" in missing_dec.reason
+
+    with pytest.raises(CiReactorError, match="unsupported pull_request action"):
+        evaluate_pr_delivery("labeled", current_job_key=s0.job_key)
+
+    s_green = record_publish_ok(
+        submit_test_verdict(claim_lease(admit_trigger(s0, "pull_request"), W1), W1, 1, "success"),
+        1,
+        external_run_exists=False,
+    )
+    reused_s, reused_dec = admit_pr_action(s_green, "ready_for_review")
+    assert reused_dec.admit_full_ci is False
+    assert reused_dec.run_ready_guards is True
+    assert reused_s == s_green
+
+    rerun_s, rerun_dec = admit_pr_action(s_green, "ready_for_review", base_ref_changed=True)
+    assert rerun_dec.admit_full_ci is True
+    assert rerun_dec.run_ready_guards is True
+    assert rerun_s.current_gen == 2
+    assert len(rerun_s.generations) == 2
+
+    # Undecided gen 1 with unchanged inputs stays on gen 1 without raising.
+    s_in_flight = admit_trigger(s0, "pull_request")
+    still_s, still_dec = admit_pr_action(s_in_flight, "ready_for_review")
+    assert still_dec.admit_full_ci is True
+    assert still_s.current_gen == 1
+
+    # Undecided in-flight Draft generation with drift/invalidation flags fails closed loudly.
+    for flag in ("base_ref_changed", "workflow_def_changed", "draft_had_skipped_required_jobs"):
+        with pytest.raises(CiReactorError, match="cannot reuse in-flight generation 1"):
+            admit_pr_action(s_in_flight, "ready_for_review", **{flag: True})
+
+    # Unpublished gen 2 verdict cannot ride on gen 1's stale gh_gate_status == "success".
+    s_gen2_unpublished = submit_test_verdict(
+        claim_lease(admit_rerequest(s_green), W1),
+        W1,
+        2,
+        "success",
+    )
+    assert s_gen2_unpublished.gh_gate_status == "success"
+    assert s_gen2_unpublished.gh_published_gen == 1
+    unpub_dec = evaluate_pr_delivery(
+        "ready_for_review",
+        current_job_key=s_gen2_unpublished.job_key,
+        prior_verified_state=s_gen2_unpublished,
+    )
+    assert unpub_dec.admit_full_ci is True
+    assert "not green" in unpub_dec.reason
+
+    # No prior generation admits gen 1 cleanly on ready_for_review.
+    first_s, first_dec = admit_pr_action(s0, "ready_for_review")
+    assert first_dec.admit_full_ci is True
+    assert first_s.current_gen == 1

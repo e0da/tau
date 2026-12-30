@@ -44,3 +44,46 @@ Feature: Event-Driven Fleet CI Reactor with Priority Failover (#788)
     When recoverable infrastructure failures exhaust the bounded retry budget
     Then the model reaches the "inv_progress_infra_exhaustion_reports_success" outcome
     And the safety invariant "inv_infra_exhaustion_never_passes" holds
+
+  Scenario: Ready-for-review on an already-green Draft PR reuses verified generation 1 without redundant full CI
+    Given the Model 0028 fleet CI reactor is initialized
+    When ready_for_review arrives after Draft PR generation 1 is already green on the same commit SHA
+    Then the model reaches the "inv_progress_ready_for_review_creates_extra_gen" outcome
+    And the safety invariant "inv_dedup_single_initial_gen" holds
+
+  Scenario: Unchanged verified Draft CI inputs on ready_for_review reuse full CI while running ready-only guards
+    Given a green verified Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "a", base_ref_changed false, workflow_def_changed false, and draft_had_skipped_required_jobs false
+    Then full CI re-execution is not admitted
+    And ready-only guards are required to run fresh
+    And the reactor keeps a single verified generation
+
+  Scenario: Changed head SHA on ready_for_review fails closed and requires fresh full CI
+    Given a green verified Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "b", base_ref_changed false, workflow_def_changed false, and draft_had_skipped_required_jobs false
+    Then full CI re-execution is admitted with reason containing "job_key"
+    And ready-only guards are required to run fresh
+
+  Scenario: Changed base ref on ready_for_review fails closed and requires fresh full CI
+    Given a green verified Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "a", base_ref_changed true, workflow_def_changed false, and draft_had_skipped_required_jobs false
+    Then full CI re-execution is admitted with reason containing "base"
+    And ready-only guards are required to run fresh
+
+  Scenario: Changed workflow definition on ready_for_review fails closed and requires fresh full CI
+    Given a green verified Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "a", base_ref_changed false, workflow_def_changed true, and draft_had_skipped_required_jobs false
+    Then full CI re-execution is admitted with reason containing "workflow"
+    And ready-only guards are required to run fresh
+
+  Scenario: Draft-skipped required jobs on ready_for_review fail closed and require fresh full CI
+    Given a green verified Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "a", base_ref_changed false, workflow_def_changed false, and draft_had_skipped_required_jobs true
+    Then full CI re-execution is admitted with reason containing "draft"
+    And ready-only guards are required to run fresh
+
+  Scenario: Failed Draft CI verdict on ready_for_review fails closed and requires fresh full CI
+    Given a failed Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "a", base_ref_changed false, workflow_def_changed false, and draft_had_skipped_required_jobs false
+    Then full CI re-execution is admitted with reason containing "not green"
+    And ready-only guards are required to run fresh

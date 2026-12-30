@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import replace
 
 from tau.contracts.fleet_ci import (
+    ADMITTED_PR_ACTIONS,
     CiGenerationState,
     CiJobKey,
     CiLeaseConflictError,
+    CiPrDeliveryDecision,
     CiReactorError,
     CiReactorPolicy,
     CiReactorState,
@@ -217,6 +219,132 @@ def admit_trigger(state: CiReactorState, trigger: CiTrigger) -> CiReactorState:
         current_gen=current_gen,
         generations=generations,
     )
+
+
+def _is_verified_green(state: CiReactorState) -> bool:
+    if state.current_gen < 1:
+        return False
+    current = get_generation(state, state.current_gen)
+    return (
+        current.verdict == "success"
+        and current.outbox_status == "published"
+        and state.gh_published_gen == state.current_gen
+        and state.gh_gate_status == "success"
+    )
+
+
+def _ready_rerun_reason(
+    *,
+    current_job_key: CiJobKey,
+    prior_verified_state: CiReactorState | None,
+    base_ref_changed: bool,
+    workflow_def_changed: bool,
+    draft_had_skipped_required_jobs: bool,
+) -> str | None:
+    checks: tuple[tuple[bool, str], ...] = (
+        (
+            prior_verified_state is None,
+            "no verified Draft CI run recorded; fresh full CI required",
+        ),
+        (
+            prior_verified_state is not None and prior_verified_state.job_key != current_job_key,
+            "job_key/head_sha changed since verified Draft CI run; fresh full CI required",
+        ),
+        (
+            base_ref_changed,
+            "base/merge ref changed since verified Draft CI run; fresh full CI required",
+        ),
+        (
+            workflow_def_changed,
+            "workflow/check definition changed since Draft CI run; fresh full CI required",
+        ),
+        (
+            draft_had_skipped_required_jobs,
+            "draft CI run skipped required jobs; fresh full CI required",
+        ),
+        (
+            prior_verified_state is not None and not _is_verified_green(prior_verified_state),
+            "prior Draft CI verdict is not green; fresh full CI required",
+        ),
+    )
+    return next((msg for failed, msg in checks if failed), None)
+
+
+def evaluate_pr_delivery(
+    action: str,
+    *,
+    current_job_key: CiJobKey,
+    prior_verified_state: CiReactorState | None = None,
+    base_ref_changed: bool = False,
+    workflow_def_changed: bool = False,
+    draft_had_skipped_required_jobs: bool = False,
+) -> CiPrDeliveryDecision:
+    """Fail-closed PR admission-equivalence check built on Model 0028 `CiJobKey` (#842)."""
+    if action in ADMITTED_PR_ACTIONS:
+        sha8 = current_job_key.commit_sha[:8]
+        return CiPrDeliveryDecision(
+            admit_full_ci=True,
+            run_ready_guards=True,
+            reason=f"pull_request.{action} admits idempotent generation for {sha8}",
+        )
+    if action == "converted_to_draft":
+        return CiPrDeliveryDecision(
+            admit_full_ci=False,
+            run_ready_guards=False,
+            reason="pull_request.converted_to_draft requires neither full CI nor ready guards",
+        )
+    if action != "ready_for_review":
+        raise CiReactorError(f"unsupported pull_request action: {action!r}")
+
+    rerun_reason = _ready_rerun_reason(
+        current_job_key=current_job_key,
+        prior_verified_state=prior_verified_state,
+        base_ref_changed=base_ref_changed,
+        workflow_def_changed=workflow_def_changed,
+        draft_had_skipped_required_jobs=draft_had_skipped_required_jobs,
+    )
+    if rerun_reason is not None:
+        return CiPrDeliveryDecision(
+            admit_full_ci=True,
+            run_ready_guards=True,
+            reason=rerun_reason,
+        )
+    return CiPrDeliveryDecision(
+        admit_full_ci=False,
+        run_ready_guards=True,
+        reason="verified Draft CI inputs unchanged; reuse green generation and run ready guards",
+    )
+
+
+def admit_pr_action(
+    state: CiReactorState,
+    action: str,
+    *,
+    base_ref_changed: bool = False,
+    workflow_def_changed: bool = False,
+    draft_had_skipped_required_jobs: bool = False,
+) -> tuple[CiReactorState, CiPrDeliveryDecision]:
+    """Apply a pull_request lifecycle action without redundant ready_for_review re-runs (#842)."""
+    decision = evaluate_pr_delivery(
+        action,
+        current_job_key=state.job_key,
+        prior_verified_state=state,
+        base_ref_changed=base_ref_changed,
+        workflow_def_changed=workflow_def_changed,
+        draft_had_skipped_required_jobs=draft_had_skipped_required_jobs,
+    )
+    if not decision.admit_full_ci:
+        return state, decision
+    if action in ADMITTED_PR_ACTIONS or state.current_gen < 1:
+        return admit_trigger(state, "pull_request"), decision
+    current = get_generation(state, state.current_gen)
+    if current.verdict == "none":
+        if base_ref_changed or workflow_def_changed or draft_had_skipped_required_jobs:
+            raise CiReactorError(
+                f"cannot reuse in-flight generation {current.gen_id}: {decision.reason}"
+            )
+        return state, decision
+    return admit_rerequest(state), decision
 
 
 def admit_rerequest(state: CiReactorState) -> CiReactorState:
