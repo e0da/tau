@@ -220,6 +220,148 @@ def _make_pr(  # noqa: PLR0913
     )
 
 
+def test_pr_body_digest_normalizes_whitespace_and_detects_substantive_edits() -> None:
+    base = pr_body_digest("Line 1\nLine 2\n")
+    assert base == pr_body_digest("  Line 1  \r\nLine 2   \r\n\n")
+    assert len(base) == 64
+    assert base != pr_body_digest("Line 1\nLine 2 changed\n")
+
+
+def test_render_verdict_record_block_emits_canonical_fenced_json() -> None:
+    record, errs = parse_verdict_record(_valid_record())
+    assert errs == () and record is not None
+    rendered = render_verdict_record_block(record)
+    lines = rendered.splitlines()
+    assert lines[0] == "```tau-verdict-record"
+    assert lines[-1] == "```"
+    payload = json.loads("\n".join(lines[1:-1]))
+    assert payload["schema_version"] == VERDICT_RECORD_VERSION
+    assert payload["pr_number"] == 811
+    assert payload["head_sha"] == PR_811_HEAD_SHA
+    assert payload["verdict"] == "APPROVE"
+    assert payload["unresolved_blockers"] == 0
+
+
+def test_pr_811_escaped_short_comment_rejected_by_domain_parser_and_validator() -> None:
+    """Domain parser and validator reject #811 short prose deterministically."""
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    record, parse_errors = parse_verdict_record(PR_811_ESCAPED_SHORT_COMMENT)
+    assert record is None
+    assert any("missing structured verdict record block" in e for e in parse_errors)
+
+    errs = validate_verdict_record(
+        PR_811_ESCAPED_SHORT_COMMENT,
+        pr_number=811,
+        head_sha=PR_811_HEAD_SHA,
+        pr_author="e0da-tau[bot]",
+        expected_reviewer="e0da-review[bot]",
+        pr_body=VALID_PR_BODY,
+        required_lenses=selection.lens_ids,
+        requires_red_team=selection.requires_red_team,
+    )
+    assert any("missing structured verdict record block" in e for e in errs)
+
+
+def test_valid_verdict_record_round_trips_and_accepts_same_change_heads() -> None:
+    """Positive control: valid record parses, passes validation, and honors same_change_heads."""
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    assert selection.tier == "tier_2"
+    assert selection.requires_red_team is True
+
+    valid_body = _valid_record(lenses=selection.lens_ids)
+    parsed, parse_errs = parse_verdict_record(valid_body)
+    assert parse_errs == () and parsed is not None
+    assert parsed.head_sha == PR_811_HEAD_SHA
+
+    assert (
+        validate_verdict_record(
+            valid_body,
+            pr_number=811,
+            head_sha=PR_811_HEAD_SHA,
+            pr_author="e0da-tau[bot]",
+            expected_reviewer="e0da-review[bot]",
+            pr_body=VALID_PR_BODY,
+            required_lenses=selection.lens_ids,
+            requires_red_team=selection.requires_red_team,
+        )
+        == ()
+    )
+
+    restacked_head = "9" * 40
+    assert (
+        validate_verdict_record(
+            valid_body,
+            pr_number=811,
+            head_sha=restacked_head,
+            pr_author="e0da-tau[bot]",
+            expected_reviewer="e0da-review[bot]",
+            pr_body=VALID_PR_BODY,
+            required_lenses=selection.lens_ids,
+            requires_red_team=selection.requires_red_team,
+            same_change_heads=frozenset({PR_811_HEAD_SHA}),
+        )
+        == ()
+    )
+
+
+def test_parser_and_validator_hardening_against_malformed_ambiguous_and_tier0_breaks() -> None:
+    """Regressions for #832 Pass 1 blockers: tier-0 breaks, non-string fields, fence ambiguity."""
+    tier0_with_break = _valid_record(
+        lenses=(),
+        axis_3_verdict="pass",
+        breaks=(
+            FalsificationBreak(
+                lens_id="hostile_input",
+                location="py/tau/domain/verdict_record.py:1",
+                counterexample="unhandled break",
+                violated_invariant="no breaks on APPROVE",
+            ),
+        ),
+    )
+    errs_tier0 = validate_verdict_record(
+        tier0_with_break,
+        pr_number=811,
+        head_sha=PR_811_HEAD_SHA,
+        pr_author="e0da-tau[bot]",
+        pr_body=VALID_PR_BODY,
+        required_lenses=(),
+        requires_red_team=False,
+    )
+    assert any("axis_3_falsification.breaks must be empty" in e for e in errs_tier0)
+
+    parsed, errs = parse_verdict_record(_valid_record(lenses=("hostile_input",)))
+    assert errs == () and parsed is not None
+    base_payload = json.loads("\n".join(render_verdict_record_block(parsed).splitlines()[1:-1]))
+    for bad_val in (True, 123, ["x"], {"k": "v"}, "   "):
+        mutated_hyp = json.loads(json.dumps(base_payload))
+        mutated_hyp["axis_3_falsification"]["hypotheses"][0]["hypothesis"] = bad_val
+        rec, p_errs = parse_verdict_record(json.dumps(mutated_hyp))
+        assert rec is None and any("must be a non-empty string" in e for e in p_errs), bad_val
+
+        mutated_brk = json.loads(json.dumps(base_payload))
+        mutated_brk["axis_3_falsification"]["breaks"] = [
+            {
+                "lens_id": "hostile_input",
+                "location": bad_val,
+                "counterexample": "x",
+                "violated_invariant": "y",
+            }
+        ]
+        rec_b, b_errs = parse_verdict_record(json.dumps(mutated_brk))
+        assert rec_b is None and any("must be a non-empty string" in e for e in b_errs), bad_val
+
+    valid_json_block = render_verdict_record_block(parsed).replace(
+        "```tau-verdict-record", "```json"
+    )
+    malformed_then_valid = f"```tau-verdict-record\n{{bad json\n```\n\n{valid_json_block}"
+    rec_mal, mal_errs = parse_verdict_record(malformed_then_valid)
+    assert rec_mal is None and any("malformed verdict record JSON" in e for e in mal_errs)
+
+    two_blocks = f"{render_verdict_record_block(parsed)}\n\n{valid_json_block}"
+    rec_dup, dup_errs = parse_verdict_record(two_blocks)
+    assert rec_dup is None and any("ambiguous verdict record" in e for e in dup_errs)
+
+
 def test_pr_811_escaped_short_comment_rejected_on_write_and_gate_sides(capsys: Any) -> None:
     """Regression for https://github.com/e0da/tau/pull/811#pullrequestreview-6541192526."""
     poster = _FakePoster()
