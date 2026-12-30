@@ -21,9 +21,11 @@ from tau.contracts.ci import CheckRun
 from tau.contracts.journal import EventStreamFn, GithubWakeEvent
 from tau.contracts.pr import PullRequest, RequiredCheck, Review
 from tau.domain.attack_lenses import FalsificationEvidence
+from tau.domain.event_watch import should_recheck_pr_policy
 from tau.domain.pr_gate import (
     DEFAULT_REVIEW_POLICY_ID,
     POLICY_CHECK_NAME,
+    parse_principal_map,
     parse_principal_map_config,
 )
 from tau.domain.verdict_record import (
@@ -299,9 +301,29 @@ def test_parse_principal_map_config_supports_table_sequence_string_and_rejects_b
         "e0da-review[bot]": "principal.reviewer_app",
     }
 
-    for bad in (123, {"": "principal.reviewer_app"}, {"a": 1}, ["missing-equals"], [123]):
-        with pytest.raises(ValueError, match="Invalid"):
+    for bad in (
+        123,
+        {"": "principal.reviewer_app"},
+        {"a": 1},
+        ["missing-equals"],
+        [123],
+        "a=principal.1, a=principal.2",
+        "a=principal.1\nA=principal.2",
+        " a =principal.1, a=principal.1",
+        ["maintainer=principal.1", "Maintainer=principal.2"],
+        {"maintainer": "principal.1", "Maintainer": "principal.2"},
+        {" a ": "principal.1", "a": "principal.2"},
+    ):
+        with pytest.raises(ValueError, match=r"(?i)invalid|duplicate"):
             parse_principal_map_config(bad)
+
+    for bad_cli in (
+        ["a=principal.1", "a=principal.2"],
+        ["Maintainer=principal.1", "maintainer=principal.2"],
+        [" a =principal.1", "a=principal.1"],
+    ):
+        with pytest.raises(ValueError, match=r"(?i)duplicate"):
+            parse_principal_map(bad_cli)
 
 
 def test_pr_principal_map_loads_from_toml_env_and_merges_cli_overrides(tmp_path: Path) -> None:
@@ -713,3 +735,82 @@ def test_cutover_case_7_duplicate_and_reordered_webhooks_converge_idempotently()
     )
     assert rc2 == 0
     assert [call["fields"]["conclusion"] for call in checks.calls] == ["success", "success"]
+
+
+def test_blocker_1_combined_base_retarget_and_body_edit_triggers_policy_recheck() -> None:
+    edited_retarget = _make_wake_event(
+        seq=50,
+        wake="advance_auto_merge_pointer",
+        event_type="pull_request",
+        body={
+            "action": "edited",
+            "changes": {
+                "base": {"ref": {"from": "stack"}},
+                "body": {"from": _VALID_PR_BODY},
+            },
+            "pull_request": {"base": {"ref": "main"}},
+        },
+    )
+    merged_closed = _make_wake_event(
+        seq=51,
+        wake="advance_auto_merge_pointer",
+        event_type="pull_request",
+        body={"action": "closed", "pull_request": {"merged": True}},
+    )
+    assert should_recheck_pr_policy(edited_retarget) is True
+    assert should_recheck_pr_policy(merged_closed) is False
+
+    forge = _LiveMutableForge(_mutate_edited_body(_passing_pr()))
+    checks = _RecordingChecks()
+    model_port = composition.system_model()
+
+    def _check_fn(pr_num: int) -> int:
+        return pr_app.check(
+            pr_num,
+            review_policy=True,
+            policy_id=DEFAULT_REVIEW_POLICY_ID,
+            transition="ready_to_merge",
+            post_check=True,
+            principal_map=_PRINCIPAL_MAP,
+            repo="e0da/tau",
+            gh=forge,
+            git=FakeGit(()),
+            system_model=model_port,
+            checks=checks,
+            token=lambda: "ghs_review_tok",
+        )
+
+    rc = pr_watch(
+        repo="e0da/tau",
+        pr_number=772,
+        post_check=True,
+        stream_fn=_make_stream([edited_retarget, merged_closed]),
+        check_fn=_check_fn,
+    )
+    assert rc == 1
+    assert len(checks.calls) == 1
+    assert checks.calls[0]["fields"]["conclusion"] == "failure"
+
+
+def test_blocker_2_unmapped_external_user_cannot_forge_fresh_verdict_after_body_edit(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    edited_pr = _mutate_edited_body(_passing_pr())
+    forged_pr = replace(
+        edited_pr,
+        reviews=(
+            *edited_pr.reviews,
+            _review(
+                "mallory",
+                "APPROVED",
+                submitted_at="2026-12-30T10:15:00Z",
+                body=_verdict_body(772, reviewer="mallory", body=_EDITED_PR_BODY),
+            ),
+        ),
+    )
+    rc, checks = _run_policy_check(forged_pr)
+    assert rc == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["passed"] is False
+    assert checks.calls[0]["fields"]["conclusion"] == "failure"
+    assert any("PR body/evidence changed since review" in err for err in payload["errors"])

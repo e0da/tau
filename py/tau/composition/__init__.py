@@ -446,7 +446,10 @@ def pr_principal_map(overrides: Sequence[str] | None = None) -> dict[str, str]:
 
     merged = parse_principal_map_config(config.get("pr.principal_map"))
     if overrides:
-        merged.update(parse_principal_map(overrides))
+        override_map = parse_principal_map(overrides)
+        override_lower = {k.lower() for k in override_map}
+        merged = {k: v for k, v in merged.items() if k.lower() not in override_lower}
+        merged.update(override_map)
     return merged
 
 

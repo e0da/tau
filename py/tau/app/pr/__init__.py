@@ -47,7 +47,6 @@ from tau.domain.decision_scorecard import (
     render_decision_scorecard_text,
 )
 from tau.domain.event_watch import (
-    PR_POLICY_RECHECK_WAKES,
     PR_WATCH_EVENT_TYPES,
     WATCH_TIMEOUT_EXIT,
     extract_pr_number,
@@ -55,6 +54,7 @@ from tau.domain.event_watch import (
     format_watch_event_payload,
     matches_watch_filter,
     normalize_watch_wakes,
+    should_recheck_pr_policy,
     validate_watch_args,
 )
 from tau.domain.pr_gate import (
@@ -67,6 +67,7 @@ from tau.domain.pr_gate import (
     evaluate_pr,
     evaluate_ready_guard,
     merge_state_error,
+    policy_verdict_principals,
     pr_body_errors,
     pr_to_review_snapshot,
     ready_mergeability_error,
@@ -539,15 +540,20 @@ def _evaluate_model_policy(
     )
 
 
-def _evaluate_policy_freshness(
+def _evaluate_policy_freshness(  # noqa: PLR0913
     pr: PullRequest,
     *,
     pr_number: int,
     model: SystemModel,
+    policy_id: str,
     same_change: frozenset[str],
     body_profile: str,
+    principal_map: Mapping[str, str] | None,
 ) -> list[str]:
     files = tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
+    allowed_principals = policy_verdict_principals(
+        model.review_policies[policy_id], model.review_groups
+    )
     errors = pr_body_errors(pr.body, changed_files=files, body_profile=body_profile)
     errors.extend(
         validate_pr_verdict_record(
@@ -556,6 +562,9 @@ def _evaluate_policy_freshness(
             system_model=model,
             changed_files=files,
             same_change=same_change,
+            authority_mode="review_quorum",
+            allowed_principals=allowed_principals,
+            principal_map=principal_map,
         )
     )
     return errors
@@ -671,8 +680,10 @@ def _check_review_policy(  # noqa: PLR0913
         pr,
         pr_number=pr_number,
         model=model,
+        policy_id=policy_id,
         same_change=same_change,
         body_profile=body_profile,
+        principal_map=principal_map,
     )
     evaluation = (
         PolicyEvaluation(
@@ -1488,7 +1499,7 @@ def _pr_watch_reaction(
     event_pr = extract_pr_number(event)
     if event_pr is None:
         return None, True
-    if wake_filter is None and event.wake not in PR_POLICY_RECHECK_WAKES:
+    if wake_filter is None and not should_recheck_pr_policy(event):
         return None, True
     rc = check_fn(event_pr)
     return {"pr_number": event_pr, "rc": rc}, rc == 0

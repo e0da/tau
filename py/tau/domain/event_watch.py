@@ -105,6 +105,16 @@ def matches_watch_filter(
     return not (pr_number is not None and extract_pr_number(event) != pr_number)
 
 
+def should_recheck_pr_policy(event: GithubWakeEvent) -> bool:
+    """Return True when a PR wake event must re-evaluate `tau / policy` (#772, #845)."""
+    if event.wake in PR_POLICY_RECHECK_WAKES:
+        return True
+    if event.wake == "advance_auto_merge_pointer" and event.event_type == "pull_request":
+        body = _record_body(event)
+        return body is not None and body.get("action") == "edited"
+    return False
+
+
 def format_watch_event_payload(
     event: GithubWakeEvent,
     *,
