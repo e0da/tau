@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import secrets
 import time
 from collections.abc import AsyncGenerator, Callable
@@ -26,7 +27,7 @@ from typing import cast
 import nats
 from nats.aio.client import Client
 from nats.aio.msg import Msg
-from nats.errors import NoRespondersError
+from nats.errors import ConnectionClosedError, NoRespondersError
 from nats.js.api import (
     AckPolicy,
     ConsumerConfig,
@@ -470,60 +471,123 @@ class NatsBus:
 
     @asynccontextmanager
     async def _inbox_observer(
-        self, subject: str, timeout: float
-    ) -> AsyncGenerator[JetStreamContext.PullSubscription]:
-        observer = await self._hub.add_consumer(
-            HUB_STREAM,
-            ConsumerConfig(
-                filter_subject=subject,
-                deliver_policy=DeliverPolicy.NEW,
-                ack_policy=AckPolicy.NONE,
-                inactive_threshold=timeout + self._s.hub_timeout,
-            ),
-        )
+        self, config: ConsumerConfig
+    ) -> AsyncGenerator[tuple[JetStreamContext.PullSubscription, int]]:
+        observer = await self._hub.add_consumer(HUB_STREAM, config)
         try:
             subscription = await self._hub.pull_subscribe_bind(observer.name, HUB_STREAM)
             try:
-                yield subscription
+                yield subscription, observer.num_pending or 0
             finally:
-                await subscription.unsubscribe()
+                with suppress(ConnectionClosedError):
+                    await subscription.unsubscribe()
         finally:
-            with suppress(NotFoundError, *_HUB_UNREACHABLE):
+            with suppress(ConnectionClosedError, NotFoundError, *_HUB_UNREACHABLE):
                 await self._hub.delete_consumer(HUB_STREAM, observer.name)
+
+    async def _inbox_consumers(self, member: str) -> tuple[ConsumerInfo, ...]:
+        return tuple(
+            info
+            for info in await self._consumers()
+            if info.config.durable_name and info.name.rsplit("_", 1)[0] == member
+        )
+
+    @staticmethod
+    def _has_pending(consumers: tuple[ConsumerInfo, ...]) -> bool:
+        return any(info.num_pending or info.num_ack_pending for info in consumers)
 
     async def wait_for_inbox(self, member: str, *, timeout: float) -> bool:
         """Wait for a hub arrival and leave the inbox's durable consumers untouched."""
+        if not math.isfinite(timeout):
+            raise BusError("inbox wake timeout must be finite")
+        consumers = await self._inbox_consumers(member)
         subjects = sorted(
-            {
-                info.config.filter_subject
-                for info in await self._consumers()
-                if info.name.startswith(f"{member}_") and info.config.filter_subject
-            }
+            {info.config.filter_subject for info in consumers if info.config.filter_subject}
         )
         if not subjects:
             raise BusError(f"{member} has no durable bus subscriptions")
+        if timeout <= 0:
+            return self._has_pending(consumers)
         async with AsyncExitStack() as observers:
             subscriptions = [
-                await observers.enter_async_context(self._inbox_observer(subject, timeout))
+                await observers.enter_async_context(
+                    self._inbox_observer(
+                        ConsumerConfig(
+                            filter_subject=subject,
+                            deliver_policy=DeliverPolicy.NEW,
+                            ack_policy=AckPolicy.NONE,
+                            inactive_threshold=timeout + self._s.hub_timeout,
+                        )
+                    )
+                )
                 for subject in subjects
             ]
             # Arm before checking the inbox so arrivals during startup cannot be lost.
-            if await self.waiting(member):
+            if self._has_pending(await self._inbox_consumers(member)):
                 return True
             # Use one observer per filter because a member can subscribe to overlapping topics.
             reads = [
                 asyncio.create_task(subscription.fetch(1, timeout=timeout + 1))
-                for subscription in subscriptions
+                for subscription, _ in subscriptions
             ]
             try:
                 completed, _ = await asyncio.wait(
                     reads, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
                 )
-                return any(read.result() for read in completed)
+                try:
+                    return any(read.result() for read in completed)
+                except TimeoutError:
+                    return self._has_pending(await self._inbox_consumers(member))
             finally:
                 for read in reads:
                     read.cancel()
                 await asyncio.gather(*reads, return_exceptions=True)
+
+    async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:
+        """Replay only undrained receiver messages, using ephemeral read-only observers."""
+        consumers = [
+            info
+            for info in await self._inbox_consumers(member)
+            if info.num_pending or info.num_ack_pending
+        ]
+        if not consumers:
+            return ()
+        seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
+        candidates: set[str] = set()
+        for consumer in consumers:
+            candidates.update(await self._read_pending_ids(consumer))
+        unread: list[str] = []
+        for message_id in sorted(candidates):
+            try:
+                acknowledged = (await seen.get(f"{member}.{message_id}")).value == _SEEN_ACKED
+            except KeyNotFoundError:
+                acknowledged = False
+            if not acknowledged:
+                unread.append(message_id)
+        return tuple(unread)
+
+    async def _read_pending_ids(self, consumer: ConsumerInfo) -> set[str]:
+        floor = consumer.ack_floor.stream_seq if consumer.ack_floor is not None else 0
+        config = ConsumerConfig(
+            filter_subject=consumer.config.filter_subject,
+            ack_policy=AckPolicy.NONE,
+            inactive_threshold=self._s.hub_timeout * 2,
+        )
+        if floor:
+            config.deliver_policy = DeliverPolicy.BY_START_SEQUENCE
+            config.opt_start_seq = floor + 1
+        else:
+            config.deliver_policy = DeliverPolicy.BY_START_TIME
+            config.opt_start_time = consumer.created
+        result: set[str] = set()
+        async with self._inbox_observer(config) as (subscription, remaining):
+            while remaining:
+                messages = await subscription.fetch(
+                    min(remaining, _FETCH_BATCH), timeout=self._s.hub_timeout
+                )
+                result.update(Envelope.decode(message.data).id for message in messages)
+                remaining -= len(messages)
+        return result
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""

@@ -73,6 +73,10 @@ class InboxWakeSignal(Protocol):
         """Return when unread work is observed, or False on an idle timeout."""
         ...
 
+    async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:
+        """Return the identities of pending messages without claiming or acknowledging them."""
+        ...
+
 
 class Bus(Protocol):
     """Topics, members' durable subscriptions, labels and tracked state, across machines."""
