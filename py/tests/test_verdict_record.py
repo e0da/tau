@@ -455,6 +455,63 @@ def test_unconditional_invariants_and_strict_axis3_keys_when_require_approve_fal
         assert rec is None and p_errs, f"expected parse error when omitting {missing_key!r}"
 
 
+def test_required_lenses_enforced_when_require_approve_false_and_axis3_pass() -> None:
+    """required_lenses/requires_red_team apply to axis_3 pass even when require_approve=False."""
+    required: tuple[AttackLensId, ...] = ("security_trust_boundary", "hostile_input")
+    valid_break = FalsificationBreak(
+        lens_id="security_trust_boundary",
+        location="py/tau/domain/verdict_record.py:506",
+        counterexample="missing hypotheses accepted on pass",
+        violated_invariant="required_lenses enforced on axis_3 pass regardless of require_approve",
+    )
+
+    # Negative controls: axis_3_verdict='pass' with hypotheses=[] rejected across verdicts
+    for verdict_val in ("APPROVE", "COMMENT", "REQUEST_CHANGES"):
+        body = _valid_record(
+            verdict=verdict_val,
+            lenses=(),
+            axis_3_verdict="pass",
+            breaks=(),
+        )
+        errs = validate_verdict_record(
+            body,
+            pr_number=811,
+            head_sha=PR_811_HEAD_SHA,
+            pr_author="e0da-tau[bot]",
+            pr_body=VALID_PR_BODY,
+            required_lenses=required,
+            requires_red_team=True,
+            require_approve=False,
+        )
+        assert any("missing falsification hypotheses for required lenses" in e for e in errs), (
+            f"expected required_lenses rejection for {verdict_val} with axis_3_verdict='pass'"
+        )
+
+    # Positive control: REQUEST_CHANGES + axis_3_verdict='fail' + valid break passes
+    valid_rc = _valid_record(
+        verdict="REQUEST_CHANGES",
+        unresolved_blockers=1,
+        axis_1_2_checked=False,
+        checklist=ModelEvidenceChecklist(False, False, False),
+        lenses=(),
+        axis_3_verdict="fail",
+        breaks=(valid_break,),
+    )
+    assert (
+        validate_verdict_record(
+            valid_rc,
+            pr_number=811,
+            head_sha=PR_811_HEAD_SHA,
+            pr_author="e0da-tau[bot]",
+            pr_body=VALID_PR_BODY,
+            required_lenses=required,
+            requires_red_team=True,
+            require_approve=False,
+        )
+        == ()
+    )
+
+
 def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve(
     tmp_path: Path,
 ) -> None:

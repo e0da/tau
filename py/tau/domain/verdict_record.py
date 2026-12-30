@@ -503,16 +503,15 @@ def validate_verdict_record(  # noqa: PLR0913
         )
     )
     errors.extend(_validate_unconditional_invariants(record))
-    if require_approve:
-        if record.verdict != "APPROVE":
-            errors.append(f"verdict record verdict {record.verdict!r} cannot satisfy APPROVE gate")
-        if requires_red_team or required_lenses:
-            min_hyp = max(2, len(set(required_lenses))) if requires_red_team else 1
-            errors.extend(
-                validate_falsification_evidence(
-                    record.axis_3_falsification,
-                    min_hypotheses=min_hyp,
-                    required_lenses=required_lenses,
-                )
+    if require_approve and record.verdict != "APPROVE":
+        errors.append(f"verdict record verdict {record.verdict!r} cannot satisfy APPROVE gate")
+    if record.axis_3_falsification.verdict == "pass" and (requires_red_team or required_lenses):
+        min_hyp = max(2, len(set(required_lenses))) if requires_red_team else 1
+        errors.extend(
+            validate_falsification_evidence(
+                record.axis_3_falsification,
+                min_hypotheses=min_hyp,
+                required_lenses=required_lenses,
             )
+        )
     return tuple(errors)
