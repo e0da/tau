@@ -492,16 +492,8 @@ class NatsBus:
             if info.config.durable_name and info.name.rsplit("_", 1)[0] == member
         )
 
-    @staticmethod
-    def _has_pending(consumers: tuple[ConsumerInfo, ...]) -> bool:
-        return any(info.num_pending or info.num_ack_pending for info in consumers)
-
     async def _has_unobserved_inbox(self, member: str, after: frozenset[str]) -> bool:
-        if after:
-            return any(
-                message_id not in after for message_id in await self.pending_inbox_ids(member)
-            )
-        return self._has_pending(await self._inbox_consumers(member))
+        return any(message_id not in after for message_id in await self.pending_inbox_ids(member))
 
     async def wait_for_inbox(
         self, member: str, *, timeout: float, after: frozenset[str] = frozenset()
@@ -509,6 +501,12 @@ class NatsBus:
         """Wait for a hub arrival and leave the inbox's durable consumers untouched."""
         if not math.isfinite(timeout):
             raise BusError("inbox wake timeout must be finite")
+        try:
+            return await self._observe_inbox(member, timeout=timeout, after=after)
+        except (ConnectionClosedError, *_HUB_UNREACHABLE) as err:
+            raise BusError(f"inbox wake observer unavailable for {member}") from err
+
+    async def _observe_inbox(self, member: str, *, timeout: float, after: frozenset[str]) -> bool:
         consumers = await self._inbox_consumers(member)
         subjects = sorted(
             {info.config.filter_subject for info in consumers if info.config.filter_subject}
@@ -562,9 +560,7 @@ class NatsBus:
                     return await self._has_unobserved_inbox(member, after)
                 if not arrivals:
                     return False
-                if not after or any(
-                    Envelope.decode(message.data).id not in after for message in arrivals
-                ):
+                if await self._has_unobserved_inbox(member, after):
                     return True
             finally:
                 for read in reads:
@@ -574,6 +570,12 @@ class NatsBus:
 
     async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:
         """Replay only undrained receiver messages, using ephemeral read-only observers."""
+        try:
+            return await self._snapshot_inbox_ids(member)
+        except (ConnectionClosedError, *_HUB_UNREACHABLE) as err:
+            raise BusError(f"inbox identity snapshot unavailable for {member}") from err
+
+    async def _snapshot_inbox_ids(self, member: str) -> tuple[str, ...]:
         consumers = [
             info
             for info in await self._inbox_consumers(member)
@@ -614,9 +616,17 @@ class NatsBus:
                 messages = await subscription.fetch(
                     min(remaining, _FETCH_BATCH), timeout=self._s.hub_timeout
                 )
-                result.update(Envelope.decode(message.data).id for message in messages)
+                result.update(self._observed_inbox_id(message) for message in messages)
                 remaining -= len(messages)
         return result
+
+    @staticmethod
+    def _observed_inbox_id(message: Msg) -> str:
+        try:
+            return Envelope.decode(message.data).id
+        except (ValueError, KeyError, TypeError):
+            # Wake the real receiver so its usual drain path can dead-letter invalid input.
+            return f"invalid-jetstream-{message.metadata.sequence.stream}"
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""

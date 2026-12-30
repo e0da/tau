@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, cast
 
 ENVELOPE_VERSION = 1
 
@@ -43,7 +43,10 @@ class Envelope:
 
     @classmethod
     def decode(cls, raw: bytes) -> Envelope:
-        data = json.loads(raw)
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("envelope must be a JSON object")
+        data = cast("dict[str, str | int]", payload)
         if data.get("v") != ENVELOPE_VERSION:
             raise ValueError(f"unsupported envelope version: {data.get('v')!r}")
         raw_rev = data.get("revision")

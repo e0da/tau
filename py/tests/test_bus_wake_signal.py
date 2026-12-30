@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import nats
 import pytest
+from nats.errors import ConnectionClosedError
 from nats.js.client import JetStreamContext
 from nats.js.errors import FetchDisconnectedError
 from typeid import TypeID
@@ -100,6 +101,22 @@ def test_wake_removes_observers_on_timeout_disconnect_and_cancellation(
                     assert not await bus.wait_for_inbox(member, timeout=1)
                 await assert_clean()
 
+                async def connection_closed(
+                    subscription: JetStreamContext.PullSubscription,
+                    batch: int = 1,
+                    timeout: float = 5,
+                ) -> None:
+                    del subscription, batch, timeout
+                    raise ConnectionClosedError()
+
+                with (
+                    monkeypatch.context() as patch,
+                    pytest.raises(BusError, match="inbox wake observer unavailable"),
+                ):
+                    patch.setattr(JetStreamContext.PullSubscription, "fetch", connection_closed)
+                    await bus.wait_for_inbox(member, timeout=1)
+                await assert_clean()
+
                 armed = asyncio.Event()
                 real_fetch = JetStreamContext.PullSubscription.fetch
 
@@ -163,6 +180,64 @@ def test_wake_ignores_unrelated_topics_and_signals_subscribed_arrivals(
     asyncio.run(scenario())
 
 
+def test_wake_treats_an_observer_arrival_as_a_hint_after_the_receiver_drained(
+    leaf: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del leaf
+
+    async def scenario() -> None:
+        member = str(TypeID(prefix="member"))
+        topic = f"member.{member}"
+        arriving = envelope(topic)
+        checking = asyncio.Event()
+        proceed = asyncio.Event()
+        async with connect(composition.bus_settings()) as bus:
+            await bus.subscribe(member, topic)
+            read_backlog = bus.pending_inbox_ids
+
+            async def delayed_backlog(target: str) -> tuple[str, ...]:
+                checking.set()
+                await proceed.wait()
+                return await read_backlog(target)
+
+            monkeypatch.setattr(bus, "pending_inbox_ids", delayed_backlog)
+            watcher = asyncio.create_task(bus.wait_for_inbox(member, timeout=0.2))
+            await asyncio.wait_for(checking.wait(), timeout=3)
+            await bus.publish(arriving)
+            async with asyncio.timeout(3):
+                while not await bus.waiting(member):
+                    await asyncio.sleep(0.01)
+            assert await bus.fetch(member, timeout=1) == (arriving,)
+            proceed.set()
+            assert not await watcher
+
+    asyncio.run(scenario())
+
+
+def test_malformed_arrival_can_wake_the_receiver_without_poisoning_valid_work(leaf: str) -> None:
+    async def scenario() -> None:
+        member = str(TypeID(prefix="member"))
+        topic = f"member.{member}"
+        settings = composition.bus_settings()
+        publisher = await nats.connect(leaf)
+        try:
+            async with connect(settings) as bus:
+                await bus.subscribe(member, topic)
+                await publisher.jetstream(domain=settings.domain).publish(f"bus.{topic}", b"[]")
+                assert await bus.wait_for_inbox(member, timeout=3)
+                (corrupt,) = await bus.pending_inbox_ids(member)
+                assert corrupt.startswith("invalid-jetstream-")
+                valid = envelope(topic)
+                await bus.publish(valid)
+                assert await bus.wait_for_inbox(member, timeout=3, after=frozenset({corrupt}))
+                assert await bus.fetch(member, timeout=1) == (valid,)
+                assert await bus.pending_inbox_ids(member) == ()
+        finally:
+            await publisher.close()
+
+    asyncio.run(scenario())
+
+
 def test_pending_ids_distinguish_replacement_at_constant_depth(leaf: str) -> None:
     del leaf
 
@@ -175,12 +250,12 @@ def test_pending_ids_distinguish_replacement_at_constant_depth(leaf: str) -> Non
             await bus.subscribe(witness, topic)
             await bus.publish(earlier)
             assert await bus.wait_for_inbox(witness, timeout=5)
-            assert await bus.fetch(witness, timeout=1) == (earlier,)
             await bus.subscribe(member, topic)
             await bus.subscribe(member, f"member.{member}.>")
             await bus.publish(first)
             assert await bus.wait_for_inbox(member, timeout=5)
             assert await bus.pending_inbox_ids(member) == (first.id,)
+            assert set(await bus.fetch(witness, timeout=1)) == {earlier, first}
             assert not await bus.wait_for_inbox(member, timeout=0.1, after=frozenset({first.id}))
             assert await bus.fetch(member, timeout=1) == (first,)
             await bus.publish(replacement)
