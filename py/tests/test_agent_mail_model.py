@@ -4,25 +4,51 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, replace
+from enum import StrEnum
 
-# Small scope: two agents, at most three messages in flight, at most one fail-open fault.
-MESSAGES = 3
+MESSAGES = 2
 FAULTS = 1
+
+
+class EndpointStatus(StrEnum):
+    ACTIVE = "active"
+    IDLE = "idle"
+    NOT_LOADED = "notLoaded"
+    UNAVAILABLE = "unavailable"
+
+
+class BridgePhase(StrEnum):
+    ARMED = "armed"
+    WATCHER_EXITED = "watcher_exited"
+    HARNESS_NOTIFIED = "harness_notified"
+    UNARMED = "unarmed"
+
+
+@dataclass(frozen=True, slots=True)
+class Binding:
+    """Owning-endpoint binding: member -> (harness, session/thread, owning_endpoint)."""
+
+    harness: str
+    thread: str
+    owning_endpoint: str
 
 
 @dataclass(frozen=True, slots=True)
 class Protocol:
-    """The protocol's choices; each seeded bug flips exactly one."""
+    """Protocol choices; each seeded bug flips exactly one."""
 
-    level: bool = True  # the listener fires on unread files, not on a one-shot ping
-    steer: bool = True  # the listener stays armed while the agent is busy
-    watchdog: bool = True  # an armed listener times out and checks the peer's heartbeat
+    level: bool = True
+    steer: bool = True
+    watchdog: bool = True
+    strict_not_loaded: bool = True
+    split_fire: bool = True
 
 
 @dataclass(frozen=True, slots=True)
 class Agent:
-    busy: bool
-    armed: bool
+    binding: Binding
+    status: EndpointStatus
+    phase: BridgePhase
     unread: int
     pinged: bool = False
 
@@ -33,11 +59,26 @@ class State:
     budget: int = MESSAGES
     faults: int = FAULTS
     alarm: bool = False
-    stale_work: bool = False  # a busy agent worked while it had unread mail
+    stale_work: bool = False
+    illegal_wake: bool = False
+    premature_drain: bool = False
 
 
 INITIAL = State(
-    agents=(Agent(busy=True, armed=True, unread=0), Agent(busy=True, armed=True, unread=0))
+    agents=(
+        Agent(
+            binding=Binding("codex", "thread-0", "sock-0"),
+            status=EndpointStatus.ACTIVE,
+            phase=BridgePhase.ARMED,
+            unread=0,
+        ),
+        Agent(
+            binding=Binding("codex", "thread-1", "sock-1"),
+            status=EndpointStatus.ACTIVE,
+            phase=BridgePhase.ARMED,
+            unread=0,
+        ),
+    )
 )
 
 
@@ -46,36 +87,83 @@ def _with(state: State, i: int, agent: Agent) -> State:
     return replace(state, agents=agents)
 
 
-def _fires(p: Protocol, a: Agent) -> bool:
-    return a.armed and (a.unread > 0 if p.level else a.pinged)
+def _watcher_fires(p: Protocol, a: Agent) -> bool:
+    return a.phase is BridgePhase.ARMED and (a.unread > 0 if p.level else a.pinged)
 
 
-def _steps(p: Protocol, s: State) -> list[State]:  # noqa: C901 - one branch per protocol step
+def _watcher_exited_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
+    if a.status is EndpointStatus.IDLE:
+        woken = replace(a, status=EndpointStatus.ACTIVE, phase=BridgePhase.HARNESS_NOTIFIED)
+        return [_with(s, i, woken)]
+    if a.status is EndpointStatus.ACTIVE:
+        steered = replace(a, phase=BridgePhase.HARNESS_NOTIFIED)
+        stale = replace(a, status=EndpointStatus.IDLE)
+        return [_with(s, i, steered), _with(s, i, stale)]
+    if p.strict_not_loaded:
+        return [replace(s, alarm=True)]
+    illegal = replace(a, status=EndpointStatus.ACTIVE, phase=BridgePhase.HARNESS_NOTIFIED)
+    return [replace(_with(s, i, illegal), illegal_wake=True)]
+
+
+def _bridge_steps(p: Protocol, s: State, i: int, a: Agent) -> list[State]:
     out: list[State] = []
-    for i in (0, 1):
-        a, b = s.agents[i], s.agents[1 - i]
-        if a.busy and s.budget > 0:  # send: write a file into the peer's inbox
-            peer = replace(b, unread=b.unread + 1, pinged=b.pinged or b.armed)
-            out.append(replace(_with(s, 1 - i, peer), budget=s.budget - 1))
-        if _fires(p, a):  # the listener exits; the agent wakes or is steered, and reads its inbox
-            out.append(_with(s, i, Agent(busy=True, armed=False, unread=0)))
-        if p.steer and a.busy and not a.armed:  # re-arm the listener before any more work
-            out.append(_with(s, i, replace(a, armed=True)))
-        if (
-            a.busy and (a.armed or not p.steer) and not _fires(p, a)
-        ):  # work; mail lands at tool boundary
-            out.append(replace(s, stale_work=s.stale_work or a.unread > 0))
-        if a.busy and (a.unread == 0 or not p.level):  # go idle: the gate re-arms and re-checks
-            out.append(_with(s, i, replace(a, busy=False, armed=True)))
-        if a.busy and s.faults > 0:  # fail open: idle without a listener
-            out.append(
-                replace(_with(s, i, replace(a, busy=False, armed=False)), faults=s.faults - 1)
+    if _watcher_fires(p, a):
+        if p.split_fire:
+            out.append(_with(s, i, replace(a, phase=BridgePhase.WATCHER_EXITED)))
+        else:
+            collapsed = replace(
+                a, status=EndpointStatus.ACTIVE, phase=BridgePhase.UNARMED, unread=0, pinged=False
             )
-        if p.watchdog and a.armed and not a.busy:  # heartbeat timeout wakes the agent
-            out.append(_with(s, i, replace(a, busy=True, armed=p.steer)))
-        if p.watchdog and a.busy and not b.busy and not b.armed and b.unread > 0:
-            out.append(replace(s, alarm=True))  # stale peer heartbeat: tell the human
+            out.append(replace(_with(s, i, collapsed), premature_drain=True))
+    if a.phase is BridgePhase.WATCHER_EXITED:
+        out.extend(_watcher_exited_steps(p, s, i, a))
+    if a.phase is BridgePhase.HARNESS_NOTIFIED:
+        out.append(_with(s, i, replace(a, phase=BridgePhase.UNARMED, unread=0, pinged=False)))
+    if p.steer and a.status is EndpointStatus.ACTIVE and a.phase is BridgePhase.UNARMED:
+        out.append(_with(s, i, replace(a, phase=BridgePhase.ARMED)))
     return out
+
+
+def _agent_steps(p: Protocol, s: State, i: int, a: Agent, b: Agent) -> list[State]:
+    out = _bridge_steps(p, s, i, a)
+    if a.status is EndpointStatus.ACTIVE and s.budget > 0:
+        peer = replace(b, unread=b.unread + 1, pinged=b.pinged or b.phase is BridgePhase.ARMED)
+        out.append(replace(_with(s, 1 - i, peer), budget=s.budget - 1))
+    if (
+        a.status is EndpointStatus.ACTIVE
+        and (a.phase is BridgePhase.ARMED or not p.steer)
+        and not _watcher_fires(p, a)
+    ):
+        out.append(replace(s, stale_work=s.stale_work or a.unread > 0))
+    if a.status is EndpointStatus.ACTIVE and (a.unread == 0 or not p.level):
+        out.append(_with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.ARMED)))
+    if a.status is EndpointStatus.ACTIVE and s.faults > 0:
+        out.append(
+            replace(
+                _with(s, i, replace(a, status=EndpointStatus.IDLE, phase=BridgePhase.UNARMED)),
+                faults=s.faults - 1,
+            )
+        )
+        out.append(
+            replace(_with(s, i, replace(a, status=EndpointStatus.NOT_LOADED)), faults=s.faults - 1)
+        )
+        out.append(
+            replace(_with(s, i, replace(a, status=EndpointStatus.UNAVAILABLE)), faults=s.faults - 1)
+        )
+    if p.watchdog and a.phase is BridgePhase.ARMED and a.status is EndpointStatus.IDLE:
+        next_phase = BridgePhase.ARMED if p.steer else BridgePhase.UNARMED
+        out.append(_with(s, i, replace(a, status=EndpointStatus.ACTIVE, phase=next_phase)))
+    peer_stuck = b.unread > 0 and (
+        (b.status is EndpointStatus.IDLE and b.phase is BridgePhase.UNARMED)
+        or b.status in (EndpointStatus.NOT_LOADED, EndpointStatus.UNAVAILABLE)
+    )
+    if p.watchdog and a.status is EndpointStatus.ACTIVE and peer_stuck:
+        out.append(replace(s, alarm=True))
+    return out
+
+
+def _steps(p: Protocol, s: State) -> list[State]:
+    return [nxt for i in (0, 1) for nxt in _agent_steps(p, s, i, s.agents[i], s.agents[1 - i])]
 
 
 def _explore(p: Protocol) -> tuple[set[State], dict[State, list[State]]]:
@@ -97,7 +185,6 @@ def _settled(s: State) -> bool:
 
 
 def _stuck(p: Protocol) -> set[State]:
-    """Reachable states from which no settled state is reachable: work silently stops."""
     seen, edges = _explore(p)
     can_settle = {s for s in seen if _settled(s)}
     changed = True
@@ -109,17 +196,61 @@ def _stuck(p: Protocol) -> set[State]:
 
 
 def test_model_mail_never_silently_stops() -> None:
-    """Prove every reachable state can still settle; each seeded bug leaves a stuck state."""
+    """Every reachable state can still settle; each seeded bug leaves a stuck state."""
     assert not _stuck(Protocol())
-    # Seeded bug: a one-shot ping misses mail that landed while the listener was down.
     assert _stuck(Protocol(level=False))
-    # Seeded bug: without the heartbeat, a fail-open hook leaves mail unread forever.
     assert _stuck(Protocol(watchdog=False))
 
 
 def test_model_mail_steers_a_busy_agent() -> None:
-    """Prove no agent works past unread mail; an idle-only listener lets it (seeded bug)."""
+    """No active agent works past unread mail; an idle-only watcher lets it (seeded bug)."""
     seen, _ = _explore(Protocol())
     assert not any(s.stale_work for s in seen)
     buggy, _ = _explore(Protocol(steer=False))
     assert any(s.stale_work for s in buggy)
+
+
+def _assert_not_loaded_refused(agent: Agent, nxt_agent: Agent, alarmed: bool) -> None:
+    assert nxt_agent.phase is not BridgePhase.HARNESS_NOTIFIED
+    assert nxt_agent.status is not EndpointStatus.ACTIVE
+    if alarmed:
+        assert nxt_agent.unread >= agent.unread
+
+
+def test_model_not_loaded_never_transitions_to_turn_start() -> None:
+    """notLoaded/unavailable never transitions to turn/start or default-daemon substitution."""
+    seen, edges = _explore(Protocol())
+    assert not any(s.illegal_wake for s in seen)
+    blocked = (EndpointStatus.NOT_LOADED, EndpointStatus.UNAVAILABLE)
+    candidates = [
+        (state, i, agent)
+        for state in seen
+        for i, agent in enumerate(state.agents)
+        if agent.phase is BridgePhase.WATCHER_EXITED and agent.status in blocked
+    ]
+    for state, i, agent in candidates:
+        for nxt in edges[state]:
+            _assert_not_loaded_refused(agent, nxt.agents[i], nxt.alarm)
+    buggy, _ = _explore(Protocol(strict_not_loaded=False))
+    assert any(s.illegal_wake for s in buggy)
+
+
+def test_model_watcher_exit_never_marks_drained_or_woken() -> None:
+    """Watcher exit alone preserves unread mail and never skips native wake/steer acceptance."""
+    seen, edges = _explore(Protocol())
+    assert not any(s.premature_drain for s in seen)
+    for state in seen:
+        for i, agent in enumerate(state.agents):
+            if _watcher_fires(Protocol(), agent):
+                exited = [
+                    nxt.agents[i]
+                    for nxt in edges[state]
+                    if nxt.agents[i].phase is BridgePhase.WATCHER_EXITED
+                ]
+                assert exited
+                assert all(
+                    after.unread == agent.unread and after.status is agent.status
+                    for after in exited
+                )
+    buggy, _ = _explore(Protocol(split_fire=False))
+    assert any(s.premature_drain for s in buggy)

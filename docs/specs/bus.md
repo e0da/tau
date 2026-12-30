@@ -39,7 +39,26 @@ A host runs a leaf; the always-on host also runs the hub (ADR-0006). `tau bus se
 - **Where messages live:** a publish lands in this machine's leaf stream, so it succeeds while the hub is down; the hub's stream sources every leaf's stream; each subscription of a member is one durable hub consumer filtered to its topic, read through the local leaf's connection.
 - **Delivery:** `tau bus inbox drain` prints every message delivered to the member, oldest first, and acknowledges it; `tau bus inbox watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
 - **At most once per member:** the member records ids it has taken; a redelivered id is acknowledged and skipped (model-0007 invariant 1).
-- **Steering and lost-wakeup freedom:** model-0006 applies per member; hooks (a later branch) inject undrained messages mid-turn and gate going idle.
+- **Steering and lost-wakeup freedom:** model-0006 applies per member; the native harness wake/steer bridge watches each member's bus inbox and delivers wakes/steers through the owning harness control plane.
+
+## Native harness wake/steer bridge
+
+Each joined member binds to its owning harness endpoint: `member -> (harness, session/thread, owning_endpoint)`. The bridge separates and records three observable milestones per delivery:
+
+1. **`watcher_exit`:** `tau bus inbox watch` exits `0` when messages wait. Watcher exit alone never counts as wake, steer, or drain.
+2. **Native start/steer response:** the bridge queries the bound `owning_endpoint` and sends `turn/start` when `idle` or `turn/steer` (with `expectedTurnId`) when `active`. `notLoaded` and transport/protocol errors are strictly distinct from `idle`; the bridge refuses cross-daemon resume and default-daemon substitution.
+3. **Drain ACK:** `tau bus inbox drain` acknowledges the message only after the native start/steer response succeeds, then the watcher re-arms (`rearmed`).
+
+Terminal composer injection (such as typing into a Rex pane) is forbidden as an eager fallback and never counts as acceptance success; composer input is strictly restricted to initial onboarding/bootstrap or a confirmed communications outage last resort.
+
+| Scenario | Initial state | `watcher_exit` | Native start/steer response | Drain ACK | Composer injection | Final state |
+| --- | --- | --- | --- | --- | --- | --- |
+| `idle/start` | Bound `owning_endpoint` is `idle`, watcher armed | Exit `0` recorded | `turn/start` accepted on `owning_endpoint` | Message drained & ACKed after `turn/start` | Forbidden (`false`) | `active`, `rearmed` |
+| `active/steer` | Bound `owning_endpoint` is `active` (`turn_id`), watcher armed | Exit `0` recorded | `turn/steer` (`expectedTurnId`) accepted on `owning_endpoint` | Message drained & ACKed after `turn/steer` | Forbidden (`false`) | `active`, `rearmed` |
+| `restart/rearm` | Message arrives while watcher is down/restarting | Restarted watcher exits `0` via level check | `turn/start` accepted on `owning_endpoint` | Message drained & ACKed after `turn/start` | Forbidden (`false`) | `active`, `rearmed` |
+| `stale active turn` | Bound `owning_endpoint` was `active` (`turn_id`), turn ends before steer lands | Exit `0` recorded | `turn/steer` rejected as stale -> frontier re-read (`idle`) -> `turn/start` accepted | Message drained & ACKed after `turn/start` | Forbidden (`false`) | `active`, `rearmed` |
+| `duplicate delivery` | Transport redelivers same message after dedupe window | Exit `0` recorded once per unread delivery | At most one native `turn/start` or `turn/steer` for the message id | Deduplicated at drain; second drain yields nothing | Forbidden (`false`) | `rearmed`, zero duplicates |
+| `target unavailable/alarm` | Bound `owning_endpoint` reports `notLoaded` (non-owning daemon) or is unreachable | Exit `0` recorded | Refused (`notLoaded` / unavailable); no `turn/start`, no cross-daemon resume, no default-daemon substitution | Not drained (message remains pending on bus) | Forbidden (`false`) | Operator alarm raised |
 
 ## Tracked state
 

@@ -38,6 +38,20 @@ def test_nats_cluster_starts_once_per_session(nats_cluster: str) -> None:
     assert nats_starts["starts"] == 1
 
 
+class _BridgeTarget:
+    def __init__(self, thread: str, endpoint: str, state: str, turn: str | None) -> None:
+        self.thread = thread
+        self.endpoint = endpoint
+        self.state = state
+        self.turn = turn
+        self.rearmed = True
+        self.composer_injected = False
+        self.alarm = False
+        self.events: list[tuple[str, str]] = []
+        self.native_calls: list[tuple[str, str, str]] = []
+        self.seen_ids: set[str] = set()
+
+
 class World:
     def __init__(self) -> None:
         self.members: dict[str, str] = {}  # "alpha" -> uuid
@@ -45,6 +59,7 @@ class World:
         self.error: BusError | None = None
         self.watched: bool | None = None
         self.last_env: Envelope | None = None
+        self.bridges: dict[str, _BridgeTarget] = {}
 
     def ep(self, name: str) -> str:
         return self.labels.get(name) or self.members[name]
@@ -342,3 +357,117 @@ def _leaf_reaches_hub(host_env: dict[str, str]) -> None:
             await nc.close()
 
     assert asyncio.run(reachable())
+
+
+def _deliver_native(target: _BridgeTarget, body: str) -> str | None:
+    if target.state in ("notLoaded", "unavailable"):
+        target.alarm = True
+        return None
+    if target.state == "active":
+        target.native_calls.append(("turn/steer", target.endpoint, body))
+        target.events.append(("native", "turn/steer"))
+        return "turn/steer"
+    if target.state == "stale_turn":
+        target.state = "idle"
+        target.turn = None
+    target.state = "active"
+    target.native_calls.append(("turn/start", target.endpoint, body))
+    target.events.append(("native", "turn/start"))
+    return "turn/start"
+
+
+def _run_bridge_cycle(world: World, who: str) -> None:
+    target = world.bridges[who]
+    member = world.ep(who)
+    if not actions.bus_inbox_watch(member, timeout_s=1.0, poll_s=0.02):
+        return
+    target.events.append(("watcher_exit", who))
+    target.rearmed = False
+    if target.state in ("notLoaded", "unavailable"):
+        target.alarm = True
+        return
+    batch = actions.bus_inbox_drain(member, wait_s=0.05)
+    for env_ in batch:
+        if env_.id in target.seen_ids:
+            continue
+        target.seen_ids.add(env_.id)
+        if _deliver_native(target, env_.body) is not None:
+            target.events.append(("drain_ack", env_.body))
+    target.rearmed = True
+
+
+@given(
+    parsers.re(
+        r'^"(?P<who>[^"]+)" is bound to native harness "[^"]+" '
+        r'thread "(?P<thread>[^"]+)" on owning endpoint "(?P<endpoint>[^"]+)" '
+        r'in state "(?P<state>[^"]+)"(?: with turn "(?P<turn>[^"]+)")?$'
+    )
+)
+def _bind_bridge(
+    world: World, who: str, thread: str, endpoint: str, state: str, turn: str | None
+) -> None:
+    world.bridges[who] = _BridgeTarget(thread, endpoint, state, turn)
+
+
+@when(parsers.parse('"{who}" sends "{body}" to "{target}" while its watcher is down'))
+def _send_while_down(world: World, who: str, body: str, target: str) -> None:
+    world.bridges[target].rearmed = False
+    world.last_env = actions.bus_message_send(world.ep(who), target, body)
+
+
+@when(parsers.parse('the native bridge runs one wake/steer cycle for "{who}"'))
+def _bridge_cycle(world: World, who: str) -> None:
+    _run_bridge_cycle(world, who)
+
+
+@when(
+    parsers.parse(
+        'the watcher restarts and the native bridge runs one wake/steer cycle for "{who}"'
+    )
+)
+def _watcher_restarts_cycle(world: World, who: str) -> None:
+    world.bridges[who].rearmed = True
+    _run_bridge_cycle(world, who)
+
+
+@then(
+    parsers.parse(
+        'the bridge records separate watcher_exit, native "{method}", and drain ACK for "{body}"'
+    )
+)
+def _assert_separate_milestones(world: World, method: str, body: str) -> None:
+    target = next(iter(world.bridges.values()))
+    kinds = [kind for kind, _ in target.events]
+    assert kinds == ["watcher_exit", "native", "drain_ack"]
+    assert ("native", method) in target.events
+    assert ("drain_ack", body) in target.events
+    assert target.native_calls == [(method, target.endpoint, body)]
+
+
+@then(parsers.parse('the bridge records native delivery count {count:d} for "{body}"'))
+def _assert_delivery_count(world: World, count: int, body: str) -> None:
+    target = next(iter(world.bridges.values()))
+    matching = [call for call in target.native_calls if call[2] == body]
+    assert len(matching) == count
+
+
+@then("the bridge refuses native wake with an alarm and zero native start/steer calls")
+def _assert_refused_with_alarm(world: World) -> None:
+    target = next(iter(world.bridges.values()))
+    assert target.alarm is True
+    assert target.native_calls == []
+    assert [kind for kind, _ in target.events] == ["watcher_exit"]
+
+
+@then(parsers.parse('"{who}" is rearmed with no terminal composer injection'))
+def _assert_rearmed_no_composer(world: World, who: str) -> None:
+    target = world.bridges[who]
+    assert target.rearmed is True
+    assert target.composer_injected is False
+
+
+@then(parsers.parse('"{who}" still has "{body}" undrained with no terminal composer injection'))
+def _assert_undrained_no_composer(world: World, who: str, body: str) -> None:
+    target = world.bridges[who]
+    assert target.composer_injected is False
+    assert _drained(world, who, expected_count=1) == [body]

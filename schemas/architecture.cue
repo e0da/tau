@@ -122,7 +122,7 @@ architecture: #Architecture & {
 			default: *"fs" | _
 		}
 		harness: {
-			drivers: {claude: {}, antigravity: {}}
+			drivers: {claude: {}, codex: {}, antigravity: {}}
 			default: *"claude" | _
 		}
 		build: {drivers: uv: {uses: ["process"]}, default: *"uv" | _}
