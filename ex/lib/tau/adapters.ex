@@ -7,6 +7,7 @@ defmodule Tau.Adapters do
     top_level?: true,
     deps: [Tau.Contracts, Tau.Domain],
     exports: [
+      FleetCi.Postgres,
       GitHubApp.Vault,
       Journal.AuthorityPolicy,
       Journal.Postgres,
