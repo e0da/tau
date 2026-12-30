@@ -69,8 +69,10 @@ class Subscription:
 class InboxWakeSignal(Protocol):
     """Observe arrivals without taking ownership of durable inbox messages."""
 
-    async def wait_for_inbox(self, member: str, *, timeout: float) -> bool:
-        """Return when unread work is observed, or False on an idle timeout."""
+    async def wait_for_inbox(
+        self, member: str, *, timeout: float, after: frozenset[str] = frozenset()
+    ) -> bool:
+        """Return when unread work outside the observed IDs arrives, or False on timeout."""
         ...
 
     async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:

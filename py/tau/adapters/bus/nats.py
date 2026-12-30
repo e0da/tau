@@ -496,7 +496,16 @@ class NatsBus:
     def _has_pending(consumers: tuple[ConsumerInfo, ...]) -> bool:
         return any(info.num_pending or info.num_ack_pending for info in consumers)
 
-    async def wait_for_inbox(self, member: str, *, timeout: float) -> bool:
+    async def _has_unobserved_inbox(self, member: str, after: frozenset[str]) -> bool:
+        if after:
+            return any(
+                message_id not in after for message_id in await self.pending_inbox_ids(member)
+            )
+        return self._has_pending(await self._inbox_consumers(member))
+
+    async def wait_for_inbox(
+        self, member: str, *, timeout: float, after: frozenset[str] = frozenset()
+    ) -> bool:
         """Wait for a hub arrival and leave the inbox's durable consumers untouched."""
         if not math.isfinite(timeout):
             raise BusError("inbox wake timeout must be finite")
@@ -507,7 +516,7 @@ class NatsBus:
         if not subjects:
             raise BusError(f"{member} has no durable bus subscriptions")
         if timeout <= 0:
-            return self._has_pending(consumers)
+            return await self._has_unobserved_inbox(member, after)
         async with AsyncExitStack() as observers:
             subscriptions = [
                 await observers.enter_async_context(
@@ -523,25 +532,45 @@ class NatsBus:
                 for subject in subjects
             ]
             # Arm before checking the inbox so arrivals during startup cannot be lost.
-            if self._has_pending(await self._inbox_consumers(member)):
+            if await self._has_unobserved_inbox(member, after):
                 return True
             # Use one observer per filter because a member can subscribe to overlapping topics.
+            return await self._wait_for_observers(
+                [subscription for subscription, _ in subscriptions], member, after, timeout
+            )
+
+    async def _wait_for_observers(
+        self,
+        subscriptions: list[JetStreamContext.PullSubscription],
+        member: str,
+        after: frozenset[str],
+        timeout: float,
+    ) -> bool:
+        deadline = time.monotonic() + timeout
+        while (remaining := deadline - time.monotonic()) > 0:
             reads = [
-                asyncio.create_task(subscription.fetch(1, timeout=timeout + 1))
-                for subscription, _ in subscriptions
+                asyncio.create_task(subscription.fetch(1, timeout=remaining + 1))
+                for subscription in subscriptions
             ]
             try:
                 completed, _ = await asyncio.wait(
-                    reads, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                    reads, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
                 )
                 try:
-                    return any(read.result() for read in completed)
+                    arrivals = [message for read in completed for message in read.result()]
                 except TimeoutError:
-                    return self._has_pending(await self._inbox_consumers(member))
+                    return await self._has_unobserved_inbox(member, after)
+                if not arrivals:
+                    return False
+                if not after or any(
+                    Envelope.decode(message.data).id not in after for message in arrivals
+                ):
+                    return True
             finally:
                 for read in reads:
                     read.cancel()
                 await asyncio.gather(*reads, return_exceptions=True)
+        return False
 
     async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:
         """Replay only undrained receiver messages, using ephemeral read-only observers."""
