@@ -461,10 +461,11 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp do_claim_lease(tx, p) do
-    now = resolve_now!(tx, p.now)
-
-    with {:ok, w} <- fetch_eligible_worker(tx, p.worker_id, now, p.heartbeat_ttl_seconds),
-         do: claim_or_wait(tx, w, now, p)
+    with {:ok, worker} <- lock_worker_for_claim(tx, p.worker_id),
+         now = resolve_now!(tx, p.now),
+         {:ok, worker} <- check_worker_active_fresh(worker, now, p.heartbeat_ttl_seconds) do
+      claim_or_wait(tx, worker, now, p)
+    end
   end
 
   defp claim_or_wait(tx, worker, now, p) do
@@ -473,9 +474,10 @@ defmodule Tau.Adapters.FleetCi.Postgres do
         sql =
           "UPDATE fleet_ci_generations SET lease_owner = $5, lease_epoch = lease_epoch + 1, lease_expires_at = $6 WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4 RETURNING #{@lease_cols}"
 
-        exp = DateTime.add(now, p.lease_ttl_seconds, :second)
+        granted_at = resolve_now!(tx, p.now)
+        exp = DateTime.add(granted_at, p.lease_ttl_seconds, :second)
         [row] = q!(tx, sql, [repo, sha, check, gen, worker.worker_id, exp])
-        if not is_nil(prev_owner), do: finish_draining_workers!(tx, now)
+        if not is_nil(prev_owner), do: finish_draining_workers!(tx, granted_at)
         {:ok, :claimed, zip_row(@lease_fields, row)}
 
       nil ->
@@ -483,14 +485,14 @@ defmodule Tau.Adapters.FleetCi.Postgres do
     end
   end
 
-  defp fetch_eligible_worker(tx, worker_id, now, hb_ttl) do
+  defp lock_worker_for_claim(tx, worker_id) do
     case q!(
            tx,
            "SELECT #{@worker_cols} FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE",
            [worker_id]
          ) do
       [] -> {:error, :unknown_worker}
-      [row] -> check_worker_active_fresh(zip_row(@worker_fields, row), now, hb_ttl)
+      [row] -> {:ok, zip_row(@worker_fields, row)}
     end
   end
 
@@ -548,14 +550,12 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp do_renew_lease(tx, p) do
-    now = resolve_now!(tx, p.now)
-
     sql =
       "SELECT verdict, lease_owner, lease_epoch, lease_expires_at, (SELECT MAX(generation) FROM fleet_ci_generations WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3) FROM fleet_ci_generations WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4 FOR UPDATE"
 
     case q!(tx, sql, [p.repo_id, p.commit_sha, p.check_name, p.generation]) do
       [] -> {:error, :unknown_generation}
-      [row] -> apply_lease_renewal(tx, row, p, now)
+      [row] -> apply_lease_renewal(tx, row, p, resolve_now!(tx, p.now))
     end
   end
 
@@ -599,5 +599,5 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp resolve_now!(_tx, %DateTime{} = now), do: now
-  defp resolve_now!(tx, nil), do: tx |> q!("SELECT now()") |> hd() |> hd()
+  defp resolve_now!(tx, nil), do: tx |> q!("SELECT clock_timestamp()") |> hd() |> hd()
 end

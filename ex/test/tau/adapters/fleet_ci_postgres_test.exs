@@ -308,6 +308,87 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     )
   end
 
+  defp with_blocked_request(conn, socket_dir, lock_sql, operation, after_blocked) do
+    blocker =
+      start_supervised!(
+        {Postgrex, socket_dir: socket_dir, username: "tau_app", database: "tau_test"}
+      )
+
+    %{rows: [[request_pid]]} = Postgrex.query!(conn, "SELECT pg_backend_pid()", [])
+
+    assert {:ok, {task, marker}} =
+             Postgrex.transaction(blocker, fn tx ->
+               Postgrex.query!(tx, lock_sql, [])
+               task = Task.async(operation)
+               await_lock_wait!(tx, request_pid, System.monotonic_time(:millisecond) + 2_000)
+               {task, after_blocked.(tx)}
+             end)
+
+    {Task.await(task), marker}
+  end
+
+  defp await_lock_wait!(tx, request_pid, deadline) do
+    case Postgrex.query!(tx, "SELECT cardinality(pg_blocking_pids($1))", [request_pid]).rows do
+      [[0]] ->
+        assert System.monotonic_time(:millisecond) < deadline, "request never waited for row lock"
+        await_lock_wait!(tx, request_pid, deadline)
+
+      [[_]] ->
+        :ok
+    end
+  end
+
+  test "renew_lease rejects a lease expired at the row lock fence", %{
+    conn: conn,
+    socket_dir: socket_dir
+  } do
+    admit_gen1!(conn)
+    register_tier!(conn, "w-fence", 1, nil)
+    assert {:ok, :claimed, lease} = FleetCi.claim_lease(conn, claim_opts("w-fence", nil))
+
+    params =
+      lease
+      |> Map.take([:repo_id, :commit_sha, :check_name, :generation, :lease_epoch])
+      |> Map.merge(%{worker_id: "w-fence", lease_ttl_seconds: 30})
+
+    {result, _} =
+      with_blocked_request(
+        conn,
+        socket_dir,
+        "SELECT 1 FROM fleet_ci_generations WHERE generation = 1 FOR UPDATE",
+        fn -> FleetCi.renew_lease(conn, params) end,
+        fn tx ->
+          Postgrex.query!(
+            tx,
+            "UPDATE fleet_ci_generations SET lease_expires_at = clock_timestamp() WHERE generation = 1",
+            []
+          )
+        end
+      )
+
+    assert {:error, :lease_expired} = result
+  end
+
+  test "default clock starts a claimed lease after waiting for the worker row", %{
+    conn: conn,
+    socket_dir: socket_dir
+  } do
+    admit_gen1!(conn)
+    register_tier!(conn, "w-fence", 1, nil)
+
+    {{:ok, :claimed, lease}, %{rows: [[before_unlock]]}} =
+      with_blocked_request(
+        conn,
+        socket_dir,
+        "SELECT 1 FROM fleet_ci_workers WHERE worker_id = 'w-fence' FOR UPDATE",
+        fn -> FleetCi.claim_lease(conn, claim_opts("w-fence", nil)) end,
+        fn tx -> Postgrex.query!(tx, "SELECT clock_timestamp()", []) end
+      )
+
+    assert DateTime.compare(lease.lease_expires_at, DateTime.add(before_unlock, 30, :second)) !=
+             :lt
+  end
+
   test "worker registry fails closed on unknown workers, invalid tiers, and empty capabilities",
        %{
          conn: conn
