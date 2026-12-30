@@ -131,6 +131,7 @@ def _valid_record(  # noqa: PLR0913
     axis_1_2_checked: bool = True,
     checklist: ModelEvidenceChecklist | None = None,
     breaks: tuple[FalsificationBreak, ...] = (),
+    axis_3_verdict: str | None = None,
 ) -> str:
     hypotheses = tuple(
         FalsificationHypothesis(
@@ -154,7 +155,7 @@ def _valid_record(  # noqa: PLR0913
         ),
         model_evidence_checklist=checklist or ModelEvidenceChecklist(True, True, True),
         axis_3_falsification=FalsificationEvidence(
-            verdict="fail" if breaks else "pass",
+            verdict=(axis_3_verdict or ("fail" if breaks else "pass")),  # type: ignore[arg-type]
             hypotheses=hypotheses,
             breaks=breaks,
         ),
@@ -1212,39 +1213,69 @@ def test_pr_833_cli_pr_review_create_fetches_metadata_and_rejects_empty_axis3_or
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """#833 Blocker 4: real `cli_main(['pr', 'review', 'create'])` validates metadata & Axis 3."""
+    """#833 Blocker 4 + Pass 2 Blocker 1: reviewer-only pr_reader (never pr_forge) & exit 6."""
     from tau import composition
     from tau.entrypoints.cli import main as cli_main
 
     pr_811 = _make_pr()
     checks = _FakeChecks()
     poster = _FakePoster()
-
-    class _MetaForge:
-        def __init__(self, *, fail: bool = False) -> None:
-            self._fail = fail
-
-        def view_pr(self, pr_number: int) -> PullRequest:
-            del pr_number
-            if self._fail:
-                raise RuntimeError("gh api failed")
-            return pr_811
-
+    seen_tokens: list[str] = []
+    active_token: list[str | None] = [None]
     active_fail = [False]
 
-    def _fake_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _MetaForge:
+    def _forbid_pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> Any:
         del repo, authority_mode
-        return _MetaForge(fail=active_fail[0])
+        pytest.fail("_cmd_pr_review must never call composition.pr_forge (integrator token)")
+
+    def _fake_pr_reader(pr_number: int, token: str) -> PullRequest:
+        del pr_number
+        seen_tokens.append(token)
+        if active_fail[0]:
+            raise RuntimeError("gh api failed")
+        return pr_811
 
     def _fake_ports(*, repo: str | None = None) -> pr_review.ReviewPorts:
         del repo
-        return pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+        return pr_review.ReviewPorts(
+            reviews=poster,
+            token=lambda: active_token[0],
+            checks=checks,
+            pr_reader=_fake_pr_reader,
+        )
 
     monkeypatch.setattr(composition, "pr_authority_mode", lambda: "three_principal")
-    monkeypatch.setattr(composition, "pr_forge", _fake_forge)
+    monkeypatch.setattr(composition, "pr_forge", _forbid_pr_forge)
     monkeypatch.setattr(composition, "pr_review_ports", _fake_ports)
 
-    # 1. Empty Axis 3 lenses on Tier-2 touched paths MUST fail closed
+    # 0. Missing review_token exits AUTH_REQUIRED_EXIT (6) without calling pr_forge or pr_reader
+    with pytest.raises(SystemExit) as exc_no_tok:
+        cli_main(
+            [
+                "pr",
+                "review",
+                "create",
+                "--repo",
+                "e0da/tau",
+                "--pr",
+                "811",
+                "--commit-id",
+                PR_811_HEAD_SHA,
+                "--event",
+                "APPROVE",
+                "--check-run",
+                "--body",
+                _valid_record(lenses=()),
+            ]
+        )
+    assert exc_no_tok.value.code == pr_review.AUTH_REQUIRED_EXIT
+    assert seen_tokens == []
+    assert checks.calls == []
+    capsys.readouterr()
+
+    active_token[0] = "review-app-tok"
+
+    # 1. Empty Axis 3 lenses on Tier-2 touched paths MUST fail closed using review-app token
     empty_lenses_body = _valid_record(lenses=())
     with pytest.raises(SystemExit) as exc_axis3:
         cli_main(
@@ -1266,6 +1297,7 @@ def test_pr_833_cli_pr_review_create_fetches_metadata_and_rejects_empty_axis3_or
             ]
         )
     assert exc_axis3.value.code == 1
+    assert seen_tokens == ["review-app-tok"]
     assert checks.calls == []
     assert "missing falsification hypotheses" in capsys.readouterr().err
 

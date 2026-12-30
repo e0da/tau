@@ -378,12 +378,22 @@ def pr_review_ports(*, repo: str | None = None) -> ReviewPorts:
     """Wire production review-App token, GitHub review poster, and check-run ports."""
     from tau.adapters.gh_app import review_token
     from tau.adapters.gh_check_run import GhCheckRuns
+    from tau.contracts.pr import PullRequest
 
     resolved_repo = repo or origin_repo_slug()
+
+    def _read_pr(pr_number: int, token: str) -> PullRequest:
+        return SubprocessGh(
+            repo=resolved_repo,
+            token_provider=lambda: token,
+            require_token=True,
+        ).view_pr(pr_number)
+
     return ReviewPorts(
         reviews=GhPrReviews(),
         token=lambda: review_token(resolved_repo),
         checks=GhCheckRuns(),
+        pr_reader=_read_pr,
     )
 
 

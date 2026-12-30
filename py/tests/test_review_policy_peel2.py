@@ -1703,7 +1703,7 @@ def test_review_quorum_ready_exempts_pinned_policy_check_while_merge_and_three_p
             merge_state_status="DRAFT",
             unresolved_threads=0,
             body=_VALID_PR_BODY,
-            reviews=(_review("e0da-review[bot]", "APPROVED"),),
+            reviews=(_review("e0da-review[bot]", "APPROVED", body=_verdict_body(827)),),
             status_check_rollup=rollup,
         )
 
@@ -1718,7 +1718,12 @@ def test_review_quorum_ready_exempts_pinned_policy_check_while_merge_and_three_p
             unresolved_threads=0,
             body=_VALID_PR_BODY,
             reviews=(
-                _review("e0da-review[bot]", "APPROVED", submitted_at="2026-12-26T10:00:00Z"),
+                _review(
+                    "e0da-review[bot]",
+                    "APPROVED",
+                    submitted_at="2026-12-26T10:00:00Z",
+                    body=_verdict_body(827),
+                ),
                 _review("maintainer", "APPROVED", submitted_at="2026-12-26T10:05:00Z"),
             ),
             status_check_rollup=rollup,

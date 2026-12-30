@@ -2950,39 +2950,15 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
         else composition.pr_authority_mode()
     )
     repo_slug = str(args.repo)
-    pr_number = int(args.pr_number)
-    event = str(args.event)
-    pr_author: str | None = None
-    pr_body: str | None = None
-    touched_paths: tuple[str, ...] | None = None
-    system_model = composition.system_model()
-    if event == "APPROVE":
-        try:
-            pr = composition.pr_forge(repo=repo_slug, authority_mode=authority_mode).view_pr(
-                pr_number
-            )
-        except Exception as exc:
-            print(
-                f"ERROR: PR #{pr_number}: failed to fetch PR metadata for APPROVE verdict "
-                f"validation: {exc}",
-                file=sys.stderr,
-            )
-            return 1
-        pr_author = pr.author_login
-        pr_body = pr.body
-        touched_paths = tuple(str(e.get("path") or "") for e in pr.files if e.get("path"))
     return actions.pr_review_create(
         repo=repo_slug,
-        pr_number=pr_number,
+        pr_number=int(args.pr_number),
         commit_id=str(args.commit_id),
-        event=event,
+        event=str(args.event),
         body=body,
         as_check_run=bool(args.check_run),
         authority_mode=authority_mode,
-        pr_author=pr_author,
-        pr_body=pr_body,
-        touched_paths=touched_paths,
-        system_model=system_model,
+        system_model=composition.system_model(),
         ports=composition.pr_review_ports(repo=repo_slug),
     )
 
