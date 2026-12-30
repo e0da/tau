@@ -32,7 +32,7 @@ _VALID_LENS_SET: frozenset[str] = frozenset(ALL_ATTACK_LENSES)
 _HEX_40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _HEX_64_RE = re.compile(r"^[0-9a-f]{64}$")
 _FENCED_JSON_RE = re.compile(
-    r"```(?:tau-verdict-record|json)\s*\n(.*?)\n```",
+    r"```(tau-verdict-record|json)\s*\n(.*?)\n```",
     re.DOTALL,
 )
 
@@ -135,18 +135,35 @@ def _parse_json_object(text: str) -> tuple[dict[str, Any] | None, str | None]:
     return None, "verdict record JSON must be an object"
 
 
+def _extract_fenced_record_dict(body: str) -> tuple[dict[str, Any] | None, str | None]:
+    candidates: list[dict[str, Any]] = []
+    for match in _FENCED_JSON_RE.finditer(body):
+        tag = match.group(1)
+        loaded, err = _parse_json_object(match.group(2).strip())
+        if tag == "tau-verdict-record":
+            if err is not None or loaded is None:
+                return None, err or "malformed tau-verdict-record block"
+            candidates.append(loaded)
+        elif err is None and loaded is not None and "schema_version" in loaded:
+            candidates.append(loaded)
+    if len(candidates) > 1:
+        return (
+            None,
+            f"ambiguous verdict record: found {len(candidates)} candidate blocks; "
+            "expected exactly 1",
+        )
+    if len(candidates) == 1:
+        return candidates[0], None
+    return None, f"missing structured verdict record block (`{VERDICT_RECORD_VERSION}`)"
+
+
 def _extract_raw_record_dict(body: str) -> tuple[dict[str, Any] | None, str | None]:
     stripped = body.strip()
     if not stripped:
         return None, "missing structured verdict record (empty review body)"
     if stripped.startswith("{"):
         return _parse_json_object(stripped)
-
-    for match in _FENCED_JSON_RE.finditer(body):
-        loaded, err = _parse_json_object(match.group(1).strip())
-        if err is None and loaded is not None and "schema_version" in loaded:
-            return loaded, None
-    return None, f"missing structured verdict record block (`{VERDICT_RECORD_VERSION}`)"
+    return _extract_fenced_record_dict(body)
 
 
 def _non_empty_str(raw: Mapping[str, Any], field: str, errors: list[str]) -> str:
@@ -173,6 +190,19 @@ def _parse_int_field(raw: Mapping[str, Any], field: str, minimum: int, errors: l
     return minimum - 1
 
 
+def _strict_nested_str(
+    raw: Mapping[str, Any],
+    field: str,
+    prefix: str,
+    errors: list[str],
+) -> str:
+    value = raw.get(field)
+    if not isinstance(value, str) or not value.strip():
+        errors.append(f"{prefix}.{field} must be a non-empty string")
+        return ""
+    return value.strip()
+
+
 def _parse_hypotheses(
     raw_items: object,
     errors: list[str],
@@ -182,21 +212,25 @@ def _parse_hypotheses(
         return ()
     result: list[FalsificationHypothesis] = []
     for idx, item in enumerate(cast(list[object], raw_items)):
+        prefix = f"axis_3_falsification.hypotheses[{idx}]"
         if not isinstance(item, dict):
-            errors.append(f"axis_3_falsification.hypotheses[{idx}] must be an object")
+            errors.append(f"{prefix} must be an object")
             continue
         rec = cast(dict[str, Any], item)
-        lens_id = str(rec.get("lens_id") or "").strip()
-        if lens_id not in _VALID_LENS_SET:
-            errors.append(f"axis_3_falsification.hypotheses[{idx}] unknown lens_id {lens_id!r}")
+        lens_id = _strict_nested_str(rec, "lens_id", prefix, errors)
+        if lens_id and lens_id not in _VALID_LENS_SET:
+            errors.append(f"{prefix} unknown lens_id {lens_id!r}")
             continue
-        result.append(
-            FalsificationHypothesis(
-                lens_id=cast(AttackLensId, lens_id),
-                hypothesis=str(rec.get("hypothesis") or "").strip(),
-                why_resisted=str(rec.get("why_resisted") or "").strip(),
+        hypothesis = _strict_nested_str(rec, "hypothesis", prefix, errors)
+        why_resisted = _strict_nested_str(rec, "why_resisted", prefix, errors)
+        if lens_id and hypothesis and why_resisted:
+            result.append(
+                FalsificationHypothesis(
+                    lens_id=cast(AttackLensId, lens_id),
+                    hypothesis=hypothesis,
+                    why_resisted=why_resisted,
+                )
             )
-        )
     return tuple(result)
 
 
@@ -209,22 +243,27 @@ def _parse_breaks(
         return ()
     result: list[FalsificationBreak] = []
     for idx, item in enumerate(cast(list[object], raw_items)):
+        prefix = f"axis_3_falsification.breaks[{idx}]"
         if not isinstance(item, dict):
-            errors.append(f"axis_3_falsification.breaks[{idx}] must be an object")
+            errors.append(f"{prefix} must be an object")
             continue
         rec = cast(dict[str, Any], item)
-        lens_id = str(rec.get("lens_id") or "").strip()
-        if lens_id not in _VALID_LENS_SET:
-            errors.append(f"axis_3_falsification.breaks[{idx}] unknown lens_id {lens_id!r}")
+        lens_id = _strict_nested_str(rec, "lens_id", prefix, errors)
+        if lens_id and lens_id not in _VALID_LENS_SET:
+            errors.append(f"{prefix} unknown lens_id {lens_id!r}")
             continue
-        result.append(
-            FalsificationBreak(
-                lens_id=cast(AttackLensId, lens_id),
-                location=str(rec.get("location") or "").strip(),
-                counterexample=str(rec.get("counterexample") or "").strip(),
-                violated_invariant=str(rec.get("violated_invariant") or "").strip(),
+        location = _strict_nested_str(rec, "location", prefix, errors)
+        counterexample = _strict_nested_str(rec, "counterexample", prefix, errors)
+        violated_invariant = _strict_nested_str(rec, "violated_invariant", prefix, errors)
+        if lens_id and location and counterexample and violated_invariant:
+            result.append(
+                FalsificationBreak(
+                    lens_id=cast(AttackLensId, lens_id),
+                    location=location,
+                    counterexample=counterexample,
+                    violated_invariant=violated_invariant,
+                )
             )
-        )
     return tuple(result)
 
 
@@ -443,6 +482,11 @@ def validate_verdict_record(  # noqa: PLR0913
         errors.extend(_validate_approval_fields(record))
         if record.axis_3_falsification.verdict != "pass":
             errors.append("verdict record axis_3_falsification.verdict must be 'pass' for APPROVE")
+        if record.axis_3_falsification.breaks:
+            errors.append(
+                "verdict record axis_3_falsification.breaks must be empty for APPROVE "
+                f"(found {len(record.axis_3_falsification.breaks)} break(s))"
+            )
         if requires_red_team or required_lenses:
             min_hyp = max(2, len(set(required_lenses))) if requires_red_team else 1
             errors.extend(

@@ -1,4 +1,4 @@
-"""Tests for structured verdict record parser, validator, and Axis 3 delegation (#535, #811)."""
+"""Tests for structured verdict record schema, parser, and Axis 3 validator (#535, #811)."""
 
 from __future__ import annotations
 
@@ -67,6 +67,7 @@ def _valid_record(  # noqa: PLR0913
     axis_1_2_checked: bool = True,
     checklist: ModelEvidenceChecklist | None = None,
     breaks: tuple[FalsificationBreak, ...] = (),
+    axis_3_verdict: str | None = None,
 ) -> str:
     hypotheses = tuple(
         FalsificationHypothesis(
@@ -90,13 +91,35 @@ def _valid_record(  # noqa: PLR0913
         ),
         model_evidence_checklist=checklist or ModelEvidenceChecklist(True, True, True),
         axis_3_falsification=FalsificationEvidence(
-            verdict="fail" if breaks else "pass",
+            verdict=(axis_3_verdict or ("fail" if breaks else "pass")),  # type: ignore[arg-type]
             hypotheses=hypotheses,
             breaks=breaks,
         ),
         unresolved_blockers=unresolved_blockers,
     )
     return f"Cold Red-Team Review\n\n{render_verdict_record_block(record)}"
+
+
+def test_pr_body_digest_normalizes_whitespace_and_detects_substantive_edits() -> None:
+    base = pr_body_digest("Line 1\nLine 2\n")
+    assert base == pr_body_digest("  Line 1  \r\nLine 2   \r\n\n")
+    assert len(base) == 64
+    assert base != pr_body_digest("Line 1\nLine 2 changed\n")
+
+
+def test_render_verdict_record_block_emits_canonical_fenced_json() -> None:
+    record, errs = parse_verdict_record(_valid_record())
+    assert errs == () and record is not None
+    rendered = render_verdict_record_block(record)
+    lines = rendered.splitlines()
+    assert lines[0] == "```tau-verdict-record"
+    assert lines[-1] == "```"
+    payload = json.loads("\n".join(lines[1:-1]))
+    assert payload["schema_version"] == VERDICT_RECORD_VERSION
+    assert payload["pr_number"] == 811
+    assert payload["head_sha"] == PR_811_HEAD_SHA
+    assert payload["verdict"] == "APPROVE"
+    assert payload["unresolved_blockers"] == 0
 
 
 def test_pr_811_escaped_short_comment_rejected_by_domain_parser_and_validator() -> None:
@@ -161,13 +184,74 @@ def test_valid_verdict_record_round_trips_and_accepts_same_change_heads() -> Non
     )
 
 
+def test_parser_and_validator_hardening_against_malformed_ambiguous_and_tier0_breaks() -> None:
+    """Regressions for #832 Pass 1 blockers: tier-0 breaks, non-string fields, fence ambiguity."""
+    # 1. Non-empty breaks with verdict=='pass' MUST fail APPROVE even when requires_red_team=False
+    tier0_with_break = _valid_record(
+        lenses=(),
+        axis_3_verdict="pass",
+        breaks=(
+            FalsificationBreak(
+                lens_id="hostile_input",
+                location="py/tau/domain/verdict_record.py:1",
+                counterexample="unhandled break",
+                violated_invariant="no breaks on APPROVE",
+            ),
+        ),
+    )
+    errs_tier0 = validate_verdict_record(
+        tier0_with_break,
+        pr_number=811,
+        head_sha=PR_811_HEAD_SHA,
+        pr_author="e0da-tau[bot]",
+        pr_body=VALID_PR_BODY,
+        required_lenses=(),
+        requires_red_team=False,
+    )
+    assert any("axis_3_falsification.breaks must be empty" in e for e in errs_tier0)
+
+    # 2. Strict string types in hypotheses and breaks (reject bool/int/list/dict/whitespace)
+    parsed, errs = parse_verdict_record(_valid_record(lenses=("hostile_input",)))
+    assert errs == () and parsed is not None
+    base_payload = json.loads("\n".join(render_verdict_record_block(parsed).splitlines()[1:-1]))
+    for bad_val in (True, 123, ["x"], {"k": "v"}, "   "):
+        mutated_hyp = json.loads(json.dumps(base_payload))
+        mutated_hyp["axis_3_falsification"]["hypotheses"][0]["hypothesis"] = bad_val
+        rec, p_errs = parse_verdict_record(json.dumps(mutated_hyp))
+        assert rec is None and any("must be a non-empty string" in e for e in p_errs), bad_val
+
+        mutated_brk = json.loads(json.dumps(base_payload))
+        mutated_brk["axis_3_falsification"]["breaks"] = [
+            {
+                "lens_id": "hostile_input",
+                "location": bad_val,
+                "counterexample": "x",
+                "violated_invariant": "y",
+            }
+        ]
+        rec_b, b_errs = parse_verdict_record(json.dumps(mutated_brk))
+        assert rec_b is None and any("must be a non-empty string" in e for e in b_errs), bad_val
+
+    # 3. Malformed tau-verdict-record block fails closed (never falls through to later json)
+    valid_json_block = render_verdict_record_block(parsed).replace(
+        "```tau-verdict-record", "```json"
+    )
+    malformed_then_valid = f"```tau-verdict-record\n{{bad json\n```\n\n{valid_json_block}"
+    rec_mal, mal_errs = parse_verdict_record(malformed_then_valid)
+    assert rec_mal is None and any("malformed verdict record JSON" in e for e in mal_errs)
+
+    # 4. Multiple candidate verdict record blocks fail closed with ambiguity error
+    two_blocks = f"{render_verdict_record_block(parsed)}\n\n{valid_json_block}"
+    rec_dup, dup_errs = parse_verdict_record(two_blocks)
+    assert rec_dup is None and any("ambiguous verdict record" in e for e in dup_errs)
+
+
 def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_lenses() -> None:
     """Deterministic rejection of every invalid verdict record condition."""
     selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
     required = selection.lens_ids
     assert len(required) >= 2
 
-    # 1. Missing even one required Axis 3 lens fails via existing validate_falsification_evidence
     missing_one = _valid_record(lenses=required[:-1])
     errs_lens = validate_verdict_record(
         missing_one,
@@ -181,10 +265,8 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("missing falsification hypotheses for required lenses" in e for e in errs_lens)
 
-    # 2. Authored-self verdict record rejected
-    self_record = _valid_record(reviewer="e0da-tau[bot]", lenses=required)
     errs_self = validate_verdict_record(
-        self_record,
+        _valid_record(reviewer="e0da-tau[bot]", lenses=required),
         pr_number=811,
         head_sha=PR_811_HEAD_SHA,
         pr_author="e0da-tau[bot]",
@@ -194,7 +276,6 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("authored-self verdict record rejected" in e for e in errs_self)
 
-    # 3. Wrong reviewer actor rejected
     errs_actor = validate_verdict_record(
         _valid_record(reviewer="rogue-reviewer[bot]", lenses=required),
         pr_number=811,
@@ -207,7 +288,6 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("wrong reviewer identity" in e for e in errs_actor)
 
-    # 4. Stale head SHA rejected
     errs_head = validate_verdict_record(
         _valid_record(head_sha="1" * 40, lenses=required),
         pr_number=811,
@@ -219,7 +299,6 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("stale verdict record: head_sha" in e for e in errs_head)
 
-    # 5. Changed substantive PR body/evidence invalidates stale verdict record
     errs_body = validate_verdict_record(
         _valid_record(pr_body=VALID_PR_BODY, lenses=required),
         pr_number=811,
@@ -231,7 +310,6 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("PR body/evidence changed since review" in e for e in errs_body)
 
-    # 6. Unresolved blockers, unchecked Axis 1/2, incomplete checklist, or COMMENT verdict
     for label, body in (
         ("blockers", _valid_record(unresolved_blockers=1, lenses=required)),
         ("axis12", _valid_record(axis_1_2_checked=False, lenses=required)),
@@ -296,20 +374,52 @@ def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve
     )
     assert good.returncode == 0, good.stderr
 
-    bad_payload = dict(payload, unresolved_blockers=1)
-    bad_file = tmp_path / "bad.json"
-    bad_file.write_text(json.dumps(bad_payload), encoding="utf-8")
-    bad = subprocess.run(
-        [
-            "cue",
-            "vet",
-            "-d",
-            "#PrVerdictRecord",
-            str(REPO_ROOT / "schemas" / "verdict_record.cue"),
-            str(bad_file),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert bad.returncode != 0
+    for bad_name, mutated in (
+        ("unresolved_blockers", dict(payload, unresolved_blockers=1)),
+        ("short_head_sha", dict(payload, head_sha="abc1234")),
+        ("unchecked_axis12", dict(payload, axis_1_2={"checked": False, "summary": "skipped"})),
+        (
+            "pass_with_breaks",
+            dict(
+                payload,
+                axis_3_falsification={
+                    "verdict": "pass",
+                    "hypotheses": payload["axis_3_falsification"]["hypotheses"],
+                    "breaks": [
+                        {
+                            "lens_id": "security_trust_boundary",
+                            "location": "py/tau/app/pr/review.py:1",
+                            "counterexample": "bypass",
+                            "violated_invariant": "verdict record required",
+                        }
+                    ],
+                },
+            ),
+        ),
+        (
+            "fail_without_breaks",
+            dict(
+                payload,
+                verdict="REQUEST_CHANGES",
+                axis_3_falsification={"verdict": "fail", "hypotheses": [], "breaks": []},
+            ),
+        ),
+        ("whitespace_reviewer", dict(payload, reviewer="   \t\n")),
+        ("whitespace_summary", dict(payload, axis_1_2={"checked": True, "summary": " \n "})),
+    ):
+        bad_file = tmp_path / f"{bad_name}.json"
+        bad_file.write_text(json.dumps(mutated), encoding="utf-8")
+        bad = subprocess.run(
+            [
+                "cue",
+                "vet",
+                "-d",
+                "#PrVerdictRecord",
+                str(REPO_ROOT / "schemas" / "verdict_record.cue"),
+                str(bad_file),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert bad.returncode != 0, f"expected CUE schema rejection for {bad_name}"
