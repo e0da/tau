@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -109,6 +110,7 @@ class _Ctx:
         self.sent_stdin: str = ""
         self.hook_result: HookResult | None = None
         self.overlay_dir: Path | None = None
+        self.non_git_dir: Path | None = None
 
 
 @pytest.fixture
@@ -219,7 +221,20 @@ def _ready_pr_with_merge_state(ctx: _Ctx, mergeable: str, merge_state: str) -> N
 @given("an overlay checkout without schemas/system_model.cue")
 def _overlay_checkout(ctx: _Ctx, tmp_path: Path) -> None:
     overlay = tmp_path / "overlay-repo"
-    (overlay / ".git").mkdir(parents=True)
+    overlay.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(overlay)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(overlay),
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example-org/sample-overlay.git",
+        ],
+        check=True,
+    )
     schemas = overlay / "schemas"
     schemas.mkdir(parents=True)
     (schemas / "assurance.cue").write_text(
@@ -227,6 +242,13 @@ def _overlay_checkout(ctx: _Ctx, tmp_path: Path) -> None:
         encoding="utf-8",
     )
     ctx.overlay_dir = overlay
+
+
+@given("a non-git working directory without schemas/system_model.cue")
+def _non_git_dir(ctx: _Ctx, tmp_path: Path) -> None:
+    non_git = tmp_path / "non-git-dir"
+    non_git.mkdir(parents=True)
+    ctx.non_git_dir = non_git
 
 
 @when("tau pr ready runs on that PR")
@@ -249,6 +271,54 @@ def _run_ready_from_overlay(
         535,
         gh=ctx.forge,
         git=FakeGit(()),
+        system_model=RepoSystemModelExtractor(process=build_process()),
+    )
+    ctx.stderr = capsys.readouterr().err
+
+
+@when(
+    parsers.parse(
+        'tau pr ready runs on that PR targeting "{target_repo}" from the overlay checkout'
+    )
+)
+def _run_ready_target_from_overlay(
+    ctx: _Ctx,
+    target_repo: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ctx.forge is not None
+    assert ctx.overlay_dir is not None
+    monkeypatch.chdir(ctx.overlay_dir)
+    ctx.rc = ready(
+        535,
+        gh=ctx.forge,
+        git=FakeGit(()),
+        repo=target_repo,
+        system_model=RepoSystemModelExtractor(process=build_process()),
+    )
+    ctx.stderr = capsys.readouterr().err
+
+
+@when(
+    parsers.parse(
+        'tau pr ready runs on that PR targeting "{target_repo}" from the non-git directory'
+    )
+)
+def _run_ready_target_from_non_git(
+    ctx: _Ctx,
+    target_repo: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ctx.forge is not None
+    assert ctx.non_git_dir is not None
+    monkeypatch.chdir(ctx.non_git_dir)
+    ctx.rc = ready(
+        535,
+        gh=ctx.forge,
+        git=FakeGit(()),
+        repo=target_repo,
         system_model=RepoSystemModelExtractor(process=build_process()),
     )
     ctx.stderr = capsys.readouterr().err

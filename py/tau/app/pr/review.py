@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from tau.adapters.gh_pr import origin_repo_slug
 from tau.contracts.ci import CheckRuns
 from tau.contracts.pr import PullRequest
 from tau.contracts.pr_review import ReviewPoster
@@ -15,7 +16,11 @@ from tau.contracts.system_model import (
     SystemModelPort,
 )
 from tau.domain.attack_lenses import select_attack_lenses
-from tau.domain.pr_gate import REVIEW_CHECK_NAME, check_review_authority
+from tau.domain.pr_gate import (
+    REVIEW_CHECK_NAME,
+    check_review_authority,
+    optional_system_model_checkout_error,
+)
 from tau.domain.verdict_record import validate_verdict_record
 
 AUTH_REQUIRED_EXIT = 6
@@ -139,6 +144,7 @@ def _load_review_system_model(
     system_model: SystemModelPort | None,
     *,
     authority_mode: str,
+    target_repo: str | None = None,
 ) -> SystemModel | None:
     if system_model is None:
         return None
@@ -146,7 +152,14 @@ def _load_review_system_model(
         return system_model.load_model()
     try:
         return system_model.load_model()
-    except SystemModelNotFoundError:
+    except SystemModelNotFoundError as exc:
+        err = optional_system_model_checkout_error(
+            local_repo_slug=origin_repo_slug(),
+            target_repo=target_repo,
+            detail=str(exc),
+        )
+        if err is not None:
+            raise RuntimeError(err) from exc
         return None
 
 
@@ -161,11 +174,19 @@ def _validate_approve_verdict_record(  # noqa: PLR0913
     touched_paths: Sequence[str] | None,
     system_model: SystemModelPort | None,
     authority_mode: str = "three_principal",
+    repo: str | None = None,
 ) -> tuple[str, ...]:
     required_lenses = ()
     requires_red_team = False
     if touched_paths is not None:
-        loaded = _load_review_system_model(system_model, authority_mode=authority_mode)
+        try:
+            loaded = _load_review_system_model(
+                system_model,
+                authority_mode=authority_mode,
+                target_repo=repo,
+            )
+        except RuntimeError as exc:
+            return (str(exc),)
         selection = select_attack_lenses(touched_paths, model=loaded)
         required_lenses = selection.lens_ids
         requires_red_team = selection.requires_red_team
@@ -212,6 +233,7 @@ def _resolve_pr_metadata(
 
 def _check_approve_verdict_record(  # noqa: PLR0913
     *,
+    repo: str,
     pr_number: int,
     commit_id: str,
     body: str,
@@ -246,6 +268,7 @@ def _check_approve_verdict_record(  # noqa: PLR0913
         touched_paths=eff_paths,
         system_model=system_model,
         authority_mode=authority_mode,
+        repo=repo,
     )
     if record_errors:
         for err in record_errors:
@@ -288,6 +311,7 @@ def create(  # noqa: PLR0911, PLR0913
         return _no_token()
     if event == "APPROVE" and (as_check_run or authority_mode == "review_quorum"):
         rc = _check_approve_verdict_record(
+            repo=repo,
             pr_number=pr_number,
             commit_id=commit_id,
             body=body,

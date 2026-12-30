@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -41,10 +42,23 @@ VALID_PR_BODY = (
 )
 
 
-def _make_overlay_repo(root: Path) -> Path:
-    """Create a minimal overlay git checkout with overlay CUE schemas and no system_model.cue."""
+def _make_overlay_repo(root: Path, *, origin_repo: str = SAMPLE_REPO) -> Path:
+    """Create a real overlay git checkout with overlay CUE schemas and no system_model.cue."""
     overlay = root / "sample-overlay"
-    (overlay / ".git").mkdir(parents=True)
+    overlay.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(overlay)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(overlay),
+            "remote",
+            "add",
+            "origin",
+            f"https://github.com/{origin_repo}.git",
+        ],
+        check=True,
+    )
     schemas = overlay / "schemas"
     schemas.mkdir(parents=True)
     (schemas / "assurance.cue").write_text(
@@ -147,7 +161,7 @@ class _RecordingForge:
         return 0
 
 
-def _install_fake_gh(tmp_path: Path) -> tuple[Path, Path]:
+def _install_fake_gh(tmp_path: Path, *, repo: str = SAMPLE_REPO) -> tuple[Path, Path]:
     bin_dir = tmp_path / "fake-bin"
     bin_dir.mkdir(exist_ok=True)
     log_path = tmp_path / "gh_calls.jsonl"
@@ -170,18 +184,18 @@ argv = sys.argv[1:]
 with log_path.open("a", encoding="utf-8") as fh:
     fh.write(json.dumps({{"argv": argv, "gh_token": os.environ.get("GH_TOKEN")}}) + "\\n")
 
-if argv == ["api", "repos/{SAMPLE_REPO}/pulls/42"]:
+if argv == ["api", "repos/{repo}/pulls/42"]:
     sys.stdout.write({pr_json!r})
     raise SystemExit(0)
 if (
     len(argv) >= 3
     and argv[0] == "api"
     and argv[1] == "--paginate"
-    and argv[2] == "repos/{SAMPLE_REPO}/pulls/42/files?per_page=100"
+    and argv[2] == "repos/{repo}/pulls/42/files?per_page=100"
 ):
     sys.stdout.write({files_ndjson!r})
     raise SystemExit(0)
-if argv[:4] == ["api", "-X", "POST", "repos/{SAMPLE_REPO}/check-runs"]:
+if argv[:4] == ["api", "-X", "POST", "repos/{repo}/check-runs"]:
     sys.stdout.write(json.dumps({{"id": 9001}}))
     raise SystemExit(0)
 sys.stderr.write(f"unexpected fake gh argv: {{argv!r}}\\n")
@@ -231,9 +245,63 @@ def test_cli_pr_ready_succeeds_from_overlay_checkout_without_system_model(
     _install_ready_stubs(monkeypatch, forge=forge, authority_mode="three_principal")
 
     with pytest.raises(SystemExit) as exc:
-        cli_main(["pr", "ready", "42"])
+        cli_main(["pr", "ready", "--repo", SAMPLE_REPO, "42"])
     assert exc.value.code == 0, capsys.readouterr().err
     assert forge.marked_ready == [42]
+
+
+def test_negative_mismatched_repo_and_non_git_cwd_fail_closed_for_ready_and_review(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Pass 2 regression (#839): targeting e0da/tau from /tmp or overlay checkout fails closed."""
+    non_git = tmp_path / "not-a-git-dir"
+    non_git.mkdir()
+    overlay = _make_overlay_repo(tmp_path, origin_repo=SAMPLE_REPO)
+    bin_dir, log_path = _install_fake_gh(tmp_path, repo="e0da/tau")
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ.get('PATH', '')}")
+    monkeypatch.setattr(gh_app, "review_token", _fixed_review_token)
+
+    for label, workdir in (("non_git", non_git), ("mismatched_overlay", overlay)):
+        forge = _RecordingForge(_make_draft_pr(42))
+        _install_ready_stubs(monkeypatch, forge=forge, authority_mode="three_principal")
+        monkeypatch.chdir(workdir)
+
+        with pytest.raises(SystemExit) as ready_exc:
+            cli_main(["pr", "ready", "--repo", "e0da/tau", "42"])
+        assert ready_exc.value.code == 1, f"expected fail-closed ready for {label}"
+        assert forge.marked_ready == [], f"must not mark ready for {label}"
+        err = capsys.readouterr().err
+        assert "schemas/system_model.cue" in err, err
+        assert "e0da/tau" in err, err
+
+        before_calls = len(_read_gh_log(log_path))
+        with pytest.raises(SystemExit) as review_exc:
+            cli_main(
+                [
+                    "pr",
+                    "review",
+                    "create",
+                    "--repo",
+                    "e0da/tau",
+                    "--pr",
+                    "42",
+                    "--commit-id",
+                    HEAD_SHA,
+                    "--event",
+                    "APPROVE",
+                    "--check-run",
+                    "--body",
+                    _verdict_body(pr_number=42),
+                ]
+            )
+        assert review_exc.value.code == 1, f"expected fail-closed review for {label}"
+        review_err = capsys.readouterr().err
+        assert "schemas/system_model.cue" in review_err, review_err
+        assert "e0da/tau" in review_err, review_err
+        new_calls = _read_gh_log(log_path)[before_calls:]
+        assert not any(c["argv"][:3] == ["api", "-X", "POST"] for c in new_calls), new_calls
 
 
 def test_cli_pr_review_create_succeeds_from_overlay_checkout_without_system_model(

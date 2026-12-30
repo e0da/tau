@@ -24,6 +24,18 @@ Feature: Guarded PR ready mergeability and thin lefthook bridge
     When tau pr ready runs on that PR from the overlay checkout
     Then tau pr ready marks the PR ready
 
+  Scenario: tau pr ready fails closed when targeting a different repo from an overlay checkout
+    Given an overlay checkout without schemas/system_model.cue
+    And an approved green draft PR with a valid body and mergeable "MERGEABLE"
+    When tau pr ready runs on that PR targeting "e0da/tau" from the overlay checkout
+    Then tau pr ready refuses the transition with a missing system model error
+
+  Scenario: tau pr ready fails closed when targeting a repo from a non-git directory
+    Given a non-git working directory without schemas/system_model.cue
+    And an approved green draft PR with a valid body and mergeable "MERGEABLE"
+    When tau pr ready runs on that PR targeting "e0da/tau" from the non-git directory
+    Then tau pr ready refuses the transition with a missing system model error
+
   Scenario: tau pr ready in review_quorum mode fails closed from an overlay checkout without schemas/system_model.cue
     Given an overlay checkout without schemas/system_model.cue
     And an approved green draft PR with a valid body and mergeable "MERGEABLE"

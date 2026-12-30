@@ -583,6 +583,29 @@ def _research_paper_body_errors(lines: list[str], sections: dict[str, list[str]]
     return errors + _research_defenses_errors(lines)
 
 
+def optional_system_model_checkout_error(
+    *,
+    local_repo_slug: str | None,
+    target_repo: str | None,
+    detail: str,
+) -> str | None:
+    """Return an error when a missing system model cannot be omitted for target_repo."""
+    cleaned_local = (local_repo_slug or "").strip()
+    cleaned_target = (target_repo or "").strip()
+    if not cleaned_local:
+        target_label = cleaned_target or "<current checkout>"
+        return (
+            f"cannot omit schemas/system_model.cue for target repo {target_label!r}: "
+            f"current directory is not a git checkout with a GitHub origin remote ({detail})"
+        )
+    if cleaned_target and cleaned_local.casefold() != cleaned_target.casefold():
+        return (
+            f"cannot omit schemas/system_model.cue for target repo {cleaned_target!r}: "
+            f"local checkout origin is {cleaned_local!r} ({detail})"
+        )
+    return None
+
+
 def pr_body_errors(
     body: str,
     *,

@@ -51,7 +51,7 @@ def _find_repo_root(start: Path | None = None) -> Path | None:
     for candidate in (search_start, *search_start.parents):
         if (candidate / "schemas" / "system_model.cue").is_file():
             return candidate
-        if (candidate / ".git").exists():
+        if (candidate / ".git").exists() or (candidate / ".git").is_symlink():
             return None
     return None
 

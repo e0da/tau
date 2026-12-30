@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
-from tau.adapters.gh_pr import SubprocessGh
+from tau.adapters.gh_pr import SubprocessGh, origin_repo_slug
 from tau.contracts.broker import AutoMergeChecker
 from tau.contracts.ci import CheckRuns
 from tau.contracts.git import Git, GitError
@@ -66,6 +66,7 @@ from tau.domain.pr_gate import (
     evaluate_pr,
     evaluate_ready_guard,
     merge_state_error,
+    optional_system_model_checkout_error,
     pr_body_errors,
     pr_to_review_snapshot,
     ready_mergeability_error,
@@ -160,13 +161,35 @@ def sync(
     return 0
 
 
-def _load_optional_system_model(system_model: SystemModelPort | None) -> SystemModel | None:
+def _load_optional_system_model(
+    system_model: SystemModelPort | None,
+    *,
+    target_repo: str | None = None,
+) -> SystemModel | None:
     if system_model is None:
         return None
     try:
         return system_model.load_model()
-    except SystemModelNotFoundError:
+    except SystemModelNotFoundError as exc:
+        err = optional_system_model_checkout_error(
+            local_repo_slug=origin_repo_slug(),
+            target_repo=target_repo,
+            detail=str(exc),
+        )
+        if err is not None:
+            raise RuntimeError(err) from exc
         return None
+
+
+def _load_optional_or_error(
+    system_model: SystemModelPort | None,
+    *,
+    target_repo: str | None = None,
+) -> tuple[SystemModel | None, str | None]:
+    try:
+        return _load_optional_system_model(system_model, target_repo=target_repo), None
+    except RuntimeError as exc:
+        return None, str(exc)
 
 
 def _evaluate(  # noqa: PLR0913
@@ -181,19 +204,24 @@ def _evaluate(  # noqa: PLR0913
     principal_map: Mapping[str, str] | None = None,
     required_checks: Sequence[str | RequiredCheck] = (),
     body_profile: str = DEFAULT_PR_BODY_PROFILE,
+    repo: str | None = None,
 ) -> list[str]:
     same_change = _same_change(pr, git)
     if authority_mode != "review_quorum":
-        loaded_model = _load_optional_system_model(system_model)
-        return evaluate_pr(
-            pr,
-            allow_draft=allow_draft,
-            same_change=same_change,
-            authority_mode=authority_mode,
-            required_checks=required_checks,
-            pr_number=pr_number,
-            system_model=loaded_model,
-            body_profile=body_profile,
+        loaded_model, load_err = _load_optional_or_error(system_model, target_repo=repo)
+        return (
+            [load_err]
+            if load_err is not None
+            else evaluate_pr(
+                pr,
+                allow_draft=allow_draft,
+                same_change=same_change,
+                authority_mode=authority_mode,
+                required_checks=required_checks,
+                pr_number=pr_number,
+                system_model=loaded_model,
+                body_profile=body_profile,
+            )
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required."]
@@ -328,16 +356,21 @@ def _ready_guard_errors(  # noqa: PLR0913
     policy_id: str,
     principal_map: Mapping[str, str] | None,
     body_profile: str = DEFAULT_PR_BODY_PROFILE,
+    repo: str | None = None,
 ) -> list[str]:
     if authority_mode != "review_quorum":
-        loaded_model = _load_optional_system_model(system_model)
-        return evaluate_ready_guard(
-            pr,
-            same_change=same_change,
-            authority_mode=authority_mode,
-            pr_number=pr_number,
-            system_model=loaded_model,
-            body_profile=body_profile,
+        loaded_model, load_err = _load_optional_or_error(system_model, target_repo=repo)
+        return (
+            [load_err]
+            if load_err is not None
+            else evaluate_ready_guard(
+                pr,
+                same_change=same_change,
+                authority_mode=authority_mode,
+                pr_number=pr_number,
+                system_model=loaded_model,
+                body_profile=body_profile,
+            )
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required for --ready-guard."]
@@ -389,6 +422,7 @@ def _check_ready_guard(  # noqa: PLR0913
         policy_id=policy_id,
         principal_map=principal_map,
         body_profile=body_profile,
+        repo=repo,
     )
     if errors:
         _report(pr_number, errors)
@@ -1069,6 +1103,7 @@ def _downstack_ready_errors(  # noqa: PLR0913
     policy_id: str,
     principal_map: Mapping[str, str] | None,
     body_profile: str = DEFAULT_PR_BODY_PROFILE,
+    repo: str | None = None,
 ) -> list[str]:
     errors: list[str] = []
     for num, downstack in downstack_snapshots:
@@ -1092,6 +1127,7 @@ def _downstack_ready_errors(  # noqa: PLR0913
             principal_map=principal_map,
             required_checks=required,
             body_profile=body_profile,
+            repo=repo,
         ):
             errors.append(f"Downstack PR #{num}: {err}")
     return errors
@@ -1111,6 +1147,7 @@ def _ready_errors(  # noqa: PLR0913
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
     body_profile: str = DEFAULT_PR_BODY_PROFILE,
+    repo: str | None = None,
 ) -> list[str]:
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
@@ -1136,6 +1173,7 @@ def _ready_errors(  # noqa: PLR0913
         principal_map=principal_map,
         required_checks=target_required,
         body_profile=body_profile,
+        repo=repo,
     )
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
@@ -1153,6 +1191,7 @@ def _ready_errors(  # noqa: PLR0913
             policy_id=policy_id,
             principal_map=principal_map,
             body_profile=body_profile,
+            repo=repo,
         )
     )
     if arm_auto_merge:
@@ -1246,6 +1285,7 @@ def ready(  # noqa: PLR0911, PLR0913
             policy_id=policy_id,
             principal_map=principal_map,
             body_profile=body_profile,
+            repo=repo,
         )
         if errors:
             _report(pr_number, errors)
