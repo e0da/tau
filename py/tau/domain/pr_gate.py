@@ -1282,10 +1282,21 @@ def _is_ci_green_for_snapshot(
     return ran_ok
 
 
+def _normalize_principal_map(principal_map: Mapping[str, str] | None) -> dict[str, str]:
+    if not principal_map:
+        return {}
+    return {login.strip().lower(): principal_id for login, principal_id in principal_map.items()}
+
+
+def _resolve_principal_id(login: str, normalized_map: Mapping[str, str]) -> str:
+    return normalized_map.get(login.lower(), login)
+
+
 def _extract_principal_reviews(
     pr: PullRequest,
     principal_map: Mapping[str, str],
 ) -> tuple[PrincipalReview, ...]:
+    normalized_map = _normalize_principal_map(principal_map)
     decisive: list[tuple[str, int, str, str, ReviewVerdict]] = []
     for item in pr.reviews:
         state = str(item.get("state") or "").upper()
@@ -1303,7 +1314,7 @@ def _extract_principal_reviews(
         submitted_at = str(item.get("submittedAt") or "")
         verdict: ReviewVerdict = "APPROVED" if state == "APPROVED" else "CHANGES_REQUESTED"
         tie_rank = 1 if verdict == "CHANGES_REQUESTED" else 0
-        mapped_principal = principal_map.get(login, login)
+        mapped_principal = _resolve_principal_id(login, normalized_map)
         decisive.append((submitted_at, tie_rank, mapped_principal, head_id, verdict))
     decisive.sort(key=lambda entry: (entry[0], entry[1], entry[2], entry[3]))
     return tuple(
@@ -1329,9 +1340,9 @@ def pr_to_review_snapshot(  # noqa: PLR0913
     ignore_in_progress: bool = False,
 ) -> PrReviewSnapshot:
     """Bridge a GitHub `PullRequest` snapshot into a pure `PrReviewSnapshot` (#772)."""
-    mapping = principal_map or {}
+    normalized_map = _normalize_principal_map(principal_map)
     raw_author = pr.author_login.strip()
-    mapped_author = mapping.get(raw_author, raw_author)
+    mapped_author = _resolve_principal_id(raw_author, normalized_map)
     files = (
         tuple(changed_files)
         if changed_files is not None
@@ -1349,7 +1360,7 @@ def pr_to_review_snapshot(  # noqa: PLR0913
         ci_green=_is_ci_green_for_snapshot(pr, ignore_in_progress=ignore_in_progress),
         open_threads=open_threads,
         unresolved_decisions=unresolved_decisions,
-        reviews=_extract_principal_reviews(pr, mapping),
+        reviews=_extract_principal_reviews(pr, normalized_map),
         changed_files=files,
         same_change_heads=same_change_heads,
         stacked=pr.base_ref_name != PROTECTED_BASE,
@@ -1581,7 +1592,10 @@ def _eligible_approved_review(
         and bool(login)
         and (not pr_author or login.lower() != pr_author)
         and latest_states.get(login.lower()) == "APPROVED"
-        and (allowed_principals is None or principal_map.get(login, login) in allowed_principals)
+        and (
+            allowed_principals is None
+            or _resolve_principal_id(login, principal_map) in allowed_principals
+        )
         and (not accepted or _review_commit_oid(review) in accepted)
     )
     if not eligible:
@@ -1603,7 +1617,7 @@ def _extract_current_head_review(
         accepted.add(head)
     pr_author = pr.author_login.strip().lower()
     latest_states = _latest_decisive_review_states(pr)
-    mapping = principal_map or {}
+    mapping = _normalize_principal_map(principal_map)
     ordered = sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or ""))
     fallback: tuple[str, str] | None = None
     for review in reversed(ordered):

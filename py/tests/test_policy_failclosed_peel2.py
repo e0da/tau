@@ -814,3 +814,47 @@ def test_blocker_2_unmapped_external_user_cannot_forge_fresh_verdict_after_body_
     assert payload["passed"] is False
     assert checks.calls[0]["fields"]["conclusion"] == "failure"
     assert any("PR body/evidence changed since review" in err for err in payload["errors"])
+
+
+def test_case_insensitive_principal_map_prevents_self_approval_and_resolves_mixed_case(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    self_approved_pr = replace(
+        _passing_pr(),
+        author_login="Maintainer",
+        reviews=(
+            _review(
+                "e0da-review[bot]",
+                "APPROVED",
+                submitted_at="2026-12-30T10:00:00Z",
+                body=_verdict_body(772),
+            ),
+            _review("maintainer", "APPROVED", submitted_at="2026-12-30T10:05:00Z"),
+        ),
+    )
+    rc_self, checks_self = _run_policy_check(self_approved_pr)
+    assert rc_self == 1
+    payload_self = json.loads(capsys.readouterr().out)
+    assert payload_self["passed"] is False
+    assert checks_self.calls[0]["fields"]["conclusion"] == "failure"
+    tier2_slot = next(s for s in payload_self["slots"] if s["stage"] == "ready_to_merge")
+    assert tier2_slot["satisfied"] is False
+
+    mixed_case_reviewers_pr = replace(
+        _passing_pr(),
+        author_login="e0da-tau[bot]",
+        reviews=(
+            _review(
+                "E0DA-Review[bot]",
+                "APPROVED",
+                submitted_at="2026-12-30T10:00:00Z",
+                body=_verdict_body(772, reviewer="E0DA-Review[bot]"),
+            ),
+            _review("Maintainer", "APPROVED", submitted_at="2026-12-30T10:05:00Z"),
+        ),
+    )
+    rc_mixed, checks_mixed = _run_policy_check(mixed_case_reviewers_pr)
+    assert rc_mixed == 0
+    payload_mixed = json.loads(capsys.readouterr().out)
+    assert payload_mixed["passed"] is True
+    assert checks_mixed.calls[0]["fields"]["conclusion"] == "success"
