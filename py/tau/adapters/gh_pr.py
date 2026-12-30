@@ -37,6 +37,8 @@ _MERGE_METHOD_FLAGS: dict[str, str] = {
 _REVIEWER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:/[A-Za-z0-9_.-]+)?$")
 _MERGE_POLL_INTERVAL = 1.0
 _MERGE_MAX_POLLS = 60
+_GITHUB_ACTIONS_APP_ID = 15368
+_GITHUB_ACTIONS_APP_SLUG = "github-actions"
 _ISSUES = "repos/{owner}/{repo}/issues"
 _LIST_OPEN = ("gh", "pr", "list", "--state", "open", "--limit", "1000")
 _CONTEXT_QUERY = """
@@ -136,13 +138,50 @@ def _dict_tuple(value: object) -> tuple[dict[str, object], ...]:
     )
 
 
-def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> PullRequest:
+def _check_run_workflow_name(raw: dict[str, object]) -> str:
+    app = raw.get("app")
+    if not isinstance(app, dict):
+        return "unknown"
+    app_dict = cast(dict[str, object], app)
+    slug = str(app_dict.get("slug") or "").strip().lower()
+    app_id = app_dict.get("id")
+    if slug == _GITHUB_ACTIONS_APP_SLUG or app_id == _GITHUB_ACTIONS_APP_ID:
+        return str(app_dict.get("name") or "").strip() or "GitHub Actions"
+    if slug or (isinstance(app_id, int) and not isinstance(app_id, bool) and app_id > 0):
+        return ""
+    return "unknown"
+
+
+def _project_check_run(raw: dict[str, object]) -> dict[str, object]:
+    return {
+        "__typename": "CheckRun",
+        "name": str(raw.get("name") or ""),
+        "workflowName": _check_run_workflow_name(raw),
+        "status": str(raw.get("status") or "").upper(),
+        "conclusion": str(raw.get("conclusion") or "").upper(),
+        "startedAt": str(raw.get("started_at") or ""),
+        "completedAt": str(raw.get("completed_at") or ""),
+        "detailsUrl": str(raw.get("details_url") or raw.get("html_url") or ""),
+    }
+
+
+def _parse_pull_request(
+    raw: dict[str, object],
+    *,
+    unresolved_threads: int,
+    status_check_rollup: tuple[dict[str, object], ...] | None = None,
+) -> PullRequest:
     author = raw.get("author")
     author_login = (
         str(cast(dict[str, object], author).get("login") or "") if isinstance(author, dict) else ""
     )
     commits = raw.get("commits")
     commit_count = len(cast(list[object], commits)) if isinstance(commits, list) else None
+    rollup = (
+        status_check_rollup
+        if status_check_rollup is not None
+        else _dict_tuple(raw.get("statusCheckRollup"))
+    )
     return PullRequest(
         author_login=author_login,
         base_ref_name=str(raw.get("baseRefName") or ""),
@@ -158,7 +197,7 @@ def _parse_pull_request(raw: dict[str, object], *, unresolved_threads: int) -> P
         commit_count=commit_count,
         reviews=_dict_tuple(raw.get("reviews")),
         files=_dict_tuple(raw.get("files")),
-        status_check_rollup=_dict_tuple(raw.get("statusCheckRollup")),
+        status_check_rollup=rollup,
         body=str(raw.get("body") or ""),
         auto_merge_enabled=bool(raw.get("autoMergeRequest")),
     )
@@ -237,10 +276,10 @@ class SubprocessGh:
         return slug if "/" in slug else ""
 
     def view_pr(self, pr_number: int) -> PullRequest:
+        """Fetch PR metadata via `gh pr view` and head check runs via REST (`Checks: read`)."""
         fields = (
             "author,autoMergeRequest,baseRefName,baseRefOid,body,commits,files,headRefName,"
-            "headRefOid,isDraft,mergeStateStatus,mergeable,reviewDecision,reviews,state,"
-            "statusCheckRollup"
+            "headRefOid,isDraft,mergeStateStatus,mergeable,reviewDecision,reviews,state"
         )
         result = self._run(
             ["gh", "pr", "view", str(pr_number), *self._repo_args(), "--json", fields],
@@ -250,7 +289,42 @@ class SubprocessGh:
             check=True,
         )
         raw = cast(dict[str, object], json.loads(result.stdout))
-        return _parse_pull_request(raw, unresolved_threads=self._unresolved_threads(pr_number))
+        head_sha = str(raw.get("headRefOid") or "").strip()
+        check_runs = self._commit_check_runs(head_sha) if head_sha else ()
+        return _parse_pull_request(
+            raw,
+            unresolved_threads=self._unresolved_threads(pr_number),
+            status_check_rollup=check_runs,
+        )
+
+    def _commit_check_runs(self, head_sha: str) -> tuple[dict[str, object], ...]:
+        slug = self._validated_repo_slug()
+        path = f"repos/{slug}/commits/{quote(head_sha, safe='')}/check-runs?per_page=100"
+        result = self._run(
+            ["gh", "api", "--paginate", path, "--jq", ".check_runs[] | tojson"],
+            text=True,
+            capture_output=True,
+            env=self._env(),
+            check=True,
+        )
+        raw_items: list[tuple[int, dict[str, object]]] = []
+        for idx, line in enumerate(result.stdout.splitlines()):
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            if not isinstance(item, dict):
+                raise RuntimeError("GitHub check-runs API returned a non-object check run entry.")
+            raw_items.append((idx, cast(dict[str, object], item)))
+
+        def _sort_key(pair: tuple[int, dict[str, object]]) -> tuple[int, int]:
+            idx, item = pair
+            raw_id = item.get("id")
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool):
+                return (0, raw_id)
+            return (1, idx)
+
+        raw_items.sort(key=_sort_key)
+        return tuple(_project_check_run(item) for _, item in raw_items)
 
     def view_pr_body_and_files(self, pr_number: int) -> tuple[str, tuple[str, ...]]:
         """Read only PR body and changed file paths (requires only `pull-requests: read`)."""

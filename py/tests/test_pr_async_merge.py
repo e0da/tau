@@ -39,24 +39,6 @@ def _view_payload(pr_num: int) -> dict[str, object]:
         "reviewDecision": "APPROVED",
         "reviews": [],
         "state": "OPEN",
-        "statusCheckRollup": [
-            {
-                "__typename": "CheckRun",
-                "name": "Repo Checks",
-                "workflowName": "CI",
-                "status": "COMPLETED",
-                "conclusion": "SUCCESS",
-                "startedAt": "2026-12-17T01:00:00Z",
-            },
-            {
-                "__typename": "CheckRun",
-                "name": "tau / review",
-                "workflowName": "",
-                "status": "COMPLETED",
-                "conclusion": "SUCCESS",
-                "startedAt": "2026-12-17T01:00:00Z",
-            },
-        ],
     }
 
 
@@ -122,6 +104,30 @@ class FakeAsyncForge:
             ]
             return subprocess.CompletedProcess(
                 args, 0, stdout="\n".join(json.dumps(i) for i in items), stderr=""
+            )
+        if "/commits/" in path and "/check-runs?per_page=100" in path:
+            checks = [
+                {
+                    "id": 1,
+                    "name": "Repo Checks",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": "2026-12-17T01:00:00Z",
+                    "completed_at": "2026-12-17T01:01:00Z",
+                    "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+                },
+                {
+                    "id": 2,
+                    "name": "tau / review",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "started_at": "2026-12-17T01:00:00Z",
+                    "completed_at": "2026-12-17T01:00:05Z",
+                    "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
+                },
+            ]
+            return subprocess.CompletedProcess(
+                args, 0, stdout="\n".join(json.dumps(c) for c in checks), stderr=""
             )
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
