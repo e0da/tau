@@ -11,7 +11,7 @@
 - **Total invariants:** 162
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 38
-- **Bound implementation files:** 52
+- **Bound implementation files:** 53
 - **Registered ITF drivers:** 7
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
 
@@ -24,7 +24,7 @@
 | `0003` | ChatGPT Export DAG & Atomic Bundle Invariants | `verified` | — | `py/tau/domain/chatgpt.py` | 0 | `chatgpt`, `bundle`, `conversation` | `chatgpt`, `browser`, `archive` | 4 | 0 | [doc](../docs/models/0003-chatgpt-export.md) · [qnt](chatgpt_export/chatgpt_export.qnt) |
 | `0004` | Semantic Config Precedence & Context Isolation | `verified` | — | `py/tau/domain/config.py` | 0 | `Config`, `Config level`, `Scope`, `Env` | `config`, `env` | 4 | 0 | [doc](../docs/models/0004-config-precedence.md) · [qnt](config_precedence/config_precedence.qnt) |
 | `0005` | Causal Graph & Pinned Provenance | `verified` | `schemas/doc-frontmatter.cue` | `py/tau/domain/docs.py` | 0 | `Governed doc`, `docs`, `index` | `doc_store` | 5 | 0 | [doc](../docs/models/0005-causal-graph.md) · [qnt](causal_graph/causal_graph.qnt) |
-| `0006` | Agent Mail | `prose-only` | — | `py/tau/domain/mail.py` | 0 | `Mailbox`, `Inbox`, `Message`, `mail` | `mail_store` | 0 | 0 | [doc](../docs/models/0006-agent-mail.md) |
+| `0006` | Agent Mail | `prose-only` | — | `py/tau/domain/mail.py`, `py/tau/domain/bus_wake.py` | 0 | `Mailbox`, `Inbox`, `Message`, `mail` | `mail_store` | 0 | 0 | [doc](../docs/models/0006-agent-mail.md) |
 | `0007` | The Bus | `prose-only` | — | `py/tau/domain/bus.py` | 0 | `bus`, `Topic`, `Subscription`, `Durable consumer`, `At-most-once processing` | `bus`, `bus_server` | 0 | 0 | [doc](../docs/models/0007-bus.md) |
 | `0008-usage` | Plan Usage Window Model | `prose-only` | — | `py/tau/domain/usage.py` | 0 | `usage`, `Telemetry` | `quota_source`, `usage_store` | 0 | 0 | [doc](../docs/models/0008-usage.md) |
 | `0008-waits` | Operational Waits | `prose-only` | — | — | 0 | `Wake`, `Lost wakeup`, `Idle gate` | `bus`, `terminal` | 0 | 0 | [doc](../docs/models/0008-waits.md) |
