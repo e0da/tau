@@ -443,7 +443,7 @@ def test_valid_verdict_record_passes_write_side_and_ready_merge_gates_with_axis3
 
     pr_ok = _make_pr(
         check_summary=checks.calls[0]["fields"]["output[summary]"],
-        review_body=poster.calls[0]["body"],
+        review_body=str(poster.calls[0]["body"]),
     )
     assert validate_pr_verdict_record(pr_ok, pr_number=811) == []
     assert (
@@ -1129,7 +1129,7 @@ def test_composed_subprocess_gh_rest_output_summary_positive_and_negative_contro
 
     # 1. Positive: REST output.summary + matching exact-head COMMENT review passes ready & guard
     good_run = {**base_review_run, "output": {"title": "Cold Review", "summary": valid_summary}}
-    good_reviews = [
+    good_reviews: list[dict[str, object]] = [
         {
             "author": {"login": "e0da-review"},
             "state": "COMMENTED",
@@ -1884,44 +1884,40 @@ def test_pr_840_model_reviewer_identity_and_impostor_suffix_rejection() -> None:
         )
         assert any("Reviewer:" in e for e in errs_hdr), (label, errs_hdr)
 
-    # 5. Negative: missing head_sha via real SubprocessGh._project_check_run adapter projection
+    # 5. Negative: missing head_sha via public SubprocessGh.view_pr adapter boundary
     #    and missing commit on timeline review both fail closed in three_principal
-    from tau.adapters.gh_pr import _project_check_run
+    from tau.adapters.gh_pr import SubprocessGh
 
-    projected_no_head = _project_check_run(
+    raw_no_head_run: dict[str, object] = {
+        "id": 201,
+        "name": REVIEW_CHECK_NAME,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-29T07:00:00Z",
+        "completed_at": "2026-12-29T07:00:05Z",
+        "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
+        "output": {"summary": model_body},
+    }
+    no_head_reviews: list[dict[str, object]] = [
         {
-            "name": REVIEW_CHECK_NAME,
-            "status": "completed",
-            "conclusion": "success",
-            "started_at": "2026-12-29T07:00:00Z",
-            "completed_at": "2026-12-29T07:00:05Z",
-            "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
-            "output": {"summary": model_body},
+            "author": {"login": "e0da-review"},
+            "state": "COMMENTED",
+            "body": model_body,
+            "commit": {"oid": PR_811_HEAD_SHA},
+            "submittedAt": "2026-12-29T07:00:00Z",
         }
-    )
-    assert "headSha" not in projected_no_head
-    pr_no_check_head = PullRequest(
-        author_login="e0da-tau[bot]",
-        is_draft=False,
-        mergeable="MERGEABLE",
-        merge_state_status="CLEAN",
-        review_decision="APPROVED",
-        base_ref_name="main",
-        base_ref_oid="0" * 40,
-        head_ref_oid=PR_811_HEAD_SHA,
-        body=VALID_PR_BODY,
-        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
-        status_check_rollup=(projected_no_head,),
-        reviews=(
-            {
-                "author": {"login": "e0da-review"},
-                "state": "COMMENTED",
-                "body": model_body,
-                "commit": {"oid": PR_811_HEAD_SHA},
-                "submittedAt": "2026-12-29T07:00:00Z",
-            },
+    ]
+    gh_no_head = SubprocessGh(
+        run=_make_rest_gh_runner(
+            is_draft=False, review_check_run=raw_no_head_run, reviews=no_head_reviews
         ),
-        unresolved_threads=0,
+        repo="e0da/tau",
+    )
+    pr_no_check_head = gh_no_head.view_pr(811)
+    assert all(
+        "headSha" not in c
+        for c in pr_no_check_head.status_check_rollup
+        if c.get("name") == REVIEW_CHECK_NAME
     )
     errs_no_check_head = validate_pr_verdict_record(
         pr_no_check_head, pr_number=811, authority_mode="three_principal"

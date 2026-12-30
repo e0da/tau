@@ -718,7 +718,7 @@ def restacked(base: str = "lower-layer") -> PullRequest:
         "body": _verdict_summary(1, SHA_B, reviewer="bot"),
     }
     head_verdict = _verdict_summary(1, SHA_A)
-    head_comment = {
+    head_comment: dict[str, object] = {
         "author": {"login": "e0da-review[bot]"},
         "state": "COMMENTED",
         "body": head_verdict,
