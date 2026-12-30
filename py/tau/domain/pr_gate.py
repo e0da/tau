@@ -671,9 +671,13 @@ def _pinned_required_check_errors(
 def _required_check_errors(
     pr: PullRequest,
     required_checks: Sequence[str | RequiredCheck],
+    *,
+    allow_draft: bool = False,
+    authority_mode: str = "three_principal",
 ) -> list[str]:
     if not required_checks:
         return []
+    exempt_policy_check = allow_draft is True and authority_mode == "review_quorum"
     rollup = list(pr.status_check_rollup)
     latest = latest_runs(rollup)
     errors: list[str] = []
@@ -681,6 +685,8 @@ def _required_check_errors(
         spec = RequiredCheck(context=item.strip()) if isinstance(item, str) else item
         folded = spec.context.strip().casefold()
         if not folded or folded in _REQUIRED_SELF_REFERENTIAL_CHECKS:
+            continue
+        if exempt_policy_check and folded == POLICY_CHECK_NAME.casefold():
             continue
         if spec.integration_id is not None:
             errors.extend(_pinned_required_check_errors(spec, folded, rollup))
@@ -1181,7 +1187,14 @@ def evaluate_pr(  # noqa: PLR0913
             same_change=same_change,
             allow_draft=allow_draft,
         )
-    errors.extend(_required_check_errors(pr, required_checks))
+    errors.extend(
+        _required_check_errors(
+            pr,
+            required_checks,
+            allow_draft=allow_draft,
+            authority_mode=authority_mode,
+        )
+    )
     errors.extend(pr_body_errors(pr.body, changed_files=files))
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
         errors.append(ladder_err)
