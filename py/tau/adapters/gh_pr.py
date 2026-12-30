@@ -22,10 +22,20 @@ from tau.contracts.forge import (
     IssueListPage,
     IssueSnapshot,
 )
-from tau.contracts.pr import Comment, PRCheck, PRContextError, PRRef, PullRequest, Review
+from tau.contracts.pr import (
+    Comment,
+    PRCheck,
+    PRContextError,
+    PRRef,
+    PullRequest,
+    RequiredCheck,
+    Review,
+)
 from tau.domain.pr_readiness import (
     extract_classic_required_check_names,
+    extract_classic_required_checks,
     extract_required_check_names,
+    extract_required_checks,
 )
 
 NOT_IN_STACK_EXIT = 2
@@ -152,11 +162,22 @@ def _check_run_workflow_name(raw: dict[str, object]) -> str:
     return "unknown"
 
 
+def _check_run_app_id(raw: dict[str, object]) -> int | None:
+    app = raw.get("app")
+    if not isinstance(app, dict):
+        return None
+    app_id = cast(dict[str, object], app).get("id")
+    if isinstance(app_id, int) and not isinstance(app_id, bool) and app_id > 0:
+        return app_id
+    return None
+
+
 def _project_check_run(raw: dict[str, object]) -> dict[str, object]:
     return {
         "__typename": "CheckRun",
         "name": str(raw.get("name") or ""),
         "workflowName": _check_run_workflow_name(raw),
+        "appId": _check_run_app_id(raw),
         "status": str(raw.get("status") or "").upper(),
         "conclusion": str(raw.get("conclusion") or "").upper(),
         "startedAt": str(raw.get("started_at") or ""),
@@ -844,7 +865,9 @@ class SubprocessGh:
             if isinstance(r.get("number"), int) and not r.get("isCrossRepository")
         ]
 
-    def _classic_branch_required_checks(self, slug: str, encoded_branch: str) -> tuple[str, ...]:
+    def _fetch_classic_branch_protection(
+        self, slug: str, encoded_branch: str
+    ) -> dict[str, object] | None:
         path = f"repos/{slug}/branches/{encoded_branch}/protection/required_status_checks"
         result = self._run(
             ["gh", "api", path],
@@ -856,22 +879,17 @@ class SubprocessGh:
         if result.returncode != 0:
             err = result.stderr
             if any(tok in err for tok in ("404", "403", "Not Found", "Forbidden", "not protected")):
-                return ()
+                return None
             raise RuntimeError(
                 f"GitHub classic branch protection API GET {path} failed: {err.strip()}"
             )
         if not result.stdout.strip():
-            return ()
+            return None
         raw = json.loads(result.stdout)
-        if not isinstance(raw, dict):
-            return ()
-        return extract_classic_required_check_names(cast(dict[str, object], raw))
+        return cast(dict[str, object], raw) if isinstance(raw, dict) else None
 
-    def branch_required_checks(self, branch: str) -> tuple[str, ...]:
-        """Return required status check names from branch rulesets or classic protection."""
-        slug = self._validated_repo_slug()
-        encoded = quote(branch, safe="")
-        path = f"repos/{slug}/rules/branches/{encoded}"
+    def _fetch_branch_rules(self, slug: str, encoded_branch: str) -> list[dict[str, object]] | None:
+        path = f"repos/{slug}/rules/branches/{encoded_branch}"
         result = self._run(
             ["gh", "api", path],
             text=True,
@@ -881,23 +899,45 @@ class SubprocessGh:
         )
         if result.returncode != 0:
             if "404" in result.stderr or "Not Found" in result.stderr:
-                return self._classic_branch_required_checks(slug, encoded)
+                return None
             raise RuntimeError(
                 f"GitHub branch rules API GET {path} failed: {result.stderr.strip()}"
             )
-        checks: tuple[str, ...] = ()
-        if result.stdout.strip():
-            raw = json.loads(result.stdout)
-            if isinstance(raw, list):
-                rules = [
-                    cast(dict[str, object], item)
-                    for item in cast(list[object], raw)
-                    if isinstance(item, dict)
-                ]
-                checks = extract_required_check_names(rules)
+        if not result.stdout.strip():
+            return []
+        raw = json.loads(result.stdout)
+        if not isinstance(raw, list):
+            return []
+        return [
+            cast(dict[str, object], item)
+            for item in cast(list[object], raw)
+            if isinstance(item, dict)
+        ]
+
+    def _classic_branch_required_checks(self, slug: str, encoded_branch: str) -> tuple[str, ...]:
+        raw = self._fetch_classic_branch_protection(slug, encoded_branch)
+        return extract_classic_required_check_names(raw) if raw is not None else ()
+
+    def branch_required_checks(self, branch: str) -> tuple[str, ...]:
+        """Return required status check names from branch rulesets or classic protection."""
+        slug = self._validated_repo_slug()
+        encoded = quote(branch, safe="")
+        rules = self._fetch_branch_rules(slug, encoded)
+        checks = extract_required_check_names(rules) if rules else ()
         if checks:
             return checks
         return self._classic_branch_required_checks(slug, encoded)
+
+    def branch_required_check_specs(self, branch: str) -> tuple[RequiredCheck, ...]:
+        """Return required checks with pinned integration_id from rulesets or classic rules."""
+        slug = self._validated_repo_slug()
+        encoded = quote(branch, safe="")
+        rules = self._fetch_branch_rules(slug, encoded)
+        specs = extract_required_checks(rules) if rules else ()
+        if specs:
+            return specs
+        raw = self._fetch_classic_branch_protection(slug, encoded)
+        return extract_classic_required_checks(raw) if raw is not None else ()
 
     def pr_context_graphql(self, repo: str, pr_number: int) -> dict[str, object]:
         owner, name = repo.split("/", 1)

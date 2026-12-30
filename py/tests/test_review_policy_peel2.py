@@ -16,7 +16,7 @@ from tau.app.pr import review as pr_review
 from tau.app.repo import sync as repo_ruleset_sync
 from tau.contracts.ci import CheckRun
 from tau.contracts.classification import LadderReport
-from tau.contracts.pr import PullRequest, Review
+from tau.contracts.pr import PullRequest, RequiredCheck, Review
 from tau.contracts.system_model import (
     DraftToReadyPolicySpec,
     ExtractedFact,
@@ -164,12 +164,17 @@ class _FakeForge:
         *,
         slug: str = "e0da/tau",
         error: Exception | None = None,
+        required_check_specs: Mapping[str, tuple[RequiredCheck, ...]] | None = None,
     ) -> None:
         self._pr = pr
         self._slug = slug
         self._error = error
+        self._required_check_specs = dict(required_check_specs or {})
         self.marked_ready: list[int] = []
         self.merged: list[tuple[int, str]] = []
+
+    def branch_required_check_specs(self, branch: str) -> tuple[RequiredCheck, ...]:
+        return self._required_check_specs.get(branch, ())
 
     def repo_slug(self) -> str:
         return self._slug
@@ -1581,3 +1586,211 @@ def test_repo_ruleset_sync_error_cites_model_0026_or_0023(
             authority_mode="three_principal",
             rulesets=_FakeRulesets(),
         )
+
+
+def test_review_quorum_ready_exempts_pinned_policy_check_while_merge_and_three_principal_enforce(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """review_quorum ready exempts tau / policy; merge and three_principal fail closed."""
+    model_port = _FakeSystemModelPort()
+    policy_required = {
+        "main": (
+            RequiredCheck(context=POLICY_CHECK_NAME, integration_id=999001),
+            RequiredCheck(context="ci / tau CI", integration_id=15368),
+        )
+    }
+
+    def _pinned_run(
+        name: str,
+        *,
+        app_id: int,
+        workflow: str,
+        conclusion: str = "SUCCESS",
+    ) -> dict[str, object]:
+        return {
+            **_check_run(name, status="COMPLETED", conclusion=conclusion, workflow=workflow),
+            "appId": app_id,
+        }
+
+    ci_ok = _pinned_run("ci / tau CI", app_id=15368, workflow="GitHub Actions")
+    ci_fail = _pinned_run(
+        "ci / tau CI", app_id=15368, workflow="GitHub Actions", conclusion="FAILURE"
+    )
+    policy_ok = _pinned_run(POLICY_CHECK_NAME, app_id=999001, workflow="")
+    policy_fail = _pinned_run(POLICY_CHECK_NAME, app_id=999001, workflow="", conclusion="FAILURE")
+    policy_skipped = _pinned_run(
+        POLICY_CHECK_NAME, app_id=999001, workflow="", conclusion="SKIPPED"
+    )
+    policy_wrong_app = _pinned_run(POLICY_CHECK_NAME, app_id=777777, workflow="")
+    review_ok = _pinned_run(REVIEW_CHECK_NAME, app_id=999001, workflow="")
+    review_wrong_app = _pinned_run(REVIEW_CHECK_NAME, app_id=777777, workflow="")
+
+    def _draft_pr(rollup: tuple[dict[str, object], ...]) -> PullRequest:
+        return PullRequest(
+            author_login="e0da-tau[bot]",
+            base_ref_name="main",
+            head_ref_oid=HEAD_SHA,
+            is_draft=True,
+            state="OPEN",
+            merge_state_status="DRAFT",
+            unresolved_threads=0,
+            body=_VALID_PR_BODY,
+            reviews=(_review("e0da-review[bot]", "APPROVED"),),
+            status_check_rollup=rollup,
+        )
+
+    def _ready_pr(rollup: tuple[dict[str, object], ...]) -> PullRequest:
+        return PullRequest(
+            author_login="e0da-tau[bot]",
+            base_ref_name="main",
+            head_ref_oid=HEAD_SHA,
+            is_draft=False,
+            state="OPEN",
+            merge_state_status="CLEAN",
+            unresolved_threads=0,
+            body=_VALID_PR_BODY,
+            reviews=(
+                _review("e0da-review[bot]", "APPROVED", submitted_at="2026-12-26T10:00:00Z"),
+                _review("maintainer", "APPROVED", submitted_at="2026-12-26T10:05:00Z"),
+            ),
+            status_check_rollup=rollup,
+        )
+
+    # 1. review_quorum `tau pr ready` succeeds on Draft PR when tau / policy is absent or failing
+    forge_ready_absent = _FakeForge(_draft_pr((ci_ok,)), required_check_specs=policy_required)
+    rc_ready_absent = pr_app.ready(
+        827,
+        gh=forge_ready_absent,
+        git=FakeGit(()),
+        authority_mode="review_quorum",
+        system_model=model_port,
+        principal_map=_PRINCIPAL_MAP,
+    )
+    assert rc_ready_absent == 0, capsys.readouterr().err
+    assert forge_ready_absent.marked_ready == [827]
+
+    forge_ready_failing_policy = _FakeForge(
+        _draft_pr((ci_ok, policy_fail)), required_check_specs=policy_required
+    )
+    rc_ready_failing_policy = pr_app.ready(
+        827,
+        gh=forge_ready_failing_policy,
+        git=FakeGit(()),
+        authority_mode="review_quorum",
+        system_model=model_port,
+        principal_map=_PRINCIPAL_MAP,
+    )
+    assert rc_ready_failing_policy == 0, capsys.readouterr().err
+    assert forge_ready_failing_policy.marked_ready == [827]
+
+    # Still fails on Draft PR when ci / tau CI is missing or failing
+    for bad_ci_rollup in ((), (ci_fail,)):
+        forge_bad_ci = _FakeForge(_draft_pr(bad_ci_rollup), required_check_specs=policy_required)
+        rc_bad_ci = pr_app.ready(
+            827,
+            gh=forge_bad_ci,
+            git=FakeGit(()),
+            authority_mode="review_quorum",
+            system_model=model_port,
+            principal_map=_PRINCIPAL_MAP,
+        )
+        assert rc_bad_ci == 1
+        assert forge_bad_ci.marked_ready == []
+        assert "ci / tau CI" in capsys.readouterr().err
+
+    # 2. review_quorum `tau pr merge` fails closed unless pinned tau / policy (appId=999001) passes
+    for bad_policy_rollup, expected_substr in (
+        ((ci_ok,), "not observed"),
+        ((ci_ok, policy_fail), "FAILURE"),
+        ((ci_ok, policy_skipped), "SKIPPED"),
+        ((ci_ok, policy_wrong_app), "999001"),
+    ):
+        forge_bad_merge = _FakeForge(
+            _ready_pr(bad_policy_rollup), required_check_specs=policy_required
+        )
+        rc_bad_merge = pr_app.merge(
+            827,
+            gh=forge_bad_merge,
+            git=FakeGit(()),
+            authority_mode="review_quorum",
+            system_model=model_port,
+            principal_map=_PRINCIPAL_MAP,
+        )
+        assert rc_bad_merge == 1
+        assert forge_bad_merge.merged == []
+        err = capsys.readouterr().err
+        assert POLICY_CHECK_NAME in err
+        assert expected_substr in err
+
+    forge_good_merge = _FakeForge(
+        _ready_pr((ci_ok, policy_ok)), required_check_specs=policy_required
+    )
+    rc_good_merge = pr_app.merge(
+        827,
+        gh=forge_good_merge,
+        git=FakeGit(()),
+        authority_mode="review_quorum",
+        system_model=model_port,
+        principal_map=_PRINCIPAL_MAP,
+    )
+    assert rc_good_merge == 0, capsys.readouterr().err
+    assert forge_good_merge.merged == [(827, HEAD_SHA)]
+
+    # 3. three_principal `tau pr ready` enforces pinned tau / review and never exempts tau / policy
+    three_principal_required = {
+        "main": (
+            RequiredCheck(context=REVIEW_CHECK_NAME, integration_id=999001),
+            RequiredCheck(context="ci / tau CI", integration_id=15368),
+        )
+    }
+    forge_tp_wrong_review = _FakeForge(
+        _draft_pr((ci_ok, review_wrong_app)), required_check_specs=three_principal_required
+    )
+    assert (
+        pr_app.ready(
+            827,
+            gh=forge_tp_wrong_review,
+            git=FakeGit(()),
+            authority_mode="three_principal",
+        )
+        == 1
+    )
+    assert forge_tp_wrong_review.marked_ready == []
+    assert "999001" in capsys.readouterr().err
+
+    forge_tp_ok = _FakeForge(
+        _draft_pr((ci_ok, review_ok)), required_check_specs=three_principal_required
+    )
+    assert (
+        pr_app.ready(
+            827,
+            gh=forge_tp_ok,
+            git=FakeGit(()),
+            authority_mode="three_principal",
+        )
+        == 0
+    )
+    assert forge_tp_ok.marked_ready == [827]
+
+    # If three_principal repo requires tau / policy, it is NOT exempted on Draft PR
+    forge_tp_policy = _FakeForge(
+        _draft_pr((ci_ok, review_ok)),
+        required_check_specs={
+            "main": (
+                RequiredCheck(context=REVIEW_CHECK_NAME, integration_id=999001),
+                RequiredCheck(context=POLICY_CHECK_NAME, integration_id=999001),
+                RequiredCheck(context="ci / tau CI", integration_id=15368),
+            )
+        },
+    )
+    assert (
+        pr_app.ready(
+            827,
+            gh=forge_tp_policy,
+            git=FakeGit(()),
+            authority_mode="three_principal",
+        )
+        == 1
+    )
+    assert forge_tp_policy.marked_ready == []
+    assert POLICY_CHECK_NAME in capsys.readouterr().err

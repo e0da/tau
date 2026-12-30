@@ -21,6 +21,7 @@ from tau.contracts.pr import (
     PRCreator,
     PullRequest,
     Pulls,
+    RequiredCheck,
     StackMembership,
     WipCapError,
 )
@@ -162,6 +163,7 @@ def _evaluate(  # noqa: PLR0913
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
+    required_checks: Sequence[str | RequiredCheck] = (),
 ) -> list[str]:
     same_change = _same_change(pr, git)
     if authority_mode != "review_quorum":
@@ -170,6 +172,7 @@ def _evaluate(  # noqa: PLR0913
             allow_draft=allow_draft,
             same_change=same_change,
             authority_mode=authority_mode,
+            required_checks=required_checks,
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required."]
@@ -185,6 +188,7 @@ def _evaluate(  # noqa: PLR0913
         review_groups=model.review_groups,
         principals=model.principals,
         principal_map=principal_map,
+        required_checks=required_checks,
     )
 
 
@@ -962,6 +966,48 @@ def _check_body(
     return 0
 
 
+def _branch_required_checks(
+    port: Forge,
+    branch: str,
+    *,
+    cache: dict[str, tuple[RequiredCheck, ...]],
+) -> tuple[RequiredCheck, ...]:
+    branch_name = branch.strip()
+    if not branch_name:
+        return ()
+    if branch_name in cache:
+        return cache[branch_name]
+    specs_fn = getattr(port, "branch_required_check_specs", None)
+    if specs_fn is not None:
+        specs = tuple(specs_fn(branch_name))
+    else:
+        names_fn = getattr(port, "branch_required_checks", None)
+        specs = (
+            tuple(RequiredCheck(context=str(name)) for name in names_fn(branch_name))
+            if names_fn is not None
+            else ()
+        )
+    cache[branch_name] = specs
+    return specs
+
+
+def _stack_required_checks(
+    port: Forge,
+    *,
+    branches: Sequence[str],
+    cache: dict[str, tuple[RequiredCheck, ...]],
+) -> tuple[RequiredCheck, ...]:
+    seen: set[tuple[str, int | None]] = set()
+    combined: list[RequiredCheck] = []
+    for branch in branches:
+        for spec in _branch_required_checks(port, branch, cache=cache):
+            key = (spec.context.casefold(), spec.integration_id)
+            if key not in seen:
+                seen.add(key)
+                combined.append(spec)
+    return tuple(combined)
+
+
 def _ready_errors(  # noqa: PLR0913
     pr_number: int,
     *,
@@ -979,6 +1025,16 @@ def _ready_errors(  # noqa: PLR0913
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
         print(f"WARNING: PR #{pr_number}: {gate_c.warning}", file=sys.stderr)
+    downstack_snapshots = [(num, port.view_pr(num)) for num in prs[: prs.index(pr_number)]]
+    trunk_base = (
+        downstack_snapshots[0][1].base_ref_name if downstack_snapshots else target.base_ref_name
+    )
+    required_cache: dict[str, tuple[RequiredCheck, ...]] = {}
+    target_required = _stack_required_checks(
+        port,
+        branches=(trunk_base, target.base_ref_name),
+        cache=required_cache,
+    )
     errors = _evaluate(
         target,
         git,
@@ -987,13 +1043,14 @@ def _ready_errors(  # noqa: PLR0913
         system_model=system_model,
         policy_id=policy_id,
         principal_map=principal_map,
+        required_checks=target_required,
     )
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
     if (err := merge_state_error(target, allow_draft_state=True)) is not None:
         errors.append(err)
-    for num in prs[: prs.index(pr_number)]:
-        if (err := merge_state_error(port.view_pr(num))) is not None:
+    for num, downstack in downstack_snapshots:
+        if (err := merge_state_error(downstack)) is not None:
             errors.append(f"Downstack PR #{num}: {err}")
     if arm_auto_merge:
         pointer_err = plan_auto_merge_pointer(
@@ -1164,10 +1221,17 @@ def merge(  # noqa: PLR0913
     except (RuntimeError, json.JSONDecodeError) as err:
         _report(pr_number, [f"stack lookup failed ({err}); refusing merge."])
         return 1
+    snapshots = [(num, port.view_pr(num)) for num in prs]
+    trunk_base = snapshots[0][1].base_ref_name if snapshots else ""
+    required_cache: dict[str, tuple[RequiredCheck, ...]] = {}
     pinned: list[tuple[int, str]] = []
     failed = False
-    for num in prs:
-        pr = port.view_pr(num)
+    for num, pr in snapshots:
+        required = _stack_required_checks(
+            port,
+            branches=(trunk_base, pr.base_ref_name),
+            cache=required_cache,
+        )
         errors = _evaluate(
             pr,
             git,
@@ -1176,6 +1240,7 @@ def merge(  # noqa: PLR0913
             system_model=system_model,
             policy_id=policy_id,
             principal_map=principal_map,
+            required_checks=required,
         )
         _report(num, errors)
         failed = failed or bool(errors)

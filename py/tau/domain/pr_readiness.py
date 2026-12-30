@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
-from tau.contracts.pr import PullRequest
+from tau.contracts.pr import PullRequest, RequiredCheck
 
 ReadinessState = Literal["pass", "fail", "pending"]
 
@@ -79,7 +79,11 @@ class PRReadinessTable:
         }
 
 
-def _extract_contexts_from_rule(rule: Mapping[str, Any]) -> list[str]:
+def _valid_integration_id(raw: object) -> int | None:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else None
+
+
+def _extract_specs_from_rule(rule: Mapping[str, Any]) -> list[RequiredCheck]:
     if rule.get("type") != "required_status_checks":
         return []
     params = rule.get("parameters")
@@ -88,21 +92,40 @@ def _extract_contexts_from_rule(rule: Mapping[str, Any]) -> list[str]:
     raw_checks = cast(Mapping[str, Any], params).get("required_status_checks")
     if not isinstance(raw_checks, list):
         return []
-    names: list[str] = []
+    specs: list[RequiredCheck] = []
     for entry in cast(list[object], raw_checks):
         if isinstance(entry, Mapping):
-            ctx = cast(Mapping[str, Any], entry).get("context")
+            entry_map = cast(Mapping[str, Any], entry)
+            ctx = entry_map.get("context")
             if isinstance(ctx, str) and ctx.strip():
-                names.append(ctx.strip())
-    return names
+                specs.append(
+                    RequiredCheck(
+                        context=ctx.strip(),
+                        integration_id=_valid_integration_id(entry_map.get("integration_id")),
+                    )
+                )
+    return specs
 
 
-def extract_required_check_names(
+def _dedupe_required_checks(specs: Sequence[RequiredCheck]) -> tuple[RequiredCheck, ...]:
+    seen: set[tuple[str, int | None]] = set()
+    ordered: list[RequiredCheck] = []
+    for spec in specs:
+        ctx = spec.context.strip()
+        if not ctx:
+            continue
+        key = (ctx.casefold(), spec.integration_id)
+        if key not in seen:
+            seen.add(key)
+            ordered.append(RequiredCheck(context=ctx, integration_id=spec.integration_id))
+    return tuple(ordered)
+
+
+def extract_required_checks(
     rules_or_rulesets: Sequence[Mapping[str, Any]],
-) -> tuple[str, ...]:
-    """Extract unique required status check context names from branch rules or full rulesets."""
-    seen: set[str] = set()
-    ordered: list[str] = []
+) -> tuple[RequiredCheck, ...]:
+    """Extract required status checks (preserving pinned integration_id) from rules or rulesets."""
+    specs: list[RequiredCheck] = []
     for item in rules_or_rulesets:
         if "rules" in item and isinstance(item.get("rules"), list):
             enforcement = item.get("enforcement")
@@ -116,14 +139,58 @@ def extract_required_check_names(
                 for r in cast(list[object], item["rules"])
                 if isinstance(r, Mapping)
             ]
-            contexts = [ctx for r in sub_rules for ctx in _extract_contexts_from_rule(r)]
+            specs.extend(spec for r in sub_rules for spec in _extract_specs_from_rule(r))
         else:
-            contexts = _extract_contexts_from_rule(item)
-        for ctx in contexts:
-            if ctx.casefold() not in seen:
-                seen.add(ctx.casefold())
-                ordered.append(ctx)
-    return tuple(ordered)
+            specs.extend(_extract_specs_from_rule(item))
+    return _dedupe_required_checks(specs)
+
+
+def extract_required_check_names(
+    rules_or_rulesets: Sequence[Mapping[str, Any]],
+) -> tuple[str, ...]:
+    """Extract unique required status check context names from branch rules or full rulesets."""
+    return _dedupe_casefold([spec.context for spec in extract_required_checks(rules_or_rulesets)])
+
+
+def _parse_classic_check_entry(entry: object) -> RequiredCheck | None:
+    if not isinstance(entry, Mapping):
+        return None
+    entry_map = cast(Mapping[str, Any], entry)
+    ctx = entry_map.get("context")
+    if not isinstance(ctx, str) or not ctx.strip():
+        return None
+    return RequiredCheck(
+        context=ctx.strip(),
+        integration_id=_valid_integration_id(entry_map.get("app_id")),
+    )
+
+
+def extract_classic_required_checks(payload: Mapping[str, Any]) -> tuple[RequiredCheck, ...]:
+    """Extract required checks (preserving pinned app_id) from classic branch protection JSON."""
+    raw_checks = payload.get("checks")
+    parsed_checks = (
+        [
+            spec
+            for entry in cast(list[object], raw_checks)
+            if (spec := _parse_classic_check_entry(entry)) is not None
+        ]
+        if isinstance(raw_checks, list)
+        else []
+    )
+    pinned_names = {
+        spec.context.casefold() for spec in parsed_checks if spec.integration_id is not None
+    }
+    specs = list(parsed_checks)
+    raw_contexts = payload.get("contexts")
+    if isinstance(raw_contexts, list):
+        for entry in cast(list[object], raw_contexts):
+            if (
+                isinstance(entry, str)
+                and (ctx := entry.strip())
+                and ctx.casefold() not in pinned_names
+            ):
+                specs.append(RequiredCheck(context=ctx, integration_id=None))
+    return _dedupe_required_checks(specs)
 
 
 def extract_classic_required_check_names(payload: Mapping[str, Any]) -> tuple[str, ...]:
