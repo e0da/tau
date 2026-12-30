@@ -45,6 +45,15 @@ VALID_REVIEW_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
 _OK_CONCLUSIONS = frozenset({"SUCCESS", "NEUTRAL", "SKIPPED"})
 REQUIRED_PR_SECTIONS = ("Verification", "Defenses", "Principles Cited")
 _RESEARCH_CONCLUSION_HEADINGS = frozenset({"discussion and conclusion", "discussion", "conclusion"})
+_DISALLOWED_MATH_MACROS = (r"\operatorname",)
+_DISALLOWED_MATH_MACRO_RE = re.compile(
+    r"(?:" + "|".join(re.escape(macro) for macro in _DISALLOWED_MATH_MACROS) + r")\b"
+)
+_BACKTICK_MATH_RE = re.compile(r"(?<![\\$])\$`([^`\n]+?)`\$(?!\$)")
+_MATH_BLOCK_RE = re.compile(
+    r"(?<!\\)\$\$(.+?)(?<!\\)\$\$|(?<![\\$])\$(?![\s$])([^\n$]*?(?<![\s\\$]))\$(?![\d$])",
+    re.DOTALL,
+)
 _TLDR_LEAD_RE = re.compile(r"^\*\*TL;DR:?\*\*:?\s*(.*)$")
 _ABSTRACT_LEAD_RE = re.compile(r"^\*\*Abstract:?\*\*:?\s*(.*)$")
 _SUBHEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
@@ -558,6 +567,66 @@ def _research_defenses_errors(lines: list[str]) -> list[str]:
     return _blank_labelled_field_errors("Defenses", defenses) + _defenses_section_errors(defenses)
 
 
+def _extract_prose_math(prose_lines: list[str]) -> list[str]:
+    if not prose_lines:
+        return []
+    prose = "\n".join(prose_lines)
+    backtick_math = [match.group(1) for match in _BACKTICK_MATH_RE.finditer(prose)]
+    cleaned = _INLINE_CODE_RE.sub("", _BACKTICK_MATH_RE.sub(" ", prose))
+    delimited_math = [
+        segment
+        for match in _MATH_BLOCK_RE.finditer(cleaned)
+        if (segment := match.group(1) if match.group(1) is not None else match.group(2))
+    ]
+    return backtick_math + delimited_math
+
+
+def _extract_math_segments(lines: Sequence[str]) -> list[str]:
+    uncommented = _HTML_COMMENT_RE.sub("", "\n".join(lines)).splitlines()
+    segments: list[str] = []
+    prose_buf: list[str] = []
+    fence: tuple[str, int] | None = None
+    in_math_fence = False
+    for line in uncommented:
+        if fence is not None:
+            next_fence = _update_fence_state(line, fence)
+            if next_fence is None:
+                fence = None
+                in_math_fence = False
+            elif in_math_fence:
+                segments.append(line)
+            continue
+        opened = _update_fence_state(line, None)
+        if opened is not None:
+            segments.extend(_extract_prose_math(prose_buf))
+            prose_buf.clear()
+            fence = opened
+            info = line.lstrip(" ").lstrip(opened[0]).strip().split()
+            in_math_fence = bool(info) and info[0].lower() == "math"
+        else:
+            prose_buf.append(line)
+    segments.extend(_extract_prose_math(prose_buf))
+    return segments
+
+
+def _disallowed_math_macro_errors(lines: Sequence[str]) -> list[str]:
+    found = _dedupe_ci(
+        [
+            match.group(0)
+            for segment in _extract_math_segments(lines)
+            for match in _DISALLOWED_MATH_MACRO_RE.finditer(segment)
+        ]
+    )
+    if not found:
+        return []
+    cited = ", ".join(f"`{macro}`" for macro in found)
+    return [
+        "Research paper PR body uses disallowed GitHub-Markdown LaTeX macro(s) in math "
+        f"({cited}); use plain prose or supported standard math notation "
+        r"(e.g., `\mathrm{...}`) instead."
+    ]
+
+
 def _research_paper_body_errors(lines: list[str], sections: dict[str, list[str]]) -> list[str]:
     errors: list[str] = []
     paragraphs = _preamble_paragraphs(lines)
@@ -580,7 +649,7 @@ def _research_paper_body_errors(lines: list[str], sections: dict[str, list[str]]
         errors.append("Research paper PR body is missing required section '## Reproduce'.")
     elif not any(_section_has_content(_reproduce_own_lines(sec)) for sec in reproduce):
         errors.append("Research paper PR body section '## Reproduce' must not be empty.")
-    return errors + _research_defenses_errors(lines)
+    return errors + _research_defenses_errors(lines) + _disallowed_math_macro_errors(lines)
 
 
 def optional_system_model_checkout_error(

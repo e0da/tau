@@ -185,6 +185,39 @@ def _tautological_reproduce(ctx: Ctx) -> None:
     )
 
 
+@given("a research paper PR body with disallowed inline math macro")
+def _disallowed_inline_math_macro(ctx: Ctx) -> None:
+    ctx.body = VALID_RESEARCH_BODY + "\nInline phase uses $\\operatorname{Im}(\\bar a b)$.\n"
+
+
+@given("a research paper PR body with disallowed display math macro")
+def _disallowed_display_math_macro(ctx: Ctx) -> None:
+    ctx.body = VALID_RESEARCH_BODY + "\n$$\\operatorname{Re}\\langle x, y \\rangle$$\n"
+
+
+@given("a research paper PR body with disallowed fenced math macro")
+def _disallowed_fenced_math_macro(ctx: Ctx) -> None:
+    ctx.body = VALID_RESEARCH_BODY + "\n```math\n\\operatorname{Tr}(A)\n```\n"
+
+
+@given(
+    "a research paper PR body with supported math and code snippets mentioning disallowed macros"
+)
+def _supported_math_and_code_snippets(ctx: Ctx) -> None:
+    ctx.body = (
+        VALID_RESEARCH_BODY
+        + "\nSupported inline $\\mathrm{Im}(\\bar a b)$ and display:\n\n"
+        + "$$c = \\frac{|ix+e|^2 - |ix-e|^2}{4}$$\n\n"
+        + "Code mention `\\operatorname{Im}` stays ignored.\n\n"
+        + "```tex\n\\operatorname{Im}(\\bar a b)\n```\n"
+    )
+
+
+@given("a valid software PR body containing a LaTeX math macro")
+def _software_body_with_math_macro(ctx: Ctx) -> None:
+    ctx.body = VALID_SOFTWARE_BODY + "\nFormula: $\\operatorname{Im}(\\bar a b)$.\n"
+
+
 @given(parsers.parse('the changed files include "{path}"'))
 def _add_changed_file(ctx: Ctx, path: str) -> None:
     ctx.changed_files.append(path)
@@ -437,3 +470,41 @@ def test_mise_toml_env_body_profile_reaches_pr_check_and_ready_guard(
         cli_main(["pr", "check", "42", "--ready-guard"])
     assert ready_guard_exit.value.code == 0
     assert captured_profiles == ["research_paper"]
+
+
+def test_research_paper_math_macro_lint_boundaries() -> None:
+    multiline_display = VALID_RESEARCH_BODY + "\n$$\n\\operatorname{Re}\\langle x, y \\rangle\n$$\n"
+    errors = pr_body_errors(multiline_display, body_profile="research_paper")
+    assert any("\\operatorname" in err and "\\mathrm{...}" in err for err in errors), errors
+
+    tilde_math = VALID_RESEARCH_BODY + "\n~~~math\n\\operatorname{Tr}(A)\n~~~\n"
+    tilde_errors = pr_body_errors(tilde_math, body_profile="research_paper")
+    assert any("\\operatorname" in err for err in tilde_errors), tilde_errors
+
+    non_math_fences = (
+        VALID_RESEARCH_BODY
+        + "\n```python\nexpr = r'\\operatorname{Im}'\n```\n"
+        + "\n```\n\\operatorname{Im}\n```\n"
+    )
+    assert pr_body_errors(non_math_fences, body_profile="research_paper") == []
+
+
+def test_research_paper_math_macro_currency_and_backtick_math_boundaries() -> None:
+    currency_then_math = VALID_RESEARCH_BODY + "\nCosts $5, see $\\operatorname{Im}(z)$.\n"
+    errors = pr_body_errors(currency_then_math, body_profile="research_paper")
+    assert any("\\operatorname" in err for err in errors), errors
+
+    currency_prose_only = VALID_RESEARCH_BODY + "\nCosts $5 for \\operatorname{Im} and $10.\n"
+    assert pr_body_errors(currency_prose_only, body_profile="research_paper") == []
+
+    gfm_backtick_math = VALID_RESEARCH_BODY + "\nInline $`\\operatorname{Im}(z)`$.\n"
+    bt_errors = pr_body_errors(gfm_backtick_math, body_profile="research_paper")
+    assert any("\\operatorname" in err for err in bt_errors), bt_errors
+
+    safe_controls = (
+        VALID_RESEARCH_BODY
+        + "\nEscaped \\$\\operatorname{Im}(z)\\$ stays prose.\n"
+        + "Budget is $5 and $10 total.\n"
+        + "Multi-backtick code span ``\\operatorname{Im}`` stays ignored.\n"
+    )
+    assert pr_body_errors(safe_controls, body_profile="research_paper") == []
