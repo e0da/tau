@@ -19,7 +19,7 @@ import logging
 import secrets
 import time
 from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import cast
 
@@ -453,6 +453,7 @@ class NatsBus:
                 topic=(info.config.filter_subject or "").removeprefix(PREFIX),
             )
             for info in await self._consumers()
+            if info.config.durable_name
         )
 
     async def waiting(self, member: str) -> int:
@@ -466,6 +467,63 @@ class NatsBus:
             for info in consumers
             if info.name.startswith(f"{member}_")
         )
+
+    @asynccontextmanager
+    async def _inbox_observer(
+        self, subject: str, timeout: float
+    ) -> AsyncGenerator[JetStreamContext.PullSubscription]:
+        observer = await self._hub.add_consumer(
+            HUB_STREAM,
+            ConsumerConfig(
+                filter_subject=subject,
+                deliver_policy=DeliverPolicy.NEW,
+                ack_policy=AckPolicy.NONE,
+                inactive_threshold=timeout + self._s.hub_timeout,
+            ),
+        )
+        try:
+            subscription = await self._hub.pull_subscribe_bind(observer.name, HUB_STREAM)
+            try:
+                yield subscription
+            finally:
+                await subscription.unsubscribe()
+        finally:
+            with suppress(NotFoundError, *_HUB_UNREACHABLE):
+                await self._hub.delete_consumer(HUB_STREAM, observer.name)
+
+    async def wait_for_inbox(self, member: str, *, timeout: float) -> bool:
+        """Wait for a hub arrival and leave the inbox's durable consumers untouched."""
+        subjects = sorted(
+            {
+                info.config.filter_subject
+                for info in await self._consumers()
+                if info.name.startswith(f"{member}_") and info.config.filter_subject
+            }
+        )
+        if not subjects:
+            raise BusError(f"{member} has no durable bus subscriptions")
+        async with AsyncExitStack() as observers:
+            subscriptions = [
+                await observers.enter_async_context(self._inbox_observer(subject, timeout))
+                for subject in subjects
+            ]
+            # Arm before checking the inbox so arrivals during startup cannot be lost.
+            if await self.waiting(member):
+                return True
+            # Use one observer per filter because a member can subscribe to overlapping topics.
+            reads = [
+                asyncio.create_task(subscription.fetch(1, timeout=timeout + 1))
+                for subscription in subscriptions
+            ]
+            try:
+                completed, _ = await asyncio.wait(
+                    reads, timeout=timeout, return_when=asyncio.FIRST_COMPLETED
+                )
+                return any(read.result() for read in completed)
+            finally:
+                for read in reads:
+                    read.cancel()
+                await asyncio.gather(*reads, return_exceptions=True)
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""

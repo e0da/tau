@@ -66,6 +66,14 @@ class Subscription:
     topic: str
 
 
+class InboxWakeSignal(Protocol):
+    """Observe arrivals without taking ownership of durable inbox messages."""
+
+    async def wait_for_inbox(self, member: str, *, timeout: float) -> bool:
+        """Return when unread work is observed, or False on an idle timeout."""
+        ...
+
+
 class Bus(Protocol):
     """Topics, members' durable subscriptions, labels and tracked state, across machines."""
 
