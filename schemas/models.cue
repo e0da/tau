@@ -770,6 +770,7 @@ models: #ModelsRegistry & {
 		status:      "simulated"
 		qnt:         "models/review_quorum_policy/review_quorum_policy.qnt"
 		defects_qnt: "models/review_quorum_policy/review_quorum_policy_defects.qnt"
+		modules:     ["models/review_quorum_policy/review_lifecycle.qnt"]
 		schemas: [
 			"schemas/system_model_defs.cue",
 			"schemas/system_model.cue",
