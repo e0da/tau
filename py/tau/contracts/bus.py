@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, cast
 
 ENVELOPE_VERSION = 1
 
@@ -43,7 +43,10 @@ class Envelope:
 
     @classmethod
     def decode(cls, raw: bytes) -> Envelope:
-        data = json.loads(raw)
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError("envelope must be a JSON object")
+        data = cast("dict[str, str | int]", payload)
         if data.get("v") != ENVELOPE_VERSION:
             raise ValueError(f"unsupported envelope version: {data.get('v')!r}")
         raw_rev = data.get("revision")
@@ -64,6 +67,20 @@ class Subscription:
 
     member: str
     topic: str
+
+
+class InboxWakeSignal(Protocol):
+    """Observe arrivals without taking ownership of durable inbox messages."""
+
+    async def wait_for_inbox(
+        self, member: str, *, timeout: float, after: frozenset[str] = frozenset()
+    ) -> bool:
+        """Return when unread work outside the observed IDs arrives, or False on timeout."""
+        ...
+
+    async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:
+        """Return the identities of pending messages without claiming or acknowledging them."""
+        ...
 
 
 class Bus(Protocol):

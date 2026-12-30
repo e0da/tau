@@ -16,17 +16,18 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import secrets
 import time
 from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import cast
 
 import nats
 from nats.aio.client import Client
 from nats.aio.msg import Msg
-from nats.errors import NoRespondersError
+from nats.errors import ConnectionClosedError, NoRespondersError
 from nats.js.api import (
     AckPolicy,
     ConsumerConfig,
@@ -453,6 +454,7 @@ class NatsBus:
                 topic=(info.config.filter_subject or "").removeprefix(PREFIX),
             )
             for info in await self._consumers()
+            if info.config.durable_name
         )
 
     async def waiting(self, member: str) -> int:
@@ -466,6 +468,165 @@ class NatsBus:
             for info in consumers
             if info.name.startswith(f"{member}_")
         )
+
+    @asynccontextmanager
+    async def _inbox_observer(
+        self, config: ConsumerConfig
+    ) -> AsyncGenerator[tuple[JetStreamContext.PullSubscription, int]]:
+        observer = await self._hub.add_consumer(HUB_STREAM, config)
+        try:
+            subscription = await self._hub.pull_subscribe_bind(observer.name, HUB_STREAM)
+            try:
+                yield subscription, observer.num_pending or 0
+            finally:
+                with suppress(ConnectionClosedError):
+                    await subscription.unsubscribe()
+        finally:
+            with suppress(ConnectionClosedError, NotFoundError, *_HUB_UNREACHABLE):
+                await self._hub.delete_consumer(HUB_STREAM, observer.name)
+
+    async def _inbox_consumers(self, member: str) -> tuple[ConsumerInfo, ...]:
+        return tuple(
+            info
+            for info in await self._consumers()
+            if info.config.durable_name and info.name.rsplit("_", 1)[0] == member
+        )
+
+    async def _has_unobserved_inbox(self, member: str, after: frozenset[str]) -> bool:
+        return any(message_id not in after for message_id in await self.pending_inbox_ids(member))
+
+    async def wait_for_inbox(
+        self, member: str, *, timeout: float, after: frozenset[str] = frozenset()
+    ) -> bool:
+        """Wait for a hub arrival and leave the inbox's durable consumers untouched."""
+        if not math.isfinite(timeout):
+            raise BusError("inbox wake timeout must be finite")
+        try:
+            return await self._observe_inbox(member, timeout=timeout, after=after)
+        except (ConnectionClosedError, *_HUB_UNREACHABLE) as err:
+            raise BusError(f"inbox wake observer unavailable for {member}") from err
+
+    async def _observe_inbox(self, member: str, *, timeout: float, after: frozenset[str]) -> bool:
+        consumers = await self._inbox_consumers(member)
+        subjects = sorted(
+            {info.config.filter_subject for info in consumers if info.config.filter_subject}
+        )
+        if not subjects:
+            raise BusError(f"{member} has no durable bus subscriptions")
+        if timeout <= 0:
+            return await self._has_unobserved_inbox(member, after)
+        async with AsyncExitStack() as observers:
+            subscriptions = [
+                await observers.enter_async_context(
+                    self._inbox_observer(
+                        ConsumerConfig(
+                            filter_subject=subject,
+                            deliver_policy=DeliverPolicy.NEW,
+                            ack_policy=AckPolicy.NONE,
+                            inactive_threshold=timeout + self._s.hub_timeout,
+                        )
+                    )
+                )
+                for subject in subjects
+            ]
+            # Arm before checking the inbox so arrivals during startup cannot be lost.
+            if await self._has_unobserved_inbox(member, after):
+                return True
+            # Use one observer per filter because a member can subscribe to overlapping topics.
+            return await self._wait_for_observers(
+                [subscription for subscription, _ in subscriptions], member, after, timeout
+            )
+
+    async def _wait_for_observers(
+        self,
+        subscriptions: list[JetStreamContext.PullSubscription],
+        member: str,
+        after: frozenset[str],
+        timeout: float,
+    ) -> bool:
+        deadline = time.monotonic() + timeout
+        while (remaining := deadline - time.monotonic()) > 0:
+            reads = [
+                asyncio.create_task(subscription.fetch(1, timeout=remaining + 1))
+                for subscription in subscriptions
+            ]
+            try:
+                completed, _ = await asyncio.wait(
+                    reads, timeout=remaining, return_when=asyncio.FIRST_COMPLETED
+                )
+                try:
+                    arrivals = [message for read in completed for message in read.result()]
+                except TimeoutError:
+                    return await self._has_unobserved_inbox(member, after)
+                if not arrivals:
+                    return False
+                if await self._has_unobserved_inbox(member, after):
+                    return True
+            finally:
+                for read in reads:
+                    read.cancel()
+                await asyncio.gather(*reads, return_exceptions=True)
+        return False
+
+    async def pending_inbox_ids(self, member: str) -> tuple[str, ...]:
+        """Replay only undrained receiver messages, using ephemeral read-only observers."""
+        try:
+            return await self._snapshot_inbox_ids(member)
+        except (ConnectionClosedError, *_HUB_UNREACHABLE) as err:
+            raise BusError(f"inbox identity snapshot unavailable for {member}") from err
+
+    async def _snapshot_inbox_ids(self, member: str) -> tuple[str, ...]:
+        consumers = [
+            info
+            for info in await self._inbox_consumers(member)
+            if info.num_pending or info.num_ack_pending
+        ]
+        if not consumers:
+            return ()
+        seen = await self._bucket("bus_seen", ttl=SEEN_TTL_S)
+        candidates: set[str] = set()
+        for consumer in consumers:
+            candidates.update(await self._read_pending_ids(consumer))
+        unread: list[str] = []
+        for message_id in sorted(candidates):
+            try:
+                acknowledged = (await seen.get(f"{member}.{message_id}")).value == _SEEN_ACKED
+            except KeyNotFoundError:
+                acknowledged = False
+            if not acknowledged:
+                unread.append(message_id)
+        return tuple(unread)
+
+    async def _read_pending_ids(self, consumer: ConsumerInfo) -> set[str]:
+        floor = consumer.ack_floor.stream_seq if consumer.ack_floor is not None else 0
+        config = ConsumerConfig(
+            filter_subject=consumer.config.filter_subject,
+            ack_policy=AckPolicy.NONE,
+            inactive_threshold=self._s.hub_timeout * 2,
+        )
+        if floor:
+            config.deliver_policy = DeliverPolicy.BY_START_SEQUENCE
+            config.opt_start_seq = floor + 1
+        else:
+            config.deliver_policy = DeliverPolicy.BY_START_TIME
+            config.opt_start_time = consumer.created
+        result: set[str] = set()
+        async with self._inbox_observer(config) as (subscription, remaining):
+            while remaining:
+                messages = await subscription.fetch(
+                    min(remaining, _FETCH_BATCH), timeout=self._s.hub_timeout
+                )
+                result.update(self._observed_inbox_id(message) for message in messages)
+                remaining -= len(messages)
+        return result
+
+    @staticmethod
+    def _observed_inbox_id(message: Msg) -> str:
+        try:
+            return Envelope.decode(message.data).id
+        except (ValueError, KeyError, TypeError):
+            # Wake the real receiver so its usual drain path can dead-letter invalid input.
+            return f"invalid-jetstream-{message.metadata.sequence.stream}"
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""
