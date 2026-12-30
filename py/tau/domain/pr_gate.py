@@ -48,6 +48,8 @@ _RESEARCH_CONCLUSION_HEADINGS = frozenset({"discussion and conclusion", "discuss
 _TLDR_LEAD_RE = re.compile(r"^\*\*TL;DR:?\*\*:?\s*(.*)$")
 _ABSTRACT_LEAD_RE = re.compile(r"^\*\*Abstract:?\*\*:?\s*(.*)$")
 _SUBHEADING_RE = re.compile(r"^(#{2,3})\s+(.+?)\s*$")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_MAX_FENCE_INDENT = 3
 _GITHUB_BLOB_PATH_RE = re.compile(
     r"https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/blob/"
     r"[A-Za-z0-9_.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\.[A-Za-z0-9_+-]+"
@@ -444,11 +446,46 @@ def _tier_applicable_body_errors(
     return errors
 
 
+def _update_fence_state(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:
+    if fence is None:
+        match = _FENCE_OPEN_RE.match(line)
+        if match is not None:
+            marker, info = match.group(1), match.group(2)
+            if marker[0] == "~" or "`" not in info:
+                return (marker[0], len(marker))
+        return None
+    char, length = fence
+    stripped = line.lstrip(" ")
+    leading_spaces = len(line) - len(stripped)
+    closing = stripped.rstrip(" \t")
+    if leading_spaces <= _MAX_FENCE_INDENT and len(closing) >= length and set(closing) == {char}:
+        return None
+    return fence
+
+
+def _scan_markdown_lines(lines: Sequence[str]) -> list[tuple[str, bool]]:
+    uncommented = _HTML_COMMENT_RE.sub("", "\n".join(lines)).splitlines()
+    scanned: list[tuple[str, bool]] = []
+    fence: tuple[str, int] | None = None
+    for line in uncommented:
+        if fence is not None:
+            scanned.append((line, True))
+            fence = _update_fence_state(line, fence)
+            continue
+        opened = _update_fence_state(line, None)
+        if opened is not None:
+            fence = opened
+            scanned.append((line, True))
+        else:
+            scanned.append((line, False))
+    return scanned
+
+
 def _parse_sections(lines: list[str]) -> dict[str, list[str]]:
     sections: dict[str, list[str]] = {}
     current: str | None = None
-    for line in lines:
-        heading = _HEADING_RE.match(line)
+    for line, in_fence in _scan_markdown_lines(lines):
+        heading = None if in_fence else _HEADING_RE.match(line)
         if heading is not None:
             title = heading.group(1)
             current = title
@@ -468,8 +505,12 @@ def _body_profile_error(body_profile: str) -> str | None:
 
 
 def _preamble_paragraphs(lines: list[str]) -> list[list[str]]:
-    first_h2 = next((i for i, ln in enumerate(lines) if _HEADING_RE.match(ln)), len(lines))
-    blocks = re.split(r"\n\s*\n", _clean_section_text(lines[:first_h2]))
+    preamble_lines: list[str] = []
+    for line, in_fence in _scan_markdown_lines(lines):
+        if not in_fence and _HEADING_RE.match(line) is not None:
+            break
+        preamble_lines.append(line)
+    blocks = re.split(r"\n\s*\n", "\n".join(preamble_lines).strip())
     return [[ln.strip() for ln in b.splitlines() if ln.strip()] for b in blocks if b.strip()]
 
 
@@ -483,8 +524,8 @@ def _has_lead(paragraph: list[str], pattern: re.Pattern[str]) -> bool:
 def _find_defenses_lines(lines: list[str]) -> list[str] | None:
     level: int | None = None
     collected: list[str] = []
-    for line in lines:
-        if (match := _SUBHEADING_RE.match(line)) is not None:
+    for line, in_fence in _scan_markdown_lines(lines):
+        if not in_fence and (match := _SUBHEADING_RE.match(line)) is not None:
             cur_level, title = len(match.group(1)), match.group(2).strip().lower()
             if level is not None and cur_level <= level:
                 break
@@ -494,6 +535,18 @@ def _find_defenses_lines(lines: list[str]) -> list[str] | None:
         if level is not None:
             collected.append(line)
     return collected if level is not None else None
+
+
+def _reproduce_own_lines(lines: Sequence[str]) -> list[str]:
+    own: list[str] = []
+    in_defenses = False
+    for line, in_fence in _scan_markdown_lines(lines):
+        if not in_fence and (match := _SUBHEADING_RE.match(line)) is not None:
+            in_defenses = match.group(2).strip().lower() == "defenses"
+            continue
+        if not in_defenses:
+            own.append(line)
+    return own
 
 
 def _research_defenses_errors(lines: list[str]) -> list[str]:
@@ -525,10 +578,7 @@ def _research_paper_body_errors(lines: list[str], sections: dict[str, list[str]]
     reproduce = [sec for h, sec in sections.items() if h.strip().lower() == "reproduce"]
     if not reproduce:
         errors.append("Research paper PR body is missing required section '## Reproduce'.")
-    elif not any(
-        _section_has_content([ln for ln in sec if not ln.lstrip().startswith("### ")])
-        for sec in reproduce
-    ):
+    elif not any(_section_has_content(_reproduce_own_lines(sec)) for sec in reproduce):
         errors.append("Research paper PR body section '## Reproduce' must not be empty.")
     return errors + _research_defenses_errors(lines)
 

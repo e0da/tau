@@ -58,6 +58,23 @@ Feature: Declarative PR Body Profile
     When I validate the PR body with profile "research_paper"
     Then validation fails mentioning "Defenses"
 
+  Scenario: research_paper profile rejects required headings hidden in HTML comments
+    Given a research paper PR body with required sections hidden in HTML comments
+    When I validate the PR body with profile "research_paper"
+    Then validation fails mentioning "Discussion"
+    And validation fails mentioning "Reproduce"
+    And validation fails mentioning "Defenses"
+
+  Scenario: research_paper profile ignores Defenses heading inside a fenced code block
+    Given a research paper PR body with Defenses only inside a fenced code block
+    When I validate the PR body with profile "research_paper"
+    Then validation fails mentioning "Defenses"
+
+  Scenario: research_paper profile rejects Reproduce containing only nested Defenses
+    Given a research paper PR body whose Reproduce section contains only Defenses
+    When I validate the PR body with profile "research_paper"
+    Then validation fails mentioning "Reproduce"
+
   Scenario: research_paper profile preserves UI visual evidence gate when HTML changed
     Given a valid research paper PR body
     And the changed files include "artifacts/atlas.html"
