@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from tau.contracts.ci import CheckRuns
+from tau.contracts.pr import PullRequest
 from tau.contracts.pr_review import ReviewPoster
+from tau.contracts.system_model import SystemModelPort
+from tau.domain.attack_lenses import select_attack_lenses
 from tau.domain.pr_gate import REVIEW_CHECK_NAME, check_review_authority
+from tau.domain.verdict_record import validate_verdict_record
 
 AUTH_REQUIRED_EXIT = 6
 VALID_EVENTS = frozenset({"APPROVE", "REQUEST_CHANGES", "COMMENT"})
@@ -21,6 +25,7 @@ class ReviewPorts:
     reviews: ReviewPoster
     token: Callable[[], str | None]
     checks: CheckRuns | None = None
+    pr_reader: Callable[[int, str], PullRequest] | None = None
 
 
 def _no_token() -> int:
@@ -126,7 +131,108 @@ def _create_as_check_run(  # noqa: PLR0913
     return review_rc if review_rc != 0 else check_rc
 
 
-def create(  # noqa: PLR0913
+def _validate_approve_verdict_record(  # noqa: PLR0913
+    *,
+    body: str,
+    pr_number: int,
+    commit_id: str,
+    pr_author: str | None,
+    expected_reviewer: str | None,
+    pr_body: str | None,
+    touched_paths: Sequence[str] | None,
+    system_model: SystemModelPort | None,
+) -> tuple[str, ...]:
+    required_lenses = ()
+    requires_red_team = False
+    if touched_paths is not None:
+        loaded = system_model.load_model() if system_model is not None else None
+        selection = select_attack_lenses(touched_paths, model=loaded)
+        required_lenses = selection.lens_ids
+        requires_red_team = selection.requires_red_team
+    return validate_verdict_record(
+        body,
+        pr_number=pr_number,
+        head_sha=commit_id,
+        pr_author=pr_author,
+        expected_reviewer=expected_reviewer,
+        pr_body=pr_body,
+        required_lenses=required_lenses,
+        requires_red_team=requires_red_team,
+        require_approve=True,
+    )
+
+
+def _resolve_pr_metadata(
+    *,
+    pr_number: int,
+    secret: str,
+    pr_author: str | None,
+    pr_body: str | None,
+    touched_paths: Sequence[str] | None,
+    pr_reader: Callable[[int, str], PullRequest] | None,
+) -> tuple[tuple[str | None, str | None, Sequence[str] | None] | None, str | None]:
+    if pr_reader is None or (
+        pr_author is not None and pr_body is not None and touched_paths is not None
+    ):
+        return (pr_author, pr_body, touched_paths), None
+    try:
+        pr = pr_reader(pr_number, secret)
+    except Exception as exc:
+        return (
+            None,
+            f"PR #{pr_number}: failed to fetch PR metadata for APPROVE verdict validation: {exc}",
+        )
+    paths = tuple(str(e.get("path") or "") for e in pr.files if e.get("path"))
+    return (
+        pr_author if pr_author is not None else pr.author_login,
+        pr_body if pr_body is not None else pr.body,
+        touched_paths if touched_paths is not None else paths,
+    ), None
+
+
+def _check_approve_verdict_record(  # noqa: PLR0913
+    *,
+    pr_number: int,
+    commit_id: str,
+    body: str,
+    secret: str,
+    pr_author: str | None,
+    expected_reviewer: str | None,
+    pr_body: str | None,
+    touched_paths: Sequence[str] | None,
+    system_model: SystemModelPort | None,
+    pr_reader: Callable[[int, str], PullRequest] | None,
+) -> int:
+    resolved, fetch_err = _resolve_pr_metadata(
+        pr_number=pr_number,
+        secret=secret,
+        pr_author=pr_author,
+        pr_body=pr_body,
+        touched_paths=touched_paths,
+        pr_reader=pr_reader,
+    )
+    if fetch_err is not None or resolved is None:
+        print(f"ERROR: {fetch_err}", file=sys.stderr)
+        return 1
+    eff_author, eff_body, eff_paths = resolved
+    record_errors = _validate_approve_verdict_record(
+        body=body,
+        pr_number=pr_number,
+        commit_id=commit_id,
+        pr_author=eff_author,
+        expected_reviewer=expected_reviewer,
+        pr_body=eff_body,
+        touched_paths=eff_paths,
+        system_model=system_model,
+    )
+    if record_errors:
+        for err in record_errors:
+            print(f"ERROR: verdict record rejected: {err}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def create(  # noqa: PLR0911, PLR0913
     *,
     repo: str,
     pr_number: int,
@@ -135,6 +241,11 @@ def create(  # noqa: PLR0913
     body: str = "",
     as_check_run: bool = False,
     authority_mode: str = "three_principal",
+    pr_author: str | None = None,
+    expected_reviewer: str | None = None,
+    pr_body: str | None = None,
+    touched_paths: Sequence[str] | None = None,
+    system_model: SystemModelPort | None = None,
     ports: ReviewPorts,
 ) -> int:
     """Post a PR review or `tau / review` Check Run on `commit_id` as the review App."""
@@ -153,6 +264,21 @@ def create(  # noqa: PLR0913
     secret = ports.token()
     if secret is None:
         return _no_token()
+    if event == "APPROVE" and (as_check_run or authority_mode == "review_quorum"):
+        rc = _check_approve_verdict_record(
+            pr_number=pr_number,
+            commit_id=commit_id,
+            body=body,
+            secret=secret,
+            pr_author=pr_author,
+            expected_reviewer=expected_reviewer,
+            pr_body=pr_body,
+            touched_paths=touched_paths,
+            system_model=system_model,
+            pr_reader=ports.pr_reader,
+        )
+        if rc != 0:
+            return rc
     if as_check_run:
         return _create_as_check_run(
             repo=repo,

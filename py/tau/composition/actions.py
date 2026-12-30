@@ -681,8 +681,8 @@ def pr_provenance_report(*, repo: str, journal_client: JournalClient | None = No
     return pr_provenance.report(repo=repo, journal_client=journal_client)
 
 
-def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', as_check_run: bool = False, authority_mode: str = 'three_principal', ports: ReviewPorts) -> int:
-    return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, as_check_run=as_check_run, authority_mode=authority_mode, ports=ports)
+def pr_review_create(*, repo: str, pr_number: int, commit_id: str, event: str, body: str = '', as_check_run: bool = False, authority_mode: str = 'three_principal', pr_author: str | None = None, expected_reviewer: str | None = None, pr_body: str | None = None, touched_paths: Sequence[str] | None = None, system_model: SystemModelPort | None = None, ports: ReviewPorts) -> int:
+    return pr_review.create(repo=repo, pr_number=pr_number, commit_id=commit_id, event=event, body=body, as_check_run=as_check_run, authority_mode=authority_mode, pr_author=pr_author, expected_reviewer=expected_reviewer, pr_body=pr_body, touched_paths=touched_paths, system_model=system_model, ports=ports)
 
 
 def pr_wip_check(*, pulls: Pulls, cap: int = DEFAULT_WIP_CAP) -> WipStatus:

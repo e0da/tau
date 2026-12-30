@@ -10,7 +10,16 @@ import pytest
 
 from tau import composition
 from tau.adapters.gh_pr import SubprocessGh
+from tau.domain.attack_lenses import FalsificationEvidence, FalsificationHypothesis
 from tau.domain.pr_gate import evaluate_pr
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
+)
 from tau.entrypoints.cli import main
 
 HEAD_SHA = "c" * 40
@@ -97,6 +106,44 @@ def _actions_check_run(
     }
 
 
+def _verdict_summary(pr_number: int = 42, head_sha: str = HEAD_SHA) -> str:
+    return render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=pr_number,
+            head_sha=head_sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(VALID_PR_BODY),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(
+                verdict="pass",
+                hypotheses=tuple(
+                    FalsificationHypothesis(
+                        lens_id=lens_id,
+                        hypothesis=f"Attempted to break {lens_id} in REST check-runs adapter.",
+                        why_resisted=f"Verified fail-closed guard for {lens_id}.",
+                    )
+                    for lens_id in (
+                        "deployment_reality",
+                        "hostile_input",
+                        "concurrency_crash_replay",
+                        "security_trust_boundary",
+                        "silent_fallback_tautology",
+                    )
+                ),
+            ),
+            unresolved_blockers=0,
+        )
+    )
+
+
 def _review_app_check_run(
     name: str = "tau / review",
     *,
@@ -108,6 +155,7 @@ def _review_app_check_run(
     return {
         "id": 2001,
         "name": name,
+        "head_sha": HEAD_SHA,
         "status": status,
         "conclusion": conclusion,
         "started_at": started_at,
@@ -115,6 +163,7 @@ def _review_app_check_run(
         "details_url": "https://github.com/e0da/tau/runs/2001",
         "html_url": "https://github.com/e0da/tau/runs/2001",
         "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
+        "output": {"summary": _verdict_summary()},
     }
 
 
@@ -267,6 +316,8 @@ def test_view_pr_and_tau_pr_ready_succeed_without_status_check_rollup(
         "startedAt": "2026-12-20T01:02:00Z",
         "completedAt": "2026-12-20T01:02:05Z",
         "detailsUrl": "https://github.com/e0da/tau/runs/2001",
+        "headSha": HEAD_SHA,
+        "output": {"summary": _verdict_summary()},
     }
 
     def _forge(**_kwargs: object) -> SubprocessGh:

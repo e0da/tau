@@ -172,8 +172,21 @@ def _check_run_app_id(raw: dict[str, object]) -> int | None:
     return None
 
 
+def _check_run_output(raw: dict[str, object]) -> dict[str, str] | None:
+    output = raw.get("output")
+    if not isinstance(output, dict):
+        return None
+    out_dict = cast(dict[str, object], output)
+    projected: dict[str, str] = {}
+    for key in ("title", "summary", "text"):
+        val = out_dict.get(key)
+        if isinstance(val, str) and val.strip():
+            projected[key] = val
+    return projected or None
+
+
 def _project_check_run(raw: dict[str, object]) -> dict[str, object]:
-    return {
+    projected: dict[str, object] = {
         "__typename": "CheckRun",
         "name": str(raw.get("name") or ""),
         "workflowName": _check_run_workflow_name(raw),
@@ -184,6 +197,13 @@ def _project_check_run(raw: dict[str, object]) -> dict[str, object]:
         "completedAt": str(raw.get("completed_at") or ""),
         "detailsUrl": str(raw.get("details_url") or raw.get("html_url") or ""),
     }
+    head_sha = raw.get("head_sha")
+    if isinstance(head_sha, str) and head_sha.strip():
+        projected["headSha"] = head_sha.strip()
+    output = _check_run_output(raw)
+    if output is not None:
+        projected["output"] = output
+    return projected
 
 
 def _parse_pull_request(

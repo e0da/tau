@@ -14,7 +14,16 @@ from tau.app.harness_hook import run as run_hook
 from tau.app.pr import merge, ready
 from tau.contracts.pr import PullRequest, Review
 from tau.contracts.process import Exit, Running
+from tau.domain.attack_lenses import FalsificationEvidence
 from tau.domain.hook import HookResult
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
+)
 from tau.testing.fakes.git import FakeGit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -111,9 +120,29 @@ def _make_bdd_pr(
     merge_state_status: str,
     review_decision: str = "APPROVED",
 ) -> PullRequest:
+    head_sha = "a" * 40
+    verdict_summary = render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=535,
+            head_sha=head_sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(VALID_BODY),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
     return PullRequest(
         base_ref_name="main",
-        head_ref_oid="a" * 40,
+        head_ref_oid=head_sha,
         is_draft=is_draft,
         merge_state_status=merge_state_status,
         mergeable=mergeable,
@@ -135,6 +164,7 @@ def _make_bdd_pr(
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
                 "startedAt": "2026-12-10T01:00:00Z",
+                "output": {"summary": verdict_summary},
             },
         ),
         body=VALID_BODY,

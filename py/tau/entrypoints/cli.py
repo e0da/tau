@@ -2958,6 +2958,7 @@ def _cmd_pr_review(args: argparse.Namespace) -> int:
         body=body,
         as_check_run=bool(args.check_run),
         authority_mode=authority_mode,
+        system_model=composition.system_model(),
         ports=composition.pr_review_ports(repo=repo_slug),
     )
 
@@ -3049,6 +3050,7 @@ def _cmd_pr_check_ready_guard(args: argparse.Namespace) -> int:
         ready_guard=True,
         authority_mode=authority_mode,
         repo=args.repo,
+        system_model=composition.system_model(),
     )
 
 
@@ -3296,6 +3298,7 @@ def _cmd_pr_ready(args: argparse.Namespace) -> int:
         principal=composition.pr_integrator_principal(),
         auto_merge_checker=checker,
         authority_mode=mode,
+        system_model=composition.system_model(),
     )
 
 
@@ -3320,7 +3323,12 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
             policy_id=policy_id,
             principal_map=principal_map,
         )
-    return actions.pr_merge(int(args.pr_number), gh=forge, authority_mode=mode)
+    return actions.pr_merge(
+        int(args.pr_number),
+        gh=forge,
+        authority_mode=mode,
+        system_model=composition.system_model(),
+    )
 
 
 def _cmd_pr_watch(args: argparse.Namespace) -> int:
