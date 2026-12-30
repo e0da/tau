@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -10,8 +11,10 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from tau.adapters.harness import get_harness
+from tau.adapters.system_model.repo_extractor import RepoSystemModelExtractor
 from tau.app.harness_hook import run as run_hook
 from tau.app.pr import merge, ready
+from tau.composition import process as build_process
 from tau.contracts.pr import PullRequest, Review
 from tau.contracts.process import Exit, Running
 from tau.domain.attack_lenses import FalsificationEvidence
@@ -106,6 +109,8 @@ class _Ctx:
         self.expected_hook_name: str = ""
         self.sent_stdin: str = ""
         self.hook_result: HookResult | None = None
+        self.overlay_dir: Path | None = None
+        self.non_git_dir: Path | None = None
 
 
 @pytest.fixture
@@ -213,10 +218,128 @@ def _ready_pr_with_merge_state(ctx: _Ctx, mergeable: str, merge_state: str) -> N
     )
 
 
+@given("an overlay checkout without schemas/system_model.cue")
+def _overlay_checkout(ctx: _Ctx, tmp_path: Path) -> None:
+    overlay = tmp_path / "overlay-repo"
+    overlay.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(overlay)], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(overlay),
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example-org/sample-overlay.git",
+        ],
+        check=True,
+    )
+    schemas = overlay / "schemas"
+    schemas.mkdir(parents=True)
+    (schemas / "assurance.cue").write_text(
+        "package schemas\n\noverlay_policy: #AssurancePolicy & {}\n",
+        encoding="utf-8",
+    )
+    ctx.overlay_dir = overlay
+
+
+@given("a non-git working directory without schemas/system_model.cue")
+def _non_git_dir(ctx: _Ctx, tmp_path: Path) -> None:
+    non_git = tmp_path / "non-git-dir"
+    non_git.mkdir(parents=True)
+    ctx.non_git_dir = non_git
+
+
 @when("tau pr ready runs on that PR")
 def _run_ready(ctx: _Ctx, capsys: pytest.CaptureFixture[str]) -> None:
     assert ctx.forge is not None
     ctx.rc = ready(535, gh=ctx.forge, git=FakeGit(()))
+    ctx.stderr = capsys.readouterr().err
+
+
+@when("tau pr ready runs on that PR from the overlay checkout")
+def _run_ready_from_overlay(
+    ctx: _Ctx,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ctx.forge is not None
+    assert ctx.overlay_dir is not None
+    monkeypatch.chdir(ctx.overlay_dir)
+    ctx.rc = ready(
+        535,
+        gh=ctx.forge,
+        git=FakeGit(()),
+        system_model=RepoSystemModelExtractor(process=build_process()),
+    )
+    ctx.stderr = capsys.readouterr().err
+
+
+@when(
+    parsers.parse(
+        'tau pr ready runs on that PR targeting "{target_repo}" from the overlay checkout'
+    )
+)
+def _run_ready_target_from_overlay(
+    ctx: _Ctx,
+    target_repo: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ctx.forge is not None
+    assert ctx.overlay_dir is not None
+    monkeypatch.chdir(ctx.overlay_dir)
+    ctx.rc = ready(
+        535,
+        gh=ctx.forge,
+        git=FakeGit(()),
+        repo=target_repo,
+        system_model=RepoSystemModelExtractor(process=build_process()),
+    )
+    ctx.stderr = capsys.readouterr().err
+
+
+@when(
+    parsers.parse(
+        'tau pr ready runs on that PR targeting "{target_repo}" from the non-git directory'
+    )
+)
+def _run_ready_target_from_non_git(
+    ctx: _Ctx,
+    target_repo: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ctx.forge is not None
+    assert ctx.non_git_dir is not None
+    monkeypatch.chdir(ctx.non_git_dir)
+    ctx.rc = ready(
+        535,
+        gh=ctx.forge,
+        git=FakeGit(()),
+        repo=target_repo,
+        system_model=RepoSystemModelExtractor(process=build_process()),
+    )
+    ctx.stderr = capsys.readouterr().err
+
+
+@when("tau pr ready runs on that PR in review_quorum mode from the overlay checkout")
+def _run_ready_review_quorum_from_overlay(
+    ctx: _Ctx,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert ctx.forge is not None
+    assert ctx.overlay_dir is not None
+    monkeypatch.chdir(ctx.overlay_dir)
+    ctx.rc = ready(
+        535,
+        gh=ctx.forge,
+        git=FakeGit(()),
+        authority_mode="review_quorum",
+        system_model=RepoSystemModelExtractor(process=build_process()),
+    )
     ctx.stderr = capsys.readouterr().err
 
 
@@ -233,6 +356,14 @@ def _assert_ready_refused(ctx: _Ctx) -> None:
     assert ctx.rc == 1
     assert ctx.forge.marked_ready == []
     assert "merge" in ctx.stderr.lower()
+
+
+@then("tau pr ready refuses the transition with a missing system model error")
+def _assert_ready_refused_missing_model(ctx: _Ctx) -> None:
+    assert ctx.forge is not None
+    assert ctx.rc == 1
+    assert ctx.forge.marked_ready == []
+    assert "schemas/system_model.cue" in ctx.stderr
 
 
 @then("tau pr merge refuses the merge with a merge state error")

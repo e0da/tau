@@ -355,6 +355,14 @@ class TraceReport:
 ReflexionDriftReport = DriftReport
 
 
+class SystemModelNotFoundError(RuntimeError):
+    """Raised when a repository checkout does not declare ``schemas/system_model.cue``."""
+
+    def __init__(self, search_start: Path) -> None:
+        self.search_start = search_start
+        super().__init__(f"no schemas/system_model.cue found at or above {search_start}")
+
+
 class SystemModelPort(Protocol):
     """Port for loading the federated system model and extracting repository facts."""
 

@@ -2329,6 +2329,11 @@ def _add_pr_parser(pr_parser: argparse.ArgumentParser) -> None:
         help="Merge a stack whose every layer is approved, green and ready",
     )
     merge_parser.add_argument("pr_number", type=int)
+    merge_parser.add_argument(
+        "--repo",
+        default=None,
+        help="GitHub owner/repo (defaults to current repository)",
+    )
     _add_review_quorum_args(merge_parser)
     check_parser = pr_sub.add_parser(
         "check",
@@ -3345,7 +3350,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
-    forge = composition.pr_forge(authority_mode=mode)
+    forge = composition.pr_forge(repo=args.repo, authority_mode=mode)
     if mode == "review_quorum":
         try:
             principal_map = parse_principal_map(args.principal_map)
@@ -3356,6 +3361,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
         return actions.pr_merge(
             int(args.pr_number),
             gh=forge,
+            repo=args.repo,
             authority_mode=mode,
             body_profile=body_profile,
             system_model=composition.system_model(),
@@ -3365,6 +3371,7 @@ def _cmd_pr_merge(args: argparse.Namespace) -> int:
     return actions.pr_merge(
         int(args.pr_number),
         gh=forge,
+        repo=args.repo,
         authority_mode=mode,
         body_profile=body_profile,
         system_model=composition.system_model(),

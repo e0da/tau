@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from tau.adapters.system_model.repo_extractor import load_optional_system_model
 from tau.contracts.ci import CheckRuns
 from tau.contracts.pr import PullRequest
 from tau.contracts.pr_review import ReviewPoster
@@ -141,11 +142,20 @@ def _validate_approve_verdict_record(  # noqa: PLR0913
     pr_body: str | None,
     touched_paths: Sequence[str] | None,
     system_model: SystemModelPort | None,
+    authority_mode: str = "three_principal",
+    repo: str | None = None,
 ) -> tuple[str, ...]:
     required_lenses = ()
     requires_red_team = False
     if touched_paths is not None:
-        loaded = system_model.load_model() if system_model is not None else None
+        try:
+            loaded = load_optional_system_model(
+                system_model,
+                authority_mode=authority_mode,
+                target_repo=repo,
+            )
+        except RuntimeError as exc:
+            return (str(exc),)
         selection = select_attack_lenses(touched_paths, model=loaded)
         required_lenses = selection.lens_ids
         requires_red_team = selection.requires_red_team
@@ -192,6 +202,7 @@ def _resolve_pr_metadata(
 
 def _check_approve_verdict_record(  # noqa: PLR0913
     *,
+    repo: str,
     pr_number: int,
     commit_id: str,
     body: str,
@@ -202,6 +213,7 @@ def _check_approve_verdict_record(  # noqa: PLR0913
     touched_paths: Sequence[str] | None,
     system_model: SystemModelPort | None,
     pr_reader: Callable[[int, str], PullRequest] | None,
+    authority_mode: str = "three_principal",
 ) -> int:
     resolved, fetch_err = _resolve_pr_metadata(
         pr_number=pr_number,
@@ -224,6 +236,8 @@ def _check_approve_verdict_record(  # noqa: PLR0913
         pr_body=eff_body,
         touched_paths=eff_paths,
         system_model=system_model,
+        authority_mode=authority_mode,
+        repo=repo,
     )
     if record_errors:
         for err in record_errors:
@@ -266,6 +280,7 @@ def create(  # noqa: PLR0911, PLR0913
         return _no_token()
     if event == "APPROVE" and (as_check_run or authority_mode == "review_quorum"):
         rc = _check_approve_verdict_record(
+            repo=repo,
             pr_number=pr_number,
             commit_id=commit_id,
             body=body,
@@ -276,6 +291,7 @@ def create(  # noqa: PLR0911, PLR0913
             touched_paths=touched_paths,
             system_model=system_model,
             pr_reader=ports.pr_reader,
+            authority_mode=authority_mode,
         )
         if rc != 0:
             return rc

@@ -292,3 +292,8 @@ def journal_url() -> str | None:
 def journal_token() -> str | None:
     """Return the bearer token for the durable journal from `TAU_JOURNAL_TOKEN`."""
     return (get_env("TAU_JOURNAL_TOKEN") or "").strip() or None
+
+
+def gh_repo() -> str | None:
+    """Return the ambient GitHub repository slug from `GH_REPO`, if set."""
+    return (get_env("GH_REPO") or "").strip() or None
