@@ -27,6 +27,7 @@ from tau.contracts.system_model import (
     ReviewPolicySpec,
     SystemModel,
 )
+from tau.domain.attack_lenses import FalsificationEvidence
 from tau.domain.pr_gate import (
     DEFAULT_REVIEW_POLICY_ID,
     POLICY_CHECK_NAME,
@@ -43,6 +44,14 @@ from tau.domain.ruleset import (
     diff_ruleset,
     merge_ruleset,
     validate_ruleset_invariants,
+)
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
 )
 from tau.entrypoints.cli import main as cli_main
 from tau.testing.fakes.git import FakeGit
@@ -125,19 +134,51 @@ _PRINCIPAL_MAP: dict[str, str] = {
 }
 
 
+def _verdict_body(
+    pr_number: int,
+    *,
+    head_sha: str = HEAD_SHA,
+    body: str = _VALID_PR_BODY,
+    reviewer: str = "e0da-review[bot]",
+) -> str:
+    return render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=pr_number,
+            head_sha=head_sha,
+            reviewer=reviewer,
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(body),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
+
+
 def _review(
     login: str,
     state: str,
     *,
     commit: str = HEAD_SHA,
     submitted_at: str = "2026-12-26T10:00:00Z",
+    body: str = "",
 ) -> dict[str, object]:
-    return {
+    payload: dict[str, object] = {
         "author": {"login": login},
         "state": state,
         "submittedAt": submitted_at,
         "commit": {"oid": commit},
     }
+    if body:
+        payload["body"] = body
+    return payload
 
 
 def _check_run(
@@ -852,7 +893,7 @@ def test_app_pr_check_ready_guard_review_quorum_live_model(
         head_ref_oid=HEAD_SHA,
         is_draft=False,
         unresolved_threads=0,
-        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        reviews=(_review("e0da-review[bot]", "APPROVED", body=_verdict_body(772, body="")),),
         status_check_rollup=(_check_run("ci / tau CI", status="IN_PROGRESS", conclusion=""),),
     )
     assert (
@@ -995,7 +1036,22 @@ def test_cli_pr_review_create_and_repo_sync_review_quorum(
 
     monkeypatch.setattr(composition, "pr_review_ports", _fake_ports)
 
-    # Native APPROVE allowed in review_quorum mode
+    # Native APPROVE allowed in review_quorum mode (with valid structured verdict record)
+    valid_record = render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=772,
+            head_sha=HEAD_SHA,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="gemini",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(""),
+            axis_1_2=Axis12Check(checked=True, summary="Tier-1 review passed."),
+            model_evidence_checklist=ModelEvidenceChecklist(True, True, True),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
     with pytest.raises(SystemExit) as rev_exc:
         cli_main(
             [
@@ -1011,7 +1067,7 @@ def test_cli_pr_review_create_and_repo_sync_review_quorum(
                 "--event",
                 "APPROVE",
                 "--body",
-                "Tier-1 review passed",
+                valid_record,
                 "--authority-mode",
                 "review_quorum",
             ]
@@ -1353,7 +1409,7 @@ def test_cli_and_app_pr_ready_and_merge_review_quorum_e2e(
         merge_state_status="CLEAN",
         unresolved_threads=0,
         body=_VALID_PR_BODY,
-        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        reviews=(_review("e0da-review[bot]", "APPROVED", body=_verdict_body(772)),),
         status_check_rollup=ci_ok,
     )
     draft_ready_fail = PullRequest(
@@ -1378,7 +1434,12 @@ def test_cli_and_app_pr_ready_and_merge_review_quorum_e2e(
         unresolved_threads=0,
         body=_VALID_PR_BODY,
         reviews=(
-            _review("e0da-review[bot]", "APPROVED", submitted_at="2026-12-26T10:00:00Z"),
+            _review(
+                "e0da-review[bot]",
+                "APPROVED",
+                submitted_at="2026-12-26T10:00:00Z",
+                body=_verdict_body(772),
+            ),
             _review("maintainer", "APPROVED", submitted_at="2026-12-26T10:05:00Z"),
         ),
         status_check_rollup=ci_ok,
@@ -1392,7 +1453,7 @@ def test_cli_and_app_pr_ready_and_merge_review_quorum_e2e(
         merge_state_status="CLEAN",
         unresolved_threads=0,
         body=_VALID_PR_BODY,
-        reviews=(_review("e0da-review[bot]", "APPROVED"),),
+        reviews=(_review("e0da-review[bot]", "APPROVED", body=_verdict_body(772)),),
         status_check_rollup=ci_ok,
     )
 

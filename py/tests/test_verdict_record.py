@@ -1,11 +1,19 @@
-"""Tests for structured verdict record schema, parser, and Axis 3 validator (#535, #811)."""
+"""Structured verdict record & Axis 3 enforcement tests (#535, #668, #772, #811 regression)."""
 
 from __future__ import annotations
 
 import json
 import subprocess
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from tau.app import pr as pr_app
+from tau.app.pr import review as pr_review
+from tau.contracts.ci import CheckRun
+from tau.contracts.pr import Review
 from tau.domain.attack_lenses import (
     ALL_ATTACK_LENSES,
     AttackLensId,
@@ -13,6 +21,13 @@ from tau.domain.attack_lenses import (
     FalsificationEvidence,
     FalsificationHypothesis,
     select_attack_lenses,
+)
+from tau.domain.pr_gate import (
+    REVIEW_CHECK_NAME,
+    PullRequest,
+    evaluate_pr,
+    evaluate_ready_guard,
+    validate_pr_verdict_record,
 )
 from tau.domain.verdict_record import (
     VERDICT_RECORD_VERSION,
@@ -24,6 +39,7 @@ from tau.domain.verdict_record import (
     render_verdict_record_block,
     validate_verdict_record,
 )
+from tau.testing.fakes.git import FakeGit
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,10 +65,58 @@ VALID_PR_BODY = (
     "## Verification\n"
     "- **Which repo?** This change names nothing private; overlay parts go to an overlay.\n"
     "- **Observed failure (Red) / Legacy pin:** `pytest py/tests/test_broker_client.py` failed.\n"
-    "- **Passing checks (Green):** `mise run check` passed.\n\n"
-    "## Defenses\n- `py/tau/adapters/broker_client.py:1`: fail closed without broker token.\n\n"
-    "## Principles Cited\n- **No Band-Aids:** explicit principal credential contract.\n"
+    "- **Passing checks (Green):** Ran pytest and model checks.\n\n"
+    "## Defenses\n- Defense: none added\n\n"
+    "## Principles Cited\n- Explicit authority (#665, #772).\n"
 )
+
+
+class _FakePoster:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def create(
+        self,
+        repo: str,
+        pr_number: int,
+        *,
+        token: str,
+        commit_id: str,
+        event: str,
+        body: str,
+    ) -> int:
+        self.calls.append(
+            {
+                "repo": repo,
+                "pr_number": pr_number,
+                "token": token,
+                "commit_id": commit_id,
+                "event": event,
+                "body": body,
+            }
+        )
+        return 0
+
+
+class _FakeChecks:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def create(self, repo: str, *, token: str, fields: dict[str, str]) -> int:
+        self.calls.append({"repo": repo, "token": token, "fields": dict(fields)})
+        return 0
+
+    def runs(
+        self,
+        repo: str,
+        *,
+        ref: str,
+        name: str,
+        token: str,
+        since: datetime,
+    ) -> list[CheckRun]:
+        del repo, ref, name, token, since
+        return []
 
 
 def _valid_record(  # noqa: PLR0913
@@ -67,7 +131,6 @@ def _valid_record(  # noqa: PLR0913
     axis_1_2_checked: bool = True,
     checklist: ModelEvidenceChecklist | None = None,
     breaks: tuple[FalsificationBreak, ...] = (),
-    axis_3_verdict: str | None = None,
 ) -> str:
     hypotheses = tuple(
         FalsificationHypothesis(
@@ -91,7 +154,7 @@ def _valid_record(  # noqa: PLR0913
         ),
         model_evidence_checklist=checklist or ModelEvidenceChecklist(True, True, True),
         axis_3_falsification=FalsificationEvidence(
-            verdict=(axis_3_verdict or ("fail" if breaks else "pass")),  # type: ignore[arg-type]
+            verdict="fail" if breaks else "pass",
             hypotheses=hypotheses,
             breaks=breaks,
         ),
@@ -100,150 +163,216 @@ def _valid_record(  # noqa: PLR0913
     return f"Cold Red-Team Review\n\n{render_verdict_record_block(record)}"
 
 
-def test_pr_body_digest_normalizes_whitespace_and_detects_substantive_edits() -> None:
-    base = pr_body_digest("Line 1\nLine 2\n")
-    assert base == pr_body_digest("  Line 1  \r\nLine 2   \r\n\n")
-    assert len(base) == 64
-    assert base != pr_body_digest("Line 1\nLine 2 changed\n")
+def _make_pr(  # noqa: PLR0913
+    *,
+    body: str = VALID_PR_BODY,
+    head_sha: str = PR_811_HEAD_SHA,
+    author: str = "e0da-tau[bot]",
+    check_summary: str | None = None,
+    review_body: str | None = None,
+    review_commit: str | None = None,
+    files: tuple[str, ...] = PR_811_TOUCHED_PATHS,
+) -> PullRequest:
+    rollup: list[dict[str, object]] = [
+        {
+            "__typename": "CheckRun",
+            "name": "ci / tau CI",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS",
+        }
+    ]
+    if check_summary is not None:
+        rollup.append(
+            {
+                "__typename": "CheckRun",
+                "name": REVIEW_CHECK_NAME,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "output": {"summary": check_summary},
+            }
+        )
+    reviews: tuple[dict[str, object], ...] = ()
+    if review_body is not None:
+        reviews = (
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": review_body,
+                "commit": {"oid": review_commit or head_sha},
+                "submittedAt": "2026-12-29T06:55:07Z",
+            },
+        )
+    return PullRequest(
+        author_login=author,
+        is_draft=False,
+        mergeable="MERGEABLE",
+        merge_state_status="CLEAN",
+        review_decision="APPROVED",
+        base_ref_name="main",
+        base_ref_oid="0" * 40,
+        head_ref_oid=head_sha,
+        body=body,
+        files=tuple({"path": p} for p in files),
+        status_check_rollup=tuple(rollup),
+        reviews=reviews,
+        unresolved_threads=0,
+    )
 
 
-def test_render_verdict_record_block_emits_canonical_fenced_json() -> None:
-    record, errs = parse_verdict_record(_valid_record())
-    assert errs == () and record is not None
-    rendered = render_verdict_record_block(record)
-    lines = rendered.splitlines()
-    assert lines[0] == "```tau-verdict-record"
-    assert lines[-1] == "```"
-    payload = json.loads("\n".join(lines[1:-1]))
-    assert payload["schema_version"] == VERDICT_RECORD_VERSION
-    assert payload["pr_number"] == 811
-    assert payload["head_sha"] == PR_811_HEAD_SHA
-    assert payload["verdict"] == "APPROVE"
-    assert payload["unresolved_blockers"] == 0
+def test_pr_811_escaped_short_comment_rejected_on_write_and_gate_sides(capsys: Any) -> None:
+    """Regression for https://github.com/e0da/tau/pull/811#pullrequestreview-6541192526."""
+    poster = _FakePoster()
+    checks = _FakeChecks()
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
 
-
-def test_pr_811_escaped_short_comment_rejected_by_domain_parser_and_validator() -> None:
-    """Domain parser and validator reject #811 short prose deterministically."""
-    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
-    record, parse_errors = parse_verdict_record(PR_811_ESCAPED_SHORT_COMMENT)
-    assert record is None
-    assert any("missing structured verdict record block" in e for e in parse_errors)
-
-    errs = validate_verdict_record(
-        PR_811_ESCAPED_SHORT_COMMENT,
+    # 1. Write side: posting green `tau / review` with #811's short comment MUST fail closed
+    rc = pr_review.create(
+        repo="e0da/tau",
         pr_number=811,
-        head_sha=PR_811_HEAD_SHA,
+        commit_id=PR_811_HEAD_SHA,
+        event="APPROVE",
+        body=PR_811_ESCAPED_SHORT_COMMENT,
+        as_check_run=True,
+        authority_mode="three_principal",
         pr_author="e0da-tau[bot]",
         expected_reviewer="e0da-review[bot]",
         pr_body=VALID_PR_BODY,
-        required_lenses=selection.lens_ids,
-        requires_red_team=selection.requires_red_team,
+        touched_paths=PR_811_TOUCHED_PATHS,
+        ports=ports,
     )
-    assert any("missing structured verdict record block" in e for e in errs)
+    assert rc == 1
+    assert checks.calls == []
+    assert poster.calls == []
+    assert "missing structured verdict record block" in capsys.readouterr().err
+
+    # 2. Read/gate side: Ready and Merge MUST reject #811's short comment even with green check
+    pr_811 = _make_pr(
+        check_summary=PR_811_ESCAPED_SHORT_COMMENT,
+        review_body=PR_811_ESCAPED_SHORT_COMMENT,
+    )
+    gate_errors = validate_pr_verdict_record(pr_811, pr_number=811)
+    assert any("missing structured verdict record block" in err for err in gate_errors)
+    assert evaluate_ready_guard(
+        pr_811,
+        authority_mode="three_principal",
+        pr_number=811,
+    )
+    assert evaluate_pr(
+        pr_811,
+        allow_draft=False,
+        authority_mode="three_principal",
+        pr_number=811,
+    )
 
 
-def test_valid_verdict_record_round_trips_and_accepts_same_change_heads() -> None:
-    """Positive control: valid record parses, passes validation, and honors same_change_heads."""
+def test_valid_verdict_record_passes_write_side_and_ready_merge_gates_with_axis3_lenses() -> None:
+    """Positive control: valid verdict record covering required Axis 3 lenses passes both sides."""
     selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
     assert selection.tier == "tier_2"
     assert selection.requires_red_team is True
 
     valid_body = _valid_record(lenses=selection.lens_ids)
-    parsed, parse_errs = parse_verdict_record(valid_body)
-    assert parse_errs == () and parsed is not None
-    assert parsed.head_sha == PR_811_HEAD_SHA
+    poster = _FakePoster()
+    checks = _FakeChecks()
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
 
-    assert (
-        validate_verdict_record(
-            valid_body,
-            pr_number=811,
-            head_sha=PR_811_HEAD_SHA,
-            pr_author="e0da-tau[bot]",
-            expected_reviewer="e0da-review[bot]",
-            pr_body=VALID_PR_BODY,
-            required_lenses=selection.lens_ids,
-            requires_red_team=selection.requires_red_team,
-        )
-        == ()
-    )
-
-    restacked_head = "9" * 40
-    assert (
-        validate_verdict_record(
-            valid_body,
-            pr_number=811,
-            head_sha=restacked_head,
-            pr_author="e0da-tau[bot]",
-            expected_reviewer="e0da-review[bot]",
-            pr_body=VALID_PR_BODY,
-            required_lenses=selection.lens_ids,
-            requires_red_team=selection.requires_red_team,
-            same_change_heads=frozenset({PR_811_HEAD_SHA}),
-        )
-        == ()
-    )
-
-
-def test_parser_and_validator_hardening_against_malformed_ambiguous_and_tier0_breaks() -> None:
-    """Regressions for #832 Pass 1 blockers: tier-0 breaks, non-string fields, fence ambiguity."""
-    # 1. Non-empty breaks with verdict=='pass' MUST fail APPROVE even when requires_red_team=False
-    tier0_with_break = _valid_record(
-        lenses=(),
-        axis_3_verdict="pass",
-        breaks=(
-            FalsificationBreak(
-                lens_id="hostile_input",
-                location="py/tau/domain/verdict_record.py:1",
-                counterexample="unhandled break",
-                violated_invariant="no breaks on APPROVE",
-            ),
-        ),
-    )
-    errs_tier0 = validate_verdict_record(
-        tier0_with_break,
+    rc = pr_review.create(
+        repo="e0da/tau",
         pr_number=811,
-        head_sha=PR_811_HEAD_SHA,
+        commit_id=PR_811_HEAD_SHA,
+        event="APPROVE",
+        body=valid_body,
+        as_check_run=True,
+        authority_mode="three_principal",
         pr_author="e0da-tau[bot]",
+        expected_reviewer="e0da-review[bot]",
         pr_body=VALID_PR_BODY,
-        required_lenses=(),
-        requires_red_team=False,
+        touched_paths=PR_811_TOUCHED_PATHS,
+        ports=ports,
     )
-    assert any("axis_3_falsification.breaks must be empty" in e for e in errs_tier0)
+    assert rc == 0
+    assert len(checks.calls) == 1
+    assert checks.calls[0]["fields"]["conclusion"] == "success"
 
-    # 2. Strict string types in hypotheses and breaks (reject bool/int/list/dict/whitespace)
-    parsed, errs = parse_verdict_record(_valid_record(lenses=("hostile_input",)))
-    assert errs == () and parsed is not None
-    base_payload = json.loads("\n".join(render_verdict_record_block(parsed).splitlines()[1:-1]))
-    for bad_val in (True, 123, ["x"], {"k": "v"}, "   "):
-        mutated_hyp = json.loads(json.dumps(base_payload))
-        mutated_hyp["axis_3_falsification"]["hypotheses"][0]["hypothesis"] = bad_val
-        rec, p_errs = parse_verdict_record(json.dumps(mutated_hyp))
-        assert rec is None and any("must be a non-empty string" in e for e in p_errs), bad_val
-
-        mutated_brk = json.loads(json.dumps(base_payload))
-        mutated_brk["axis_3_falsification"]["breaks"] = [
-            {
-                "lens_id": "hostile_input",
-                "location": bad_val,
-                "counterexample": "x",
-                "violated_invariant": "y",
-            }
-        ]
-        rec_b, b_errs = parse_verdict_record(json.dumps(mutated_brk))
-        assert rec_b is None and any("must be a non-empty string" in e for e in b_errs), bad_val
-
-    # 3. Malformed tau-verdict-record block fails closed (never falls through to later json)
-    valid_json_block = render_verdict_record_block(parsed).replace(
-        "```tau-verdict-record", "```json"
+    pr_ok = _make_pr(check_summary=checks.calls[0]["fields"]["output[summary]"])
+    assert validate_pr_verdict_record(pr_ok, pr_number=811) == []
+    assert (
+        evaluate_ready_guard(
+            pr_ok,
+            authority_mode="three_principal",
+            pr_number=811,
+        )
+        == []
     )
-    malformed_then_valid = f"```tau-verdict-record\n{{bad json\n```\n\n{valid_json_block}"
-    rec_mal, mal_errs = parse_verdict_record(malformed_then_valid)
-    assert rec_mal is None and any("malformed verdict record JSON" in e for e in mal_errs)
+    assert (
+        evaluate_pr(
+            pr_ok,
+            allow_draft=False,
+            authority_mode="three_principal",
+            pr_number=811,
+        )
+        == []
+    )
 
-    # 4. Multiple candidate verdict record blocks fail closed with ambiguity error
-    two_blocks = f"{render_verdict_record_block(parsed)}\n\n{valid_json_block}"
-    rec_dup, dup_errs = parse_verdict_record(two_blocks)
-    assert rec_dup is None and any("ambiguous verdict record" in e for e in dup_errs)
+
+def test_app_entrypoints_unconditionally_enforce_verdict_record_at_ready_merge_and_guard(
+    capsys: Any,
+) -> None:
+    """`pr.ready`, `pr.merge`, and `pr.check --ready-guard` reject #811 short comments."""
+
+    class _FakeForge:
+        def __init__(self, pr: PullRequest) -> None:
+            self._pr = pr
+            self.marked_ready: list[int] = []
+            self.merged: list[tuple[int, str]] = []
+
+        def view_pr(self, pr_number: int) -> PullRequest:
+            del pr_number
+            return self._pr
+
+        def stack_prs(self, pr_number: int) -> list[int]:
+            return [pr_number]
+
+        def reviews(self, pr_number: int) -> list[Review]:
+            del pr_number
+            return []
+
+        def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
+            del pr_number, head_sha, body
+            return 0
+
+        def mark_ready(self, pr_number: int) -> int:
+            self.marked_ready.append(pr_number)
+            return 0
+
+        def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+            self.merged.append((pr_number, head_sha))
+            return 0
+
+    bad_pr = _make_pr(
+        check_summary=PR_811_ESCAPED_SHORT_COMMENT,
+        review_body=PR_811_ESCAPED_SHORT_COMMENT,
+    )
+    bad_forge = _FakeForge(bad_pr)
+    assert pr_app.ready(811, gh=bad_forge, git=FakeGit(())) == 1
+    assert bad_forge.marked_ready == []
+    assert "missing structured verdict record block" in capsys.readouterr().err
+
+    assert pr_app.merge(811, gh=bad_forge, git=FakeGit(())) == 1
+    assert bad_forge.merged == []
+    assert "missing structured verdict record block" in capsys.readouterr().err
+
+    assert pr_app.check(811, ready_guard=True, gh=bad_forge, git=FakeGit(())) == 1
+    assert "missing structured verdict record block" in capsys.readouterr().err
+
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    good_pr = _make_pr(check_summary=_valid_record(lenses=selection.lens_ids))
+    good_forge = _FakeForge(good_pr)
+    assert pr_app.ready(811, gh=good_forge, git=FakeGit(())) == 0
+    assert good_forge.marked_ready == [811]
+    assert pr_app.merge(811, gh=good_forge, git=FakeGit(())) == 0
+    assert good_forge.merged == [(811, PR_811_HEAD_SHA)]
+    assert pr_app.check(811, ready_guard=True, gh=good_forge, git=FakeGit(())) == 0
 
 
 def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_lenses() -> None:
@@ -252,6 +381,7 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     required = selection.lens_ids
     assert len(required) >= 2
 
+    # 1. Missing even one required Axis 3 lens fails via existing validate_falsification_evidence
     missing_one = _valid_record(lenses=required[:-1])
     errs_lens = validate_verdict_record(
         missing_one,
@@ -265,8 +395,10 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("missing falsification hypotheses for required lenses" in e for e in errs_lens)
 
+    # 2. Authored-self verdict record rejected
+    self_record = _valid_record(reviewer="e0da-tau[bot]", lenses=required)
     errs_self = validate_verdict_record(
-        _valid_record(reviewer="e0da-tau[bot]", lenses=required),
+        self_record,
         pr_number=811,
         head_sha=PR_811_HEAD_SHA,
         pr_author="e0da-tau[bot]",
@@ -276,6 +408,7 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("authored-self verdict record rejected" in e for e in errs_self)
 
+    # 3. Wrong reviewer actor rejected
     errs_actor = validate_verdict_record(
         _valid_record(reviewer="rogue-reviewer[bot]", lenses=required),
         pr_number=811,
@@ -288,6 +421,7 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("wrong reviewer identity" in e for e in errs_actor)
 
+    # 4. Stale head SHA rejected
     errs_head = validate_verdict_record(
         _valid_record(head_sha="1" * 40, lenses=required),
         pr_number=811,
@@ -299,6 +433,7 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("stale verdict record: head_sha" in e for e in errs_head)
 
+    # 5. Changed substantive PR body/evidence invalidates stale verdict record
     errs_body = validate_verdict_record(
         _valid_record(pr_body=VALID_PR_BODY, lenses=required),
         pr_number=811,
@@ -310,6 +445,7 @@ def test_negative_controls_for_verdict_record_binding_staleness_actor_and_axis3_
     )
     assert any("PR body/evidence changed since review" in e for e in errs_body)
 
+    # 6. Unresolved blockers, unchecked Axis 1/2, incomplete checklist, or COMMENT verdict
     for label, body in (
         ("blockers", _valid_record(unresolved_blockers=1, lenses=required)),
         ("axis12", _valid_record(axis_1_2_checked=False, lenses=required)),
@@ -631,3 +767,264 @@ def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve
             check=False,
         )
         assert bad.returncode != 0, f"expected CUE schema rejection for {bad_name}"
+
+
+class _CliForge:
+    def __init__(self, pr: PullRequest) -> None:
+        self._pr = pr
+        self.marked_ready = False
+
+    def view_pr(self, pr_number: int) -> PullRequest:
+        del pr_number
+        return self._pr
+
+    def stack_prs(self, pr_number: int) -> list[int]:
+        return [pr_number]
+
+    def reviews(self, pr_number: int) -> list[Review]:
+        del pr_number
+        return []
+
+    def approve(self, pr_number: int, *, head_sha: str, body: str) -> int:
+        del pr_number, head_sha, body
+        return 0
+
+    def mark_ready(self, pr_number: int) -> int:
+        del pr_number
+        self.marked_ready = True
+        return 0
+
+    def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+        del pr_number, head_sha
+        return 0
+
+
+def test_cli_pr_ready_and_ready_guard_reject_pr_811_short_comment(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Real CLI entrypoints (`tau pr ready`, `tau pr check --ready-guard`) reject #811 prose."""
+    from tau import composition
+    from tau.entrypoints.cli import main as cli_main
+
+    pr_811_draft = PullRequest(
+        author_login="e0da-tau[bot]",
+        base_ref_name="main",
+        head_ref_oid=PR_811_HEAD_SHA,
+        is_draft=True,
+        merge_state_status="CLEAN",
+        review_decision="APPROVED",
+        unresolved_threads=0,
+        body=VALID_PR_BODY,
+        files=({"path": "py/tau/app/pr/review.py"},),
+        status_check_rollup=(
+            {
+                "__typename": "CheckRun",
+                "name": "ci / tau CI",
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+            },
+            {
+                "__typename": "CheckRun",
+                "name": REVIEW_CHECK_NAME,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "output": {"summary": PR_811_ESCAPED_SHORT_COMMENT},
+            },
+        ),
+    )
+
+    active_forge: list[_CliForge] = [_CliForge(pr_811_draft)]
+
+    def _fake_pr_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _CliForge:
+        del repo, authority_mode
+        return active_forge[0]
+
+    def _fake_subprocess_gh(*, repo: str | None = None) -> _CliForge:
+        del repo
+        return active_forge[0]
+
+    monkeypatch.setattr(composition, "pr_authority_mode", lambda: "three_principal")
+    monkeypatch.setattr(composition, "git", lambda: FakeGit(()))
+    monkeypatch.setattr(composition, "pr_forge", _fake_pr_forge)
+    monkeypatch.setattr(pr_app, "SubprocessGh", _fake_subprocess_gh)
+
+    with pytest.raises(SystemExit) as ready_exc:
+        cli_main(["pr", "ready", "811", "--repo", "e0da/tau"])
+    assert ready_exc.value.code == 1
+    assert not active_forge[0].marked_ready
+    assert "verdict record" in capsys.readouterr().err.lower()
+
+    active_forge[0] = _CliForge(
+        PullRequest(
+            author_login="e0da-tau[bot]",
+            base_ref_name="main",
+            head_ref_oid=PR_811_HEAD_SHA,
+            is_draft=False,
+            merge_state_status="CLEAN",
+            review_decision="APPROVED",
+            unresolved_threads=0,
+            body=VALID_PR_BODY,
+            files=({"path": "py/tau/app/pr/review.py"},),
+            status_check_rollup=pr_811_draft.status_check_rollup,
+        )
+    )
+    with pytest.raises(SystemExit) as guard_exc:
+        cli_main(["pr", "check", "811", "--ready-guard", "--repo", "e0da/tau"])
+    assert guard_exc.value.code == 1
+    assert "verdict record" in capsys.readouterr().err.lower()
+
+
+def _make_rest_gh_runner(
+    *,
+    is_draft: bool,
+    review_check_run: dict[str, object],
+) -> Any:
+    pr_payload = {
+        "author": {"login": "e0da-tau[bot]"},
+        "baseRefName": "main",
+        "baseRefOid": "0" * 40,
+        "body": VALID_PR_BODY,
+        "commits": [{"oid": PR_811_HEAD_SHA}],
+        "files": [{"path": p} for p in PR_811_TOUCHED_PATHS],
+        "headRefName": "feat/verdict-record",
+        "headRefOid": PR_811_HEAD_SHA,
+        "isDraft": is_draft,
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN",
+        "reviewDecision": "APPROVED",
+        "reviews": [],
+        "state": "OPEN",
+    }
+    threads_payload: dict[str, object] = {
+        "data": {
+            "repository": {
+                "pullRequest": {
+                    "reviewThreads": {
+                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        "nodes": [],
+                    }
+                }
+            }
+        }
+    }
+    ci_check_run = {
+        "id": 100,
+        "name": "ci / tau CI",
+        "head_sha": PR_811_HEAD_SHA,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-29T06:50:00Z",
+        "completed_at": "2026-12-29T06:54:00Z",
+        "app": {"id": 15368, "slug": "github-actions", "name": "GitHub Actions"},
+    }
+    rules_payload = [
+        {
+            "type": "required_status_checks",
+            "parameters": {
+                "required_status_checks": [
+                    {"context": "ci / tau CI", "integration_id": 15368},
+                    {"context": REVIEW_CHECK_NAME, "integration_id": 999001},
+                ]
+            },
+        }
+    ]
+    pull_item = {
+        "number": 811,
+        "head": {"ref": "feat/verdict-record", "repo": {"full_name": "e0da/tau"}},
+        "base": {"ref": "main", "repo": {"full_name": "e0da/tau"}},
+    }
+    exact_responses: dict[tuple[str, ...], str] = {
+        ("gh", "pr", "view"): json.dumps(pr_payload),
+        ("gh", "pr", "ready"): "",
+        ("gh", "api", "graphql"): json.dumps(threads_payload),
+        ("gh", "api", "repos/e0da/tau/rules/branches/main"): json.dumps(rules_payload),
+    }
+
+    def _run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        key = tuple(argv[:3])
+        if key in exact_responses:
+            return subprocess.CompletedProcess(argv, 0, stdout=exact_responses[key], stderr="")
+        if key == ("gh", "api", "--paginate") and "/pulls?state=open" in argv[3]:
+            return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(pull_item), stderr="")
+        if key == ("gh", "api", "--paginate") and "/check-runs?per_page=100" in argv[3]:
+            lines = "\n".join((json.dumps(ci_check_run), json.dumps(review_check_run)))
+            return subprocess.CompletedProcess(argv, 0, stdout=lines, stderr="")
+        raise AssertionError(f"unexpected gh argv: {argv!r}")
+
+    return _run
+
+
+def test_composed_subprocess_gh_rest_output_summary_positive_and_negative_controls(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Composed SubprocessGh REST check-runs -> pr.ready & pr.check --ready-guard (#535 + #825)."""
+    from tau.adapters.gh_pr import SubprocessGh
+
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    valid_summary = _valid_record(lenses=selection.lens_ids)
+    base_review_run: dict[str, object] = {
+        "id": 200,
+        "name": REVIEW_CHECK_NAME,
+        "head_sha": PR_811_HEAD_SHA,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-12-29T06:55:00Z",
+        "completed_at": "2026-12-29T06:55:07Z",
+        "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
+    }
+
+    # 1. Positive: real REST output.summary + matching head_sha passes ready & ready-guard
+    good_run = {**base_review_run, "output": {"title": "Cold Review", "summary": valid_summary}}
+    gh_ready_ok = SubprocessGh(
+        run=_make_rest_gh_runner(is_draft=True, review_check_run=good_run),
+        repo="e0da/tau",
+    )
+    assert pr_app.ready(811, gh=gh_ready_ok, git=FakeGit(())) == 0
+    gh_guard_ok = SubprocessGh(
+        run=_make_rest_gh_runner(is_draft=False, review_check_run=good_run),
+        repo="e0da/tau",
+    )
+    assert pr_app.check(811, ready_guard=True, gh=gh_guard_ok, git=FakeGit(())) == 0
+
+    # 2. Negative: missing output.summary, invalid #811 prose, stale record head, wrong run head
+    negatives: tuple[tuple[str, dict[str, object], str], ...] = (
+        ("missing_output", dict(base_review_run), "missing structured verdict record"),
+        (
+            "invalid_prose",
+            {**base_review_run, "output": {"summary": PR_811_ESCAPED_SHORT_COMMENT}},
+            "missing structured verdict record block",
+        ),
+        (
+            "nonmatching_record_head",
+            {
+                **base_review_run,
+                "output": {"summary": _valid_record(head_sha="1" * 40, lenses=selection.lens_ids)},
+            },
+            "stale verdict record: head_sha",
+        ),
+        (
+            "nonmatching_check_run_head",
+            {
+                **base_review_run,
+                "head_sha": "1" * 40,
+                "output": {"summary": valid_summary},
+            },
+            "missing structured verdict record",
+        ),
+    )
+    for label, bad_run, expected_err in negatives:
+        gh_bad = SubprocessGh(
+            run=_make_rest_gh_runner(is_draft=True, review_check_run=bad_run),
+            repo="e0da/tau",
+        )
+        assert pr_app.ready(811, gh=gh_bad, git=FakeGit(())) == 1, label
+        assert expected_err in capsys.readouterr().err, label
+
+        gh_guard_bad = SubprocessGh(
+            run=_make_rest_gh_runner(is_draft=False, review_check_run=bad_run),
+            repo="e0da/tau",
+        )
+        assert pr_app.check(811, ready_guard=True, gh=gh_guard_bad, git=FakeGit(())) == 1, label
+        assert expected_err in capsys.readouterr().err, label

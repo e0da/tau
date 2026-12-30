@@ -10,11 +10,51 @@ import pytest
 
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import merge
+from tau.domain.attack_lenses import FalsificationEvidence
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
+)
 from tau.testing.fakes.git import FakeGit
 
 SHA_BOTTOM = "a" * 40
 SHA_TOP = "b" * 40
 NO_GIT = FakeGit(())
+
+
+_PR_BODY = (
+    "As a **maintainer**, I can **merge stacks asynchronously**, "
+    "so that **stacked PRs land cleanly**.\n\n"
+    "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
+    "## Defenses\n\n- Defense: none added\n\n"
+    "## Principles Cited\n\n- **Prove It Works:** tested end-to-end.\n"
+)
+
+
+def _verdict_summary(pr_num: int, sha: str) -> str:
+    return render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=pr_num,
+            head_sha=sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(_PR_BODY),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
 
 
 def _view_payload(pr_num: int) -> dict[str, object]:
@@ -23,13 +63,7 @@ def _view_payload(pr_num: int) -> dict[str, object]:
         "author": {"login": "alice"},
         "baseRefName": "main" if pr_num == 481 else "branch-1",
         "baseRefOid": "0" * 40,
-        "body": (
-            "As a **maintainer**, I can **merge stacks asynchronously**, "
-            "so that **stacked PRs land cleanly**.\n\n"
-            "## Verification\n\n- **Passing checks (Green):** `mise run check`\n\n"
-            "## Defenses\n\n- Defense: none added\n\n"
-            "## Principles Cited\n\n- **Prove It Works:** tested end-to-end.\n"
-        ),
+        "body": _PR_BODY,
         "commits": [{"oid": sha}],
         "files": [],
         "headRefName": "branch-1" if pr_num == 481 else "branch-2",
@@ -107,10 +141,12 @@ class FakeAsyncForge:
                 args, 0, stdout="\n".join(json.dumps(i) for i in items), stderr=""
             )
         if "/commits/" in path and "/check-runs?per_page=100" in path:
+            pr_num, sha = (481, SHA_BOTTOM) if SHA_BOTTOM in path else (482, SHA_TOP)
             checks = [
                 {
                     "id": 1,
                     "name": "Repo Checks",
+                    "head_sha": sha,
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": "2026-12-17T01:00:00Z",
@@ -120,11 +156,13 @@ class FakeAsyncForge:
                 {
                     "id": 2,
                     "name": "tau / review",
+                    "head_sha": sha,
                     "status": "completed",
                     "conclusion": "success",
                     "started_at": "2026-12-17T01:00:00Z",
                     "completed_at": "2026-12-17T01:00:05Z",
                     "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
+                    "output": {"summary": _verdict_summary(pr_num, sha)},
                 },
             ]
             return subprocess.CompletedProcess(

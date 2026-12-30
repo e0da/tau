@@ -9,6 +9,15 @@ import pytest
 
 from tau.adapters.gh_pr_review import GhPrReviews
 from tau.app.pr import review as pr_review
+from tau.domain.attack_lenses import FalsificationEvidence
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
+)
 from tau.entrypoints.cli import main as cli_main
 
 
@@ -40,6 +49,31 @@ class _FakePoster:
         return self.rc
 
 
+_TEST_HEAD_SHA = "a" * 40
+
+
+def _valid_approve_body(pr_number: int = 420, head_sha: str = _TEST_HEAD_SHA) -> str:
+    return render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=pr_number,
+            head_sha=head_sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest("PR body"),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
+
+
 def test_pr_review_create_fails_loudly_when_app_token_missing(capsys: Any) -> None:
     poster = _FakePoster()
     checks = _FakeChecks()
@@ -48,9 +82,9 @@ def test_pr_review_create_fails_loudly_when_app_token_missing(capsys: Any) -> No
     rc = pr_review.create(
         repo="e0da/tau",
         pr_number=420,
-        commit_id="abc1234",
+        commit_id=_TEST_HEAD_SHA,
         event="APPROVE",
-        body="LGTM",
+        body=_valid_approve_body(),
         as_check_run=True,
         ports=ports,
     )
@@ -156,12 +190,12 @@ def test_cli_pr_review_create_exits_auth_required_without_token(
                 "--pr",
                 "420",
                 "--commit-id",
-                "abc1234",
+                _TEST_HEAD_SHA,
                 "--event",
                 "APPROVE",
                 "--check-run",
                 "--body",
-                "ok",
+                _valid_approve_body(),
             ]
         )
 
@@ -196,13 +230,28 @@ def test_pr_review_create_check_run_prints_confirmation_and_truncates_sha(capsys
     poster = _FakePoster()
     checks = _FakeChecks()
     ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+    record_body = render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=693,
+            head_sha=sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="gemini",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(""),
+            axis_1_2=Axis12Check(checked=True, summary="Verified changes."),
+            model_evidence_checklist=ModelEvidenceChecklist(True, True, True),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
 
     rc = pr_review.create(
         repo="e0da/tau",
         pr_number=693,
         commit_id=sha,
         event="APPROVE",
-        body="Looks good.",
+        body=record_body,
         as_check_run=True,
         authority_mode="three_principal",
         ports=ports,

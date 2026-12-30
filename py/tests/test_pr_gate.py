@@ -13,12 +13,21 @@ from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 from tau.adapters.gh_pr import SubprocessGh
 from tau.app.pr import check, merge, ready
 from tau.contracts.pr import PullRequest, Review
+from tau.domain.attack_lenses import FalsificationEvidence
 from tau.domain.pr_gate import (
     REVIEW_CHECK_NAME,
     approved_commits,
     evaluate_pr,
     merge_state_error,
     ready_mergeability_error,
+)
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
 )
 from tau.testing.fakes.git import Committed, FakeGit
 
@@ -144,6 +153,34 @@ def test_skipped_and_neutral_checks_pass_beside_a_success() -> None:
     assert evaluate_pr(payload(checks=status), allow_draft=False) == []
 
 
+def _verdict_summary(
+    pr_number: int,
+    head_sha: str,
+    *,
+    body: str = VALID_BODY,
+    reviewer: str = "e0da-review[bot]",
+) -> str:
+    return render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=pr_number,
+            head_sha=head_sha,
+            reviewer=reviewer,
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(body),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
+
+
 @dataclass
 class FakePR:
     number: int
@@ -180,7 +217,12 @@ class FakeGh:
             pr.review_check if pr.review_check is not None else pr.decision == "APPROVED"
         )
         if has_review_check:
-            rollup.append(run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""))
+            rollup.append(
+                {
+                    **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
+                    "output": {"summary": _verdict_summary(pr_number, pr.head_sha)},
+                }
+            )
         return PullRequest(
             base_ref_name="main",
             unresolved_threads=0,
@@ -658,8 +700,12 @@ class OnePR:
 
 
 def restacked(base: str = "lower-layer") -> PullRequest:
+    approved_review = {
+        **review("bot", "APPROVED", SHA_B),
+        "body": _verdict_summary(1, SHA_B, reviewer="bot"),
+    }
     return replace(
-        stacked(review("bot", "APPROVED", SHA_B)),
+        stacked(approved_review),
         base_ref_name=base,
         base_ref_oid="d" * 40,
         commit_count=1,
@@ -756,7 +802,11 @@ def test_ready_fetches_a_reviewed_commit_origin_alone_holds() -> None:
 
 def test_a_comparison_git_refuses_does_not_end_the_search() -> None:
     lost = review("bot", "APPROVED", "c" * 40, "2026-12-10T01:00:00Z")
-    gh = OnePR(replace(restacked(), reviews=(lost, review("bot", "APPROVED", SHA_B))))
+    approved = {
+        **review("bot", "APPROVED", SHA_B),
+        "body": _verdict_summary(1, SHA_B, reviewer="bot"),
+    }
+    gh = OnePR(replace(restacked(), reviews=(lost, approved)))
     assert ready(1, gh=gh, git=_restack(UPPER)) == 0
 
 
@@ -813,9 +863,19 @@ def test_ui_pr_without_visual_evidence_fails_ready_and_passes_with_screenshot() 
     assert any("#577" in e and "visual evidence" in e for e in errors)
     assert ready(1, gh=OnePR(ui_pr_no_img), git=NO_GIT) == 1
 
+    ui_with_img_body = (
+        f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n"
+    )
     ui_pr_with_img = replace(
         ui_pr_no_img,
-        body=f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n",
+        body=ui_with_img_body,
+        status_check_rollup=(
+            run("Repo Checks", "SUCCESS"),
+            {
+                **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
+                "output": {"summary": _verdict_summary(1, SHA_A, body=ui_with_img_body)},
+            },
+        ),
     )
     assert evaluate_pr(ui_pr_with_img, allow_draft=True) == []
     assert ready(1, gh=OnePR(ui_pr_with_img), git=NO_GIT) == 0
@@ -831,9 +891,19 @@ def test_pr_check_surfaces_visual_evidence_error_for_ui_pr(
     err = capsys.readouterr().err
     assert "#577" in err and "visual evidence" in err
 
+    ui_with_img_body = (
+        f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n"
+    )
     ui_pr_with_img = replace(
         ui_pr_no_img,
-        body=f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n",
+        body=ui_with_img_body,
+        status_check_rollup=(
+            run("Repo Checks", "SUCCESS"),
+            {
+                **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
+                "output": {"summary": _verdict_summary(1, SHA_A, body=ui_with_img_body)},
+            },
+        ),
     )
     assert check(1, body_reader=OnePR(ui_pr_with_img)) == 0
 

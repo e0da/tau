@@ -13,6 +13,7 @@ from tau.contracts.system_model import (
     PrincipalSpec,
     ReviewGroupSpec,
     ReviewPolicySpec,
+    SystemModel,
 )
 from tau.domain.attack_lenses import select_attack_lenses
 from tau.domain.ladder import ladder_freshness_error
@@ -25,6 +26,7 @@ from tau.domain.review_policy import (
     evaluate_draft_to_ready,
     evaluate_ready_to_merge,
 )
+from tau.domain.verdict_record import validate_verdict_record
 
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
@@ -1150,6 +1152,101 @@ def _evaluate_standard_pr(
     return errors
 
 
+def _check_run_summary_text(check: Mapping[str, object]) -> str | None:
+    output = check.get("output")
+    if isinstance(output, Mapping):
+        summary = str(cast(Mapping[str, object], output).get("summary") or "").strip()
+        if summary:
+            return summary
+    for key in ("summary", "text", "body"):
+        raw = str(check.get(key) or "").strip()
+        if raw:
+            return raw
+    return None
+
+
+def _extract_review_check_summary(pr: PullRequest) -> str | None:
+    head = pr.head_ref_oid.strip().lower()
+    for check in latest_runs(list(pr.status_check_rollup)):
+        if not _is_review_app_check_run(check):
+            continue
+        if str(check.get("conclusion") or "").upper() != "SUCCESS":
+            continue
+        check_head = str(check.get("headSha") or "").strip().lower()
+        if head and check_head and check_head != head:
+            continue
+        summary = _check_run_summary_text(check)
+        if summary:
+            return summary
+    return None
+
+
+def _extract_current_head_review_body(
+    pr: PullRequest,
+    *,
+    same_change: frozenset[str] = frozenset(),
+) -> str | None:
+    head = pr.head_ref_oid.strip().lower()
+    accepted: set[str] = {sha.strip().lower() for sha in same_change if sha.strip()}
+    if head:
+        accepted.add(head)
+    for review in reversed(pr.reviews):
+        commit = review.get("commit")
+        commit_oid = (
+            str(cast(Mapping[str, object], commit).get("oid") or "").strip().lower()
+            if isinstance(commit, Mapping)
+            else ""
+        )
+        if accepted and commit_oid not in accepted:
+            continue
+        body = str(review.get("body") or "").strip()
+        if body:
+            return body
+    return None
+
+
+def validate_pr_verdict_record(
+    pr: PullRequest,
+    *,
+    pr_number: int,
+    system_model: SystemModel | None = None,
+    expected_reviewer: str | None = None,
+    changed_files: Sequence[str] | None = None,
+    same_change: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Validate the structured verdict record on a PR using the canonical validator (#535)."""
+    paths = (
+        tuple(changed_files)
+        if changed_files is not None
+        else tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
+    )
+    selection = select_attack_lenses(paths, model=system_model)
+    candidate_body = _extract_review_check_summary(pr) or _extract_current_head_review_body(
+        pr,
+        same_change=same_change,
+    )
+    if candidate_body is None:
+        lenses_text = ", ".join(selection.lens_ids) or "none"
+        return [
+            f"PR #{pr_number}: missing structured verdict record on current head "
+            f"{pr.head_ref_oid.strip()!r} (required lenses: {lenses_text})"
+        ]
+    return list(
+        validate_verdict_record(
+            candidate_body,
+            pr_number=pr_number,
+            head_sha=pr.head_ref_oid,
+            pr_author=pr.author_login,
+            expected_reviewer=expected_reviewer,
+            pr_body=pr.body,
+            required_lenses=selection.lens_ids,
+            requires_red_team=selection.requires_red_team,
+            require_approve=True,
+            same_change_heads=same_change,
+        )
+    )
+
+
 def evaluate_pr(  # noqa: PLR0913
     pr: PullRequest,
     *,
@@ -1166,6 +1263,8 @@ def evaluate_pr(  # noqa: PLR0913
     merge_method: MergeMethod | None = None,
     head_order: Mapping[str, int] | None = None,
     required_checks: Sequence[str | RequiredCheck] = (),
+    pr_number: int | None = None,
+    system_model: SystemModel | None = None,
 ) -> list[str]:
     """Errors that block a PR, read from GitHub's own verdicts at its head.
 
@@ -1225,6 +1324,16 @@ def evaluate_pr(  # noqa: PLR0913
         )
     )
     errors.extend(pr_body_errors(pr.body, changed_files=files))
+    if pr_number is not None:
+        errors.extend(
+            validate_pr_verdict_record(
+                pr,
+                pr_number=pr_number,
+                system_model=system_model,
+                changed_files=files,
+                same_change=same_change,
+            )
+        )
     if ladder_report is not None and (ladder_err := ladder_freshness_error(ladder_report, head)):
         errors.append(ladder_err)
     return errors
@@ -1298,6 +1407,8 @@ def evaluate_ready_guard(  # noqa: PLR0913
     unresolved_decisions: int = 0,
     changed_files: Sequence[str] | None = None,
     head_order: Mapping[str, int] | None = None,
+    pr_number: int | None = None,
+    system_model: SystemModel | None = None,
 ) -> list[str]:
     """Fail closed when a non-draft PR lacks required review approval or has failing CI (#594).
 
@@ -1339,6 +1450,16 @@ def evaluate_ready_guard(  # noqa: PLR0913
             pr,
             head=head,
             same_change=same_change,
+        )
+    if pr_number is not None:
+        errors.extend(
+            validate_pr_verdict_record(
+                pr,
+                pr_number=pr_number,
+                system_model=system_model,
+                changed_files=changed_files,
+                same_change=same_change,
+            )
         )
     if errors:
         errors.append(

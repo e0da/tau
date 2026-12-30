@@ -24,6 +24,7 @@ from tau.app.repo import sync as repo_ruleset_sync
 from tau.contracts.broker import AutoMergeCheckResult
 from tau.contracts.git import WorktreeState
 from tau.contracts.pr import PullRequest, Review
+from tau.domain.attack_lenses import FalsificationEvidence
 from tau.domain.pr_gate import (
     REVIEW_CHECK_NAME,
     check_review_authority,
@@ -35,6 +36,14 @@ from tau.domain.ruleset import (
     validate_ruleset_invariants,
 )
 from tau.domain.stack import plan_auto_merge_pointer
+from tau.domain.verdict_record import (
+    VERDICT_RECORD_VERSION,
+    Axis12Check,
+    ModelEvidenceChecklist,
+    VerdictRecord,
+    pr_body_digest,
+    render_verdict_record_block,
+)
 
 _VALID_PR_BODY = (
     "As a **maintainer**, I can **enforce three-principal authority**, "
@@ -43,6 +52,35 @@ _VALID_PR_BODY = (
     "## Defenses\n- Model 0023\n\n"
     "## Principles Cited\n- Prove It Works\n"
 )
+
+_HEAD_SHA = "a" * 40
+
+
+def _verdict_summary(
+    pr_number: int,
+    head_sha: str = _HEAD_SHA,
+    *,
+    body: str = _VALID_PR_BODY,
+) -> str:
+    return render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=pr_number,
+            head_sha=head_sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="cold-review",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(body),
+            axis_1_2=Axis12Check(checked=True, summary="Checked."),
+            model_evidence_checklist=ModelEvidenceChecklist(
+                model_checked=True,
+                tests_verified=True,
+                negative_controls_verified=True,
+            ),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -421,12 +459,28 @@ def test_pr_review_create_check_run_approve_never_posts_pr_review() -> None:
     assert checks.created == []
 
     # Allowed with --check-run: posts ONLY Check Run, NEVER PR APPROVE review
+    sha = "deadbeef" * 5
+    valid_record = render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=1,
+            head_sha=sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="gemini",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(""),
+            axis_1_2=Axis12Check(checked=True, summary="Verified changes."),
+            model_evidence_checklist=ModelEvidenceChecklist(True, True, True),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
     rc_ok = pr_review_create(
         repo="e0da/tau",
         pr_number=1,
-        commit_id="deadbeef",
+        commit_id=sha,
         event="APPROVE",
-        body="LGTM",
+        body=valid_record,
         as_check_run=True,
         authority_mode="three_principal",
         ports=ports,
@@ -549,7 +603,7 @@ def test_pr_ready_arm_auto_merge_blocks_non_main_and_allows_main() -> None:
     main_pr = PullRequest(
         author_login="alice",
         base_ref_name="main",
-        head_ref_oid="abc1234",
+        head_ref_oid=_HEAD_SHA,
         is_draft=True,
         merge_state_status="CLEAN",
         mergeable="MERGEABLE",
@@ -558,7 +612,12 @@ def test_pr_ready_arm_auto_merge_blocks_non_main_and_allows_main() -> None:
         body=_VALID_PR_BODY,
         status_check_rollup=(
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
-            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {
+                "name": REVIEW_CHECK_NAME,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "output": {"summary": _verdict_summary(11, _HEAD_SHA)},
+            },
         ),
     )
     forge_main = _FakeReadyForge(main_pr)
@@ -804,6 +863,22 @@ def test_cli_pr_review_create_passes_repo_slug_to_composition(
         seen_repos.append(repo)
         return ReviewPorts(reviews=reviews, token=lambda: "app-tok", checks=checks)
 
+    sha = "deadbeef" * 5
+    valid_record = render_verdict_record_block(
+        VerdictRecord(
+            schema_version=VERDICT_RECORD_VERSION,
+            pr_number=12,
+            head_sha=sha,
+            reviewer="e0da-review[bot]",
+            reviewer_harness="gemini",
+            verdict="APPROVE",
+            pr_body_sha256=pr_body_digest(""),
+            axis_1_2=Axis12Check(checked=True, summary="Verified changes."),
+            model_evidence_checklist=ModelEvidenceChecklist(True, True, True),
+            axis_3_falsification=FalsificationEvidence(verdict="pass"),
+            unresolved_blockers=0,
+        )
+    )
     monkeypatch.setattr(composition, "pr_review_ports", fake_ports)
     with pytest.raises(SystemExit) as exc:
         cli_main(
@@ -816,11 +891,11 @@ def test_cli_pr_review_create_passes_repo_slug_to_composition(
                 "--pr",
                 "12",
                 "--commit-id",
-                "deadbeef",
+                sha,
                 "--event",
                 "APPROVE",
                 "--body",
-                "ok",
+                valid_record,
                 "--check-run",
                 "--authority-mode",
                 "three_principal",
@@ -1048,14 +1123,19 @@ def test_three_principal_actions_never_carry_approval(monkeypatch: pytest.Monkey
 
     pr = PullRequest(
         base_ref_name="main",
-        head_ref_oid="abc1234",
+        head_ref_oid=_HEAD_SHA,
         base_ref_oid="base",
         commit_count=1,
         merge_state_status="CLEAN",
         review_decision="APPROVED",
         body=_VALID_PR_BODY,
         status_check_rollup=(
-            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {
+                "name": REVIEW_CHECK_NAME,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "output": {"summary": _verdict_summary(10, _HEAD_SHA)},
+            },
         ),
     )
     forge = _FakeReadyForge(pr)
@@ -1272,7 +1352,7 @@ def test_composition_and_pr_ready_refuse_journal_fallback_and_blank_principal(
     main_pr = PullRequest(
         author_login="alice",
         base_ref_name="main",
-        head_ref_oid="abc1234",
+        head_ref_oid=_HEAD_SHA,
         is_draft=True,
         merge_state_status="CLEAN",
         mergeable="MERGEABLE",
@@ -1281,7 +1361,12 @@ def test_composition_and_pr_ready_refuse_journal_fallback_and_blank_principal(
         body=_VALID_PR_BODY,
         status_check_rollup=(
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
-            {"name": REVIEW_CHECK_NAME, "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {
+                "name": REVIEW_CHECK_NAME,
+                "status": "COMPLETED",
+                "conclusion": "SUCCESS",
+                "output": {"summary": _verdict_summary(12, _HEAD_SHA)},
+            },
         ),
     )
 
