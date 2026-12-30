@@ -11,7 +11,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from tau.adapters.harness import get_harness
 from tau.app.harness_hook import run as run_hook
-from tau.app.pr import ready
+from tau.app.pr import merge, ready
 from tau.contracts.pr import PullRequest, Review
 from tau.contracts.process import Exit, Running
 from tau.domain.hook import HookResult
@@ -32,6 +32,7 @@ class _FakeForge:
     def __init__(self, pr: PullRequest) -> None:
         self._pr = pr
         self.marked_ready: list[int] = []
+        self.merged: list[tuple[int, str]] = []
 
     def view_pr(self, pr_number: int) -> PullRequest:
         return self._pr
@@ -50,6 +51,7 @@ class _FakeForge:
         return 0
 
     def merge_pr(self, pr_number: int, *, head_sha: str) -> int:
+        self.merged.append((pr_number, head_sha))
         return 0
 
 
@@ -102,15 +104,20 @@ def ctx() -> _Ctx:
     return _Ctx()
 
 
-@given(parsers.parse('an approved green draft PR with a valid body and mergeable "{mergeable}"'))
-def _draft_pr(ctx: _Ctx, mergeable: str) -> None:
-    pr = PullRequest(
+def _make_bdd_pr(
+    *,
+    is_draft: bool,
+    mergeable: str,
+    merge_state_status: str,
+    review_decision: str = "APPROVED",
+) -> PullRequest:
+    return PullRequest(
         base_ref_name="main",
         head_ref_oid="a" * 40,
-        is_draft=True,
-        merge_state_status="DRAFT",
+        is_draft=is_draft,
+        merge_state_status=merge_state_status,
         mergeable=mergeable,
-        review_decision="APPROVED",
+        review_decision=review_decision,
         unresolved_threads=0,
         status_check_rollup=(
             {
@@ -132,7 +139,48 @@ def _draft_pr(ctx: _Ctx, mergeable: str) -> None:
         ),
         body=VALID_BODY,
     )
-    ctx.forge = _FakeForge(pr)
+
+
+@given(parsers.parse('an approved green draft PR with a valid body and mergeable "{mergeable}"'))
+def _draft_pr(ctx: _Ctx, mergeable: str) -> None:
+    ctx.forge = _FakeForge(
+        _make_bdd_pr(is_draft=True, mergeable=mergeable, merge_state_status="DRAFT")
+    )
+
+
+@given(
+    parsers.parse(
+        'a green draft PR with mergeable "{mergeable}", merge state "{merge_state}", '
+        'and review decision "{review_decision}"'
+    )
+)
+def _draft_pr_with_merge_state_and_decision(
+    ctx: _Ctx, mergeable: str, merge_state: str, review_decision: str
+) -> None:
+    ctx.forge = _FakeForge(
+        _make_bdd_pr(
+            is_draft=True,
+            mergeable=mergeable,
+            merge_state_status=merge_state,
+            review_decision=review_decision,
+        )
+    )
+
+
+@given(
+    parsers.parse(
+        'an approved green ready PR with mergeable "{mergeable}" and merge state "{merge_state}"'
+    )
+)
+def _ready_pr_with_merge_state(ctx: _Ctx, mergeable: str, merge_state: str) -> None:
+    ctx.forge = _FakeForge(
+        _make_bdd_pr(
+            is_draft=False,
+            mergeable=mergeable,
+            merge_state_status=merge_state,
+            review_decision="APPROVED",
+        )
+    )
 
 
 @when("tau pr ready runs on that PR")
@@ -142,12 +190,27 @@ def _run_ready(ctx: _Ctx, capsys: pytest.CaptureFixture[str]) -> None:
     ctx.stderr = capsys.readouterr().err
 
 
+@when("tau pr merge runs on that PR")
+def _run_merge(ctx: _Ctx, capsys: pytest.CaptureFixture[str]) -> None:
+    assert ctx.forge is not None
+    ctx.rc = merge(535, gh=ctx.forge, git=FakeGit(()))
+    ctx.stderr = capsys.readouterr().err
+
+
 @then("tau pr ready refuses the transition with a mergeability error")
 def _assert_ready_refused(ctx: _Ctx) -> None:
     assert ctx.forge is not None
     assert ctx.rc == 1
     assert ctx.forge.marked_ready == []
     assert "merge" in ctx.stderr.lower()
+
+
+@then("tau pr merge refuses the merge with a merge state error")
+def _assert_merge_refused(ctx: _Ctx) -> None:
+    assert ctx.forge is not None
+    assert ctx.rc == 1
+    assert ctx.forge.merged == []
+    assert "clean" in ctx.stderr.lower()
 
 
 @then("tau pr ready marks the PR ready")

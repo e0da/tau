@@ -793,18 +793,47 @@ def carried_review_body(review: Review, *, head: str, reviewed_id: str, head_id:
     )
 
 
-def merge_state_error(pr: PullRequest, *, allow_draft_state: bool = False) -> str | None:
+def ready_mergeability_error(pr: PullRequest) -> str | None:
+    """Return an error unless mergeable is MERGEABLE and mergeStateStatus is ready-compatible."""
+    mergeable = pr.mergeable.upper()
+    state = pr.merge_state_status.upper()
+    if mergeable == "CONFLICTING" or state == "DIRTY":
+        error: str | None = (
+            "PR has merge conflicts (mergeable is CONFLICTING); resolve conflicts first."
+        )
+    elif mergeable != "MERGEABLE":
+        error = f"PR mergeability is {mergeable or 'UNKNOWN'}; must be MERGEABLE."
+    elif state == "BEHIND":
+        error = "Merge state is BEHIND; rebase onto the latest base branch first."
+    elif state == "BLOCKED":
+        error = (
+            None
+            if pr.review_decision.upper() == "REVIEW_REQUIRED"
+            else (
+                "Merge state is BLOCKED without REVIEW_REQUIRED; "
+                "a required check, status context, or branch rule is blocking this PR."
+            )
+        )
+    elif state == "DRAFT":
+        error = None if pr.is_draft else "Merge state is DRAFT; cannot confirm PR is ready."
+    elif state in {"CLEAN", "HAS_HOOKS"}:
+        error = None
+    else:
+        error = f"Merge state is {state or 'UNKNOWN'}; cannot confirm PR is ready."
+    return error
+
+
+def merge_state_error(pr: PullRequest) -> str | None:
     """Return an error if `mergeable` is not MERGEABLE or `mergeStateStatus` is not CLEAN."""
     mergeable = pr.mergeable.upper()
-    if mergeable == "CONFLICTING":
+    state = pr.merge_state_status.upper()
+    if mergeable == "CONFLICTING" or state == "DIRTY":
         return "PR has merge conflicts (mergeable is CONFLICTING); resolve conflicts first."
     if mergeable != "MERGEABLE":
         return f"PR mergeability is {mergeable or 'UNKNOWN'}; must be MERGEABLE."
-    state = pr.merge_state_status.upper()
-    allowed = {"CLEAN", "DRAFT"} if allow_draft_state and pr.is_draft else {"CLEAN"}
-    if state not in allowed:
+    if state != "CLEAN":
         return f"Merge state is {state or 'UNKNOWN'}; must be CLEAN."
-    return None
+    return ready_mergeability_error(pr)
 
 
 def check_review_authority(

@@ -63,6 +63,7 @@ from tau.domain.pr_gate import (
     merge_state_error,
     pr_body_errors,
     pr_to_review_snapshot,
+    ready_mergeability_error,
     require_draft_pr,
     verify_fix_claim,
 )
@@ -1008,6 +1009,43 @@ def _stack_required_checks(
     return tuple(combined)
 
 
+def _downstack_ready_errors(  # noqa: PLR0913
+    downstack_snapshots: Sequence[tuple[int, PullRequest]],
+    *,
+    trunk_base: str,
+    port: Forge,
+    git: Git,
+    required_cache: dict[str, tuple[RequiredCheck, ...]],
+    authority_mode: str,
+    system_model: SystemModelPort | None,
+    policy_id: str,
+    principal_map: Mapping[str, str] | None,
+) -> list[str]:
+    errors: list[str] = []
+    for num, downstack in downstack_snapshots:
+        if downstack.is_draft:
+            errors.append(f"Downstack PR #{num}: PR is still a draft; mark it ready first.")
+        if (err := ready_mergeability_error(downstack)) is not None:
+            errors.append(f"Downstack PR #{num}: {err}")
+        required = _stack_required_checks(
+            port,
+            branches=(trunk_base, downstack.base_ref_name),
+            cache=required_cache,
+        )
+        for err in _evaluate(
+            downstack,
+            git,
+            allow_draft=True,
+            authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
+            required_checks=required,
+        ):
+            errors.append(f"Downstack PR #{num}: {err}")
+    return errors
+
+
 def _ready_errors(  # noqa: PLR0913
     pr_number: int,
     *,
@@ -1047,11 +1085,21 @@ def _ready_errors(  # noqa: PLR0913
     )
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
-    if (err := merge_state_error(target, allow_draft_state=True)) is not None:
+    if (err := ready_mergeability_error(target)) is not None:
         errors.append(err)
-    for num, downstack in downstack_snapshots:
-        if (err := merge_state_error(downstack)) is not None:
-            errors.append(f"Downstack PR #{num}: {err}")
+    errors.extend(
+        _downstack_ready_errors(
+            downstack_snapshots,
+            trunk_base=trunk_base,
+            port=port,
+            git=git,
+            required_cache=required_cache,
+            authority_mode=authority_mode,
+            system_model=system_model,
+            policy_id=policy_id,
+            principal_map=principal_map,
+        )
+    )
     if arm_auto_merge:
         pointer_err = plan_auto_merge_pointer(
             pr_number=pr_number,
@@ -1119,7 +1167,7 @@ def ready(  # noqa: PLR0911, PLR0913
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
 ) -> int:
-    """Mark a PR ready once target passes checks/approval/CLEAN and downstack PRs are CLEAN."""
+    """Mark a PR ready once target and downstack pass checks, tier-1 review, and mergeability."""
     try:
         port = _forge_for_authority(gh, authority_mode)
         prs = port.stack_prs(pr_number)
@@ -1242,6 +1290,8 @@ def merge(  # noqa: PLR0913
             principal_map=principal_map,
             required_checks=required,
         )
+        if (state_err := merge_state_error(pr)) is not None:
+            errors.append(state_err)
         _report(num, errors)
         failed = failed or bool(errors)
         pinned.append((num, pr.head_ref_oid))

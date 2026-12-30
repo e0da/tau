@@ -18,6 +18,26 @@ Feature: Guarded PR ready mergeability and thin lefthook bridge
     When tau pr ready runs on that PR
     Then tau pr ready marks the PR ready
 
+  Scenario: tau pr ready marks a mergeable draft PR ready when merge state is BLOCKED with REVIEW_REQUIRED
+    Given a green draft PR with mergeable "MERGEABLE", merge state "BLOCKED", and review decision "REVIEW_REQUIRED"
+    When tau pr ready runs on that PR
+    Then tau pr ready marks the PR ready
+
+  Scenario: tau pr ready refuses a mergeable draft PR when merge state is BLOCKED without REVIEW_REQUIRED
+    Given a green draft PR with mergeable "MERGEABLE", merge state "BLOCKED", and review decision "APPROVED"
+    When tau pr ready runs on that PR
+    Then tau pr ready refuses the transition with a mergeability error
+
+  Scenario: tau pr ready refuses a draft PR whose merge state is BEHIND
+    Given a green draft PR with mergeable "MERGEABLE", merge state "BEHIND", and review decision "REVIEW_REQUIRED"
+    When tau pr ready runs on that PR
+    Then tau pr ready refuses the transition with a mergeability error
+
+  Scenario: tau pr merge refuses a ready PR whose merge state is BLOCKED
+    Given an approved green ready PR with mergeable "MERGEABLE" and merge state "BLOCKED"
+    When tau pr merge runs on that PR
+    Then tau pr merge refuses the merge with a merge state error
+
   Scenario: tau hook maps lefthook exit 1 to Claude Code blocking exit 2
     Given lefthook exits 1 with stderr "blocked by ready-gate" for "pre-tool-use"
     When tau hook runs for event "pre-tool-use" with harness "claude" and stdin "{}"
