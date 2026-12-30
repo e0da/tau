@@ -51,7 +51,12 @@ defmodule Tau.Contracts.FleetCi do
          commit_sha: event.commit_sha,
          trust_boundary: repo_policy.trust_boundary,
          policy_revision: repo_policy.policy_revision,
-         check_names: Enum.sort(check_names)
+         check_names: check_names |> Enum.uniq() |> Enum.sort(),
+         required_capabilities:
+           repo_policy
+           |> Map.get(:required_capabilities, [])
+           |> Enum.uniq()
+           |> Enum.sort()
        }}
     end
   end
@@ -85,18 +90,23 @@ defmodule Tau.Contracts.FleetCi do
     end
   end
 
-  defp validate_private_repo(%{
-         visibility: vis,
-         trust_boundary: tb,
-         policy_revision: rev,
-         default_branch: branch,
-         check_names: checks
-       }) do
+  defp validate_private_repo(
+         %{
+           visibility: vis,
+           trust_boundary: tb,
+           policy_revision: rev,
+           default_branch: branch,
+           check_names: checks
+         } = repo
+       ) do
+    req_caps = Map.get(repo, :required_capabilities, [])
+
     cond do
-      not Journal.valid_visibility?(vis) or vis == "public" ->
+      not Journal.valid_visibility?(vis) or vis === "public" ->
         {:reject, :public_repo_forbidden}
 
-      not (Enum.all?([tb, rev, branch], &non_empty?/1) and valid_checks?(checks)) ->
+      not (Enum.all?([tb, rev, branch], &non_empty?/1) and valid_checks?(checks) and
+               valid_optional_list?(req_caps)) ->
         {:reject, :invalid_repo_policy}
 
       true ->
@@ -107,7 +117,7 @@ defmodule Tau.Contracts.FleetCi do
   defp validate_private_repo(_), do: {:reject, :invalid_repo_policy}
 
   defp validate_installation(%{installation_id: exp}, %{installation_id: act})
-       when not is_nil(exp) and exp == act,
+       when not is_nil(exp) and exp === act,
        do: :ok
 
   defp validate_installation(_, _), do: {:reject, :unauthorized_installation}
@@ -117,7 +127,7 @@ defmodule Tau.Contracts.FleetCi do
          ref: ref
        }),
        do:
-         if(ref == "refs/heads/" <> branch,
+         if(ref === "refs/heads/" <> branch,
            do: {:ok, checks},
            else: {:reject, :non_default_branch}
          )
@@ -136,7 +146,7 @@ defmodule Tau.Contracts.FleetCi do
     req = Map.get(event, :check_names, cfg)
 
     cond do
-      is_nil(exp) or Map.get(event, :ci_app_id) != exp ->
+      is_nil(exp) or Map.get(event, :ci_app_id) !== exp ->
         {:reject, :unauthorized_ci_app}
 
       not valid_checks?(req) or not Enum.all?(req, &(&1 in cfg)) ->
@@ -148,6 +158,130 @@ defmodule Tau.Contracts.FleetCi do
   end
 
   defp validate_trigger(_, %{trigger: :rerequest}), do: {:reject, :unauthorized_ci_app}
+
+  @worker_keys ~w(worker_id trust_boundary capabilities priority_tier)a
+  @claim_keys ~w(worker_id lease_ttl_seconds heartbeat_ttl_seconds grace_seconds)a
+  @renew_keys ~w(worker_id repo_id commit_sha check_name generation lease_epoch lease_ttl_seconds)a
+
+  @spec validate_worker_registration(term()) :: {:ok, map()} | {:error, :invalid_worker}
+  def validate_worker_registration(p) when is_map(p) and not is_struct(p) do
+    ok? =
+      non_empty?(p[:worker_id]) and non_empty?(p[:trust_boundary]) and
+        valid_checks?(p[:capabilities]) and pos_int?(p[:priority_tier]) and valid_now?(p[:now])
+
+    if ok?,
+      do:
+        {:ok,
+         p
+         |> put_now(@worker_keys)
+         |> Map.update!(:capabilities, &(&1 |> Enum.uniq() |> Enum.sort()))},
+      else: {:error, :invalid_worker}
+  end
+
+  def validate_worker_registration(_), do: {:error, :invalid_worker}
+
+  @spec validate_worker_action(term()) :: {:ok, map()} | {:error, :invalid_worker}
+  def validate_worker_action(%{worker_id: wid} = p) when not is_struct(p) do
+    if non_empty?(wid) and valid_now?(p[:now]),
+      do: {:ok, %{worker_id: wid, now: p[:now]}},
+      else: {:error, :invalid_worker}
+  end
+
+  def validate_worker_action(_), do: {:error, :invalid_worker}
+
+  @spec validate_claim_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_claim_params(p) when is_map(p) and not is_struct(p) do
+    ok? =
+      non_empty?(p[:worker_id]) and pos_int?(p[:lease_ttl_seconds]) and
+        pos_int?(p[:heartbeat_ttl_seconds]) and non_neg_int?(p[:grace_seconds]) and
+        valid_now?(p[:now])
+
+    if ok?, do: {:ok, put_now(p, @claim_keys)}, else: {:error, :invalid_params}
+  end
+
+  def validate_claim_params(_), do: {:error, :invalid_params}
+
+  @spec validate_renew_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_renew_params(p) when is_map(p) and not is_struct(p) do
+    ok? =
+      Enum.all?([p[:worker_id], p[:repo_id], p[:check_name]], &non_empty?/1) and
+        valid_commit_sha?(p[:commit_sha]) and valid_now?(p[:now]) and
+        Enum.all?([p[:generation], p[:lease_epoch], p[:lease_ttl_seconds]], &pos_int?/1)
+
+    if ok?, do: {:ok, put_now(p, @renew_keys)}, else: {:error, :invalid_params}
+  end
+
+  def validate_renew_params(_), do: {:error, :invalid_params}
+
+  @spec validate_now_param(term()) :: {:ok, DateTime.t() | nil} | {:error, :invalid_params}
+  def validate_now_param(p) when is_map(p) and not is_struct(p),
+    do: if(valid_now?(p[:now]), do: {:ok, p[:now]}, else: {:error, :invalid_params})
+
+  def validate_now_param(_), do: {:error, :invalid_params}
+
+  @spec worker_fresh?(DateTime.t(), DateTime.t(), pos_integer()) :: boolean()
+  def worker_fresh?(%DateTime{} = hb, %DateTime{} = now, ttl) when is_integer(ttl) and ttl > 0,
+    do: DateTime.compare(DateTime.add(hb, ttl, :second), now) === :gt
+
+  @spec check_lease_renewal(list(), map(), DateTime.t()) :: :ok | {:error, atom()}
+  def check_lease_renewal([v, _, _, _, _], _, _) when v !== "none",
+    do: {:error, :generation_decided}
+
+  def check_lease_renewal([_, _, _, _, m], %{generation: g}, _) when g !== m,
+    do: {:error, :stale_generation}
+
+  def check_lease_renewal([_, _, ep, _, _], %{lease_epoch: e}, _) when ep !== e,
+    do: {:error, :stale_lease_epoch}
+
+  def check_lease_renewal([_, o, _, exp, _], %{worker_id: wid}, now) do
+    cond do
+      is_nil(o) or is_nil(exp) or DateTime.compare(exp, now) !== :gt -> {:error, :lease_expired}
+      o !== wid -> {:error, :not_lease_owner}
+      true -> :ok
+    end
+  end
+
+  @spec next_eligibility_at([map()], [map()], DateTime.t(), map()) :: DateTime.t() | nil
+  def next_eligibility_at([], _higher, _now, _opts), do: nil
+
+  def next_eligibility_at(gens, higher, %DateTime{} = now, opts),
+    do: gens |> Enum.map(&gen_eligibility_at(&1, higher, now, opts)) |> Enum.min(DateTime)
+
+  defp gen_eligibility_at(gen, higher, now, opts) do
+    capable =
+      Enum.filter(higher, &Enum.all?(gen.required_capabilities, fn c -> c in &1.capabilities end))
+
+    tier_at = tier_unblock_at(capable, gen.queued_at, now, opts)
+
+    lease_at =
+      if gen.lease_owner && gen.lease_expires_at &&
+           DateTime.compare(gen.lease_expires_at, now) === :gt,
+         do: gen.lease_expires_at,
+         else: now
+
+    max_dt(lease_at, tier_at)
+  end
+
+  defp tier_unblock_at([], _queued_at, now, _opts), do: now
+
+  defp tier_unblock_at(capable, queued_at, now, opts) do
+    stale =
+      capable
+      |> Enum.map(&DateTime.add(&1.last_heartbeat_at, opts.heartbeat_ttl_seconds, :second))
+      |> Enum.max(DateTime)
+
+    max_dt(now, min_dt(DateTime.add(queued_at, opts.grace_seconds, :second), stale))
+  end
+
+  defp put_now(p, keys), do: Map.put(Map.take(p, keys), :now, Map.get(p, :now))
+  defp pos_int?(v), do: is_integer(v) and v >= 1
+  defp non_neg_int?(v), do: is_integer(v) and v >= 0
+  defp min_dt(a, b), do: if(DateTime.compare(a, b) === :lt, do: a, else: b)
+  defp max_dt(a, b), do: if(DateTime.compare(a, b) === :gt, do: a, else: b)
+  defp valid_now?(nil), do: true
+  defp valid_now?(%DateTime{}), do: true
+  defp valid_now?(_), do: false
+  defp valid_optional_list?(items), do: is_list(items) and Enum.all?(items, &non_empty?/1)
 
   defp valid_checks?(names),
     do: is_list(names) and names != [] and Enum.all?(names, &non_empty?/1)

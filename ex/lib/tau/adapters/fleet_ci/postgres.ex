@@ -1,7 +1,7 @@
 defmodule Tau.Adapters.FleetCi.Postgres do
   @moduledoc """
-  PostgreSQL adapter for Fleet CI Reactor Peel 2a atomic job admission, generation upsert,
-  and durable consumer cursor advancement (`#788`).
+  PostgreSQL adapter for Fleet CI Reactor admission, cursor durability,
+  worker registry, priority failover, and lease fencing (`#788`).
   """
 
   alias Tau.Contracts.FleetCi
@@ -10,6 +10,13 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   delivery_id, journal_seq, trigger, repo_id, commit_sha,
   decision, reason, policy_revision, admitted_generations::text
   """
+
+  @gen_fields ~w(generation trust_boundary policy_revision external_id admitted_by_delivery_id trigger verdict required_capabilities lease_owner lease_epoch lease_expires_at queued_at)a
+  @gen_cols Enum.map_join(@gen_fields, ", ", &Atom.to_string/1)
+  @worker_fields ~w(worker_id trust_boundary capabilities priority_tier availability last_heartbeat_at registered_at)a
+  @worker_cols Enum.map_join(@worker_fields, ", ", &Atom.to_string/1)
+  @lease_fields ~w(repo_id commit_sha check_name generation trust_boundary policy_revision external_id required_capabilities lease_owner lease_epoch lease_expires_at queued_at)a
+  @lease_cols Enum.map_join(@lease_fields, ", ", &Atom.to_string/1)
 
   @schema_statements [
     """
@@ -34,6 +41,14 @@ defmodule Tau.Adapters.FleetCi.Postgres do
     )
     """,
     """
+    CREATE TABLE IF NOT EXISTS fleet_ci_workers (
+      worker_id TEXT PRIMARY KEY CHECK (btrim(worker_id) <> ''), trust_boundary TEXT NOT NULL CHECK (btrim(trust_boundary) <> ''),
+      capabilities TEXT[] NOT NULL CHECK (cardinality(capabilities) > 0), priority_tier INTEGER NOT NULL CHECK (priority_tier >= 1),
+      availability TEXT NOT NULL DEFAULT 'active' CHECK (availability IN ('active', 'draining', 'paused')),
+      last_heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT now(), registered_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS fleet_ci_generations (
       repo_id TEXT NOT NULL CHECK (btrim(repo_id) <> ''),
       commit_sha TEXT NOT NULL CHECK (commit_sha ~ '^[0-9a-f]{40}$'),
@@ -45,14 +60,17 @@ defmodule Tau.Adapters.FleetCi.Postgres do
       admitted_by_delivery_id TEXT NOT NULL REFERENCES fleet_ci_admissions(delivery_id),
       trigger TEXT NOT NULL CHECK (trigger IN ('push', 'pull_request', 'rerequest')),
       verdict TEXT NOT NULL DEFAULT 'none' CHECK (verdict IN ('none', 'success', 'failure', 'infra_error')),
+      required_capabilities TEXT[] NOT NULL DEFAULT '{}'::text[],
+      lease_owner TEXT REFERENCES fleet_ci_workers(worker_id),
+      lease_epoch BIGINT NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0),
+      lease_expires_at TIMESTAMPTZ,
       queued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       PRIMARY KEY (repo_id, commit_sha, check_name, generation)
     )
     """,
-    """
-    CREATE INDEX IF NOT EXISTS fleet_ci_generations_key_gen_idx
-      ON fleet_ci_generations (repo_id, commit_sha, check_name, generation DESC)
-    """
+    "ALTER TABLE fleet_ci_generations ADD COLUMN IF NOT EXISTS required_capabilities TEXT[] NOT NULL DEFAULT '{}'::text[], ADD COLUMN IF NOT EXISTS lease_owner TEXT REFERENCES fleet_ci_workers(worker_id), ADD COLUMN IF NOT EXISTS lease_epoch BIGINT NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0), ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ",
+    "CREATE INDEX IF NOT EXISTS fleet_ci_generations_key_gen_idx ON fleet_ci_generations (repo_id, commit_sha, check_name, generation DESC)",
+    "CREATE INDEX IF NOT EXISTS fleet_ci_generations_claim_idx ON fleet_ci_generations (verdict, trust_boundary, queued_at)"
   ]
 
   @spec migrate!(Postgrex.conn()) :: :ok
@@ -71,14 +89,9 @@ defmodule Tau.Adapters.FleetCi.Postgres do
           | {:error, {:rejected, FleetCi.rejection_reason()} | :invalid_policy | :invalid_event}
   def admit(conn, policy, event) do
     case FleetCi.evaluate_admission(policy, event) do
-      {:error, reason} ->
-        {:error, reason}
-
-      {:reject, reason} ->
-        elem(Postgrex.transaction(conn, &persist_rejection(&1, event, reason)), 1)
-
-      {:ok, plan} ->
-        elem(Postgrex.transaction(conn, &persist_admission(&1, plan)), 1)
+      {:error, reason} -> {:error, reason}
+      {:reject, reason} -> tx(conn, &persist_rejection(&1, event, reason))
+      {:ok, plan} -> tx(conn, &persist_admission(&1, plan))
     end
   end
 
@@ -96,30 +109,10 @@ defmodule Tau.Adapters.FleetCi.Postgres do
 
   @spec generations(Postgrex.conn(), String.t(), String.t(), String.t()) :: [map()]
   def generations(conn, repo_id, commit_sha, check_name) do
-    %{rows: rows} =
-      Postgrex.query!(
-        conn,
-        """
-        SELECT generation, trust_boundary, policy_revision, external_id,
-               admitted_by_delivery_id, trigger, verdict
-        FROM fleet_ci_generations
-        WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3
-        ORDER BY generation ASC
-        """,
-        [repo_id, commit_sha, check_name]
-      )
+    sql =
+      "SELECT #{@gen_cols} FROM fleet_ci_generations WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 ORDER BY generation ASC"
 
-    Enum.map(rows, fn [gen, tb, rev, ext, deliv, trig, verdict] ->
-      %{
-        generation: gen,
-        trust_boundary: tb,
-        policy_revision: rev,
-        external_id: ext,
-        admitted_by_delivery_id: deliv,
-        trigger: trig,
-        verdict: verdict
-      }
-    end)
+    Enum.map(q!(conn, sql, [repo_id, commit_sha, check_name]), &zip_row(@gen_fields, &1))
   end
 
   @spec admission(Postgrex.conn(), String.t()) :: {:ok, map()} | :error
@@ -132,6 +125,53 @@ defmodule Tau.Adapters.FleetCi.Postgres do
       %{rows: [row]} -> {:ok, row_to_admission(row)}
       %{rows: []} -> :error
     end
+  end
+
+  @sql_heartbeat "UPDATE fleet_ci_workers SET last_heartbeat_at = $2 WHERE worker_id = $1 RETURNING #{@worker_cols}"
+  @sql_resume "UPDATE fleet_ci_workers SET availability = 'active', last_heartbeat_at = $2 WHERE worker_id = $1 RETURNING #{@worker_cols}"
+  @current_gen_sql "NOT EXISTS (SELECT 1 FROM fleet_ci_generations newer WHERE newer.repo_id = g.repo_id AND newer.commit_sha = g.commit_sha AND newer.check_name = g.check_name AND newer.generation > g.generation)"
+
+  @spec register_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def register_worker(conn, params) do
+    with {:ok, w} <- FleetCi.validate_worker_registration(params),
+         do: tx(conn, &do_register_worker(&1, w))
+  end
+
+  @spec heartbeat_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def heartbeat_worker(conn, params), do: update_worker(conn, params, @sql_heartbeat)
+
+  @spec pause_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def pause_worker(conn, params) do
+    with {:ok, a} <- FleetCi.validate_worker_action(params),
+         do: tx(conn, &do_pause_worker(&1, a))
+  end
+
+  @spec resume_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def resume_worker(conn, params), do: update_worker(conn, params, @sql_resume)
+
+  @spec worker(Postgrex.conn(), String.t()) :: {:ok, map()} | :error
+  def worker(conn, worker_id) when is_binary(worker_id) do
+    case q!(conn, "SELECT #{@worker_cols} FROM fleet_ci_workers WHERE worker_id = $1", [worker_id]) do
+      [row] -> {:ok, zip_row(@worker_fields, row)}
+      [] -> :error
+    end
+  end
+
+  @spec claim_lease(Postgrex.conn(), map()) ::
+          {:ok, :claimed, map()} | {:ok, :none_available, DateTime.t() | nil} | {:error, atom()}
+  def claim_lease(conn, params) do
+    with {:ok, p} <- FleetCi.validate_claim_params(params), do: tx(conn, &do_claim_lease(&1, p))
+  end
+
+  @spec renew_lease(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def renew_lease(conn, params) do
+    with {:ok, p} <- FleetCi.validate_renew_params(params), do: tx(conn, &do_renew_lease(&1, p))
+  end
+
+  @spec expire_leases(Postgrex.conn(), map()) :: {:ok, map()} | {:error, :invalid_params}
+  def expire_leases(conn, params \\ %{}) do
+    with {:ok, now_param} <- FleetCi.validate_now_param(params),
+         do: tx(conn, &do_expire_leases(&1, now_param))
   end
 
   defp persist_rejection(tx, event, reason) do
@@ -274,8 +314,8 @@ defmodule Tau.Adapters.FleetCi.Postgres do
       """
       INSERT INTO fleet_ci_generations
         (repo_id, commit_sha, check_name, generation, trust_boundary,
-         policy_revision, external_id, admitted_by_delivery_id, trigger)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         policy_revision, external_id, admitted_by_delivery_id, trigger, required_capabilities)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       #{conflict_sql}
       RETURNING generation
       """,
@@ -288,7 +328,8 @@ defmodule Tau.Adapters.FleetCi.Postgres do
         plan.policy_revision,
         ext_id,
         plan.delivery_id,
-        trigger_str
+        trigger_str,
+        plan.required_capabilities
       ]
     )
   end
@@ -353,4 +394,210 @@ defmodule Tau.Adapters.FleetCi.Postgres do
       admitted_generations: JSON.decode!(gens_json)
     }
   end
+
+  defp do_register_worker(tx, w) do
+    now = resolve_now!(tx, w.now)
+
+    row =
+      q!(tx, "SELECT trust_boundary FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE", [
+        w.worker_id
+      ])
+
+    if match?([[tb]] when tb !== w.trust_boundary, row) and
+         worker_has_live_lease?(tx, w.worker_id, now),
+       do: {:error, :worker_has_active_lease},
+       else: upsert_worker!(tx, w, now)
+  end
+
+  defp upsert_worker!(tx, w, now) do
+    sql =
+      "INSERT INTO fleet_ci_workers (worker_id, trust_boundary, capabilities, priority_tier, availability, last_heartbeat_at, registered_at) VALUES ($1, $2, $3, $4, 'active', $5, $5) ON CONFLICT (worker_id) DO UPDATE SET trust_boundary = EXCLUDED.trust_boundary, capabilities = EXCLUDED.capabilities, priority_tier = EXCLUDED.priority_tier, last_heartbeat_at = EXCLUDED.last_heartbeat_at RETURNING #{@worker_cols}"
+
+    [row] = q!(tx, sql, [w.worker_id, w.trust_boundary, w.capabilities, w.priority_tier, now])
+    {:ok, zip_row(@worker_fields, row)}
+  end
+
+  defp do_pause_worker(tx, a) do
+    now = resolve_now!(tx, a.now)
+
+    case q!(tx, "SELECT worker_id FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE", [
+           a.worker_id
+         ]) do
+      [] ->
+        {:error, :unknown_worker}
+
+      [[_]] ->
+        next = if worker_has_live_lease?(tx, a.worker_id, now), do: "draining", else: "paused"
+
+        [row] =
+          q!(
+            tx,
+            "UPDATE fleet_ci_workers SET availability = $2 WHERE worker_id = $1 RETURNING #{@worker_cols}",
+            [a.worker_id, next]
+          )
+
+        {:ok, zip_row(@worker_fields, row)}
+    end
+  end
+
+  defp worker_has_live_lease?(tx, wid, now),
+    do:
+      q!(
+        tx,
+        "SELECT 1 FROM fleet_ci_generations WHERE lease_owner = $1 AND verdict = 'none' AND lease_expires_at > $2 LIMIT 1",
+        [wid, now]
+      ) != []
+
+  defp update_worker(conn, params, sql) do
+    with {:ok, a} <- FleetCi.validate_worker_action(params),
+         do: tx(conn, &do_update_worker(&1, a, sql))
+  end
+
+  defp do_update_worker(tx, a, sql) do
+    case q!(tx, sql, [a.worker_id, resolve_now!(tx, a.now)]) do
+      [row] -> {:ok, zip_row(@worker_fields, row)}
+      [] -> {:error, :unknown_worker}
+    end
+  end
+
+  defp do_claim_lease(tx, p) do
+    with {:ok, worker} <- lock_worker_for_claim(tx, p.worker_id),
+         now = resolve_now!(tx, p.now),
+         {:ok, worker} <- check_worker_active_fresh(worker, now, p.heartbeat_ttl_seconds) do
+      claim_or_wait(tx, worker, now, p)
+    end
+  end
+
+  defp claim_or_wait(tx, worker, now, p) do
+    case find_claimable_generation(tx, worker, now, p) do
+      [repo, sha, check, gen, prev_owner] ->
+        sql =
+          "UPDATE fleet_ci_generations SET lease_owner = $5, lease_epoch = lease_epoch + 1, lease_expires_at = $6 WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4 RETURNING #{@lease_cols}"
+
+        granted_at = resolve_now!(tx, p.now)
+        exp = DateTime.add(granted_at, p.lease_ttl_seconds, :second)
+        [row] = q!(tx, sql, [repo, sha, check, gen, worker.worker_id, exp])
+        if not is_nil(prev_owner), do: finish_draining_workers!(tx, granted_at)
+        {:ok, :claimed, zip_row(@lease_fields, row)}
+
+      nil ->
+        {:ok, :none_available, compute_next_eligibility(tx, worker, now, p)}
+    end
+  end
+
+  defp lock_worker_for_claim(tx, worker_id) do
+    case q!(
+           tx,
+           "SELECT #{@worker_cols} FROM fleet_ci_workers WHERE worker_id = $1 FOR UPDATE",
+           [worker_id]
+         ) do
+      [] -> {:error, :unknown_worker}
+      [row] -> {:ok, zip_row(@worker_fields, row)}
+    end
+  end
+
+  defp check_worker_active_fresh(%{availability: a}, _, _) when a !== "active",
+    do: {:error, :worker_not_active}
+
+  defp check_worker_active_fresh(w, now, hb_ttl),
+    do:
+      if(FleetCi.worker_fresh?(w.last_heartbeat_at, now, hb_ttl),
+        do: {:ok, w},
+        else: {:error, :worker_heartbeat_stale}
+      )
+
+  defp find_claimable_generation(tx, w, now, p) do
+    sql = """
+    SELECT g.repo_id, g.commit_sha, g.check_name, g.generation, g.lease_owner FROM fleet_ci_generations g
+    WHERE g.verdict = 'none' AND #{@current_gen_sql} AND g.trust_boundary = $1 AND $2::text[] @> g.required_capabilities AND (g.lease_owner IS NULL OR g.lease_expires_at <= $3)
+      AND (g.queued_at + ($4 * interval '1 second') <= $3 OR NOT EXISTS (
+        SELECT 1 FROM fleet_ci_workers h WHERE h.priority_tier < $5 AND h.availability = 'active' AND h.trust_boundary = g.trust_boundary AND h.capabilities @> g.required_capabilities AND h.last_heartbeat_at + ($6 * interval '1 second') > $3
+      )) ORDER BY g.queued_at ASC, g.generation ASC FOR UPDATE OF g SKIP LOCKED LIMIT 1
+    """
+
+    args = [
+      w.trust_boundary,
+      w.capabilities,
+      now,
+      p.grace_seconds,
+      w.priority_tier,
+      p.heartbeat_ttl_seconds
+    ]
+
+    List.first(q!(tx, sql, args))
+  end
+
+  defp compute_next_eligibility(tx, w, now, p) do
+    g_sql =
+      "SELECT g.queued_at, g.required_capabilities, g.lease_owner, g.lease_expires_at FROM fleet_ci_generations g WHERE g.verdict = 'none' AND #{@current_gen_sql} AND g.trust_boundary = $1 AND $2::text[] @> g.required_capabilities"
+
+    h_sql =
+      "SELECT last_heartbeat_at, capabilities FROM fleet_ci_workers WHERE priority_tier < $1 AND availability = 'active' AND trust_boundary = $2 AND last_heartbeat_at + ($3 * interval '1 second') > $4"
+
+    gens =
+      Enum.map(
+        q!(tx, g_sql, [w.trust_boundary, w.capabilities]),
+        &zip_row(~w(queued_at required_capabilities lease_owner lease_expires_at)a, &1)
+      )
+
+    higher =
+      Enum.map(
+        q!(tx, h_sql, [w.priority_tier, w.trust_boundary, p.heartbeat_ttl_seconds, now]),
+        &zip_row(~w(last_heartbeat_at capabilities)a, &1)
+      )
+
+    FleetCi.next_eligibility_at(gens, higher, now, p)
+  end
+
+  defp do_renew_lease(tx, p) do
+    sql =
+      "SELECT verdict, lease_owner, lease_epoch, lease_expires_at, (SELECT MAX(generation) FROM fleet_ci_generations WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3) FROM fleet_ci_generations WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4 FOR UPDATE"
+
+    case q!(tx, sql, [p.repo_id, p.commit_sha, p.check_name, p.generation]) do
+      [] -> {:error, :unknown_generation}
+      [row] -> apply_lease_renewal(tx, row, p, resolve_now!(tx, p.now))
+    end
+  end
+
+  defp apply_lease_renewal(tx, row, p, now) do
+    with :ok <- FleetCi.check_lease_renewal(row, p, now) do
+      sql =
+        "UPDATE fleet_ci_generations SET lease_expires_at = $5 WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4 RETURNING #{@lease_cols}"
+
+      exp = DateTime.add(now, p.lease_ttl_seconds, :second)
+      [updated] = q!(tx, sql, [p.repo_id, p.commit_sha, p.check_name, p.generation, exp])
+      {:ok, zip_row(@lease_fields, updated)}
+    end
+  end
+
+  defp do_expire_leases(tx, now_param) do
+    now = resolve_now!(tx, now_param)
+
+    sql =
+      "UPDATE fleet_ci_generations SET lease_owner = NULL, lease_expires_at = NULL WHERE verdict = 'none' AND lease_owner IS NOT NULL AND lease_expires_at <= $1 RETURNING generation"
+
+    {:ok,
+     %{
+       expired_count: length(q!(tx, sql, [now])),
+       paused_workers: finish_draining_workers!(tx, now)
+     }}
+  end
+
+  defp finish_draining_workers!(tx, now) do
+    sql =
+      "UPDATE fleet_ci_workers w SET availability = 'paused' WHERE w.availability = 'draining' AND NOT EXISTS (SELECT 1 FROM fleet_ci_generations g WHERE g.lease_owner = w.worker_id AND g.verdict = 'none' AND g.lease_expires_at > $1) RETURNING w.worker_id"
+
+    Enum.map(q!(tx, sql, [now]), &hd/1)
+  end
+
+  defp q!(conn, sql, params \\ []), do: Postgrex.query!(conn, sql, params).rows
+  defp zip_row(fields, row), do: fields |> Enum.zip(row) |> Map.new()
+
+  defp tx(conn, fun) do
+    {:ok, res} = Postgrex.transaction(conn, fun)
+    res
+  end
+
+  defp resolve_now!(_tx, %DateTime{} = now), do: now
+  defp resolve_now!(tx, nil), do: tx |> q!("SELECT clock_timestamp()") |> hd() |> hd()
 end

@@ -133,4 +133,133 @@ defmodule Tau.Contracts.FleetCiTest do
     assert {:error, :invalid_event} =
              FleetCi.evaluate_admission(policy(), base_event(%{journal_seq: -1}))
   end
+
+  test "deduplicates check_names and normalizes required_capabilities" do
+    dup_policy =
+      policy()
+      |> put_in([:repos, "acme/private-app", :check_names], ["b", "a", "b"])
+      |> put_in([:repos, "acme/private-app", :required_capabilities], ["nix", "linux", "nix"])
+
+    assert {:ok, plan} = FleetCi.evaluate_admission(dup_policy, base_event(%{}))
+    assert plan.check_names == ["a", "b"]
+    assert plan.required_capabilities == ["linux", "nix"]
+
+    bad_caps = put_in(policy(), [:repos, "acme/private-app", :required_capabilities], [""])
+    assert {:reject, :invalid_repo_policy} = FleetCi.evaluate_admission(bad_caps, base_event(%{}))
+  end
+
+  test "validates worker registration, claim, and renew contracts fail-closed" do
+    assert {:ok, worker} =
+             FleetCi.validate_worker_registration(%{
+               worker_id: "w-1",
+               trust_boundary: "tb.acme",
+               capabilities: ["nix", "linux", "nix"],
+               priority_tier: 1
+             })
+
+    assert worker.capabilities == ["linux", "nix"]
+
+    assert {:error, :invalid_worker} =
+             FleetCi.validate_worker_registration(%{
+               worker_id: "w-1",
+               trust_boundary: "tb.acme",
+               capabilities: ["linux"],
+               priority_tier: 0
+             })
+
+    assert {:error, :invalid_worker} =
+             FleetCi.validate_worker_registration(%{
+               worker_id: "w-1",
+               trust_boundary: "tb.acme",
+               capabilities: [],
+               priority_tier: 1
+             })
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_claim_params(%{
+               worker_id: "w-1",
+               lease_ttl_seconds: 0,
+               heartbeat_ttl_seconds: 30,
+               grace_seconds: 10
+             })
+
+    assert {:error, :invalid_params} =
+             FleetCi.validate_renew_params(%{
+               worker_id: "w-1",
+               repo_id: "acme/private-app",
+               commit_sha: "bad",
+               check_name: "tau / ci",
+               generation: 1,
+               lease_epoch: 1,
+               lease_ttl_seconds: 30
+             })
+
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_registration(:bad)
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_action(:bad)
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_action(%{worker_id: ""})
+    assert {:error, :invalid_params} = FleetCi.validate_claim_params(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_renew_params(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_now_param(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_now_param(%{now: "not-dt"})
+
+    struct_val = ~U[2026-01-01 00:00:00Z]
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_registration(struct_val)
+    assert {:error, :invalid_worker} = FleetCi.validate_worker_action(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_claim_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_renew_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_now_param(struct_val)
+  end
+
+  test "check_lease_renewal enforces verdict, generation, epoch, expiry, and owner" do
+    t0 = ~U[2026-01-01 00:00:00Z]
+    exp = DateTime.add(t0, 30, :second)
+    p = %{worker_id: "w-1", generation: 2, lease_epoch: 3}
+
+    assert :ok = FleetCi.check_lease_renewal(["none", "w-1", 3, exp, 2], p, t0)
+
+    assert {:error, :generation_decided} =
+             FleetCi.check_lease_renewal(["success", "w-1", 3, exp, 2], p, t0)
+
+    assert {:error, :stale_generation} =
+             FleetCi.check_lease_renewal(["none", "w-1", 3, exp, 3], p, t0)
+
+    assert {:error, :stale_lease_epoch} =
+             FleetCi.check_lease_renewal(["none", "w-1", 4, exp, 2], p, t0)
+
+    assert {:error, :lease_expired} =
+             FleetCi.check_lease_renewal(["none", "w-1", 3, t0, 2], p, t0)
+
+    assert {:error, :not_lease_owner} =
+             FleetCi.check_lease_renewal(["none", "w-2", 3, exp, 2], p, t0)
+  end
+
+  test "next_eligibility_at computes exact grace, heartbeat staleness, and lease expiry deadlines" do
+    t0 = ~U[2026-01-01 00:00:00Z]
+    now = DateTime.add(t0, 5, :second)
+    opts = %{heartbeat_ttl_seconds: 20, grace_seconds: 30}
+
+    gen = %{
+      queued_at: t0,
+      required_capabilities: ["linux"],
+      lease_owner: nil,
+      lease_expires_at: nil
+    }
+
+    tier1_soon_stale = %{last_heartbeat_at: t0, capabilities: ["linux"]}
+    tier1_fresh = %{last_heartbeat_at: now, capabilities: ["linux"]}
+    tier1_incapable = %{last_heartbeat_at: now, capabilities: ["macos"]}
+
+    assert FleetCi.next_eligibility_at([gen], [tier1_soon_stale], now, opts) ==
+             DateTime.add(t0, 20, :second)
+
+    assert FleetCi.next_eligibility_at([gen], [tier1_fresh], now, %{opts | grace_seconds: 12}) ==
+             DateTime.add(t0, 12, :second)
+
+    leased_gen = %{gen | lease_owner: "w-1", lease_expires_at: DateTime.add(t0, 45, :second)}
+
+    assert FleetCi.next_eligibility_at([leased_gen], [tier1_incapable], now, opts) ==
+             DateTime.add(t0, 45, :second)
+
+    assert FleetCi.next_eligibility_at([], [tier1_fresh], now, opts) == nil
+  end
 end
