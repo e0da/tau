@@ -6,5 +6,5 @@ defmodule Tau.Contracts do
   use Boundary,
     top_level?: true,
     deps: [],
-    exports: [DataAccess, Journal, SeatPool, {Dashboard, []}]
+    exports: [DataAccess, FleetCi, Journal, SeatPool, {Dashboard, []}]
 end
