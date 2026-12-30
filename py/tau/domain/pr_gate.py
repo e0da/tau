@@ -1507,38 +1507,38 @@ def _verdict_record_mismatch_fields(
     return tuple(fields)
 
 
-def _trusted_review_app_actor(check_app_slug: str | None) -> str:
+def _review_app_login(check_app_slug: str | None) -> str:
     slug = (check_app_slug or "").strip()
     return slug if slug else REVIEW_APP
 
 
-def _is_trusted_head_review(
+def _is_review_app_head_review(
     review: Mapping[str, object],
     *,
-    trusted_norm: str,
+    review_app_norm: str,
     pr_author_norm: str,
     head: str,
 ) -> bool:
     login_norm = _normalize_principal_login(_review_author_login(review))
-    if not login_norm or login_norm != trusted_norm or login_norm == pr_author_norm:
+    if not login_norm or login_norm != review_app_norm or login_norm == pr_author_norm:
         return False
     return bool(head) and _review_commit_oid(review) == head
 
 
-def _latest_trusted_timeline_review(
+def _latest_review_app_timeline_review(
     pr: PullRequest,
     *,
-    trusted_actor: str,
+    review_app_login: str,
 ) -> tuple[str, str | None]:
-    """Return `(status, body)` for the latest exact-head verdict review from `trusted_actor`."""
+    """Return `(status, body)` for the latest exact-head verdict review from `review_app_login`."""
     head = pr.head_ref_oid.strip().lower()
     pr_author_norm = _normalize_principal_login(pr.author_login)
-    trusted_norm = _normalize_principal_login(trusted_actor)
+    review_app_norm = _normalize_principal_login(review_app_login)
     ordered = sorted(pr.reviews, key=lambda r: str(r.get("submittedAt") or ""))
     latest_plain: str | None = None
     for review in reversed(ordered):
-        if not _is_trusted_head_review(
-            review, trusted_norm=trusted_norm, pr_author_norm=pr_author_norm, head=head
+        if not _is_review_app_head_review(
+            review, review_app_norm=review_app_norm, pr_author_norm=pr_author_norm, head=head
         ):
             continue
         state = str(review.get("state") or "").upper()
@@ -1560,27 +1560,27 @@ def _validate_three_principal_timeline_review(
     *,
     pr_number: int,
     check_record: VerdictRecord,
-    trusted_actor: str,
+    review_app_login: str,
 ) -> list[str]:
-    status, body = _latest_trusted_timeline_review(pr, trusted_actor=trusted_actor)
+    status, body = _latest_review_app_timeline_review(pr, review_app_login=review_app_login)
     head = pr.head_ref_oid.strip().lower()
     error: str | None = None
     if status == "superseded":
         error = (
-            f"PR #{pr_number}: latest exact-head review from {trusted_actor!r} is "
+            f"PR #{pr_number}: latest exact-head review from {review_app_login!r} is "
             "CHANGES_REQUESTED and supersedes prior verdict"
         )
     elif status == "missing" or body is None:
         error = (
             f"PR #{pr_number}: three_principal mode requires a visible exact-head COMMENT PR "
-            f"review from {trusted_actor!r} at {head!r} matching {REVIEW_CHECK_NAME!r} "
+            f"review from {review_app_login!r} at {head!r} matching {REVIEW_CHECK_NAME!r} "
             "(check-run-only review is not allowed)"
         )
     elif status == "comment":
         _, errs = parse_verdict_record(body)
         detail = "; ".join(errs) if errs else "missing structured verdict record"
         error = (
-            f"PR #{pr_number}: visible exact-head COMMENT PR review from {trusted_actor!r} "
+            f"PR #{pr_number}: visible exact-head COMMENT PR review from {review_app_login!r} "
             f"lacks a valid structured verdict record matching {REVIEW_CHECK_NAME!r}: {detail}"
         )
     else:
@@ -1592,7 +1592,7 @@ def _validate_three_principal_timeline_review(
                 else "verdict_payload"
             )
             error = (
-                f"PR #{pr_number}: visible exact-head COMMENT PR review from {trusted_actor!r} "
+                f"PR #{pr_number}: visible exact-head COMMENT PR review from {review_app_login!r} "
                 f"does not match {REVIEW_CHECK_NAME!r} verdict record (mismatched: {diff_fields})"
             )
         else:
@@ -1661,7 +1661,7 @@ def _validate_three_principal_verdict_record(
             pr,
             pr_number=pr_number,
             check_record=check_record,
-            trusted_actor=_trusted_review_app_actor(check_app_slug),
+            review_app_login=_review_app_login(check_app_slug),
         )
     )
 
