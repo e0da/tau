@@ -98,13 +98,11 @@ def _make_draft_state(tag: str, *, outcome: str) -> dict[str, Any]:
     )
     state = admit_trigger(state, "pull_request")
     state = claim_lease(state, "ci_worker.tier1_primary")
-    state = submit_test_verdict(
-        state,
-        "ci_worker.tier1_primary",
-        1,
-        "success" if outcome == "success" else "failure",
-    )
-    state = record_publish_ok(state, 1, external_run_exists=False)
+    if outcome != "pending":
+        state = submit_test_verdict(
+            state, "ci_worker.tier1_primary", 1, "success" if outcome == "success" else "failure"
+        )
+        state = record_publish_ok(state, 1, external_run_exists=False)
     return {"state": state, "decision": None, "next_state": None}
 
 
@@ -186,3 +184,35 @@ def assert_single_gen_preserved(pr_ctx: dict[str, Any]) -> None:
     assert next_state.current_gen == 1
     assert len(next_state.generations) == 1
     assert next_state.gh_gate_status == "success"
+
+
+@given(
+    parsers.parse('an in-flight Draft PR reactor state for commit "{tag}"'),
+    target_fixture="pr_ctx",
+)
+def pending_draft_state(tag: str) -> dict[str, Any]:
+    return _make_draft_state(tag, outcome="pending")
+
+
+@when(
+    parsers.parse(
+        'ready_for_review is evaluated for commit "{tag}" without input equivalence evidence'
+    )
+)
+def evaluate_ready_without_evidence(pr_ctx: dict[str, Any], tag: str) -> None:
+    pr_ctx["decision"] = evaluate_pr_delivery(
+        "ready_for_review", current_job_key=_job_key(tag), prior_verified_state=pr_ctx["state"]
+    )
+
+
+@then(parsers.parse('the reactor keeps the same generation with a "{gate}" gate'))
+def assert_same_generation(pr_ctx: dict[str, Any], gate: str) -> None:
+    state = pr_ctx["next_state"]
+    assert state == pr_ctx["state"]
+    assert state.current_gen == 1
+    assert state.gh_gate_status == gate
+
+
+@then("the decision does not verify green CI")
+def assert_no_verified_green(pr_ctx: dict[str, Any]) -> None:
+    assert pr_ctx["decision"].verified_green is False

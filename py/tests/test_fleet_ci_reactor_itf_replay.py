@@ -297,7 +297,16 @@ def _try_top_level_step(
         updated = admit_trigger(py, "pull_request")
     elif not bool(prev["ready_for_review_delivered"]) and bool(curr["ready_for_review_delivered"]):
         stats["ready_for_review_reused"] += 1
-        updated, decision = admit_pr_action(py, "ready_for_review")
+        updated, decision = admit_pr_action(
+            py,
+            "ready_for_review",
+            base_ref_changed=False,
+            workflow_def_changed=False,
+            draft_had_skipped_required_jobs=False,
+        )
+        assert decision.verified_green is (
+            updated.gh_published_gen == updated.current_gen and updated.gh_gate_status == "success"
+        )
         assert decision.admit_full_ci is False
         assert decision.run_ready_guards is True
     elif int(curr["rerequest_count"]) > int(prev["rerequest_count"]):

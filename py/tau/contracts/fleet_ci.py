@@ -99,6 +99,7 @@ class CiPrDeliveryDecision:
     admit_full_ci: bool
     run_ready_guards: bool
     reason: str
+    verified_green: bool = False
 
 
 @dataclass(frozen=True, slots=True)

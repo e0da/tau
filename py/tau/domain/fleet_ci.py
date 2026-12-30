@@ -237,13 +237,13 @@ def _ready_rerun_reason(
     *,
     current_job_key: CiJobKey,
     prior_verified_state: CiReactorState | None,
-    base_ref_changed: bool,
-    workflow_def_changed: bool,
-    draft_had_skipped_required_jobs: bool,
+    base_ref_changed: bool | None,
+    workflow_def_changed: bool | None,
+    draft_had_skipped_required_jobs: bool | None,
 ) -> str | None:
     checks: tuple[tuple[bool, str], ...] = (
         (
-            prior_verified_state is None,
+            prior_verified_state is None or prior_verified_state.current_gen < 1,
             "no verified Draft CI run recorded; fresh full CI required",
         ),
         (
@@ -251,20 +251,20 @@ def _ready_rerun_reason(
             "job_key/head_sha changed since verified Draft CI run; fresh full CI required",
         ),
         (
-            base_ref_changed,
+            base_ref_changed is True,
             "base/merge ref changed since verified Draft CI run; fresh full CI required",
         ),
         (
-            workflow_def_changed,
+            workflow_def_changed is True,
             "workflow/check definition changed since Draft CI run; fresh full CI required",
         ),
         (
-            draft_had_skipped_required_jobs,
+            draft_had_skipped_required_jobs is True,
             "draft CI run skipped required jobs; fresh full CI required",
         ),
         (
-            prior_verified_state is not None and not _is_verified_green(prior_verified_state),
-            "prior Draft CI verdict is not green; fresh full CI required",
+            None in (base_ref_changed, workflow_def_changed, draft_had_skipped_required_jobs),
+            "Draft CI input equivalence is unproven; fresh full CI required",
         ),
     )
     return next((msg for failed, msg in checks if failed), None)
@@ -275,9 +275,9 @@ def evaluate_pr_delivery(
     *,
     current_job_key: CiJobKey,
     prior_verified_state: CiReactorState | None = None,
-    base_ref_changed: bool = False,
-    workflow_def_changed: bool = False,
-    draft_had_skipped_required_jobs: bool = False,
+    base_ref_changed: bool | None = None,
+    workflow_def_changed: bool | None = None,
+    draft_had_skipped_required_jobs: bool | None = None,
 ) -> CiPrDeliveryDecision:
     """Fail-closed PR admission-equivalence check built on Model 0028 `CiJobKey` (#842)."""
     if action in ADMITTED_PR_ACTIONS:
@@ -312,7 +312,9 @@ def evaluate_pr_delivery(
     return CiPrDeliveryDecision(
         admit_full_ci=False,
         run_ready_guards=True,
-        reason="verified Draft CI inputs unchanged; reuse green generation and run ready guards",
+        reason="proven unchanged Draft CI inputs; retain current generation and run ready guards",
+        verified_green=prior_verified_state is not None
+        and _is_verified_green(prior_verified_state),
     )
 
 
@@ -320,9 +322,9 @@ def admit_pr_action(
     state: CiReactorState,
     action: str,
     *,
-    base_ref_changed: bool = False,
-    workflow_def_changed: bool = False,
-    draft_had_skipped_required_jobs: bool = False,
+    base_ref_changed: bool | None = None,
+    workflow_def_changed: bool | None = None,
+    draft_had_skipped_required_jobs: bool | None = None,
 ) -> tuple[CiReactorState, CiPrDeliveryDecision]:
     """Apply a pull_request lifecycle action without redundant ready_for_review re-runs (#842)."""
     decision = evaluate_pr_delivery(
@@ -339,11 +341,9 @@ def admit_pr_action(
         return admit_trigger(state, "pull_request"), decision
     current = get_generation(state, state.current_gen)
     if current.verdict == "none":
-        if base_ref_changed or workflow_def_changed or draft_had_skipped_required_jobs:
-            raise CiReactorError(
-                f"cannot reuse in-flight generation {current.gen_id}: {decision.reason}"
-            )
-        return state, decision
+        raise CiReactorError(
+            f"cannot reuse in-flight generation {current.gen_id}: {decision.reason}"
+        )
     return admit_rerequest(state), decision
 
 

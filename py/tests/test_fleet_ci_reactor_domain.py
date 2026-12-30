@@ -347,44 +347,54 @@ def test_pr_delivery_admission_equivalence_and_fail_closed_ready_for_review() ->
         1,
         external_run_exists=False,
     )
-    reused_s, reused_dec = admit_pr_action(s_green, "ready_for_review")
+    unchanged = {
+        "base_ref_changed": False,
+        "workflow_def_changed": False,
+        "draft_had_skipped_required_jobs": False,
+    }
+    reused_s, reused_dec = admit_pr_action(s_green, "ready_for_review", **unchanged)
     assert reused_dec.admit_full_ci is False
     assert reused_dec.run_ready_guards is True
+    assert reused_dec.verified_green is True
     assert reused_s == s_green
 
-    rerun_s, rerun_dec = admit_pr_action(s_green, "ready_for_review", base_ref_changed=True)
+    rerun_s, rerun_dec = admit_pr_action(
+        s_green, "ready_for_review", **{**unchanged, "base_ref_changed": True}
+    )
     assert rerun_dec.admit_full_ci is True
     assert rerun_dec.run_ready_guards is True
+    assert rerun_dec.verified_green is False
     assert rerun_s.current_gen == 2
-    assert len(rerun_s.generations) == 2
 
-    # Undecided gen 1 with unchanged inputs stays on gen 1 without raising.
-    s_in_flight = admit_trigger(s0, "pull_request")
-    still_s, still_dec = admit_pr_action(s_in_flight, "ready_for_review")
-    assert still_dec.admit_full_ci is True
-    assert still_s.current_gen == 1
+    for flag in unchanged:
+        unknown_s, unknown_dec = admit_pr_action(
+            s_green, "ready_for_review", **{**unchanged, flag: None}
+        )
+        assert unknown_dec.admit_full_ci is True
+        assert unknown_dec.verified_green is False
+        assert unknown_s.current_gen == 2
 
-    # Undecided in-flight Draft generation with drift/invalidation flags fails closed loudly.
-    for flag in ("base_ref_changed", "workflow_def_changed", "draft_had_skipped_required_jobs"):
+    s_in_flight = claim_lease(admit_trigger(s0, "pull_request"), W1)
+    still_s, still_dec = admit_pr_action(s_in_flight, "ready_for_review", **unchanged)
+    assert still_dec.admit_full_ci is False
+    assert still_dec.verified_green is False
+    assert still_s == s_in_flight
+
+    for flag in unchanged:
         with pytest.raises(CiReactorError, match="cannot reuse in-flight generation 1"):
-            admit_pr_action(s_in_flight, "ready_for_review", **{flag: True})
+            admit_pr_action(s_in_flight, "ready_for_review", **{**unchanged, flag: True})
+    with pytest.raises(CiReactorError, match="input equivalence is unproven"):
+        admit_pr_action(s_in_flight, "ready_for_review")
 
-    # Unpublished gen 2 verdict cannot ride on gen 1's stale gh_gate_status == "success".
     s_gen2_unpublished = submit_test_verdict(
-        claim_lease(admit_rerequest(s_green), W1),
-        W1,
-        2,
-        "success",
+        claim_lease(admit_rerequest(s_green), W1), W1, 2, "success"
     )
     assert s_gen2_unpublished.gh_gate_status == "success"
     assert s_gen2_unpublished.gh_published_gen == 1
-    unpub_dec = evaluate_pr_delivery(
-        "ready_for_review",
-        current_job_key=s_gen2_unpublished.job_key,
-        prior_verified_state=s_gen2_unpublished,
-    )
-    assert unpub_dec.admit_full_ci is True
-    assert "not green" in unpub_dec.reason
+    same_s, unpub_dec = admit_pr_action(s_gen2_unpublished, "ready_for_review", **unchanged)
+    assert same_s == s_gen2_unpublished
+    assert unpub_dec.admit_full_ci is False
+    assert unpub_dec.verified_green is False
 
     # No prior generation admits gen 1 cleanly on ready_for_review.
     first_s, first_dec = admit_pr_action(s0, "ready_for_review")

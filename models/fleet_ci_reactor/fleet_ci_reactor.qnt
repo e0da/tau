@@ -323,17 +323,20 @@ module fleet_ci_reactor {
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
 
-  // PR ready_for_review on an already-verified commit SHA does NOT admit a new generation (#842).
-  // Ready-only guards (e.g. pr-ready-guard / tau / policy) run independently; the published green
-  // verdict for (repository_id, commit_sha, check_name) remains intact without redundant full CI.
-  action deliver_ready_for_review: bool = all {
+  def current_ci_is_verified_green(equivalence_proven: bool): bool =
+    equivalence_proven
+    and current_gen >= 1
+    and generations.get(current_gen).verdict == "success"
+    and generations.get(current_gen).outbox_status == "published"
+    and gh_published_gen == current_gen
+    and gh_gate_status == "success"
+
+  // Each Ready reuse transition carries positive equivalence evidence for the job inputs.
+  action deliver_ready_with_evidence(equivalence_proven: bool): bool = all {
+    equivalence_proven,
     not(ready_for_review_delivered),
     pr_delivered,
     current_gen >= 1,
-    generations.get(current_gen).verdict == "success",
-    generations.get(current_gen).outbox_status == "published",
-    gh_published_gen == current_gen,
-    gh_gate_status == "success",
     ready_for_review_delivered' = true,
     server_clock' = server_clock,
     workers' = workers,
@@ -357,6 +360,30 @@ module fleet_ci_reactor {
     stale_rejections' = stale_rejections,
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
+
+  action deliver_ready_for_review: bool = deliver_ready_with_evidence(true)
+
+  run readyKeepsInFlightGenerationTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(deliver_ready_for_review)
+      .expect(current_gen == 1 and generations.get(1).lease_owner == W1
+        and not(current_ci_is_verified_green(true)))
+
+  run readyKeepsPublishedFailureTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "failure"))
+      .then(broker_publish_ok(1)).then(deliver_ready_for_review)
+      .expect(current_gen == 1 and gh_gate_status == "failure"
+        and not(current_ci_is_verified_green(true)))
+
+  run priorGreenCannotAuthorizePendingGenerationTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .then(broker_publish_ok(1)).then(admit_rerequest).then(deliver_ready_for_review)
+      .expect(current_gen == 2 and gh_published_gen == 1
+        and not(current_ci_is_verified_green(true)))
+
+  run greenIsNotEvidenceWithoutProvenEquivalenceTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .then(broker_publish_ok(1))
+      .expect(current_ci_is_verified_green(true) and not(current_ci_is_verified_green(false)))
 
   // Authenticated same-SHA rerequest creates the next sequential generation.
   action admit_rerequest: bool = all {

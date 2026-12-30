@@ -82,8 +82,25 @@ Feature: Event-Driven Fleet CI Reactor with Priority Failover (#788)
     Then full CI re-execution is admitted with reason containing "draft"
     And ready-only guards are required to run fresh
 
-  Scenario: Failed Draft CI verdict on ready_for_review fails closed and requires fresh full CI
+  Scenario: Unchanged failed Draft CI keeps its verdict and does not retry on Ready
     Given a failed Draft PR reactor state for commit "a"
     When ready_for_review is evaluated with commit "a", base_ref_changed false, workflow_def_changed false, and draft_had_skipped_required_jobs false
-    Then full CI re-execution is admitted with reason containing "not green"
+    Then full CI re-execution is not admitted
     And ready-only guards are required to run fresh
+    And the reactor keeps the same generation with a "failure" gate
+    And the decision does not verify green CI
+
+  Scenario: Unchanged in-flight Draft CI continues without admitting duplicate work
+    Given an in-flight Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated with commit "a", base_ref_changed false, workflow_def_changed false, and draft_had_skipped_required_jobs false
+    Then full CI re-execution is not admitted
+    And ready-only guards are required to run fresh
+    And the reactor keeps the same generation with a "none" gate
+    And the decision does not verify green CI
+
+  Scenario: Unknown input equivalence does not reuse a green verdict
+    Given a green verified Draft PR reactor state for commit "a"
+    When ready_for_review is evaluated for commit "a" without input equivalence evidence
+    Then full CI re-execution is admitted with reason containing "unproven"
+    And ready-only guards are required to run fresh
+    And the decision does not verify green CI
