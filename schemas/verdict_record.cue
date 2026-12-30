@@ -6,6 +6,7 @@ package schemas
 
 #VerdictRecordVersion: "tau.verdict_record.v1"
 #VerdictRecordVerdict: "APPROVE" | "REQUEST_CHANGES" | "COMMENT"
+#NonBlankString:       string & =~"\\S"
 
 #AttackLensId:
 	"deployment_reality" |
@@ -17,26 +18,33 @@ package schemas
 
 #FalsificationHypothesis: {
 	lens_id:      #AttackLensId
-	hypothesis:   string & !=""
-	why_resisted: string & !=""
+	hypothesis:   #NonBlankString
+	why_resisted: #NonBlankString
 }
 
 #FalsificationBreak: {
 	lens_id:            #AttackLensId
-	location:           string & !=""
-	counterexample:     string & !=""
-	violated_invariant: string & !=""
+	location:           #NonBlankString
+	counterexample:     #NonBlankString
+	violated_invariant: #NonBlankString
 }
 
 #FalsificationEvidence: {
 	verdict:    "pass" | "fail"
 	hypotheses: [...#FalsificationHypothesis]
 	breaks:     [...#FalsificationBreak]
+
+	if verdict == "pass" {
+		breaks: []
+	}
+	if verdict == "fail" {
+		breaks: [_, ...]
+	}
 }
 
 #VerdictRecordAxis12: {
 	checked: bool
-	summary: string & !=""
+	summary: #NonBlankString
 }
 
 #VerdictRecordChecklist: {
@@ -49,8 +57,8 @@ package schemas
 	schema_version:           #VerdictRecordVersion
 	pr_number:                int & >=1
 	head_sha:                 string & =~"^[0-9a-fA-F]{40}$"
-	reviewer:                 string & !=""
-	reviewer_harness:         string & !=""
+	reviewer:                 #NonBlankString
+	reviewer_harness:         #NonBlankString
 	verdict:                  #VerdictRecordVerdict
 	pr_body_sha256:           string & =~"^[0-9a-f]{64}$"
 	axis_1_2:                 #VerdictRecordAxis12

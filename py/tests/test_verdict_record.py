@@ -122,6 +122,71 @@ def test_verdict_record_cue_schema_validates_positive_and_rejects_broken_approve
                 axis_3_falsification={"verdict": "fail", "hypotheses": [], "breaks": []},
             ),
         ),
+        (
+            "pass_with_breaks",
+            dict(
+                payload,
+                axis_3_falsification={
+                    "verdict": "pass",
+                    "hypotheses": payload["axis_3_falsification"]["hypotheses"],
+                    "breaks": [
+                        {
+                            "lens_id": "security_trust_boundary",
+                            "location": "py/tau/app/pr/review.py:1",
+                            "counterexample": "bypass",
+                            "violated_invariant": "verdict record required",
+                        }
+                    ],
+                },
+            ),
+        ),
+        (
+            "fail_without_breaks",
+            dict(
+                payload,
+                verdict="REQUEST_CHANGES",
+                axis_3_falsification={"verdict": "fail", "hypotheses": [], "breaks": []},
+            ),
+        ),
+        ("whitespace_reviewer", dict(payload, reviewer="   \t\n")),
+        ("whitespace_harness", dict(payload, reviewer_harness="   ")),
+        ("whitespace_summary", dict(payload, axis_1_2={"checked": True, "summary": " \n "})),
+        (
+            "whitespace_hypothesis",
+            dict(
+                payload,
+                axis_3_falsification={
+                    "verdict": "pass",
+                    "hypotheses": [
+                        {
+                            "lens_id": "security_trust_boundary",
+                            "hypothesis": "   ",
+                            "why_resisted": "ok",
+                        }
+                    ],
+                    "breaks": [],
+                },
+            ),
+        ),
+        (
+            "whitespace_break",
+            dict(
+                payload,
+                verdict="REQUEST_CHANGES",
+                axis_3_falsification={
+                    "verdict": "fail",
+                    "hypotheses": [],
+                    "breaks": [
+                        {
+                            "lens_id": "security_trust_boundary",
+                            "location": "   ",
+                            "counterexample": "x",
+                            "violated_invariant": "y",
+                        }
+                    ],
+                },
+            ),
+        ),
     ):
         bad_file = tmp_path / f"{bad_name}.json"
         bad_file.write_text(json.dumps(mutated), encoding="utf-8")
