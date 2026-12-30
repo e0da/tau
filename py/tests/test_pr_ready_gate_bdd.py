@@ -124,9 +124,10 @@ def _make_bdd_pr(
     mergeable: str,
     merge_state_status: str,
     review_decision: str = "APPROVED",
+    include_timeline_comment: bool = True,
 ) -> PullRequest:
     head_sha = "a" * 40
-    verdict_summary = render_verdict_record_block(
+    verdict_summary = "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=535,
@@ -145,6 +146,19 @@ def _make_bdd_pr(
             unresolved_blockers=0,
         )
     )
+    reviews: tuple[dict[str, object], ...] = (
+        (
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": verdict_summary,
+                "commit": {"oid": head_sha},
+                "submittedAt": "2026-12-10T01:00:00Z",
+            },
+        )
+        if include_timeline_comment
+        else ()
+    )
     return PullRequest(
         base_ref_name="main",
         head_ref_oid=head_sha,
@@ -153,6 +167,7 @@ def _make_bdd_pr(
         mergeable=mergeable,
         review_decision=review_decision,
         unresolved_threads=0,
+        reviews=reviews,
         status_check_rollup=(
             {
                 "__typename": "CheckRun",
@@ -169,6 +184,7 @@ def _make_bdd_pr(
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
                 "startedAt": "2026-12-10T01:00:00Z",
+                "headSha": head_sha,
                 "output": {"summary": verdict_summary},
             },
         ),
@@ -180,6 +196,23 @@ def _make_bdd_pr(
 def _draft_pr(ctx: _Ctx, mergeable: str) -> None:
     ctx.forge = _FakeForge(
         _make_bdd_pr(is_draft=True, mergeable=mergeable, merge_state_status="DRAFT")
+    )
+
+
+@given(
+    parsers.parse(
+        'a check-run-only three_principal draft PR with a valid body and mergeable "{mergeable}"'
+    )
+)
+def _check_run_only_draft_pr(ctx: _Ctx, mergeable: str) -> None:
+    ctx.forge = _FakeForge(
+        _make_bdd_pr(
+            is_draft=True,
+            mergeable=mergeable,
+            merge_state_status="DRAFT",
+            review_decision="REVIEW_REQUIRED",
+            include_timeline_comment=False,
+        )
     )
 
 
@@ -356,6 +389,14 @@ def _assert_ready_refused(ctx: _Ctx) -> None:
     assert ctx.rc == 1
     assert ctx.forge.marked_ready == []
     assert "merge" in ctx.stderr.lower()
+
+
+@then("tau pr ready refuses the transition with a review visibility error")
+def _assert_ready_refused_review_visibility(ctx: _Ctx) -> None:
+    assert ctx.forge is not None
+    assert ctx.rc == 1
+    assert ctx.forge.marked_ready == []
+    assert "visible exact-head COMMENT PR review" in ctx.stderr
 
 
 @then("tau pr ready refuses the transition with a missing system model error")

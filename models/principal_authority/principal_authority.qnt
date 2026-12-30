@@ -50,6 +50,7 @@ module principal_authority {
     approvers: Set[str],
     human_approved: bool,
     review_check_passed: bool,
+    review_comment_visible: bool,
     auto_merge_armed: bool,
     merged_into: str
   }
@@ -73,6 +74,7 @@ module principal_authority {
         approvers: Set(),
         human_approved: false,
         review_check_passed: false,
+        review_comment_visible: false,
         auto_merge_armed: false,
         merged_into: ""
       },
@@ -84,6 +86,7 @@ module principal_authority {
         approvers: Set(),
         human_approved: false,
         review_check_passed: false,
+        review_comment_visible: false,
         auto_merge_armed: false,
         merged_into: ""
       },
@@ -95,6 +98,7 @@ module principal_authority {
         approvers: Set(),
         human_approved: false,
         review_check_passed: false,
+        review_comment_visible: false,
         auto_merge_armed: false,
         merged_into: ""
       }
@@ -123,8 +127,11 @@ module principal_authority {
       st.status == "open",
       not(st.review_check_passed),
       principal_boundary("reviewer_bot") == repo_boundary(st.repo),
-      prs' = prs.set(pr, { ...st, review_check_passed: true }),
-      writes' = writes.union(Set({ actor: "reviewer_bot", repo: st.repo, op: "check_run" }))
+      prs' = prs.set(pr, { ...st, review_check_passed: true, review_comment_visible: true }),
+      writes' = writes.union(Set(
+        { actor: "reviewer_bot", repo: st.repo, op: "review" },
+        { actor: "reviewer_bot", repo: st.repo, op: "check_run" }
+      ))
     }
   }
 
@@ -134,7 +141,7 @@ module principal_authority {
       st.status == "open",
       st.review_check_passed,
       principal_boundary("reviewer_bot") == repo_boundary(st.repo),
-      prs' = prs.set(pr, { ...st, review_check_passed: false }),
+      prs' = prs.set(pr, { ...st, review_check_passed: false, review_comment_visible: false }),
       writes' = writes.union(Set({ actor: "reviewer_bot", repo: st.repo, op: "review" }))
     }
   }
@@ -179,6 +186,7 @@ module principal_authority {
       st.auto_merge_armed,
       st.human_approved,
       st.review_check_passed,
+      st.review_comment_visible,
       prs' = PRS.mapBy(p => {
         val cur = prs.get(p)
         if (p == pr) {
@@ -239,11 +247,18 @@ module principal_authority {
         not(st.approvers.contains(st.author))
     })
 
+  val inv_review_visibility: bool =
+    PRS.forall(p => {
+      val st = prs.get(p)
+      (st.review_check_passed or st.status == "merged") implies st.review_comment_visible
+    })
+
   val inv_all: bool = all {
     inv_human_sovereignty,
     inv_auto_merge_pointer_base_only,
     inv_no_premature_stack_merge,
     inv_trust_boundary_isolation,
-    inv_separation_of_duties
+    inv_separation_of_duties,
+    inv_review_visibility
   }
 }

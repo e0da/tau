@@ -172,6 +172,16 @@ def _check_run_app_id(raw: dict[str, object]) -> int | None:
     return None
 
 
+def _check_run_app_slug(raw: dict[str, object]) -> str | None:
+    app = raw.get("app")
+    if not isinstance(app, dict):
+        return None
+    slug = str(cast(dict[str, object], app).get("slug") or "").strip().lower()
+    if not slug or slug == _GITHUB_ACTIONS_APP_SLUG:
+        return None
+    return slug
+
+
 def _check_run_output(raw: dict[str, object]) -> dict[str, str] | None:
     output = raw.get("output")
     if not isinstance(output, dict):
@@ -197,6 +207,9 @@ def _project_check_run(raw: dict[str, object]) -> dict[str, object]:
         "completedAt": str(raw.get("completed_at") or ""),
         "detailsUrl": str(raw.get("details_url") or raw.get("html_url") or ""),
     }
+    app_slug = _check_run_app_slug(raw)
+    if app_slug is not None:
+        projected["appSlug"] = app_slug
     head_sha = raw.get("head_sha")
     if isinstance(head_sha, str) and head_sha.strip():
         projected["headSha"] = head_sha.strip()

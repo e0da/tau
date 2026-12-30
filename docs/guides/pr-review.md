@@ -24,7 +24,9 @@ Before assigning review, check the live body against the [PR template](../../.gi
 
 ## Core Rules
 
-1. **Independent Reviewer Context:** Never rely on the authoring agent session as the sole reviewer (avoids *agreeableness bias*). Run review in a fresh, independent context (or different model) inspecting the **live PR body**, **all PR comments**, **any diff changes since the last review**, and the driving ADR/spec cold. Submit the review as a GitHub review from the shared reviewer App, never from the PR author's account, at the head SHA (`commit_id`), with the reviewer named on the body's first line (`Reviewer: <model>`). The review's state is the verdict: `APPROVE`, or `REQUEST_CHANGES` while any Blocker stands. The `main` ruleset requires one current approval, green required checks and resolved threads. GitHub dismisses an approval when the PR's diff changes and keeps it across a rebase that leaves the diff unchanged.
+1. **Independent Reviewer Context:** Never rely on the authoring agent session as the sole reviewer (avoids *agreeableness bias*). Run review in a fresh, independent context (or different model) inspecting the **live PR body**, **all PR comments**, **any diff changes since the last review**, and the driving ADR/spec cold. Submit the review from the shared reviewer App, never from the PR author's account, pinned to the exact head SHA (`commit_id`), with the reviewer named on the body's first line (`Reviewer: <model>`) and a fresh `tau.verdict_record.v1` block (`pr_body_sha256` matching the live PR body):
+   - **`three_principal` mode (Model 0023):** Publish an approving review via `tau pr review create --event APPROVE --check-run`, which posts **both** an exact-head native `COMMENT` PR timeline review and the pinned `tau / review` Check Run (`conclusion=success`) carrying the same validated review body and `tau.verdict_record.v1`. Native GitHub `APPROVED` is strictly reserved for the maintainer (`inv_human_sovereignty`). Check-run-only `tau / review` with no matching visible native `COMMENT` review is rejected by `tau pr ready` and `pr-ready-guard`. Blocking verdicts use `--event REQUEST_CHANGES --check-run`.
+   - **`review_quorum` mode (Model 0026):** Publish an approving review via `tau pr review create --event APPROVE` (native GitHub `APPROVE` PR review as `group.tier_1` carrying `tau.verdict_record.v1`), while `tau / policy` and `required_approving_review_count >= 2` enforce human merge sovereignty. Blocking verdicts use `--event REQUEST_CHANGES`.
 2. **Deterministic Gates First:** Do not spend review attention on formatting, imports, types, or secrets. Those belong in `lefthook` and CI. CI owns check results (TEP-1 REQ-1): the reviewer treats green required checks as established and never reruns the suite, lint, types or `mise run check`. A red check is reported, not re-diagnosed. The reviewer runs a command only to probe one specific claim no check covers, such as whether a new test fails without the fix, and names that claim in the review. A review brief asks for judgment on the diff (design, correctness, naming, test quality, fit with the TEPs), never for check runs.
 3. **Harvest Every Note:** A non-blocking note is filed as an issue labelled `nit`, linked to its PR, and never left only in a review or a chat.
 4. **Three-Axis Review & Structured Verdict Record (#535, #668):**
@@ -67,12 +69,23 @@ Reviewers submit verdicts through `tau pr review create`, which authenticates ex
 
 - **Configuration (`broker.url` + `broker.review_bearer_token`):** Configure `broker.url` (`TAU_BROKER_URL`) and `broker.review_bearer_token` (`TAU_BROKER_REVIEW_BEARER_TOKEN`) in the host or overlay `tau` config. `broker.review_bearer_token` is required for review tokens and never falls back to `broker.bearer_token` or journal credentials.
 - **Fail-closed behavior:** If `broker.url` is unset, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`). If `broker.review_bearer_token` is missing or the broker denies/fails the request, `gh_app.review_token()` raises `BrokerHttpError` and `tau pr review create` prints `ERROR: ...` to stderr and exits with code `1`.
-- **Pinned submission example:**
-  ```sh
-  tau pr review create \
-    --repo e0da/tau \
-    --pr 420 \
-    --commit-id 43f70e3 \
-    --event APPROVE \
-    --body "Verified against #420; no blockers."
-  ```
+- **Pinned submission examples:**
+  - In `three_principal` mode (publishes both the exact-head native `COMMENT` PR timeline review and the `tau / review` Check Run with the same `tau.verdict_record.v1` body; native `APPROVED` stays reserved for the maintainer):
+    ```sh
+    tau pr review create \
+      --repo e0da/tau \
+      --pr 420 \
+      --commit-id <40-char-head-sha> \
+      --event APPROVE \
+      --check-run \
+      --body-file /path/to/review-with-verdict-record.md
+    ```
+  - In `review_quorum` mode (publishes an exact-head native `APPROVE` PR review as `group.tier_1`):
+    ```sh
+    tau pr review create \
+      --repo e0da/tau \
+      --pr 420 \
+      --commit-id <40-char-head-sha> \
+      --event APPROVE \
+      --body-file /path/to/review-with-verdict-record.md
+    ```

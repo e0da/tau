@@ -82,7 +82,7 @@ def _make_broken_model_repo(root: Path) -> Path:
 
 
 def _verdict_body(*, pr_number: int = 42, pr_body: str = VALID_PR_BODY) -> str:
-    return render_verdict_record_block(
+    return "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=pr_number,
@@ -104,6 +104,7 @@ def _verdict_body(*, pr_number: int = 42, pr_body: str = VALID_PR_BODY) -> str:
 
 
 def _make_draft_pr(pr_number: int = 42) -> PullRequest:
+    verdict = _verdict_body(pr_number=pr_number)
     return PullRequest(
         base_ref_name="main",
         head_ref_oid=HEAD_SHA,
@@ -112,6 +113,15 @@ def _make_draft_pr(pr_number: int = 42) -> PullRequest:
         mergeable="MERGEABLE",
         review_decision="APPROVED",
         unresolved_threads=0,
+        reviews=(
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": verdict,
+                "commit": {"oid": HEAD_SHA},
+                "submittedAt": "2026-12-10T01:00:00Z",
+            },
+        ),
         status_check_rollup=(
             {
                 "__typename": "CheckRun",
@@ -128,7 +138,8 @@ def _make_draft_pr(pr_number: int = 42) -> PullRequest:
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
                 "startedAt": "2026-12-10T01:00:00Z",
-                "output": {"summary": _verdict_body(pr_number=pr_number)},
+                "headSha": HEAD_SHA,
+                "output": {"summary": verdict},
             },
         ),
         body=VALID_PR_BODY,
@@ -196,6 +207,9 @@ if (
     and argv[2] == "repos/{repo}/pulls/42/files?per_page=100"
 ):
     sys.stdout.write({files_ndjson!r})
+    raise SystemExit(0)
+if argv[:4] == ["api", "-X", "POST", "repos/{repo}/pulls/42/reviews"]:
+    sys.stdout.write(json.dumps({{"id": 8001}}))
     raise SystemExit(0)
 if argv[:4] == ["api", "-X", "POST", "repos/{repo}/check-runs"]:
     sys.stdout.write(json.dumps({{"id": 9001}}))
@@ -340,8 +354,10 @@ def test_cli_pr_review_create_succeeds_from_overlay_checkout_without_system_mode
         )
     assert exc.value.code == 0, capsys.readouterr().err
     calls = _read_gh_log(log_path)
-    assert len(calls) == 3
-    assert calls[2]["argv"][:4] == ["api", "-X", "POST", f"repos/{SAMPLE_REPO}/check-runs"]
+    assert len(calls) == 4
+    assert calls[2]["argv"][:4] == ["api", "-X", "POST", f"repos/{SAMPLE_REPO}/pulls/42/reviews"]
+    assert "event=COMMENT" in calls[2]["argv"]
+    assert calls[3]["argv"][:4] == ["api", "-X", "POST", f"repos/{SAMPLE_REPO}/check-runs"]
 
 
 def test_negative_broken_system_model_cue_still_fails_closed(
@@ -473,6 +489,7 @@ def _make_ready_clean_pr(pr_number: int = 42) -> PullRequest:
         mergeable="MERGEABLE",
         review_decision="APPROVED",
         unresolved_threads=0,
+        reviews=base.reviews,
         status_check_rollup=base.status_check_rollup,
         body=base.body,
         files=base.files,
@@ -573,7 +590,7 @@ def test_pass3_positive_overlay_succeeds_across_all_four_pr_gates(
             ]
         )
     assert review_exc.value.code == 0, capsys.readouterr().err
-    assert len(_read_gh_log(log_path)) == 3
+    assert len(_read_gh_log(log_path)) == 4
 
 
 def test_pass3_negative_deleted_sparse_branch_removed_and_broken_symlink_fail_closed(

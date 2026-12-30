@@ -18,6 +18,11 @@ Feature: Guarded PR ready mergeability and thin lefthook bridge
     When tau pr ready runs on that PR
     Then tau pr ready marks the PR ready
 
+  Scenario: tau pr ready refuses a three_principal draft PR with check-run-only tau / review and no visible COMMENT review
+    Given a check-run-only three_principal draft PR with a valid body and mergeable "MERGEABLE"
+    When tau pr ready runs on that PR
+    Then tau pr ready refuses the transition with a review visibility error
+
   Scenario: tau pr ready succeeds from an overlay checkout without schemas/system_model.cue
     Given an overlay checkout without schemas/system_model.cue
     And an approved green draft PR with a valid body and mergeable "MERGEABLE"

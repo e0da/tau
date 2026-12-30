@@ -160,7 +160,7 @@ def _verdict_summary(
     body: str = VALID_BODY,
     reviewer: str = "e0da-review[bot]",
 ) -> str:
-    return render_verdict_record_block(
+    return f"Reviewer: {reviewer}\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=pr_number,
@@ -216,12 +216,24 @@ class FakeGh:
         has_review_check = (
             pr.review_check if pr.review_check is not None else pr.decision == "APPROVED"
         )
+        reviews: tuple[dict[str, object], ...] = ()
         if has_review_check:
+            verdict_summary = _verdict_summary(pr_number, pr.head_sha)
             rollup.append(
                 {
                     **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
-                    "output": {"summary": _verdict_summary(pr_number, pr.head_sha)},
+                    "headSha": pr.head_sha,
+                    "output": {"summary": verdict_summary},
                 }
+            )
+            reviews = (
+                {
+                    "author": {"login": "e0da-review[bot]"},
+                    "state": "COMMENTED",
+                    "body": verdict_summary,
+                    "commit": {"oid": pr.head_sha},
+                    "submittedAt": "2026-12-10T01:00:00Z",
+                },
             )
         return PullRequest(
             base_ref_name="main",
@@ -231,6 +243,7 @@ class FakeGh:
             mergeable=pr.mergeable,
             merge_state_status=pr.merge_state,
             review_decision=pr.decision,
+            reviews=reviews,
             status_check_rollup=tuple(rollup),
             body=VALID_BODY,
         )
@@ -704,11 +717,27 @@ def restacked(base: str = "lower-layer") -> PullRequest:
         **review("bot", "APPROVED", SHA_B),
         "body": _verdict_summary(1, SHA_B, reviewer="bot"),
     }
+    head_verdict = _verdict_summary(1, SHA_A)
+    head_comment = {
+        "author": {"login": "e0da-review[bot]"},
+        "state": "COMMENTED",
+        "body": head_verdict,
+        "commit": {"oid": SHA_A},
+        "submittedAt": "2026-12-10T01:05:00Z",
+    }
     return replace(
-        stacked(approved_review),
+        stacked(approved_review, head_comment),
         base_ref_name=base,
         base_ref_oid="d" * 40,
         commit_count=1,
+        status_check_rollup=(
+            run("Repo Checks", "SUCCESS"),
+            {
+                **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
+                "headSha": SHA_A,
+                "output": {"summary": head_verdict},
+            },
+        ),
     )
 
 
@@ -806,7 +835,8 @@ def test_a_comparison_git_refuses_does_not_end_the_search() -> None:
         **review("bot", "APPROVED", SHA_B),
         "body": _verdict_summary(1, SHA_B, reviewer="bot"),
     }
-    gh = OnePR(replace(restacked(), reviews=(lost, approved)))
+    base = restacked()
+    gh = OnePR(replace(base, reviews=(lost, approved, base.reviews[-1])))
     assert ready(1, gh=gh, git=_restack(UPPER)) == 0
 
 
@@ -866,14 +896,25 @@ def test_ui_pr_without_visual_evidence_fails_ready_and_passes_with_screenshot() 
     ui_with_img_body = (
         f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n"
     )
+    ui_verdict = _verdict_summary(1, SHA_A, body=ui_with_img_body)
     ui_pr_with_img = replace(
         ui_pr_no_img,
         body=ui_with_img_body,
+        reviews=(
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": ui_verdict,
+                "commit": {"oid": SHA_A},
+                "submittedAt": "2026-12-10T01:00:00Z",
+            },
+        ),
         status_check_rollup=(
             run("Repo Checks", "SUCCESS"),
             {
                 **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
-                "output": {"summary": _verdict_summary(1, SHA_A, body=ui_with_img_body)},
+                "headSha": SHA_A,
+                "output": {"summary": ui_verdict},
             },
         ),
     )
@@ -894,14 +935,25 @@ def test_pr_check_surfaces_visual_evidence_error_for_ui_pr(
     ui_with_img_body = (
         f"{VALID_BODY}\n![Deck](docs/assets/dashboard-demo/01-deck-slot-header.png)\n"
     )
+    ui_verdict = _verdict_summary(1, SHA_A, body=ui_with_img_body)
     ui_pr_with_img = replace(
         ui_pr_no_img,
         body=ui_with_img_body,
+        reviews=(
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": ui_verdict,
+                "commit": {"oid": SHA_A},
+                "submittedAt": "2026-12-10T01:00:00Z",
+            },
+        ),
         status_check_rollup=(
             run("Repo Checks", "SUCCESS"),
             {
                 **run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""),
-                "output": {"summary": _verdict_summary(1, SHA_A, body=ui_with_img_body)},
+                "headSha": SHA_A,
+                "output": {"summary": ui_verdict},
             },
         ),
     )

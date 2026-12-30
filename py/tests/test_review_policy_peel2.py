@@ -1832,7 +1832,32 @@ def test_review_quorum_ready_exempts_pinned_policy_check_while_merge_and_three_p
     assert "999001" in capsys.readouterr().err
 
     forge_tp_ok = _FakeForge(
-        _draft_pr((ci_ok, review_ok)), required_check_specs=three_principal_required
+        PullRequest(
+            author_login="e0da-tau[bot]",
+            base_ref_name="main",
+            head_ref_oid=HEAD_SHA,
+            is_draft=True,
+            state="OPEN",
+            merge_state_status="DRAFT",
+            unresolved_threads=0,
+            body=_VALID_PR_BODY,
+            reviews=(
+                _review(
+                    "e0da-review[bot]",
+                    "COMMENTED",
+                    body=f"Reviewer: e0da-review[bot]\n\n{_verdict_body(827)}",
+                ),
+            ),
+            status_check_rollup=(
+                ci_ok,
+                {
+                    **review_ok,
+                    "headSha": HEAD_SHA,
+                    "output": {"summary": f"Reviewer: e0da-review[bot]\n\n{_verdict_body(827)}"},
+                },
+            ),
+        ),
+        required_check_specs=three_principal_required,
     )
     assert (
         pr_app.ready(

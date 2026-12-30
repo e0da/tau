@@ -161,7 +161,7 @@ def _valid_record(  # noqa: PLR0913
         ),
         unresolved_blockers=unresolved_blockers,
     )
-    return f"Cold Red-Team Review\n\n{render_verdict_record_block(record)}"
+    return f"Reviewer: {reviewer}\n\n{render_verdict_record_block(record)}"
 
 
 def _make_pr(  # noqa: PLR0913
@@ -189,6 +189,7 @@ def _make_pr(  # noqa: PLR0913
                 "name": REVIEW_CHECK_NAME,
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
+                "headSha": head_sha,
                 "output": {"summary": check_summary},
             }
         )
@@ -434,10 +435,16 @@ def test_valid_verdict_record_passes_write_side_and_ready_merge_gates_with_axis3
         ports=ports,
     )
     assert rc == 0
+    assert len(poster.calls) == 1
+    assert poster.calls[0]["event"] == "COMMENT"
+    assert poster.calls[0]["body"] == valid_body
     assert len(checks.calls) == 1
     assert checks.calls[0]["fields"]["conclusion"] == "success"
 
-    pr_ok = _make_pr(check_summary=checks.calls[0]["fields"]["output[summary]"])
+    pr_ok = _make_pr(
+        check_summary=checks.calls[0]["fields"]["output[summary]"],
+        review_body=poster.calls[0]["body"],
+    )
     assert validate_pr_verdict_record(pr_ok, pr_number=811) == []
     assert (
         evaluate_ready_guard(
@@ -509,7 +516,8 @@ def test_app_entrypoints_unconditionally_enforce_verdict_record_at_ready_merge_a
     assert "missing structured verdict record block" in capsys.readouterr().err
 
     selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
-    good_pr = _make_pr(check_summary=_valid_record(lenses=selection.lens_ids))
+    valid_811 = _valid_record(lenses=selection.lens_ids)
+    good_pr = _make_pr(check_summary=valid_811, review_body=valid_811)
     good_forge = _FakeForge(good_pr)
     assert pr_app.ready(811, gh=good_forge, git=FakeGit(())) == 0
     assert good_forge.marked_ready == [811]
@@ -1022,6 +1030,7 @@ def _make_rest_gh_runner(
     *,
     is_draft: bool,
     review_check_run: dict[str, object],
+    reviews: list[dict[str, object]] | None = None,
 ) -> Any:
     pr_payload = {
         "author": {"login": "e0da-tau[bot]"},
@@ -1036,7 +1045,7 @@ def _make_rest_gh_runner(
         "mergeable": "MERGEABLE",
         "mergeStateStatus": "CLEAN",
         "reviewDecision": "APPROVED",
-        "reviews": [],
+        "reviews": list(reviews) if reviews is not None else [],
         "state": "OPEN",
     }
     threads_payload: dict[str, object] = {
@@ -1118,15 +1127,24 @@ def test_composed_subprocess_gh_rest_output_summary_positive_and_negative_contro
         "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
     }
 
-    # 1. Positive: real REST output.summary + matching head_sha passes ready & ready-guard
+    # 1. Positive: REST output.summary + matching exact-head COMMENT review passes ready & guard
     good_run = {**base_review_run, "output": {"title": "Cold Review", "summary": valid_summary}}
+    good_reviews = [
+        {
+            "author": {"login": "e0da-review"},
+            "state": "COMMENTED",
+            "body": valid_summary,
+            "commit": {"oid": PR_811_HEAD_SHA},
+            "submittedAt": "2026-12-29T06:55:07Z",
+        }
+    ]
     gh_ready_ok = SubprocessGh(
-        run=_make_rest_gh_runner(is_draft=True, review_check_run=good_run),
+        run=_make_rest_gh_runner(is_draft=True, review_check_run=good_run, reviews=good_reviews),
         repo="e0da/tau",
     )
     assert pr_app.ready(811, gh=gh_ready_ok, git=FakeGit(())) == 0
     gh_guard_ok = SubprocessGh(
-        run=_make_rest_gh_runner(is_draft=False, review_check_run=good_run),
+        run=_make_rest_gh_runner(is_draft=False, review_check_run=good_run, reviews=good_reviews),
         repo="e0da/tau",
     )
     assert pr_app.check(811, ready_guard=True, gh=gh_guard_ok, git=FakeGit(())) == 0
@@ -1207,7 +1225,7 @@ def test_pr_833_review_selection_blocks_author_forgery_and_ignores_later_human_l
             },
         ),
     )
-    assert validate_pr_verdict_record(pr_multi, pr_number=811) == []
+    assert validate_pr_verdict_record(pr_multi, pr_number=811, authority_mode="review_quorum") == []
 
     # Negative: PR author posts COMMENTED review forging e0da-review[bot] verdict record
     pr_author_forged = PullRequest(
@@ -1227,7 +1245,9 @@ def test_pr_833_review_selection_blocks_author_forgery_and_ignores_later_human_l
             },
         ),
     )
-    errs_forged = validate_pr_verdict_record(pr_author_forged, pr_number=811)
+    errs_forged = validate_pr_verdict_record(
+        pr_author_forged, pr_number=811, authority_mode="review_quorum"
+    )
     assert any("missing structured verdict record" in e for e in errs_forged)
 
     # Negative: non-author APPROVED review spoofing a different reviewer identity in record JSON
@@ -1248,7 +1268,9 @@ def test_pr_833_review_selection_blocks_author_forgery_and_ignores_later_human_l
             },
         ),
     )
-    errs_wrong = validate_pr_verdict_record(pr_wrong_actor, pr_number=811)
+    errs_wrong = validate_pr_verdict_record(
+        pr_wrong_actor, pr_number=811, authority_mode="review_quorum"
+    )
     assert any("wrong reviewer identity" in e for e in errs_wrong)
 
 
@@ -1513,7 +1535,8 @@ def test_pr_833_cli_three_principal_passes_system_model_into_ready_merge_and_gua
             return real_model
 
     selection = select_attack_lenses(PR_811_TOUCHED_PATHS, model=real_model)
-    good_pr = _make_pr(check_summary=_valid_record(lenses=selection.lens_ids))
+    valid_811 = _valid_record(lenses=selection.lens_ids)
+    good_pr = _make_pr(check_summary=valid_811, review_body=valid_811)
     forge = _CliForge(good_pr)
 
     def _fake_forge(*, repo: str | None = None, authority_mode: str | None = None) -> _CliForge:
@@ -1539,3 +1562,384 @@ def test_pr_833_cli_three_principal_passes_system_model_into_ready_merge_and_gua
             cli_main(argv)
         assert exc.value.code == 0, argv
     assert len(loaded_calls) == 3
+
+
+def test_pr_840_three_principal_requires_matching_exact_head_comment_review() -> None:
+    """#840: three_principal rejects check-run-only or mismatched/stale/wrong-author reviews."""
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    valid_body = _valid_record(lenses=selection.lens_ids)
+
+    def _pr_with_reviews(reviews: tuple[dict[str, object], ...]) -> PullRequest:
+        return PullRequest(
+            author_login="e0da-tau[bot]",
+            is_draft=False,
+            mergeable="MERGEABLE",
+            merge_state_status="CLEAN",
+            review_decision="APPROVED",
+            base_ref_name="main",
+            base_ref_oid="0" * 40,
+            head_ref_oid=PR_811_HEAD_SHA,
+            body=VALID_PR_BODY,
+            files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+            status_check_rollup=(
+                {
+                    "__typename": "CheckRun",
+                    "name": "ci / tau CI",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                },
+                {
+                    "__typename": "CheckRun",
+                    "name": REVIEW_CHECK_NAME,
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "headSha": PR_811_HEAD_SHA,
+                    "output": {"summary": valid_body},
+                },
+            ),
+            reviews=reviews,
+            unresolved_threads=0,
+        )
+
+    # 1. Negative: check-run-only with NO timeline reviews -> rejected across gate & guard
+    pr_check_only = _pr_with_reviews(())
+    for errs in (
+        validate_pr_verdict_record(pr_check_only, pr_number=811, authority_mode="three_principal"),
+        evaluate_pr(
+            pr_check_only, allow_draft=True, authority_mode="three_principal", pr_number=811
+        ),
+        evaluate_ready_guard(pr_check_only, authority_mode="three_principal", pr_number=811),
+    ):
+        assert any("visible exact-head COMMENT PR review" in e for e in errs), errs
+
+    # 2. Negative matrix: stale head, mismatched body digest, wrong reviewer, non-APPROVE,
+    #    mismatched PR number, unauthorized author, PR author forgery, native APPROVED state
+    negatives: tuple[tuple[str, dict[str, object], str], ...] = (
+        (
+            "stale_commit_oid",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": valid_body,
+                "commit": {"oid": "1" * 40},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "visible exact-head COMMENT PR review",
+        ),
+        (
+            "stale_record_head_sha",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _valid_record(head_sha="1" * 40, lenses=selection.lens_ids),
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "head_sha",
+        ),
+        (
+            "mismatched_pr_body_sha256",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _valid_record(pr_body="different body", lenses=selection.lens_ids),
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "pr_body_sha256",
+        ),
+        (
+            "mismatched_reviewer_json",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _valid_record(reviewer="other-review[bot]", lenses=selection.lens_ids),
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "reviewer",
+        ),
+        (
+            "non_approve_verdict",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _valid_record(verdict="COMMENT", lenses=selection.lens_ids),
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "verdict",
+        ),
+        (
+            "mismatched_pr_number",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": _valid_record(pr_number=999, lenses=selection.lens_ids),
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "pr_number",
+        ),
+        (
+            "unauthorized_author",
+            {
+                "author": {"login": "rogue-user"},
+                "state": "COMMENTED",
+                "body": valid_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "visible exact-head COMMENT PR review",
+        ),
+        (
+            "pr_author_forged",
+            {
+                "author": {"login": "e0da-tau[bot]"},
+                "state": "COMMENTED",
+                "body": valid_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "visible exact-head COMMENT PR review",
+        ),
+        (
+            "native_approved_state_not_comment",
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "APPROVED",
+                "body": valid_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            "visible exact-head COMMENT PR review",
+        ),
+    )
+    for label, bad_review, expected_substr in negatives:
+        bad_pr = _pr_with_reviews((bad_review,))
+        errs = validate_pr_verdict_record(bad_pr, pr_number=811, authority_mode="three_principal")
+        assert any(expected_substr in e for e in errs), (label, errs)
+        assert evaluate_ready_guard(bad_pr, authority_mode="three_principal", pr_number=811), label
+
+    # 3. Positive: exact-head COMMENTED/COMMENT from e0da-review[bot] or GraphQL e0da-review passes
+    for login, state in (
+        ("e0da-review[bot]", "COMMENTED"),
+        ("e0da-review", "COMMENTED"),
+        ("e0da-review[bot]", "COMMENT"),
+    ):
+        ok_pr = _pr_with_reviews(
+            (
+                {
+                    "author": {"login": login},
+                    "state": state,
+                    "body": valid_body,
+                    "commit": {"oid": PR_811_HEAD_SHA},
+                    "submittedAt": "2026-12-29T07:00:00Z",
+                },
+            )
+        )
+        assert (
+            validate_pr_verdict_record(ok_pr, pr_number=811, authority_mode="three_principal") == []
+        )
+        assert (
+            evaluate_pr(ok_pr, allow_draft=False, authority_mode="three_principal", pr_number=811)
+            == []
+        )
+        assert evaluate_ready_guard(ok_pr, authority_mode="three_principal", pr_number=811) == []
+
+
+def test_pr_840_model_reviewer_identity_and_impostor_suffix_rejection() -> None:
+    """#840 live contract: model identity != GitHub App transport actor; reject impostors."""
+    selection = select_attack_lenses(PR_811_TOUCHED_PATHS)
+    model_body = (
+        f"Reviewer: gemini-4-neon-medium\n\n"
+        f"{_valid_record(reviewer='gemini-4-neon-medium', lenses=selection.lens_ids)}"
+    )
+
+    def _pr_with(
+        reviews: tuple[dict[str, object], ...],
+        *,
+        app_slug: str = "e0da-review",
+    ) -> PullRequest:
+        return PullRequest(
+            author_login="e0da-tau[bot]",
+            is_draft=False,
+            mergeable="MERGEABLE",
+            merge_state_status="CLEAN",
+            review_decision="APPROVED",
+            base_ref_name="main",
+            base_ref_oid="0" * 40,
+            head_ref_oid=PR_811_HEAD_SHA,
+            body=VALID_PR_BODY,
+            files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+            status_check_rollup=(
+                {
+                    "__typename": "CheckRun",
+                    "name": "ci / tau CI",
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                },
+                {
+                    "__typename": "CheckRun",
+                    "name": REVIEW_CHECK_NAME,
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                    "appId": 999001,
+                    "appSlug": app_slug,
+                    "headSha": PR_811_HEAD_SHA,
+                    "output": {"summary": model_body},
+                },
+            ),
+            reviews=reviews,
+            unresolved_threads=0,
+        )
+
+    # 1. Positive: real live split (author=e0da-review[bot] or e0da-review,
+    #    record.reviewer=gemini-4-neon-medium, line 1 Reviewer: gemini-4-neon-medium) -> ACCEPTED
+    for actor in ("e0da-review[bot]", "e0da-review"):
+        pr_ok = _pr_with(
+            (
+                {
+                    "author": {"login": actor},
+                    "state": "COMMENTED",
+                    "body": model_body,
+                    "commit": {"oid": PR_811_HEAD_SHA},
+                    "submittedAt": "2026-12-29T07:00:00Z",
+                },
+            )
+        )
+        assert (
+            validate_pr_verdict_record(pr_ok, pr_number=811, authority_mode="three_principal") == []
+        )
+        assert evaluate_ready_guard(pr_ok, authority_mode="three_principal", pr_number=811) == []
+
+    # 2. Negative: impostor-suffix actors (evil-review[bot], spoof-review) -> REJECTED
+    for impostor in ("evil-review[bot]", "spoof-review"):
+        pr_impostor = _pr_with(
+            (
+                {
+                    "author": {"login": impostor},
+                    "state": "COMMENTED",
+                    "body": model_body,
+                    "commit": {"oid": PR_811_HEAD_SHA},
+                    "submittedAt": "2026-12-29T07:00:00Z",
+                },
+            )
+        )
+        errs = validate_pr_verdict_record(
+            pr_impostor, pr_number=811, authority_mode="three_principal"
+        )
+        assert any("visible exact-head COMMENT PR review" in e for e in errs), (impostor, errs)
+
+    # 3. Negative: superseded verdict (older matching APPROVE, newer non-matching verdict) -> REJECT
+    superseded_record = _valid_record(
+        reviewer="gemini-4-neon-medium", verdict="COMMENT", lenses=selection.lens_ids
+    )
+    superseded_body = f"Reviewer: gemini-4-neon-medium\n\n{superseded_record}"
+    pr_superseded = _pr_with(
+        (
+            {
+                "author": {"login": "e0da-review"},
+                "state": "COMMENTED",
+                "body": model_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+            {
+                "author": {"login": "e0da-review"},
+                "state": "COMMENTED",
+                "body": superseded_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:05:00Z",
+            },
+        )
+    )
+    errs_sup = validate_pr_verdict_record(
+        pr_superseded, pr_number=811, authority_mode="three_principal"
+    )
+    assert any("verdict" in e for e in errs_sup), errs_sup
+
+    # 4. Negative: Reviewer: header disagrees, is absent, or is buried on line 2+ -> REJECTED
+    raw_block = render_verdict_record_block(
+        parse_verdict_record(model_body)[0]  # type: ignore[arg-type]
+    )
+    for label, bad_hdr_body in (
+        ("wrong_header", f"Reviewer: wrong-model\n\n{raw_block}"),
+        ("absent_header", raw_block),
+        ("buried_header", f"Summary line\nReviewer: gemini-4-neon-medium\n\n{raw_block}"),
+    ):
+        pr_bad_hdr = _pr_with(
+            (
+                {
+                    "author": {"login": "e0da-review"},
+                    "state": "COMMENTED",
+                    "body": bad_hdr_body,
+                    "commit": {"oid": PR_811_HEAD_SHA},
+                    "submittedAt": "2026-12-29T07:00:00Z",
+                },
+            )
+        )
+        errs_hdr = validate_pr_verdict_record(
+            pr_bad_hdr, pr_number=811, authority_mode="three_principal"
+        )
+        assert any("Reviewer:" in e for e in errs_hdr), (label, errs_hdr)
+
+    # 5. Negative: missing head_sha via real SubprocessGh._project_check_run adapter projection
+    #    and missing commit on timeline review both fail closed in three_principal
+    from tau.adapters.gh_pr import _project_check_run
+
+    projected_no_head = _project_check_run(
+        {
+            "name": REVIEW_CHECK_NAME,
+            "status": "completed",
+            "conclusion": "success",
+            "started_at": "2026-12-29T07:00:00Z",
+            "completed_at": "2026-12-29T07:00:05Z",
+            "app": {"id": 999001, "slug": "e0da-review", "name": "e0da-review"},
+            "output": {"summary": model_body},
+        }
+    )
+    assert "headSha" not in projected_no_head
+    pr_no_check_head = PullRequest(
+        author_login="e0da-tau[bot]",
+        is_draft=False,
+        mergeable="MERGEABLE",
+        merge_state_status="CLEAN",
+        review_decision="APPROVED",
+        base_ref_name="main",
+        base_ref_oid="0" * 40,
+        head_ref_oid=PR_811_HEAD_SHA,
+        body=VALID_PR_BODY,
+        files=tuple({"path": p} for p in PR_811_TOUCHED_PATHS),
+        status_check_rollup=(projected_no_head,),
+        reviews=(
+            {
+                "author": {"login": "e0da-review"},
+                "state": "COMMENTED",
+                "body": model_body,
+                "commit": {"oid": PR_811_HEAD_SHA},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+        ),
+        unresolved_threads=0,
+    )
+    errs_no_check_head = validate_pr_verdict_record(
+        pr_no_check_head, pr_number=811, authority_mode="three_principal"
+    )
+    assert any("missing structured verdict record" in e for e in errs_no_check_head)
+
+    pr_no_timeline_commit = _pr_with(
+        (
+            {
+                "author": {"login": "e0da-review"},
+                "state": "COMMENTED",
+                "body": model_body,
+                "commit": {},
+                "submittedAt": "2026-12-29T07:00:00Z",
+            },
+        )
+    )
+    errs_no_commit = validate_pr_verdict_record(
+        pr_no_timeline_commit, pr_number=811, authority_mode="three_principal"
+    )
+    assert any("visible exact-head COMMENT PR review" in e for e in errs_no_commit)

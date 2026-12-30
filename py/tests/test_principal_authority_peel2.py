@@ -62,7 +62,7 @@ def _verdict_summary(
     *,
     body: str = _VALID_PR_BODY,
 ) -> str:
-    return render_verdict_record_block(
+    return "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=pr_number,
@@ -458,7 +458,7 @@ def test_pr_review_create_check_run_approve_never_posts_pr_review() -> None:
     assert reviews.calls == []
     assert checks.created == []
 
-    # Allowed with --check-run: posts ONLY Check Run, NEVER PR APPROVE review
+    # Allowed with --check-run: posts visible COMMENT review + Check Run, NEVER native APPROVE
     sha = "deadbeef" * 5
     valid_record = render_verdict_record_block(
         VerdictRecord(
@@ -486,10 +486,14 @@ def test_pr_review_create_check_run_approve_never_posts_pr_review() -> None:
         ports=ports,
     )
     assert rc_ok == 0
-    assert reviews.calls == []
+    assert len(reviews.calls) == 1
+    assert reviews.calls[0]["event"] == "COMMENT"
+    assert reviews.calls[0]["commit_id"] == sha
+    assert reviews.calls[0]["body"] == valid_record
     assert len(checks.created) == 1
     assert checks.created[0]["fields"]["name"] == REVIEW_CHECK_NAME
     assert checks.created[0]["fields"]["conclusion"] == "success"
+    assert checks.created[0]["fields"]["output[summary]"] == valid_record
 
 
 def test_pr_review_create_check_run_request_changes_posts_both() -> None:
@@ -600,6 +604,7 @@ def test_pr_ready_arm_auto_merge_blocks_non_main_and_allows_main() -> None:
     assert forge_non_main.auto_merge_armed == []
     assert forge_non_main.ready_called == []
 
+    main_verdict = _verdict_summary(11, _HEAD_SHA)
     main_pr = PullRequest(
         author_login="alice",
         base_ref_name="main",
@@ -610,13 +615,23 @@ def test_pr_ready_arm_auto_merge_blocks_non_main_and_allows_main() -> None:
         review_decision="APPROVED",
         unresolved_threads=0,
         body=_VALID_PR_BODY,
+        reviews=(
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": main_verdict,
+                "commit": {"oid": _HEAD_SHA},
+                "submittedAt": "2026-12-20T01:00:00Z",
+            },
+        ),
         status_check_rollup=(
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
             {
                 "name": REVIEW_CHECK_NAME,
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
-                "output": {"summary": _verdict_summary(11, _HEAD_SHA)},
+                "headSha": _HEAD_SHA,
+                "output": {"summary": main_verdict},
             },
         ),
     )
@@ -1137,6 +1152,7 @@ def test_three_principal_actions_never_carry_approval(monkeypatch: pytest.Monkey
     from tau.app.pr import merge, sync
     from tau.domain.pr_gate import REVIEW_APP
 
+    verdict_10 = _verdict_summary(10, _HEAD_SHA)
     pr = PullRequest(
         base_ref_name="main",
         head_ref_oid=_HEAD_SHA,
@@ -1145,12 +1161,22 @@ def test_three_principal_actions_never_carry_approval(monkeypatch: pytest.Monkey
         merge_state_status="CLEAN",
         review_decision="APPROVED",
         body=_VALID_PR_BODY,
+        reviews=(
+            {
+                "author": {"login": REVIEW_APP},
+                "state": "COMMENTED",
+                "body": verdict_10,
+                "commit": {"oid": _HEAD_SHA},
+                "submittedAt": "2026-12-20T01:00:00Z",
+            },
+        ),
         status_check_rollup=(
             {
                 "name": REVIEW_CHECK_NAME,
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
-                "output": {"summary": _verdict_summary(10, _HEAD_SHA)},
+                "headSha": _HEAD_SHA,
+                "output": {"summary": verdict_10},
             },
         ),
     )
@@ -1365,6 +1391,7 @@ def test_composition_and_pr_ready_refuse_journal_fallback_and_blank_principal(
     ):
         composition.pr_integrator_principal()
 
+    verdict_12 = _verdict_summary(12, _HEAD_SHA)
     main_pr = PullRequest(
         author_login="alice",
         base_ref_name="main",
@@ -1375,13 +1402,23 @@ def test_composition_and_pr_ready_refuse_journal_fallback_and_blank_principal(
         review_decision="APPROVED",
         unresolved_threads=0,
         body=_VALID_PR_BODY,
+        reviews=(
+            {
+                "author": {"login": "e0da-review[bot]"},
+                "state": "COMMENTED",
+                "body": verdict_12,
+                "commit": {"oid": _HEAD_SHA},
+                "submittedAt": "2026-12-20T01:00:00Z",
+            },
+        ),
         status_check_rollup=(
             {"name": "ci / tau CI", "status": "COMPLETED", "conclusion": "SUCCESS"},
             {
                 "name": REVIEW_CHECK_NAME,
                 "status": "COMPLETED",
                 "conclusion": "SUCCESS",
-                "output": {"summary": _verdict_summary(12, _HEAD_SHA)},
+                "headSha": _HEAD_SHA,
+                "output": {"summary": verdict_12},
             },
         ),
     )
