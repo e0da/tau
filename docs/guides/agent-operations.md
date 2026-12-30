@@ -32,6 +32,7 @@ How the maintainer runs several long-lived agent sessions at once: who talks to 
   2. refer the maintainer to the owner;
   3. start a fresh owner with a clean context;
   4. bring a card to the maintainer and record a miss.
+- **Native wake/steer only.** Use the native harness wake/steer bridge to wake or steer a joined agent. Terminal composer input (such as Rex pane typing) is strictly restricted to initial onboarding/bootstrap or a confirmed communications outage last resort — never an eager fallback, and it never counts as wake acceptance success.
 - A problem the system couldn't recover is a miss. Its fix is a routing rule backed by a test, so the same stall recovers on its own next time.
 
 ## Defining and retiring agents
