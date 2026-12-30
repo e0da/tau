@@ -162,6 +162,9 @@ defmodule Tau.Contracts.FleetCi do
   @worker_keys ~w(worker_id trust_boundary capabilities priority_tier)a
   @claim_keys ~w(worker_id lease_ttl_seconds heartbeat_ttl_seconds grace_seconds)a
   @renew_keys ~w(worker_id repo_id commit_sha check_name generation lease_epoch lease_ttl_seconds)a
+  @verdict_keys ~w(worker_id repo_id commit_sha check_name generation lease_epoch outcome duration_ms)a
+  @outcomes ~w(success failure infra_failure)
+  @max_summary_len 8192
 
   @spec validate_worker_registration(term()) :: {:ok, map()} | {:error, :invalid_worker}
   def validate_worker_registration(p) when is_map(p) and not is_struct(p) do
@@ -218,6 +221,59 @@ defmodule Tau.Contracts.FleetCi do
     do: if(valid_now?(p[:now]), do: {:ok, p[:now]}, else: {:error, :invalid_params})
 
   def validate_now_param(_), do: {:error, :invalid_params}
+
+  @spec validate_verdict_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_verdict_params(p) when is_map(p) and not is_struct(p) do
+    summary = Map.get(p, :summary, "")
+
+    ok? =
+      Enum.all?([p[:worker_id], p[:repo_id], p[:check_name]], &non_empty?/1) and
+        Enum.all?([p[:generation], p[:lease_epoch]], &pos_int?/1) and
+        valid_commit_sha?(p[:commit_sha]) and p[:outcome] in @outcomes and
+        non_neg_int?(p[:duration_ms]) and valid_summary?(summary) and valid_now?(p[:now])
+
+    if ok?,
+      do: {:ok, p |> put_now(@verdict_keys) |> Map.put(:summary, summary)},
+      else: {:error, :invalid_params}
+  end
+
+  def validate_verdict_params(_), do: {:error, :invalid_params}
+
+  @spec validate_list_intents_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_list_intents_params(p) when is_map(p) and not is_struct(p) do
+    limit = Map.get(p, :limit, 100)
+    repo_id = Map.get(p, :repo_id)
+
+    if pos_int?(limit) and (is_nil(repo_id) or non_empty?(repo_id)),
+      do: {:ok, %{limit: limit, repo_id: repo_id}},
+      else: {:error, :invalid_params}
+  end
+
+  def validate_list_intents_params(_), do: {:error, :invalid_params}
+
+  @spec validate_publish_uncertain_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_publish_uncertain_params(p) when is_map(p) and not is_struct(p) do
+    if non_empty?(p[:external_id]) and valid_now?(p[:now]),
+      do: {:ok, %{external_id: p[:external_id], now: p[:now]}},
+      else: {:error, :invalid_params}
+  end
+
+  def validate_publish_uncertain_params(_), do: {:error, :invalid_params}
+
+  @spec validate_publish_succeeded_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_publish_succeeded_params(p) when is_map(p) and not is_struct(p) do
+    if non_empty?(p[:external_id]) and pos_int?(p[:github_check_run_id]) and valid_now?(p[:now]),
+      do:
+        {:ok,
+         %{
+           external_id: p[:external_id],
+           github_check_run_id: p[:github_check_run_id],
+           now: p[:now]
+         }},
+      else: {:error, :invalid_params}
+  end
+
+  def validate_publish_succeeded_params(_), do: {:error, :invalid_params}
 
   @spec worker_fresh?(DateTime.t(), DateTime.t(), pos_integer()) :: boolean()
   def worker_fresh?(%DateTime{} = hb, %DateTime{} = now, ttl) when is_integer(ttl) and ttl > 0,
@@ -285,6 +341,11 @@ defmodule Tau.Contracts.FleetCi do
 
   defp valid_checks?(names),
     do: is_list(names) and names != [] and Enum.all?(names, &non_empty?/1)
+
+  defp valid_summary?(s),
+    do:
+      is_binary(s) and byte_size(s) <= @max_summary_len and String.valid?(s) and
+        not String.contains?(s, <<0>>)
 
   defp non_empty?(v), do: is_binary(v) and String.trim(v) != ""
 end

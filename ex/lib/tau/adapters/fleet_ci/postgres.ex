@@ -11,12 +11,14 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   decision, reason, policy_revision, admitted_generations::text
   """
 
-  @gen_fields ~w(generation trust_boundary policy_revision external_id admitted_by_delivery_id trigger verdict required_capabilities lease_owner lease_epoch lease_expires_at queued_at)a
+  @gen_fields ~w(generation trust_boundary policy_revision external_id admitted_by_delivery_id trigger verdict required_capabilities lease_owner lease_epoch lease_expires_at queued_at infra_retry_count max_infra_retries)a
   @gen_cols Enum.map_join(@gen_fields, ", ", &Atom.to_string/1)
   @worker_fields ~w(worker_id trust_boundary capabilities priority_tier availability last_heartbeat_at registered_at)a
   @worker_cols Enum.map_join(@worker_fields, ", ", &Atom.to_string/1)
   @lease_fields ~w(repo_id commit_sha check_name generation trust_boundary policy_revision external_id required_capabilities lease_owner lease_epoch lease_expires_at queued_at)a
   @lease_cols Enum.map_join(@lease_fields, ", ", &Atom.to_string/1)
+  @intent_fields ~w(external_id repo_id commit_sha check_name generation verdict summary duration_ms policy_revision worker_id lease_epoch status github_check_run_id attempt_count created_at updated_at)a
+  @intent_cols Enum.map_join(@intent_fields, ", ", &Atom.to_string/1)
 
   @schema_statements [
     """
@@ -65,12 +67,31 @@ defmodule Tau.Adapters.FleetCi.Postgres do
       lease_epoch BIGINT NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0),
       lease_expires_at TIMESTAMPTZ,
       queued_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      infra_retry_count INTEGER NOT NULL DEFAULT 0 CHECK (infra_retry_count >= 0),
+      max_infra_retries INTEGER NOT NULL DEFAULT 3 CHECK (max_infra_retries >= 0),
       PRIMARY KEY (repo_id, commit_sha, check_name, generation)
     )
     """,
-    "ALTER TABLE fleet_ci_generations ADD COLUMN IF NOT EXISTS required_capabilities TEXT[] NOT NULL DEFAULT '{}'::text[], ADD COLUMN IF NOT EXISTS lease_owner TEXT REFERENCES fleet_ci_workers(worker_id), ADD COLUMN IF NOT EXISTS lease_epoch BIGINT NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0), ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ",
+    "ALTER TABLE fleet_ci_generations ADD COLUMN IF NOT EXISTS required_capabilities TEXT[] NOT NULL DEFAULT '{}'::text[], ADD COLUMN IF NOT EXISTS lease_owner TEXT REFERENCES fleet_ci_workers(worker_id), ADD COLUMN IF NOT EXISTS lease_epoch BIGINT NOT NULL DEFAULT 0 CHECK (lease_epoch >= 0), ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS infra_retry_count INTEGER NOT NULL DEFAULT 0 CHECK (infra_retry_count >= 0), ADD COLUMN IF NOT EXISTS max_infra_retries INTEGER NOT NULL DEFAULT 3 CHECK (max_infra_retries >= 0)",
+    """
+    CREATE TABLE IF NOT EXISTS fleet_ci_publish_intents (
+      external_id TEXT PRIMARY KEY REFERENCES fleet_ci_generations(external_id),
+      repo_id TEXT NOT NULL CHECK (btrim(repo_id) <> ''), commit_sha TEXT NOT NULL CHECK (commit_sha ~ '^[0-9a-f]{40}$'),
+      check_name TEXT NOT NULL CHECK (btrim(check_name) <> ''), generation INTEGER NOT NULL CHECK (generation >= 1),
+      verdict TEXT NOT NULL CHECK (verdict IN ('success', 'failure', 'infra_error')),
+      summary TEXT NOT NULL DEFAULT '' CHECK (char_length(summary) <= 8192), duration_ms BIGINT NOT NULL CHECK (duration_ms >= 0),
+      policy_revision TEXT NOT NULL CHECK (btrim(policy_revision) <> ''), worker_id TEXT NOT NULL REFERENCES fleet_ci_workers(worker_id),
+      lease_epoch BIGINT NOT NULL CHECK (lease_epoch >= 1),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'uncertain', 'published', 'superseded')),
+      github_check_run_id BIGINT CHECK (github_check_run_id IS NULL OR github_check_run_id >= 1),
+      attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS fleet_ci_generations_key_gen_idx ON fleet_ci_generations (repo_id, commit_sha, check_name, generation DESC)",
-    "CREATE INDEX IF NOT EXISTS fleet_ci_generations_claim_idx ON fleet_ci_generations (verdict, trust_boundary, queued_at)"
+    "CREATE INDEX IF NOT EXISTS fleet_ci_generations_claim_idx ON fleet_ci_generations (verdict, trust_boundary, queued_at)",
+    "CREATE INDEX IF NOT EXISTS fleet_ci_publish_intents_pending_idx ON fleet_ci_publish_intents (status, generation ASC)",
+    "CREATE INDEX IF NOT EXISTS fleet_ci_publish_intents_key_idx ON fleet_ci_publish_intents (repo_id, commit_sha, check_name, generation)"
   ]
 
   @spec migrate!(Postgrex.conn()) :: :ok
@@ -138,7 +159,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   @spec heartbeat_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
-  def heartbeat_worker(conn, params), do: update_worker(conn, params, @sql_heartbeat)
+  def heartbeat_worker(conn, params), do: update_worker(conn, params, @sql_heartbeat, nil)
 
   @spec pause_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
   def pause_worker(conn, params) do
@@ -147,7 +168,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   @spec resume_worker(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
-  def resume_worker(conn, params), do: update_worker(conn, params, @sql_resume)
+  def resume_worker(conn, params), do: update_worker(conn, params, @sql_resume, "worker_resumed")
 
   @spec worker(Postgrex.conn(), String.t()) :: {:ok, map()} | :error
   def worker(conn, worker_id) when is_binary(worker_id) do
@@ -172,6 +193,64 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   def expire_leases(conn, params \\ %{}) do
     with {:ok, now_param} <- FleetCi.validate_now_param(params),
          do: tx(conn, &do_expire_leases(&1, now_param))
+  end
+
+  @spec submit_verdict(Postgrex.conn(), map()) ::
+          {:ok, :committed | :requeued | :terminal_infra_error, map()} | {:error, atom()}
+  def submit_verdict(conn, params) do
+    with {:ok, p} <- FleetCi.validate_verdict_params(params),
+         do: tx(conn, &do_submit_verdict(&1, p))
+  end
+
+  @spec list_pending_publish_intents(Postgrex.conn(), map()) ::
+          {:ok, [map()]} | {:error, :invalid_params}
+  def list_pending_publish_intents(conn, params \\ %{}) do
+    with {:ok, p} <- FleetCi.validate_list_intents_params(params) do
+      sql =
+        "SELECT #{@intent_cols} FROM fleet_ci_publish_intents WHERE status IN ('pending', 'uncertain') AND ($1::text IS NULL OR repo_id = $1) ORDER BY generation ASC, created_at ASC LIMIT $2"
+
+      {:ok, Enum.map(q!(conn, sql, [p.repo_id, p.limit]), &zip_row(@intent_fields, &1))}
+    end
+  end
+
+  @spec mark_publish_uncertain(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def mark_publish_uncertain(conn, params) do
+    with {:ok, p} <- FleetCi.validate_publish_uncertain_params(params) do
+      sql =
+        "UPDATE fleet_ci_publish_intents SET status = 'uncertain', attempt_count = attempt_count + 1, updated_at = $2 WHERE external_id = $1 RETURNING #{@intent_cols}"
+
+      tx(
+        conn,
+        &transition_publish_intent(
+          &1,
+          p,
+          ["pending"],
+          sql,
+          fn now -> [p.external_id, now] end,
+          "uncertain"
+        )
+      )
+    end
+  end
+
+  @spec mark_publish_succeeded(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def mark_publish_succeeded(conn, params) do
+    with {:ok, p} <- FleetCi.validate_publish_succeeded_params(params) do
+      sql =
+        "UPDATE fleet_ci_publish_intents SET status = 'published', github_check_run_id = $2, attempt_count = attempt_count + 1, updated_at = $3 WHERE external_id = $1 RETURNING #{@intent_cols}"
+
+      tx(
+        conn,
+        &transition_publish_intent(
+          &1,
+          p,
+          ["pending", "uncertain"],
+          sql,
+          fn now -> [p.external_id, p.github_check_run_id, now] end,
+          "published"
+        )
+      )
+    end
   end
 
   defp persist_rejection(tx, event, reason) do
@@ -240,6 +319,13 @@ defmodule Tau.Adapters.FleetCi.Postgres do
         )
 
         advance_cursor!(tx, plan.consumer_id, plan.journal_seq)
+
+        notify_event!(tx, %{
+          event: "admission",
+          repo_id: plan.repo_id,
+          commit_sha: plan.commit_sha,
+          trigger: trigger_str
+        })
 
         {:ok, :admitted,
          %{
@@ -436,6 +522,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
             [a.worker_id, next]
           )
 
+        notify_event!(tx, %{event: "worker_paused", worker_id: a.worker_id, availability: next})
         {:ok, zip_row(@worker_fields, row)}
     end
   end
@@ -448,15 +535,28 @@ defmodule Tau.Adapters.FleetCi.Postgres do
         [wid, now]
       ) != []
 
-  defp update_worker(conn, params, sql) do
+  defp update_worker(conn, params, sql, event_name) do
     with {:ok, a} <- FleetCi.validate_worker_action(params),
-         do: tx(conn, &do_update_worker(&1, a, sql))
+         do: tx(conn, &do_update_worker(&1, a, sql, event_name))
   end
 
-  defp do_update_worker(tx, a, sql) do
+  defp do_update_worker(tx, a, sql, event_name) do
     case q!(tx, sql, [a.worker_id, resolve_now!(tx, a.now)]) do
-      [row] -> {:ok, zip_row(@worker_fields, row)}
-      [] -> {:error, :unknown_worker}
+      [row] ->
+        worker = zip_row(@worker_fields, row)
+
+        if event_name,
+          do:
+            notify_event!(tx, %{
+              event: event_name,
+              worker_id: worker.worker_id,
+              availability: worker.availability
+            })
+
+        {:ok, worker}
+
+      [] ->
+        {:error, :unknown_worker}
     end
   end
 
@@ -576,12 +676,165 @@ defmodule Tau.Adapters.FleetCi.Postgres do
     sql =
       "UPDATE fleet_ci_generations SET lease_owner = NULL, lease_expires_at = NULL WHERE verdict = 'none' AND lease_owner IS NOT NULL AND lease_expires_at <= $1 RETURNING generation"
 
-    {:ok,
+    expired_count = length(q!(tx, sql, [now]))
+    paused = finish_draining_workers!(tx, now)
+
+    if expired_count > 0 or paused != [] do
+      notify_event!(tx, %{
+        event: "leases_expired",
+        expired_count: expired_count,
+        paused_count: length(paused)
+      })
+    end
+
+    {:ok, %{expired_count: expired_count, paused_workers: paused}}
+  end
+
+  defp do_submit_verdict(tx, p) do
+    lock_key = "#{p.repo_id}:#{p.commit_sha}:#{p.check_name}"
+    Postgrex.query!(tx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lock_key])
+
+    sql = """
+    SELECT g.verdict, g.lease_owner, g.lease_epoch, g.lease_expires_at,
+           (SELECT MAX(generation) FROM fleet_ci_generations WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3),
+           g.external_id, g.policy_revision, g.infra_retry_count, g.max_infra_retries, g.queued_at
+    FROM fleet_ci_generations g
+    WHERE g.repo_id = $1 AND g.commit_sha = $2 AND g.check_name = $3 AND g.generation = $4
+    FOR UPDATE
+    """
+
+    case q!(tx, sql, [p.repo_id, p.commit_sha, p.check_name, p.generation]) do
+      [] -> {:error, :unknown_generation}
+      [row] -> apply_verdict(tx, row, p, resolve_now!(tx, p.now))
+    end
+  end
+
+  defp apply_verdict(
+         tx,
+         [v, o, ep, exp, max_g, ext_id, rev, retries, max_retries, queued_at],
+         p,
+         now
+       ) do
+    with :ok <- FleetCi.check_lease_renewal([v, o, ep, exp, max_g], p, now) do
+      case p.outcome do
+        "infra_failure" when retries + 1 < max_retries ->
+          requeue_infra_failure!(tx, p, ext_id, retries + 1, max_retries, queued_at, now)
+
+        "infra_failure" ->
+          intent = commit_terminal_verdict!(tx, p, "infra_error", ext_id, rev, retries + 1, now)
+          {:ok, :terminal_infra_error, intent}
+
+        outcome ->
+          intent = commit_terminal_verdict!(tx, p, outcome, ext_id, rev, retries, now)
+          {:ok, :committed, intent}
+      end
+    end
+  end
+
+  defp requeue_infra_failure!(tx, p, ext_id, next_cnt, max_retries, queued_at, now) do
+    q!(
+      tx,
+      "UPDATE fleet_ci_generations SET infra_retry_count = $5, lease_owner = NULL, lease_expires_at = NULL WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4",
+      [p.repo_id, p.commit_sha, p.check_name, p.generation, next_cnt]
+    )
+
+    finish_draining_workers!(tx, now)
+
+    notify_event!(tx, %{
+      event: "infra_requeued",
+      external_id: ext_id,
+      repo_id: p.repo_id,
+      generation: p.generation,
+      infra_retry_count: next_cnt
+    })
+
+    {:ok, :requeued,
      %{
-       expired_count: length(q!(tx, sql, [now])),
-       paused_workers: finish_draining_workers!(tx, now)
+       external_id: ext_id,
+       generation: p.generation,
+       infra_retry_count: next_cnt,
+       max_infra_retries: max_retries,
+       queued_at: queued_at
      }}
   end
+
+  defp commit_terminal_verdict!(tx, p, verdict, ext_id, policy_rev, retry_cnt, now) do
+    q!(
+      tx,
+      "UPDATE fleet_ci_generations SET verdict = $5, infra_retry_count = $6, lease_owner = NULL, lease_expires_at = NULL WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation = $4",
+      [p.repo_id, p.commit_sha, p.check_name, p.generation, verdict, retry_cnt]
+    )
+
+    q!(
+      tx,
+      "UPDATE fleet_ci_publish_intents SET status = 'superseded', updated_at = $5 WHERE repo_id = $1 AND commit_sha = $2 AND check_name = $3 AND generation < $4 AND status = 'pending'",
+      [p.repo_id, p.commit_sha, p.check_name, p.generation, now]
+    )
+
+    args = [
+      ext_id,
+      p.repo_id,
+      p.commit_sha,
+      p.check_name,
+      p.generation,
+      verdict,
+      p.summary,
+      p.duration_ms,
+      policy_rev,
+      p.worker_id,
+      p.lease_epoch,
+      now
+    ]
+
+    [row] =
+      q!(
+        tx,
+        "INSERT INTO fleet_ci_publish_intents (external_id, repo_id, commit_sha, check_name, generation, verdict, summary, duration_ms, policy_revision, worker_id, lease_epoch, status, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending', $12, $12) RETURNING #{@intent_cols}",
+        args
+      )
+
+    finish_draining_workers!(tx, now)
+
+    notify_event!(tx, %{
+      event: "verdict_committed",
+      external_id: ext_id,
+      repo_id: p.repo_id,
+      generation: p.generation,
+      verdict: verdict
+    })
+
+    zip_row(@intent_fields, row)
+  end
+
+  defp transition_publish_intent(tx, p, allowed, update_sql, args_fn, next_status) do
+    now = resolve_now!(tx, p.now)
+
+    case q!(tx, "SELECT status FROM fleet_ci_publish_intents WHERE external_id = $1 FOR UPDATE", [
+           p.external_id
+         ]) do
+      [] ->
+        {:error, :unknown_publish_intent}
+
+      [[status]] ->
+        if status in allowed do
+          [row] = q!(tx, update_sql, args_fn.(now))
+
+          notify_event!(tx, %{
+            event: "publish_intent_updated",
+            external_id: p.external_id,
+            status: next_status
+          })
+
+          {:ok, zip_row(@intent_fields, row)}
+        else
+          {:error, :invalid_publish_transition}
+        end
+    end
+  end
+
+  defp notify_event!(tx, payload),
+    do:
+      Postgrex.query!(tx, "SELECT pg_notify('tau_fleet_ci_events', $1)", [JSON.encode!(payload)])
 
   defp finish_draining_workers!(tx, now) do
     sql =
