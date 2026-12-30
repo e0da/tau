@@ -20,4 +20,29 @@ defmodule Tau.App.FleetCi do
 
   @spec admission(module(), Postgrex.conn(), String.t()) :: {:ok, map()} | :error
   def admission(store, conn, delivery_id), do: store.admission(conn, delivery_id)
+
+  @spec register_worker(module(), Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def register_worker(store, conn, params), do: store.register_worker(conn, params)
+
+  @spec heartbeat_worker(module(), Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def heartbeat_worker(store, conn, params), do: store.heartbeat_worker(conn, params)
+
+  @spec pause_worker(module(), Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def pause_worker(store, conn, params), do: store.pause_worker(conn, params)
+
+  @spec resume_worker(module(), Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def resume_worker(store, conn, params), do: store.resume_worker(conn, params)
+
+  @spec worker(module(), Postgrex.conn(), String.t()) :: {:ok, map()} | :error
+  def worker(store, conn, worker_id), do: store.worker(conn, worker_id)
+
+  @spec claim_lease(module(), Postgrex.conn(), map()) ::
+          {:ok, :claimed, map()} | {:ok, :none_available, DateTime.t() | nil} | {:error, atom()}
+  def claim_lease(store, conn, params), do: store.claim_lease(conn, params)
+
+  @spec renew_lease(module(), Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def renew_lease(store, conn, params), do: store.renew_lease(conn, params)
+
+  @spec expire_leases(module(), Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def expire_leases(store, conn, params \\ %{}), do: store.expire_leases(conn, params)
 end
