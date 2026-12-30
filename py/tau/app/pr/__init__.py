@@ -47,6 +47,7 @@ from tau.domain.decision_scorecard import (
     render_decision_scorecard_text,
 )
 from tau.domain.event_watch import (
+    PR_POLICY_RECHECK_WAKES,
     PR_WATCH_EVENT_TYPES,
     WATCH_TIMEOUT_EXIT,
     extract_pr_number,
@@ -70,6 +71,7 @@ from tau.domain.pr_gate import (
     pr_to_review_snapshot,
     ready_mergeability_error,
     require_draft_pr,
+    validate_pr_verdict_record,
     verify_fix_claim,
 )
 from tau.domain.pr_readiness import evaluate_readiness_table, format_readiness_table
@@ -518,10 +520,9 @@ def _evaluate_model_policy(
     policy_id: str,
     transition: str,
     pr: PullRequest,
-    git: Git | None,
+    same_change: frozenset[str],
     principal_map: Mapping[str, str] | None,
 ) -> PolicyEvaluation:
-    same_change: frozenset[str] = _same_change(pr, git) if git is not None else frozenset()
     snapshot = pr_to_review_snapshot(
         pr,
         principal_map=principal_map,
@@ -536,6 +537,28 @@ def _evaluate_model_policy(
     return evaluate_ready_to_merge(
         policy, model.review_groups, snapshot, principals=model.principals
     )
+
+
+def _evaluate_policy_freshness(
+    pr: PullRequest,
+    *,
+    pr_number: int,
+    model: SystemModel,
+    same_change: frozenset[str],
+    body_profile: str,
+) -> list[str]:
+    files = tuple(str(entry.get("path") or "") for entry in pr.files if entry.get("path"))
+    errors = pr_body_errors(pr.body, changed_files=files, body_profile=body_profile)
+    errors.extend(
+        validate_pr_verdict_record(
+            pr,
+            pr_number=pr_number,
+            system_model=model,
+            changed_files=files,
+            same_change=same_change,
+        )
+    )
+    return errors
 
 
 def _emit_policy_output(  # noqa: PLR0913
@@ -603,6 +626,7 @@ def _check_review_policy(  # noqa: PLR0913
     transition: str = "ready_to_merge",
     post_check: bool = False,
     principal_map: Mapping[str, str] | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
     as_json: bool = False,
     repo: str | None = None,
     gh: Forge | None = None,
@@ -634,13 +658,31 @@ def _check_review_policy(  # noqa: PLR0913
         print(f"ERROR: {load_err}", file=sys.stderr)
         return 1
 
-    evaluation = _evaluate_model_policy(
+    same_change: frozenset[str] = _same_change(pr, git) if git is not None else frozenset()
+    quorum_eval = _evaluate_model_policy(
         model,
         policy_id=policy_id,
         transition=transition,
         pr=pr,
-        git=git,
+        same_change=same_change,
         principal_map=principal_map,
+    )
+    freshness_errors = _evaluate_policy_freshness(
+        pr,
+        pr_number=pr_number,
+        model=model,
+        same_change=same_change,
+        body_profile=body_profile,
+    )
+    evaluation = (
+        PolicyEvaluation(
+            transition=quorum_eval.transition,
+            passed=False,
+            slots=quorum_eval.slots,
+            errors=(*quorum_eval.errors, *freshness_errors),
+        )
+        if freshness_errors
+        else quorum_eval
     )
     summary = render_policy_summary(evaluation)
     head_sha = pr.head_ref_oid.strip()
@@ -984,6 +1026,7 @@ def check(  # noqa: PLR0913
             transition=transition,
             post_check=post_check,
             principal_map=principal_map,
+            body_profile=body_profile,
             as_json=as_json,
             repo=repo,
             gh=gh,
@@ -1445,7 +1488,7 @@ def _pr_watch_reaction(
     event_pr = extract_pr_number(event)
     if event_pr is None:
         return None, True
-    if wake_filter is None and event.wake != "check_ready":
+    if wake_filter is None and event.wake not in PR_POLICY_RECHECK_WAKES:
         return None, True
     rc = check_fn(event_pr)
     return {"pr_number": event_pr, "rc": rc}, rc == 0

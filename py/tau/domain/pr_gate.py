@@ -1153,6 +1153,45 @@ def parse_principal_map(entries: Sequence[str] | None) -> dict[str, str]:
     return mapping
 
 
+def _parse_principal_map_mapping(raw: Mapping[object, object]) -> dict[str, str]:
+    mapping: dict[str, str] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            raise ValueError(
+                f"Invalid pr.principal_map entry {k!r}={v!r}; expected non-empty strings."
+            )
+        login = k.strip()
+        principal_id = v.strip()
+        if not login or not principal_id:
+            raise ValueError(
+                f"Invalid pr.principal_map entry {k!r}={v!r}; expected non-empty strings."
+            )
+        mapping[login] = principal_id
+    return mapping
+
+
+def parse_principal_map_config(raw: object) -> dict[str, str]:
+    """Parse configured `pr.principal_map` from a TOML table, sequence, or delimited string."""
+    if raw is None:
+        return {}
+    if isinstance(raw, str):
+        entries = [part.strip() for part in re.split(r"[,\n]", raw) if part.strip()]
+        return parse_principal_map(entries)
+    if isinstance(raw, Mapping):
+        return _parse_principal_map_mapping(cast(Mapping[object, object], raw))
+    if isinstance(raw, Sequence):
+        items = list(cast(Sequence[object], raw))
+        if not all(isinstance(entry, str) for entry in items):
+            raise ValueError(
+                "Invalid pr.principal_map sequence entry; expected LOGIN=PRINCIPAL_ID string."
+            )
+        return parse_principal_map(cast(list[str], items))
+    raise ValueError(
+        f"Invalid pr.principal_map value of type {type(raw).__name__}; "
+        "expected mapping, sequence of LOGIN=PRINCIPAL_ID, or comma-separated string."
+    )
+
+
 def _snapshot_status(pr: PullRequest) -> PrLifecycleStatus:
     state = pr.state.strip().upper()
     if state == "MERGED":

@@ -18,6 +18,7 @@ PR_WATCH_EVENT_TYPES: tuple[str, ...] = (
     "pull_request_review_comment",
     "check_suite",
 )
+PR_POLICY_RECHECK_WAKES: frozenset[str] = frozenset({"check_ready", "wake_fixup"})
 ROLLOUT_WATCH_EVENT_TYPES: tuple[str, ...] = ("release", "workflow_run")
 
 _PR_EXTERNAL_ID_RE = re.compile(r"^pr:[^#]+#([1-9][0-9]*)$")
