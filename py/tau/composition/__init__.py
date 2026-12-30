@@ -117,7 +117,7 @@ from tau.domain.gate import (
 from tau.domain.gate import (
     gate_run_report_payload as gate_run_report_payload,
 )
-from tau.domain.pr_gate import VALID_AUTHORITY_MODES
+from tau.domain.pr_gate import VALID_AUTHORITY_MODES, VALID_PR_BODY_PROFILES
 from tau.domain.prepush_gate import (
     PrePushConfigError as PrePushConfigError,
 )
@@ -407,6 +407,19 @@ def pr_authority_mode() -> str:
             f"Unsupported authority_mode {mode!r}; expected one of {sorted(VALID_AUTHORITY_MODES)}"
         )
     return mode
+
+
+def pr_body_profile() -> str:
+    """Return configured PR body profile (`software_pr` or `research_paper`)."""
+    from tau.adapters.config import config
+
+    profile = str(config.get("pr.body_profile")).strip()
+    if profile not in VALID_PR_BODY_PROFILES:
+        raise ValueError(
+            f"Unsupported pr.body_profile {profile!r}; "
+            f"expected one of {sorted(VALID_PR_BODY_PROFILES)}"
+        )
+    return profile
 
 
 def pr_integrator_principal() -> str:

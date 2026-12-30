@@ -43,6 +43,7 @@ _REX_ENV_KEYS: tuple[tuple[str, str], ...] = (("block", "REX_BLOCK"),)
 _PR_ENV_KEYS: tuple[tuple[str, str], ...] = (
     ("wip_cap", "TAU_PR_WIP_CAP"),
     ("authority_mode", "TAU_PR_AUTHORITY_MODE"),
+    ("body_profile", "TAU_PR_BODY_PROFILE"),
     ("integrator_principal", "TAU_PR_INTEGRATOR_PRINCIPAL"),
     ("review_principal", "TAU_PR_REVIEW_PRINCIPAL"),
 )
@@ -203,6 +204,7 @@ def _default_layer(config_file: Path | None = None) -> ConfigMap:
         "pr": {
             "wip_cap": 4,
             "authority_mode": "three_principal",
+            "body_profile": "software_pr",
             "integrator_principal": "principal.integrator_app",
             "review_principal": "principal.review_app",
         },

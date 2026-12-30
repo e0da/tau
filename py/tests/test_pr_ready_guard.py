@@ -384,6 +384,7 @@ def test_cli_refuses_no_draft_and_wires_ready_guard(
             "pr_number": 193,
             "ready_guard": True,
             "authority_mode": "three_principal",
+            "body_profile": "software_pr",
             "repo": "e0da/tau",
             "system_model": model_port,
         }

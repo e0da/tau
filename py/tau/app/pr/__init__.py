@@ -53,6 +53,7 @@ from tau.domain.event_watch import (
     validate_watch_args,
 )
 from tau.domain.pr_gate import (
+    DEFAULT_PR_BODY_PROFILE,
     DEFAULT_REVIEW_POLICY_ID,
     POLICY_CHECK_NAME,
     PROTECTED_BASE,
@@ -166,6 +167,7 @@ def _evaluate(  # noqa: PLR0913
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
     required_checks: Sequence[str | RequiredCheck] = (),
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     same_change = _same_change(pr, git)
     if authority_mode != "review_quorum":
@@ -178,6 +180,7 @@ def _evaluate(  # noqa: PLR0913
             required_checks=required_checks,
             pr_number=pr_number,
             system_model=loaded_model,
+            body_profile=body_profile,
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required."]
@@ -196,6 +199,7 @@ def _evaluate(  # noqa: PLR0913
         required_checks=required_checks,
         pr_number=pr_number,
         system_model=model,
+        body_profile=body_profile,
     )
 
 
@@ -310,6 +314,7 @@ def _ready_guard_errors(  # noqa: PLR0913
     system_model: SystemModelPort | None,
     policy_id: str,
     principal_map: Mapping[str, str] | None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     if authority_mode != "review_quorum":
         loaded_model = system_model.load_model() if system_model is not None else None
@@ -319,6 +324,7 @@ def _ready_guard_errors(  # noqa: PLR0913
             authority_mode=authority_mode,
             pr_number=pr_number,
             system_model=loaded_model,
+            body_profile=body_profile,
         )
     if system_model is None:
         return ["Model 0026 (review_quorum): system_model port is required for --ready-guard."]
@@ -335,6 +341,7 @@ def _ready_guard_errors(  # noqa: PLR0913
         principal_map=principal_map,
         pr_number=pr_number,
         system_model=model,
+        body_profile=body_profile,
     )
 
 
@@ -348,6 +355,7 @@ def _check_ready_guard(  # noqa: PLR0913
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> int:
     if pr_number is None:
         raise ValueError("pass pr_number when checking PR ready guard")
@@ -367,6 +375,7 @@ def _check_ready_guard(  # noqa: PLR0913
         system_model=system_model,
         policy_id=policy_id,
         principal_map=principal_map,
+        body_profile=body_profile,
     )
     if errors:
         _report(pr_number, errors)
@@ -865,6 +874,7 @@ def check(  # noqa: PLR0913
     author_harness: str | None = None,
     boundary: str | None = None,
     authority_mode: str = "three_principal",
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
     base_branch: str | None = None,
     default_branch: str = PROTECTED_BASE,
     repo: str | None = None,
@@ -913,6 +923,7 @@ def check(  # noqa: PLR0913
             system_model=system_model,
             policy_id=policy_id,
             principal_map=principal_map,
+            body_profile=body_profile,
         )
     elif attack_lenses:
         rc = _check_attack_lenses(
@@ -956,7 +967,13 @@ def check(  # noqa: PLR0913
             token=token,
         )
     else:
-        rc = _check_body(pr_number, body=body, repo=repo, body_reader=body_reader)
+        rc = _check_body(
+            pr_number,
+            body=body,
+            repo=repo,
+            body_reader=body_reader,
+            body_profile=body_profile,
+        )
     return rc
 
 
@@ -966,6 +983,7 @@ def _check_body(
     body: str | None,
     repo: str | None = None,
     body_reader: PrBodyReader | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> int:
     changed_files: tuple[str, ...] = ()
     if body is None:
@@ -973,7 +991,7 @@ def _check_body(
             raise ValueError("pass either pr_number or body")
         reader: PrBodyReader = body_reader or SubprocessGh(repo=repo)
         body, changed_files = reader.view_pr_body_and_files(pr_number)
-    errors = pr_body_errors(body, changed_files=changed_files)
+    errors = pr_body_errors(body, changed_files=changed_files, body_profile=body_profile)
     if errors:
         if pr_number is not None:
             _report(pr_number, errors)
@@ -1037,6 +1055,7 @@ def _downstack_ready_errors(  # noqa: PLR0913
     system_model: SystemModelPort | None,
     policy_id: str,
     principal_map: Mapping[str, str] | None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     errors: list[str] = []
     for num, downstack in downstack_snapshots:
@@ -1059,6 +1078,7 @@ def _downstack_ready_errors(  # noqa: PLR0913
             policy_id=policy_id,
             principal_map=principal_map,
             required_checks=required,
+            body_profile=body_profile,
         ):
             errors.append(f"Downstack PR #{num}: {err}")
     return errors
@@ -1077,6 +1097,7 @@ def _ready_errors(  # noqa: PLR0913
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> list[str]:
     gate_c = evaluate_gate_c(target.body)
     if gate_c.warning is not None:
@@ -1101,6 +1122,7 @@ def _ready_errors(  # noqa: PLR0913
         policy_id=policy_id,
         principal_map=principal_map,
         required_checks=target_required,
+        body_profile=body_profile,
     )
     if gate_c.blocked and gate_c.warning is not None:
         errors.append(gate_c.warning)
@@ -1117,6 +1139,7 @@ def _ready_errors(  # noqa: PLR0913
             system_model=system_model,
             policy_id=policy_id,
             principal_map=principal_map,
+            body_profile=body_profile,
         )
     )
     if arm_auto_merge:
@@ -1185,6 +1208,7 @@ def ready(  # noqa: PLR0911, PLR0913
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> int:
     """Mark a PR ready once target and downstack pass checks, tier-1 review, and mergeability."""
     try:
@@ -1208,6 +1232,7 @@ def ready(  # noqa: PLR0911, PLR0913
             system_model=system_model,
             policy_id=policy_id,
             principal_map=principal_map,
+            body_profile=body_profile,
         )
         if errors:
             _report(pr_number, errors)
@@ -1277,6 +1302,7 @@ def merge(  # noqa: PLR0913
     system_model: SystemModelPort | None = None,
     policy_id: str = DEFAULT_REVIEW_POLICY_ID,
     principal_map: Mapping[str, str] | None = None,
+    body_profile: str = DEFAULT_PR_BODY_PROFILE,
 ) -> int:
     """Check every layer of the stack, then squash-merge each from the bottom, pinned to its head.
 
@@ -1309,6 +1335,7 @@ def merge(  # noqa: PLR0913
             policy_id=policy_id,
             principal_map=principal_map,
             required_checks=required,
+            body_profile=body_profile,
         )
         if (state_err := merge_state_error(pr)) is not None:
             errors.append(state_err)

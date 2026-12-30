@@ -1125,6 +1125,7 @@ def test_cli_pr_ready_wires_three_principal(
                         "principal": principal,
                         "auto_merge_checker": checker,
                         "authority_mode": "three_principal",
+                        "body_profile": "software_pr",
                         "system_model": model_port,
                     },
                 ),
