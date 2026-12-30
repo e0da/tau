@@ -18,6 +18,7 @@ from tau.domain.pr_gate import (
     approved_commits,
     evaluate_pr,
     merge_state_error,
+    ready_mergeability_error,
 )
 from tau.testing.fakes.git import Committed, FakeGit
 
@@ -151,6 +152,8 @@ class FakePR:
     decision: str = "REVIEW_REQUIRED"
     green: bool = True
     merge_state: str = "CLEAN"
+    mergeable: str = "MERGEABLE"
+    review_check: bool | None = None
     merged_sha: str | None = None
 
 
@@ -173,13 +176,17 @@ class FakeGh:
     def view_pr(self, pr_number: int) -> PullRequest:
         pr = self.prs[pr_number]
         rollup = [run("Repo Checks", "SUCCESS" if pr.green else "FAILURE")]
-        if pr.decision == "APPROVED":
+        has_review_check = (
+            pr.review_check if pr.review_check is not None else pr.decision == "APPROVED"
+        )
+        if has_review_check:
             rollup.append(run(REVIEW_CHECK_NAME, "SUCCESS", workflow=""))
         return PullRequest(
             base_ref_name="main",
             unresolved_threads=0,
             head_ref_oid=pr.head_sha,
             is_draft=pr.is_draft,
+            mergeable=pr.mergeable,
             merge_state_status=pr.merge_state,
             review_decision=pr.decision,
             status_check_rollup=tuple(rollup),
@@ -218,30 +225,131 @@ def test_ready_marks_an_approved_green_draft_ready_and_refuses_an_unapproved_one
 @pytest.mark.parametrize("state", ["BLOCKED", "DIRTY", "BEHIND", "UNSTABLE", "UNKNOWN", ""])
 def test_anything_but_clean_merge_state_is_refused(state: str) -> None:
     err = merge_state_error(replace(payload(), merge_state_status=state))
-    assert err is not None and "clean" in err.lower()
+    assert err is not None
+    if state != "DIRTY":
+        assert "clean" in err.lower()
 
 
-def test_draft_merge_state_allowed_only_for_draft_and_evaluate_pr_ignores_unstable() -> None:
+def test_ready_mergeability_requires_review_required_for_blocked_and_rejects_bad_states() -> None:
     assert (
-        merge_state_error(
-            replace(payload(draft=True), merge_state_status="DRAFT"), allow_draft_state=True
+        ready_mergeability_error(replace(payload(draft=True), merge_state_status="DRAFT")) is None
+    )
+    assert (
+        ready_mergeability_error(
+            replace(
+                payload(draft=True),
+                merge_state_status="BLOCKED",
+                review_decision="REVIEW_REQUIRED",
+            )
         )
         is None
     )
     assert (
-        merge_state_error(
-            replace(payload(draft=False), merge_state_status="DRAFT"), allow_draft_state=True
+        ready_mergeability_error(
+            replace(
+                payload(draft=False),
+                merge_state_status="BLOCKED",
+                review_decision="REVIEW_REQUIRED",
+            )
         )
+        is None
+    )
+    for bad_decision in ("APPROVED", "CHANGES_REQUESTED", ""):
+        err = ready_mergeability_error(
+            replace(
+                payload(draft=True),
+                merge_state_status="BLOCKED",
+                review_decision=bad_decision,
+            )
+        )
+        assert err is not None and "REVIEW_REQUIRED" in err
+    assert (
+        ready_mergeability_error(replace(payload(draft=False), merge_state_status="HAS_HOOKS"))
+        is None
+    )
+    for is_draft in (True, False):
+        for bad_state in ("DIRTY", "BEHIND", "UNKNOWN", "", "UNSTABLE"):
+            assert (
+                ready_mergeability_error(
+                    replace(payload(draft=is_draft), merge_state_status=bad_state)
+                )
+                is not None
+            )
+        assert (
+            ready_mergeability_error(
+                replace(
+                    payload(draft=is_draft), mergeable="CONFLICTING", merge_state_status="CLEAN"
+                )
+            )
+            is not None
+        )
+    assert (
+        ready_mergeability_error(replace(payload(draft=False), merge_state_status="DRAFT"))
         is not None
     )
     assert merge_state_error(replace(payload(draft=True), merge_state_status="DRAFT")) is not None
     assert evaluate_pr(replace(payload(), merge_state_status="UNSTABLE"), allow_draft=False) == []
 
 
-def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upstack(
+def test_ready_allows_blocked_only_with_review_required_and_allows_draft() -> None:
+    blocked_review_required = FakePR(
+        30,
+        is_draft=True,
+        decision="REVIEW_REQUIRED",
+        review_check=True,
+        merge_state="BLOCKED",
+    )
+    assert ready(30, gh=FakeGh({30: blocked_review_required}), git=NO_GIT) == 0
+    assert not blocked_review_required.is_draft
+
+    draft_state = FakePR(31, is_draft=True, decision="APPROVED", merge_state="DRAFT")
+    assert ready(31, gh=FakeGh({31: draft_state}), git=NO_GIT) == 0
+    assert not draft_state.is_draft
+
+    blocked_approved = FakePR(32, is_draft=True, decision="APPROVED", merge_state="BLOCKED")
+    assert ready(32, gh=FakeGh({32: blocked_approved}), git=NO_GIT) == 1
+    assert blocked_approved.is_draft
+
+
+@pytest.mark.parametrize(
+    ("merge_state", "mergeable"),
+    [
+        ("UNSTABLE", "MERGEABLE"),
+        ("BEHIND", "MERGEABLE"),
+        ("DIRTY", "MERGEABLE"),
+        ("UNKNOWN", "MERGEABLE"),
+        ("CLEAN", "CONFLICTING"),
+    ],
+)
+def test_ready_refuses_unready_merge_states_and_conflicts(merge_state: str, mergeable: str) -> None:
+    pr = FakePR(
+        33, is_draft=True, decision="APPROVED", merge_state=merge_state, mergeable=mergeable
+    )
+    gh = FakeGh({33: pr})
+    assert ready(33, gh=gh, git=NO_GIT) == 1
+    assert pr.is_draft
+
+
+def test_merge_refuses_ready_pr_with_blocked_merge_state_even_when_check_runs_pass(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    bottom = FakePR(10, is_draft=False, decision="APPROVED", merge_state="BLOCKED")
+    pr = FakePR(34, is_draft=False, decision="APPROVED", green=True, merge_state="BLOCKED")
+    gh = FakeGh({34: pr})
+    assert merge(34, gh=gh, git=NO_GIT) == 1
+    assert pr.merged_sha is None
+    assert "must be clean" in capsys.readouterr().err.lower()
+
+
+def test_ready_refuses_when_downstack_pr_is_behind_draft_or_failing_checks_and_ignores_upstack(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bottom = FakePR(
+        10,
+        is_draft=False,
+        decision="REVIEW_REQUIRED",
+        review_check=True,
+        merge_state="BEHIND",
+    )
     target = FakePR(11, is_draft=True, decision="APPROVED", merge_state="DRAFT")
     top = FakePR(12, is_draft=True, decision="REVIEW_REQUIRED", merge_state="BLOCKED")
     gh = FakeGh({10: bottom, 11: target, 12: top}, stack=[10, 11, 12])
@@ -249,10 +357,26 @@ def test_ready_refuses_when_target_or_downstack_pr_is_not_clean_and_ignores_upst
     assert ready(11, gh=gh, git=NO_GIT) == 1
     assert target.is_draft
     err = capsys.readouterr().err
-    assert "#10" in err and "BLOCKED" in err
+    assert "#10" in err and "BEHIND" in err
 
-    # Once downstack is CLEAN, ready succeeds for a DRAFT target even while upstack is BLOCKED.
-    bottom.merge_state = "CLEAN"
+    # Downstack still draft is refused.
+    bottom.merge_state = "DRAFT"
+    bottom.is_draft = True
+    assert ready(11, gh=gh, git=NO_GIT) == 1
+    assert target.is_draft
+    assert "still a draft" in capsys.readouterr().err.lower()
+
+    # Downstack ready and mergeable but failing checks (_evaluate) is refused.
+    bottom.is_draft = False
+    bottom.merge_state = "BLOCKED"
+    bottom.green = False
+    assert ready(11, gh=gh, git=NO_GIT) == 1
+    assert target.is_draft
+    assert "#10" in capsys.readouterr().err
+
+    # Once downstack is Ready, green, and mergeable (BLOCKED awaiting human REVIEW_REQUIRED),
+    # ready succeeds for a DRAFT target while upstack is still Draft/BLOCKED.
+    bottom.green = True
     assert ready(11, gh=gh, git=NO_GIT) == 0
     assert not target.is_draft
 

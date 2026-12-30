@@ -472,11 +472,16 @@ def _wire_cli_forge(monkeypatch: pytest.MonkeyPatch, gh: SubprocessGh) -> None:
     monkeypatch.setattr(composition, "pr_integrator_principal", lambda: "principal.integrator_app")
 
 
-def test_required_checks_guard_refuses_unobserved_legacy_status_and_passes_when_observed(
+def test_composed_825_772_ready_and_merge_guards(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Peel 1 required-check tests under existing DRAFT Ready semantics."""
+    """Composed #825+#772 production-path tests:
+    1. Unobserved required legacy StatusContext on BLOCKED+REVIEW_REQUIRED -> refuses ready.
+    2. BLOCKED without REVIEW_REQUIRED -> refuses ready.
+    3. All required checks observed & passing on BLOCKED+REVIEW_REQUIRED -> succeeds ready.
+    4. Ready PR with BLOCKED -> tau pr merge refuses with 'must be CLEAN'.
+    """
     # 1. Negative: unobserved required legacy status context on main
     unobserved_fake = LeastPrivFakeGh(
         check_runs=[
@@ -485,7 +490,7 @@ def test_required_checks_guard_refuses_unobserved_legacy_status_and_passes_when_
         ],
         is_draft=True,
         review_decision="REVIEW_REQUIRED",
-        merge_state_status="DRAFT",
+        merge_state_status="BLOCKED",
         branch_rules={
             "main": _required_status_rule(
                 {"context": "ci / tau CI", "integration_id": 15368},
@@ -503,7 +508,31 @@ def test_required_checks_guard_refuses_unobserved_legacy_status_and_passes_when_
     assert "legacy/required-status" in err_unobserved
     assert "not observed" in err_unobserved
 
-    # 2. Positive: all required checks observed & passing on DRAFT
+    # 2. Negative: BLOCKED without REVIEW_REQUIRED (e.g. APPROVED or empty)
+    for bad_decision in ("APPROVED", ""):
+        blocked_fake = LeastPrivFakeGh(
+            check_runs=[
+                _actions_check_run("ci / tau CI"),
+                _review_app_check_run("tau / review"),
+            ],
+            is_draft=True,
+            review_decision=bad_decision,
+            merge_state_status="BLOCKED",
+            branch_rules={
+                "main": _required_status_rule(
+                    {"context": "ci / tau CI", "integration_id": 15368},
+                    {"context": "tau / review", "integration_id": 999001},
+                )
+            },
+        )
+        _wire_cli_forge(monkeypatch, SubprocessGh(run=blocked_fake, repo="e0da/tau"))
+        with pytest.raises(SystemExit) as exc_blocked:
+            main(["pr", "ready", "42", "--repo", "e0da/tau"])
+        assert exc_blocked.value.code == 1
+        assert blocked_fake.marked_ready == []
+        assert "REVIEW_REQUIRED" in capsys.readouterr().err
+
+    # 3. Positive: all required checks observed & passing on BLOCKED+REVIEW_REQUIRED
     ok_fake = LeastPrivFakeGh(
         check_runs=[
             _actions_check_run("ci / tau CI"),
@@ -511,7 +540,7 @@ def test_required_checks_guard_refuses_unobserved_legacy_status_and_passes_when_
         ],
         is_draft=True,
         review_decision="REVIEW_REQUIRED",
-        merge_state_status="DRAFT",
+        merge_state_status="BLOCKED",
         branch_rules={
             "main": _required_status_rule(
                 {"context": "ci / tau CI", "integration_id": 15368},
@@ -524,6 +553,29 @@ def test_required_checks_guard_refuses_unobserved_legacy_status_and_passes_when_
         main(["pr", "ready", "42", "--repo", "e0da/tau"])
     assert exc_ok.value.code == 0
     assert ok_fake.marked_ready == [42]
+
+    # 4. Merge refusal: ready PR with mergeStateStatus=BLOCKED -> tau pr merge refuses
+    merge_fake = LeastPrivFakeGh(
+        check_runs=[
+            _actions_check_run("ci / tau CI"),
+            _review_app_check_run("tau / review"),
+        ],
+        is_draft=False,
+        review_decision="APPROVED",
+        merge_state_status="BLOCKED",
+        branch_rules={
+            "main": _required_status_rule(
+                {"context": "ci / tau CI", "integration_id": 15368},
+                {"context": "tau / review", "integration_id": 999001},
+            )
+        },
+    )
+    _wire_cli_forge(monkeypatch, SubprocessGh(run=merge_fake, repo="e0da/tau"))
+    with pytest.raises(SystemExit) as exc_merge:
+        main(["pr", "merge", "42"])
+    assert exc_merge.value.code == 1
+    assert merge_fake.merged == []
+    assert "must be clean" in capsys.readouterr().err.lower()
 
 
 def test_composed_stacked_pr_resolves_trunk_required_checks_and_refuses_unobserved(
@@ -549,11 +601,11 @@ def test_composed_stacked_pr_resolves_trunk_required_checks_and_refuses_unobserv
         pr_views={
             1: _pr_view_payload(
                 is_draft=False,
-                review_decision="APPROVED",
+                review_decision="REVIEW_REQUIRED",
                 head_sha=sha1,
                 base_ref_name="main",
                 head_ref_name="feat/pr1",
-                merge_state_status="CLEAN",
+                merge_state_status="BLOCKED",
             ),
             2: _pr_view_payload(
                 is_draft=True,
@@ -561,7 +613,7 @@ def test_composed_stacked_pr_resolves_trunk_required_checks_and_refuses_unobserv
                 head_sha=sha2,
                 base_ref_name="feat/pr1",
                 head_ref_name="feat/pr2",
-                merge_state_status="DRAFT",
+                merge_state_status="BLOCKED",
             ),
         },
         check_runs_by_sha={
@@ -613,7 +665,7 @@ def test_pinned_integration_id_attribution_passes_matching_app_and_refuses_spoof
         ],
         is_draft=True,
         review_decision="REVIEW_REQUIRED",
-        merge_state_status="DRAFT",
+        merge_state_status="BLOCKED",
         branch_rules=rules,
     )
     _wire_cli_forge(monkeypatch, SubprocessGh(run=matching_fake, repo="e0da/tau"))
@@ -634,7 +686,7 @@ def test_pinned_integration_id_attribution_passes_matching_app_and_refuses_spoof
         ],
         is_draft=True,
         review_decision="REVIEW_REQUIRED",
-        merge_state_status="DRAFT",
+        merge_state_status="BLOCKED",
         branch_rules=rules,
     )
     _wire_cli_forge(monkeypatch, SubprocessGh(run=spoof_fake, repo="e0da/tau"))
@@ -655,7 +707,7 @@ def test_pinned_integration_id_attribution_passes_matching_app_and_refuses_spoof
         ],
         is_draft=True,
         review_decision="REVIEW_REQUIRED",
-        merge_state_status="DRAFT",
+        merge_state_status="BLOCKED",
         branch_rules=rules,
     )
     _wire_cli_forge(monkeypatch, SubprocessGh(run=unattributed_fake, repo="e0da/tau"))
