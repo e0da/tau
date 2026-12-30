@@ -20,6 +20,7 @@ from tau.contracts.fleet_ci import (
     CiWorkerState,
 )
 from tau.domain.fleet_ci import (
+    admit_pr_action,
     admit_rerequest,
     admit_trigger,
     advance_clock,
@@ -294,6 +295,20 @@ def _try_top_level_step(
     elif not bool(prev["pr_delivered"]) and bool(curr["pr_delivered"]):
         stats["admissions"] += 1
         updated = admit_trigger(py, "pull_request")
+    elif not bool(prev["ready_for_review_delivered"]) and bool(curr["ready_for_review_delivered"]):
+        stats["ready_for_review_reused"] += 1
+        updated, decision = admit_pr_action(
+            py,
+            "ready_for_review",
+            base_ref_changed=False,
+            workflow_def_changed=False,
+            draft_had_skipped_required_jobs=False,
+        )
+        assert decision.verified_green is (
+            updated.gh_published_gen == updated.current_gen and updated.gh_gate_status == "success"
+        )
+        assert decision.admit_full_ci is False
+        assert decision.run_ready_guards is True
     elif int(curr["rerequest_count"]) > int(prev["rerequest_count"]):
         stats["rerequests"] += 1
         updated = admit_rerequest(py)
@@ -389,6 +404,7 @@ def _new_replay_stats() -> dict[str, int]:
     return {
         "states": 0,
         "admissions": 0,
+        "ready_for_review_reused": 0,
         "rerequests": 0,
         "rerequest_pending": 0,
         "claims": 0,
@@ -508,6 +524,14 @@ def test_fleet_ci_reactor_seeded_itf_replay(seed: int) -> None:
                 'and generations.get(1).verdict == "infra_error")'
             ),
             "infra_exhausted",
+        ),
+        (
+            "ready_for_review_reuses_verified_gen1",
+            (
+                "not(pr_delivered and ready_for_review_delivered and rerequest_count == 0 "
+                'and current_gen == 1 and gh_gate_status == "success")'
+            ),
+            "ready_for_review_reused",
         ),
     ],
 )

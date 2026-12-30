@@ -1,7 +1,7 @@
 // -*- mode: Bluespec; -*-
 // Seeded defect & fault-containment module for Model 0028 (#788).
 //
-// Proves every Model 0028 safety invariant is non-vacuous via 6 triads:
+// Proves every Model 0028 safety invariant is non-vacuous via 7 triads:
 //   1. step_defect_<id> violates broken_invariant
 //   2. step_mitigated_<id> preserves all_invariants
 //   3. inv_progress_<id> (negated witness) is violated under step_mitigated_<id>
@@ -16,6 +16,7 @@ module fleet_ci_reactor_defects {
     rerequest_count == 0,
     current_gen == 1,
     pr_delivered' = true,
+    ready_for_review_delivered' = ready_for_review_delivered,
     current_gen' = 2,
     generations' = generations.put(2, {
       queued_at: server_clock,
@@ -80,6 +81,7 @@ module fleet_ci_reactor_defects {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
@@ -122,6 +124,7 @@ module fleet_ci_reactor_defects {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -165,6 +168,7 @@ module fleet_ci_reactor_defects {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -198,6 +202,7 @@ module fleet_ci_reactor_defects {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -238,6 +243,7 @@ module fleet_ci_reactor_defects {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -255,6 +261,48 @@ module fleet_ci_reactor_defects {
       stale_rejections' = stale_rejections,
       uncertain_reconciled_count' = uncertain_reconciled_count,
     }
+  }
+
+  // Defect 7 (#842): ready_for_review on an already-green Draft PR creates a redundant generation 2.
+  action defect_ready_for_review_creates_extra_gen: bool = all {
+    pr_delivered,
+    not(ready_for_review_delivered),
+    rerequest_count == 0,
+    current_gen == 1,
+    generations.get(1).verdict == "success",
+    gh_gate_status == "success",
+    ready_for_review_delivered' = true,
+    current_gen' = 2,
+    generations' = generations.put(2, {
+      queued_at: server_clock,
+      verdict: "none",
+      infra_retries: 0,
+      infra_exhausted: false,
+      lease_owner: "",
+      lease_epoch: 0,
+      lease_expires_at: 0,
+      outbox_status: "none",
+      external_id: 2,
+    }),
+    server_clock' = server_clock,
+    workers' = workers,
+    push_delivered' = push_delivered,
+    pr_delivered' = pr_delivered,
+    rerequest_count' = rerequest_count,
+    next_lease_epoch' = next_lease_epoch,
+    max_epoch_seen' = max_epoch_seen,
+    gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
+    gh_published_gen' = gh_published_gen,
+    gh_gate_status' = gh_gate_status,
+    rerequest_pending_sent' = rerequest_pending_sent,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
+    stale_rejections' = stale_rejections,
+    uncertain_reconciled_count' = uncertain_reconciled_count,
   }
 
   // --- Fault-containment step pairs ---
@@ -316,6 +364,17 @@ module fleet_ci_reactor_defects {
 
   action step_mitigated_infra_exhaustion_reports_success = step
 
+  action step_defect_ready_for_review_creates_extra_gen = any {
+    admit_pr,
+    claim_lease(W1),
+    submit_test_verdict(W1, "success"),
+    broker_publish_ok(1),
+    defect_ready_for_review_creates_extra_gen,
+    stutter,
+  }
+
+  action step_mitigated_ready_for_review_creates_extra_gen = step
+
   // --- Anti-deadlock progress witnesses (negated: violated when guarded system makes progress) ---
 
   // Witness 1: Push and PR both delivered without rerequest still converge on single generation 1.
@@ -369,6 +428,16 @@ module fleet_ci_reactor_defects {
       generations.keys().contains(1)
       and generations.get(1).infra_exhausted
       and generations.get(1).verdict == "infra_error"
+    )
+
+  // Witness 7 (#842): ready_for_review on an already-green Draft PR keeps single generation 1 and green gate.
+  val inv_progress_ready_for_review_creates_extra_gen: bool =
+    not(
+      pr_delivered
+      and ready_for_review_delivered
+      and rerequest_count == 0
+      and current_gen == 1
+      and gh_gate_status == "success"
     )
 
   // Additional BDD witness: Same-SHA rerequest creates gen 2 and transitions GitHub gate to pending.

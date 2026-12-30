@@ -74,6 +74,7 @@ module fleet_ci_reactor {
   var workers: str -> WorkerState
   var push_delivered: bool
   var pr_delivered: bool
+  var ready_for_review_delivered: bool
   var rerequest_count: int
   var current_gen: int
   var generations: int -> GenState
@@ -168,6 +169,7 @@ module fleet_ci_reactor {
     ),
     push_delivered' = false,
     pr_delivered' = false,
+    ready_for_review_delivered' = false,
     rerequest_count' = 0,
     current_gen' = 0,
     generations' = Map(),
@@ -196,6 +198,7 @@ module fleet_ci_reactor {
     workers' = workers,
     push_delivered' = push_delivered,
     pr_delivered' = pr_delivered,
+    ready_for_review_delivered' = ready_for_review_delivered,
     rerequest_count' = rerequest_count,
     current_gen' = current_gen,
     generations' = generations,
@@ -225,6 +228,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       generations' = generations,
@@ -264,6 +268,7 @@ module fleet_ci_reactor {
     server_clock' = server_clock,
     workers' = workers,
     pr_delivered' = pr_delivered,
+    ready_for_review_delivered' = ready_for_review_delivered,
     rerequest_count' = rerequest_count,
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
@@ -285,6 +290,7 @@ module fleet_ci_reactor {
   action admit_pr: bool = all {
     not(pr_delivered),
     pr_delivered' = true,
+    ready_for_review_delivered' = ready_for_review_delivered,
     current_gen' = if (current_gen == 0) 1 else current_gen,
     generations' = if (generations.keys().contains(1)) generations else generations.put(1, {
       queued_at: server_clock,
@@ -317,6 +323,68 @@ module fleet_ci_reactor {
     uncertain_reconciled_count' = uncertain_reconciled_count,
   }
 
+  def current_ci_is_verified_green(equivalence_proven: bool): bool =
+    equivalence_proven
+    and current_gen >= 1
+    and generations.get(current_gen).verdict == "success"
+    and generations.get(current_gen).outbox_status == "published"
+    and gh_published_gen == current_gen
+    and gh_gate_status == "success"
+
+  // Each Ready reuse transition carries positive equivalence evidence for the job inputs.
+  action deliver_ready_with_evidence(equivalence_proven: bool): bool = all {
+    equivalence_proven,
+    not(ready_for_review_delivered),
+    pr_delivered,
+    current_gen >= 1,
+    ready_for_review_delivered' = true,
+    server_clock' = server_clock,
+    workers' = workers,
+    push_delivered' = push_delivered,
+    pr_delivered' = pr_delivered,
+    rerequest_count' = rerequest_count,
+    current_gen' = current_gen,
+    generations' = generations,
+    next_lease_epoch' = next_lease_epoch,
+    max_epoch_seen' = max_epoch_seen,
+    gh_runs_by_ext_id' = gh_runs_by_ext_id,
+    gh_create_counts' = gh_create_counts,
+    gh_publish_order' = gh_publish_order,
+    gh_published_gen' = gh_published_gen,
+    gh_gate_status' = gh_gate_status,
+    rerequest_pending_sent' = rerequest_pending_sent,
+    claim_history' = claim_history,
+    pause_history' = pause_history,
+    drained_cleanly' = drained_cleanly,
+    verdict_commits' = verdict_commits,
+    stale_rejections' = stale_rejections,
+    uncertain_reconciled_count' = uncertain_reconciled_count,
+  }
+
+  action deliver_ready_for_review: bool = deliver_ready_with_evidence(true)
+
+  run readyKeepsInFlightGenerationTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(deliver_ready_for_review)
+      .expect(current_gen == 1 and generations.get(1).lease_owner == W1
+        and not(current_ci_is_verified_green(true)))
+
+  run readyKeepsPublishedFailureTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "failure"))
+      .then(broker_publish_ok(1)).then(deliver_ready_for_review)
+      .expect(current_gen == 1 and gh_gate_status == "failure"
+        and not(current_ci_is_verified_green(true)))
+
+  run priorGreenCannotAuthorizePendingGenerationTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .then(broker_publish_ok(1)).then(admit_rerequest).then(deliver_ready_for_review)
+      .expect(current_gen == 2 and gh_published_gen == 1
+        and not(current_ci_is_verified_green(true)))
+
+  run greenIsNotEvidenceWithoutProvenEquivalenceTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .then(broker_publish_ok(1))
+      .expect(current_ci_is_verified_green(true) and not(current_ci_is_verified_green(false)))
+
   // Authenticated same-SHA rerequest creates the next sequential generation.
   action admit_rerequest: bool = all {
     current_gen >= 1,
@@ -340,6 +408,7 @@ module fleet_ci_reactor {
     workers' = workers,
     push_delivered' = push_delivered,
     pr_delivered' = pr_delivered,
+    ready_for_review_delivered' = ready_for_review_delivered,
     next_lease_epoch' = next_lease_epoch,
     max_epoch_seen' = max_epoch_seen,
     gh_runs_by_ext_id' = gh_runs_by_ext_id,
@@ -375,6 +444,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       generations' = generations,
@@ -404,6 +474,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       generations' = generations,
@@ -450,6 +521,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -506,6 +578,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       gh_runs_by_ext_id' = gh_runs_by_ext_id,
@@ -563,6 +636,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -628,6 +702,7 @@ module fleet_ci_reactor {
       server_clock' = server_clock,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -663,6 +738,7 @@ module fleet_ci_reactor {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       generations' = generations,
@@ -697,6 +773,7 @@ module fleet_ci_reactor {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       generations' = generations,
@@ -734,6 +811,7 @@ module fleet_ci_reactor {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -766,6 +844,7 @@ module fleet_ci_reactor {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -802,6 +881,7 @@ module fleet_ci_reactor {
       workers' = workers,
       push_delivered' = push_delivered,
       pr_delivered' = pr_delivered,
+      ready_for_review_delivered' = ready_for_review_delivered,
       rerequest_count' = rerequest_count,
       current_gen' = current_gen,
       next_lease_epoch' = next_lease_epoch,
@@ -822,6 +902,7 @@ module fleet_ci_reactor {
     workers' = workers,
     push_delivered' = push_delivered,
     pr_delivered' = pr_delivered,
+    ready_for_review_delivered' = ready_for_review_delivered,
     rerequest_count' = rerequest_count,
     current_gen' = current_gen,
     generations' = generations,
@@ -851,6 +932,7 @@ module fleet_ci_reactor {
       heartbeat(wid),
       admit_push,
       admit_pr,
+      deliver_ready_for_review,
       admit_rerequest,
       pause_worker(wid),
       resume_worker(wid),

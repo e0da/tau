@@ -9,6 +9,8 @@ from typing import Literal
 from tau.contracts.system_model import CiWorkerAvailability as CiWorkerAvailability
 
 CiTrigger = Literal["push", "pull_request"]
+CiPrAction = Literal["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]
+ADMITTED_PR_ACTIONS: frozenset[str] = frozenset({"opened", "synchronize", "reopened"})
 CiTestOutcome = Literal["success", "failure"]
 CiVerdict = Literal["none", "success", "failure", "infra_error"]
 CiOutboxStatus = Literal["none", "pending", "uncertain", "published"]
@@ -88,6 +90,16 @@ class CiGenerationState:
     lease_epoch: int = 0
     lease_expires_at: int = 0
     outbox_status: CiOutboxStatus = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class CiPrDeliveryDecision:
+    """Pure admission-equivalence verdict for a pull_request lifecycle event (#842)."""
+
+    admit_full_ci: bool
+    run_ready_guards: bool
+    reason: str
+    verified_green: bool = False
 
 
 @dataclass(frozen=True, slots=True)

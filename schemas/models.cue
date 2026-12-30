@@ -1026,6 +1026,15 @@ models: #ModelsRegistry & {
 				mitigated_action: "step_mitigated_infra_exhaustion_reports_success"
 				progress_witness: "inv_progress_infra_exhaustion_reports_success"
 			},
+			{
+				id:               "ready_for_review_creates_extra_gen"
+				fault:            "PR ready_for_review transition on an already-verified commit SHA creates a redundant second full-CI generation"
+				defect_action:    "step_defect_ready_for_review_creates_extra_gen"
+				broken_invariant: "inv_dedup_single_initial_gen"
+				routing_guard:    "PR admission admits opened/synchronize/reopened only; unchanged ready_for_review reuses verified generation 1 while ready-only guards run fresh"
+				mitigated_action: "step_mitigated_ready_for_review_creates_extra_gen"
+				progress_witness: "inv_progress_ready_for_review_creates_extra_gen"
+			},
 		]
 	}
 	"issue-labels": {

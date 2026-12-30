@@ -10,7 +10,7 @@
 - **Prose-only:** 6
 - **Total invariants:** 162
 - **Total parity bindings:** 6
-- **Failure-mode containment proofs:** 37
+- **Failure-mode containment proofs:** 38
 - **Bound implementation files:** 52
 - **Registered ITF drivers:** 7
 - **Legacy unmodeled burn-down:** 21 Python domain, 1 Elixir domain, 1 domain schemas
@@ -93,3 +93,4 @@
 | `0028` | `stale_epoch_overwrites_verdict` | Former lease holder submits after lease expiry and reclaim, overwriting the committed verdict | `inv_stale_epoch_fenced` | Verdict commits require matching owner, current generation, monotonic lease_epoch, and unexpired server-clock lease (409 otherwise) | `step_defect_stale_epoch_overwrites_verdict` / `step_mitigated_stale_epoch_overwrites_verdict` / `inv_progress_stale_epoch_overwrites_verdict` |
 | `0028` | `uncertain_publish_duplicates_check_run` | Broker blindly retries an uncertain GitHub Check Run create without external_id reconciliation, producing duplicate runs | `inv_uncertain_create_reconciled` | Broker correlates uncertain creates by external_id before retrying or publishing newer generations | `step_defect_uncertain_publish_duplicates_check_run` / `step_mitigated_uncertain_publish_duplicates_check_run` / `inv_progress_uncertain_publish_duplicates_check_run` |
 | `0028` | `infra_exhaustion_reports_success` | Exhausted infrastructure retry budget emits a false-green success verdict instead of terminal infra_error | `inv_infra_exhaustion_never_passes` | Infra retry exhaustion commits terminal infra_error with actionable summary and never produces a passing check | `step_defect_infra_exhaustion_reports_success` / `step_mitigated_infra_exhaustion_reports_success` / `inv_progress_infra_exhaustion_reports_success` |
+| `0028` | `ready_for_review_creates_extra_gen` | PR ready_for_review transition on an already-verified commit SHA creates a redundant second full-CI generation | `inv_dedup_single_initial_gen` | PR admission admits opened/synchronize/reopened only; unchanged ready_for_review reuses verified generation 1 while ready-only guards run fresh | `step_defect_ready_for_review_creates_extra_gen` / `step_mitigated_ready_for_review_creates_extra_gen` / `inv_progress_ready_for_review_creates_extra_gen` |
