@@ -3,11 +3,12 @@ defmodule Tau.Composition.FleetCi do
   Composition root wiring `Tau.Adapters.FleetCi.Postgres` into `Tau.App.FleetCi` (`#788`).
   """
 
-  alias Tau.Adapters.FleetCi.Postgres
+  alias Tau.Adapters.FleetCi.{Postgres, PublicationSweep}
   alias Tau.Adapters.GitHubApp.CheckRuns
   alias Tau.Adapters.GitHubApp.Vault
   alias Tau.App.FleetCi
   alias Tau.Contracts.FleetCi, as: Policy
+  alias Tau.Domain.GithubEvent
 
   @spec migrate!(Postgrex.conn()) :: :ok
   def migrate!(conn), do: FleetCi.migrate!(Postgres, conn)
@@ -89,13 +90,17 @@ defmodule Tau.Composition.FleetCi do
   @spec publication_child_spec(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
           Supervisor.child_spec()
   def publication_child_spec(conn, repo_id, policy, broker) do
+    if GithubEvent.normalize_repo(repo_id) != {:ok, repo_id} do
+      raise ArgumentError, "Fleet CI publication requires a canonical repository scope"
+    end
+
     read_page = fn cursor ->
       project_github_page(conn, %{repo_id: repo_id, after: cursor, limit: 10}, policy, broker)
     end
 
     Supervisor.child_spec(
-      {Tau.Adapters.FleetCi.PublicationSweep, read_page: read_page, interval_ms: 5_000},
-      id: {Tau.Adapters.FleetCi.PublicationSweep, repo_id}
+      {PublicationSweep, read_page: read_page, interval_ms: 5_000},
+      id: {PublicationSweep, repo_id}
     )
   end
 

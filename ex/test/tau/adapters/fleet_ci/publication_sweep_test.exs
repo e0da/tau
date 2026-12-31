@@ -3,6 +3,20 @@ defmodule Tau.Adapters.FleetCi.PublicationSweepTest do
   @moduletag capture_log: true
 
   alias Tau.Adapters.FleetCi.PublicationSweep
+  alias Tau.Composition.FleetCi
+
+  test "the production child spec requires a canonical repository scope" do
+    broker = fn _, _ -> flunk("a child spec cannot mint a token") end
+
+    for invalid <- [nil, "", "private-app", "Acme/private-app"] do
+      assert_raise ArgumentError, ~r/canonical repository/, fn ->
+        FleetCi.publication_child_spec(self(), invalid, %{}, broker)
+      end
+    end
+
+    assert %{id: {PublicationSweep, "acme/private-app"}} =
+             FleetCi.publication_child_spec(self(), "acme/private-app", %{}, broker)
+  end
 
   test "continues past an uncertain intent and starts a fresh sweep at the end" do
     owner = self()
