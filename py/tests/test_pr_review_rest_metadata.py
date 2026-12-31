@@ -91,7 +91,8 @@ def _verdict_body(
         ),
         unresolved_blockers=0,
     )
-    return f"Cold Red-Team Review\n\n{render_verdict_record_block(record)}"
+    header = f"Reviewer: {record.reviewer}\n\nCold Red-Team Review"
+    return f"{header}\n\n{render_verdict_record_block(record)}"
 
 
 def _install_fake_gh(

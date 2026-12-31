@@ -241,12 +241,66 @@ class _FakeChecks:
         return []
 
 
+@pytest.mark.parametrize(
+    ("authority_mode", "as_check_run", "native_event"),
+    [("three_principal", True, "COMMENT"), ("review_quorum", False, "APPROVE")],
+)
+@pytest.mark.parametrize(
+    ("header", "diagnostic"),
+    [("", "on line 1"), ("Reviewer: another-model\n\n", "'another-model' does not match")],
+)
+def test_pr_review_create_checks_reviewer_attribution_before_publishing(
+    authority_mode: str,
+    as_check_run: bool,
+    native_event: str,
+    header: str,
+    diagnostic: str,
+    capsys: Any,
+) -> None:
+    poster = _FakePoster()
+    checks = _FakeChecks()
+    ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
+    verdict = _valid_approve_body()
+
+    rc = pr_review.create(
+        repo="e0da/tau",
+        pr_number=420,
+        commit_id=_TEST_HEAD_SHA,
+        event="APPROVE",
+        body=header + verdict,
+        authority_mode=authority_mode,
+        as_check_run=as_check_run,
+        ports=ports,
+    )
+    assert (rc, poster.calls, checks.calls) == (1, [], [])
+    error = capsys.readouterr().err
+    assert diagnostic in error
+    assert "verdict record reviewer 'e0da-review[bot]'" in error
+
+    body = "Reviewer: e0da-review[bot]\n\n" + verdict
+    rc = pr_review.create(
+        repo="e0da/tau",
+        pr_number=420,
+        commit_id=_TEST_HEAD_SHA,
+        event="APPROVE",
+        body=body,
+        authority_mode=authority_mode,
+        as_check_run=as_check_run,
+        ports=ports,
+    )
+    assert rc == 0
+    assert [(call["event"], call["body"]) for call in poster.calls] == [(native_event, body)]
+    assert [call["fields"]["output[summary]"] for call in checks.calls] == (
+        [body] if as_check_run else []
+    )
+
+
 def test_pr_review_create_check_run_prints_confirmation_and_truncates_sha(capsys: Any) -> None:
     sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678"
     poster = _FakePoster()
     checks = _FakeChecks()
     ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
-    record_body = render_verdict_record_block(
+    record_body = "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=693,
@@ -336,7 +390,7 @@ def test_pr_review_create_approve_check_run_skips_check_when_comment_review_fail
     poster = _FakePoster(rc=1)
     checks = _FakeChecks(rc=0)
     ports = pr_review.ReviewPorts(reviews=poster, token=lambda: "app-tok", checks=checks)
-    body = _valid_approve_body(pr_number=840, head_sha=_TEST_HEAD_SHA)
+    body = "Reviewer: e0da-review[bot]\n\n" + _valid_approve_body(pr_number=840)
 
     rc = pr_review.create(
         repo="e0da/tau",

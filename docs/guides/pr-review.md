@@ -69,6 +69,7 @@ Reviewers submit verdicts through `tau pr review create`, which authenticates ex
 
 - **Configuration (`broker.url` + `broker.review_bearer_token`):** Configure `broker.url` (`TAU_BROKER_URL`) and `broker.review_bearer_token` (`TAU_BROKER_REVIEW_BEARER_TOKEN`) in the host or overlay `tau` config. `broker.review_bearer_token` is required for review tokens and never falls back to `broker.bearer_token` or journal credentials.
 - **Fail-closed behavior:** If `broker.url` is unset, `tau pr review create` prints an error to stderr and exits with code `6` (`AUTH_REQUIRED_EXIT`). If `broker.review_bearer_token` is missing or the broker denies/fails the request, `gh_app.review_token()` raises `BrokerHttpError` and `tau pr review create` prints `ERROR: ...` to stderr and exits with code `1`.
+- **Reviewer attribution:** Approving review bodies start with a plain `Reviewer: <model>` line naming the same reviewer as the structured verdict. Tau validates this before posting the review or check.
 - **Pinned submission examples:**
   - In `three_principal` mode (publishes both the exact-head native `COMMENT` PR timeline review and the `tau / review` Check Run with the same `tau.verdict_record.v1` body; native `APPROVED` stays reserved for the maintainer):
     ```sh
