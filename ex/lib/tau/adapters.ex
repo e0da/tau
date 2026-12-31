@@ -8,6 +8,7 @@ defmodule Tau.Adapters do
     deps: [Tau.Contracts, Tau.Domain],
     exports: [
       FleetCi.Postgres,
+      GitHubApp.CheckRuns,
       GitHubApp.Vault,
       Journal.AuthorityPolicy,
       Journal.Postgres,

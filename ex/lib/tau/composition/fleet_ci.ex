@@ -4,7 +4,10 @@ defmodule Tau.Composition.FleetCi do
   """
 
   alias Tau.Adapters.FleetCi.Postgres
+  alias Tau.Adapters.GitHubApp.CheckRuns
+  alias Tau.Adapters.GitHubApp.Vault
   alias Tau.App.FleetCi
+  alias Tau.Contracts.FleetCi, as: Policy
 
   @spec migrate!(Postgrex.conn()) :: :ok
   def migrate!(conn), do: FleetCi.migrate!(Postgres, conn)
@@ -69,4 +72,24 @@ defmodule Tau.Composition.FleetCi do
           {:ok, map()} | {:error, term()}
   def project_check(conn, external_id, checks),
     do: FleetCi.project_check(Postgres, conn, external_id, checks)
+
+  @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
+          {:ok, map()} | {:error, term()}
+  def project_github_check(conn, external_id, policy, broker) do
+    with {:ok, intent} <- Postgres.fetch_publish_intent(conn, external_id) do
+      project_github_intent(conn, intent, policy, broker)
+    end
+  end
+
+  defp project_github_intent(_conn, %{status: status} = intent, _policy, _broker)
+       when status in ["published", "superseded"],
+       do: {:ok, intent}
+
+  defp project_github_intent(conn, intent, policy, broker) do
+    with {:ok, app_id} <- Policy.projection_app(policy, intent),
+         {:ok, token} <- broker.(intent.repo_id, app_id) do
+      checks = CheckRuns.port(intent.repo_id, app_id, fn -> {:ok, token} end)
+      project_check(conn, intent.external_id, checks)
+    end
+  end
 end

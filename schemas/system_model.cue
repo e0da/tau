@@ -585,13 +585,14 @@ system_model: #SystemModel & {
 			claims:            ["claim.release_rollout_safety"]
 		}
 		"behavior.fleet_ci_reactor_scheduling": {
-			summary:           "Schedule and lease private-repository CI jobs across priority-tiered fleet workers with pause drain, stale-epoch fencing, broker Check Run reconciliation, and bounded infra retries (#788)."
-			inputs:            ["CiWorkerPoolSpec", "CiJobKey", "CiJobLease", "CiPublishIntent"]
-			outputs:           ["CiLeaseGrant", "CiVerdictCommit", "CiCheckRunProjection"]
-			surfaces:          ["surface.cli", "surface.journal_http"]
-			implemented_by:    ["models/fleet_ci_reactor/fleet_ci_reactor.qnt"]
-			conformance_suite: "py/tests/test_fleet_ci_reactor_model.py"
-			claims:            ["claim.fleet_ci_reactor_safety"]
+			summary:              "Schedule and lease private-repository CI jobs across priority-tiered fleet workers with pause drain, stale-epoch fencing, broker Check Run reconciliation, and bounded infra retries (#788)."
+			inputs:               ["CiWorkerPoolSpec", "CiJobKey", "CiJobLease", "CiPublishIntent"]
+			outputs:              ["CiLeaseGrant", "CiVerdictCommit", "CiCheckRunProjection"]
+			surfaces:             ["surface.cli", "surface.journal_http"]
+			implemented_by:       ["models/fleet_ci_reactor/fleet_ci_reactor.qnt", "ex/lib/tau/adapters/github_app/check_runs.ex"]
+			multi_impl_rationale: "Quint models the reconciliation invariant. Elixir binds that behavior to the GitHub Check Run transport."
+			conformance_suite:    "py/tests/test_fleet_ci_reactor_model.py"
+			claims:               ["claim.fleet_ci_reactor_safety"]
 		}
 	}
 
@@ -728,7 +729,7 @@ system_model: #SystemModel & {
 			open_defeaters:     []
 		}
 		"claim.fleet_ci_reactor_safety": {
-			goal:               "Every private-repository fleet CI job enforces deduplicated initial generations, priority-tiered grace failover, live-lease drain on pause, monotonic lease-epoch fencing, external_id Check Run reconciliation, and bounded infra retry exhaustion without false greens."
+			goal:               "Every private-repository fleet CI job enforces deduplicated initial generations, priority-tiered grace failover, live-lease drain on pause, monotonic lease-epoch fencing, exact Check Run reconciliation against the designated CI App and verdict, and bounded infra retry exhaustion without false greens."
 			property_class:     "safety"
 			subjects:           ["ci_pool.primary_private", "ci_worker.tier1_primary", "ci_worker.tier2_fallback", "principal.ci_app", "store.ci_reactor_state", "behavior.fleet_ci_reactor_scheduling"]
 			required_evidence:  "simulated"

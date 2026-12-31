@@ -6,6 +6,12 @@ Feature: Broker publication claim for Model 0028 (#788)
   The broker takes the repository, commit, check name, and verdict from the
   journal row for the external ID when it creates or reconciles a Check Run.
 
+  The broker identifies a completed Check Run by repository, commit, check name,
+  external ID, CI App and expected conclusion. The admitted App must match the
+  vault entry before it can mint a token. When the broker reconciles, it checks
+  all pages of suites and runs and refuses ambiguous matches. An exhausted
+  infrastructure verdict fails the check.
+
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent
     When two brokers claim its exact external_id
