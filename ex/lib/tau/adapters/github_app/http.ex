@@ -2,7 +2,7 @@ defmodule Tau.Adapters.GitHubApp.HTTP do
   @moduledoc false
 
   @spec request(:get | :post, String.t(), [{String.t(), String.t()}], String.t() | nil) ::
-          {:ok, non_neg_integer(), binary()} | {:error, atom()}
+          {:ok, non_neg_integer(), [{String.t(), String.t()}], binary()} | {:error, atom()}
   def request(method, url, headers, body) do
     address = String.to_charlist(url)
 
@@ -30,9 +30,19 @@ defmodule Tau.Adapters.GitHubApp.HTTP do
     ]
 
     case :httpc.request(method, request, options, body_format: :binary) do
-      {:ok, {{_, status, _}, _headers, response}} -> {:ok, status, response}
-      {:error, reason} when is_atom(reason) -> {:error, reason}
-      {:error, _reason} -> {:error, :http_request_failed}
+      {:ok, {{_, status, _}, response_headers, response}} ->
+        headers =
+          Enum.map(response_headers, fn {key, val} ->
+            {String.downcase(to_string(key)), to_string(val)}
+          end)
+
+        {:ok, status, headers, response}
+
+      {:error, reason} when is_atom(reason) ->
+        {:error, reason}
+
+      {:error, _reason} ->
+        {:error, :http_request_failed}
     end
   rescue
     _ -> {:error, :http_request_failed}

@@ -25,7 +25,7 @@ defmodule Tau.Adapters.GitHubApp.CheckRunsTest do
                "output" => %{"summary" => "Forge did not complete the build"}
              } = JSON.decode!(body)
 
-      {:ok, 201, JSON.encode!(run(81_000))}
+      {:ok, 201, [], JSON.encode!(run(81_000))}
     end
 
     assert {:ok, 81_000} = port(transport).create.(check)
@@ -34,18 +34,29 @@ defmodule Tau.Adapters.GitHubApp.CheckRunsTest do
   test "recovers the exact completed run on a later page and skips a foreign App" do
     transport = fn :get, url, _, nil ->
       parsed = URI.parse(url)
-      assert parsed.path == "/repos/#{@repo}/commits/#{@sha}/check-runs"
+      query = URI.decode_query(parsed.query)
+      assert query["per_page"] == "100"
 
-      assert %{"filter" => "all", "check_name" => @name, "page" => page, "per_page" => "100"} =
-               URI.decode_query(parsed.query)
+      case {parsed.path, query["page"]} do
+        {"/repos/#{@repo}/commits/#{@sha}/check-suites", "1"} ->
+          assert query["app_id"] == to_string(@app)
+          page("check_suites", [suite(50)], true)
 
-      runs =
-        case page do
-          "1" -> Enum.map(1..100, &Map.put(run(&1), "app", %{"id" => @app + 1}))
-          "2" -> [run(81_000)]
-        end
+        {"/repos/#{@repo}/commits/#{@sha}/check-suites", "2"} ->
+          page("check_suites", [suite(60)], false)
 
-      {:ok, 200, JSON.encode!(%{"check_runs" => runs, "total_count" => 101})}
+        {"/repos/#{@repo}/check-suites/50/check-runs", "1"} ->
+          assert query["filter"] == "all"
+          assert query["check_name"] == @name
+          foreign = Map.put(run(1), "app", %{"id" => @app + 1})
+          page("check_runs", [foreign], false)
+
+        {"/repos/#{@repo}/check-suites/60/check-runs", "1"} ->
+          page("check_runs", [], true)
+
+        {"/repos/#{@repo}/check-suites/60/check-runs", "2"} ->
+          page("check_runs", [run(81_000)], false)
+      end
     end
 
     assert {:ok, 81_000} = port(transport).find.(intent("failure"))
@@ -56,13 +67,26 @@ defmodule Tau.Adapters.GitHubApp.CheckRunsTest do
           {[run(81_000), run(81_001)], :multiple_matching_check_runs},
           {[Map.put(run(81_000), "conclusion", "success")], :check_run_verdict_mismatch}
         ] do
-      transport = fn :get, _, _, nil ->
-        {:ok, 200, JSON.encode!(%{"check_runs" => runs, "total_count" => length(runs)})}
+      transport = fn :get, url, _, nil ->
+        if String.contains?(url, "/commits/") do
+          page("check_suites", [suite(50)], false)
+        else
+          page("check_runs", runs, false)
+        end
       end
 
       assert {:error, ^expected} = port(transport).find.(intent("failure"))
     end
   end
+
+  defp page(key, rows, next?) do
+    headers =
+      if next?, do: [{"link", ~s(<https://api.github.com/example?page=2>; rel="next")}], else: []
+
+    {:ok, 200, headers, JSON.encode!(%{key => rows, "total_count" => length(rows)})}
+  end
+
+  defp suite(id), do: %{"id" => id, "head_sha" => @sha, "app" => %{"id" => @app}}
 
   test "does not request checks for a repository outside the bound port" do
     transport = fn _, _, _, _ -> flunk("unexpected GitHub request") end

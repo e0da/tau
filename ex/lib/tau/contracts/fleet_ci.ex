@@ -54,7 +54,8 @@ defmodule Tau.Contracts.FleetCi do
         repo_id: repo_id,
         policy_revision: revision,
         check_name: name
-      }) do
+      })
+      when is_map(repos) do
     with {:ok, %{policy_revision: ^revision, ci_app_id: app_id} = repo} <-
            fetch_repo(repos, repo_id),
          :ok <- validate_private_repo(repo),
@@ -64,6 +65,8 @@ defmodule Tau.Contracts.FleetCi do
       _ -> {:error, :unauthorized_ci_projection}
     end
   end
+
+  def projection_app(_policy, _intent), do: {:error, :unauthorized_ci_projection}
 
   @spec rejection_atom(String.t()) :: rejection_reason()
   def rejection_atom(reason) when is_binary(reason), do: Map.fetch!(@rejection_atoms, reason)

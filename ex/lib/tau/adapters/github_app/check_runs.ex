@@ -9,7 +9,8 @@ defmodule Tau.Adapters.GitHubApp.CheckRuns do
   @page_size 100
 
   @type request :: (atom(), String.t(), [{String.t(), String.t()}], String.t() | nil ->
-                      {:ok, non_neg_integer(), binary()} | {:error, term()})
+                      {:ok, non_neg_integer(), [{String.t(), String.t()}], binary()}
+                      | {:error, term()})
   @type mint :: (-> {:ok, GitHubAppBroker.minted_token()} | {:error, term()})
 
   @spec port(String.t(), pos_integer(), mint(), request()) :: FleetCi.check_projection()
@@ -48,7 +49,7 @@ defmodule Tau.Adapters.GitHubApp.CheckRuns do
         output: %{title: check.check_name, summary: check.summary}
       })
 
-    with {:ok, run} <- response(request.(:post, @api <> path, headers, body), 201) do
+    with {:ok, run, _headers} <- response(request.(:post, @api <> path, headers, body), 201) do
       if matches?(run, check, app_id),
         do: confirmed(run, check),
         else: {:error, :check_run_mismatch}
@@ -56,12 +57,12 @@ defmodule Tau.Adapters.GitHubApp.CheckRuns do
   end
 
   defp find(check, app_id, headers, request) do
-    list = fn page -> list_page(check, headers, request, page) end
-    matching = fn runs -> Enum.filter(runs, &matches?(&1, check, app_id)) end
+    suites_path = "/repos/#{check.repo_id}/commits/#{check.commit_sha}/check-suites"
+    params = [app_id: app_id]
 
-    with {:ok, first, total} <- list.(1),
-         {:ok, runs} <- remaining_pages(list, matching, total, matching.(first)) do
-      case Enum.uniq(runs) do
+    with {:ok, suites} <- list(suites_path, params, "check_suites", headers, request),
+         {:ok, matches} <- matching_runs(suites, check, app_id, headers, request) do
+      case Enum.uniq(matches) do
         [] -> :not_found
         [run] -> confirmed(run, check)
         _ -> {:error, :multiple_matching_check_runs}
@@ -69,39 +70,58 @@ defmodule Tau.Adapters.GitHubApp.CheckRuns do
     end
   end
 
-  defp remaining_pages(list, matching, total, first) do
-    last = div(total + @page_size - 1, @page_size)
-
-    Enum.reduce_while(2..last//1, {:ok, first}, fn page, {:ok, found} ->
-      case list.(page) do
-        {:ok, runs, _total} -> {:cont, {:ok, matching.(runs) ++ found}}
+  defp matching_runs(suites, check, app_id, headers, request) do
+    Enum.reduce_while(suites, {:ok, []}, fn suite, {:ok, found} ->
+      case suite_runs(suite, check, app_id, headers, request) do
+        {:ok, runs} -> {:cont, {:ok, Enum.filter(runs, &matches?(&1, check, app_id)) ++ found}}
         {:error, _reason} = error -> {:halt, error}
       end
     end)
   end
 
-  defp list_page(check, headers, request, page) do
-    query =
-      URI.encode_query(
-        check_name: check.check_name,
-        filter: "all",
-        per_page: @page_size,
-        page: page
-      )
+  defp suite_runs(
+         %{"id" => id, "head_sha" => sha, "app" => %{"id" => app_id}},
+         check,
+         app_id,
+         headers,
+         request
+       )
+       when is_integer(id) and id > 0 and sha == check.commit_sha do
+    path = "/repos/#{check.repo_id}/check-suites/#{id}/check-runs"
+    list(path, [check_name: check.check_name, filter: "all"], "check_runs", headers, request)
+  end
 
-    url = "#{@api}/repos/#{check.repo_id}/commits/#{check.commit_sha}/check-runs?#{query}"
+  defp suite_runs(_suite, _check, _app_id, _headers, _request), do: {:ok, []}
 
-    case response(request.(:get, url, headers, nil), 200) do
-      {:ok, %{"check_runs" => runs, "total_count" => total}}
-      when is_list(runs) and is_integer(total) and total >= 0 ->
-        {:ok, runs, total}
+  defp list(path, params, key, headers, request) do
+    fetch = fn page ->
+      query = URI.encode_query(params ++ [per_page: @page_size, page: page])
+      response(request.(:get, "#{@api}#{path}?#{query}", headers, nil), 200)
+    end
 
-      {:ok, _body} ->
+    pages(fetch, key, 1, [])
+  end
+
+  defp pages(fetch, key, page, found) do
+    case fetch.(page) do
+      {:ok, %{^key => rows}, headers} when is_list(rows) ->
+        if next_page?(headers),
+          do: pages(fetch, key, page + 1, rows ++ found),
+          else: {:ok, rows ++ found}
+
+      {:ok, _body, _headers} ->
         {:error, :invalid_check_run_list}
 
       {:error, _reason} = error ->
         error
     end
+  end
+
+  defp next_page?(headers) do
+    Enum.any?(headers, fn
+      {"link", value} -> Regex.match?(~r/;\s*rel="next"(?:\s*[,;]|$)/, value)
+      _ -> false
+    end)
   end
 
   defp matches?(%{"app" => %{"id" => app_id}} = run, check, app_id) do
@@ -124,7 +144,12 @@ defmodule Tau.Adapters.GitHubApp.CheckRuns do
   defp conclusion("success"), do: "success"
   defp conclusion(verdict) when verdict in ["failure", "infra_error"], do: "failure"
 
-  defp response({:ok, expected, body}, expected), do: JSON.decode(body)
-  defp response({:ok, status, _body}, _expected), do: {:error, {:github_http_error, status}}
+  defp response({:ok, expected, headers, body}, expected) do
+    with {:ok, decoded} <- JSON.decode(body), do: {:ok, decoded, headers}
+  end
+
+  defp response({:ok, status, _headers, _body}, _expected),
+    do: {:error, {:github_http_error, status}}
+
   defp response({:error, _reason} = error, _expected), do: error
 end

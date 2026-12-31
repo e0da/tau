@@ -205,6 +205,47 @@ defmodule Tau.Adapters.GitHubApp.VaultTest do
       refute Map.has_key?(permissions, "statuses")
     end
 
+    test "Fleet CI mints only for the admitted App and scoped repo", %{
+      tmp_root: tmp_root,
+      pem: pem
+    } do
+      vault_dir = Path.join(tmp_root, "ci_app")
+      File.mkdir_p!(vault_dir)
+      write_pem!(Path.join(vault_dir, "ci.pem"), pem, 0o600)
+
+      manifest = %{
+        "app_id" => "12345",
+        "installation_id" => "67890",
+        "pem_path" => "ci.pem",
+        "repos" => ["example/repo"]
+      }
+
+      write_manifest!(vault_dir, %{"principal.ci_app" => manifest})
+
+      parent = self()
+
+      mint_fn = fn app, _, _, repo, permissions ->
+        send(parent, {:ci_mint, app, repo, permissions})
+        {:ok, %{token: "scoped-token", expires_at: "2026-12-24T12:00:00Z"}}
+      end
+
+      assert {:ok, generic} = Vault.build_broker_fn(vault_dir, mint_fn: mint_fn)
+      assert {:error, :ci_broker_only} = generic.("principal.ci_app", "example/repo")
+
+      assert {:ok, broker} = Vault.build_ci_broker_fn(vault_dir, mint_fn: mint_fn)
+      assert {:error, :ci_app_mismatch} = broker.("example/repo", 12_346)
+      assert {:error, :repo_not_allowed} = broker.("example/other", 12_345)
+      refute_received {:ci_mint, _, _, _}
+      assert {:ok, %{token: "scoped-token"}} = broker.("example/repo", 12_345)
+      assert_received {:ci_mint, "12345", "example/repo", %{"checks" => "write"}}
+
+      broad = Map.put(manifest, "permissions", %{"checks" => "write", "contents" => "write"})
+      write_manifest!(vault_dir, %{"principal.ci_app" => broad})
+      assert {:ok, broker} = Vault.build_ci_broker_fn(vault_dir, mint_fn: mint_fn)
+      assert {:error, :invalid_ci_app_permissions} = broker.("example/repo", 12_345)
+      refute_received {:ci_mint, _, _, _}
+    end
+
     test "mints token when apps.json is keyed by slug with explicit principal and custom permissions",
          %{tmp_root: tmp_root, pem: pem} do
       vault_dir = Path.join(tmp_root, "vault_by_slug")

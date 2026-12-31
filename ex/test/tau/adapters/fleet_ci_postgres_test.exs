@@ -954,12 +954,14 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     intent = commit_first_publish_intent!(conn)
     broker = fn _, _ -> flunk("unauthorized projection cannot mint a CI App token") end
 
-    assert {:error, :unauthorized_ci_projection} =
-             FleetCi.project_github_check(conn, intent.external_id, policy("pol-other"), broker)
+    for invalid <- [%{}, %{repos: []}, policy("pol-other")] do
+      assert {:error, :unauthorized_ci_projection} =
+               FleetCi.project_github_check(conn, intent.external_id, invalid, broker)
+    end
 
-    deny_mint = fn "principal.ci_app", "acme/private-app" -> {:error, :vault_unavailable} end
+    deny_mint = fn "acme/private-app", 90_001 -> {:error, :ci_app_mismatch} end
 
-    assert {:error, :vault_unavailable} =
+    assert {:error, :ci_app_mismatch} =
              FleetCi.project_github_check(conn, intent.external_id, policy(), deny_mint)
 
     assert {:ok, [%{status: "pending"}]} = FleetCi.list_pending_publish_intents(conn)

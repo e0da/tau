@@ -17,6 +17,8 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   @manifest_filename "apps.json"
   @default_permissions %{"checks" => "read", "contents" => "write", "pull_requests" => "write"}
   @review_default_permissions %{"checks" => "write", "pull_requests" => "write"}
+  @ci_principal "principal.ci_app"
+  @ci_permissions %{"checks" => "write"}
 
   @type vault_entry :: %{
           app_id: String.t(),
@@ -28,6 +30,10 @@ defmodule Tau.Adapters.GitHubApp.Vault do
 
   @type broker_fn ::
           (String.t(), String.t() ->
+             {:ok, Tau.Contracts.GitHubAppBroker.minted_token()} | {:error, term()})
+
+  @type ci_broker_fn ::
+          (String.t(), pos_integer() ->
              {:ok, Tau.Contracts.GitHubAppBroker.minted_token()} | {:error, term()})
 
   @spec load_manifest(String.t()) ::
@@ -47,6 +53,25 @@ defmodule Tau.Adapters.GitHubApp.Vault do
 
     with {:ok, entries} <- load_manifest(vault_dir) do
       {:ok, fn principal, repo -> mint_from_vault(entries, principal, repo, mint_fn) end}
+    end
+  end
+
+  @spec build_ci_broker_fn(String.t(), keyword()) :: {:ok, ci_broker_fn()} | {:error, atom()}
+  def build_ci_broker_fn(vault_dir, opts \\ []) do
+    mint = Keyword.get(opts, :mint_fn, &mint_installation_token/5)
+
+    with {:ok, entries} <- load_manifest(vault_dir),
+         {:ok, entry} <- fetch_vault_entry(entries, @ci_principal) do
+      {:ok, fn repo, app_id -> mint_ci_token(entry, repo, app_id, mint) end}
+    end
+  end
+
+  defp mint_ci_token(entry, repo, app_id, mint) do
+    cond do
+      entry.app_id != Integer.to_string(app_id) -> {:error, :ci_app_mismatch}
+      repo not in entry.repos -> {:error, :repo_not_allowed}
+      entry.permissions != @ci_permissions -> {:error, :invalid_ci_app_permissions}
+      true -> mint.(entry.app_id, entry.pem, entry.installation_id, repo, @ci_permissions)
     end
   end
 
@@ -117,6 +142,8 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   end
 
   def mint_installation_token(_, _, _, _, _, _), do: {:error, :invalid_mint_args}
+
+  defp mint_from_vault(_entries, @ci_principal, _repo, _mint_fn), do: {:error, :ci_broker_only}
 
   defp mint_from_vault(entries, principal, repo, mint_fn)
        when is_binary(principal) and principal != "" and is_binary(repo) do
@@ -279,6 +306,7 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   end
 
   defp default_permissions_for_principal("principal.review_app"), do: @review_default_permissions
+  defp default_permissions_for_principal(@ci_principal), do: @ci_permissions
   defp default_permissions_for_principal(_principal), do: @default_permissions
 
   defp validate_permissions_map(perms) when is_map(perms) and map_size(perms) > 0 do
@@ -441,5 +469,10 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   defp parse_token_response({:ok, status, _resp_body}), do: {:error, {:github_http_error, status}}
   defp parse_token_response({:error, reason}), do: {:error, reason}
 
-  defp default_http_post(url, headers, body), do: HTTP.request(:post, url, headers, body)
+  defp default_http_post(url, headers, body) do
+    case HTTP.request(:post, url, headers, body) do
+      {:ok, status, _headers, response} -> {:ok, status, response}
+      {:error, _reason} = error -> error
+    end
+  end
 end

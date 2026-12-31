@@ -73,7 +73,7 @@ defmodule Tau.Composition.FleetCi do
   def project_check(conn, external_id, checks),
     do: FleetCi.project_check(Postgres, conn, external_id, checks)
 
-  @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.broker_fn()) ::
+  @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
           {:ok, map()} | {:error, term()}
   def project_github_check(conn, external_id, policy, broker) do
     with {:ok, intent} <- Postgres.fetch_publish_intent(conn, external_id) do
@@ -87,7 +87,7 @@ defmodule Tau.Composition.FleetCi do
 
   defp project_github_intent(conn, intent, policy, broker) do
     with {:ok, app_id} <- Policy.projection_app(policy, intent),
-         {:ok, token} <- broker.("principal.ci_app", intent.repo_id) do
+         {:ok, token} <- broker.(intent.repo_id, app_id) do
       checks = CheckRuns.port(intent.repo_id, app_id, fn -> {:ok, token} end)
       project_check(conn, intent.external_id, checks)
     end
