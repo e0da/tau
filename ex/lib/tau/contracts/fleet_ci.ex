@@ -251,14 +251,14 @@ defmodule Tau.Contracts.FleetCi do
 
   def validate_list_intents_params(_), do: {:error, :invalid_params}
 
-  @spec validate_publish_uncertain_params(term()) :: {:ok, map()} | {:error, :invalid_params}
-  def validate_publish_uncertain_params(p) when is_map(p) and not is_struct(p) do
+  @spec validate_publish_claim_params(term()) :: {:ok, map()} | {:error, :invalid_params}
+  def validate_publish_claim_params(p) when is_map(p) and not is_struct(p) do
     if non_empty?(p[:external_id]) and valid_now?(p[:now]),
       do: {:ok, %{external_id: p[:external_id], now: p[:now]}},
       else: {:error, :invalid_params}
   end
 
-  def validate_publish_uncertain_params(_), do: {:error, :invalid_params}
+  def validate_publish_claim_params(_), do: {:error, :invalid_params}
 
   @spec validate_publish_succeeded_params(term()) :: {:ok, map()} | {:error, :invalid_params}
   def validate_publish_succeeded_params(p) when is_map(p) and not is_struct(p) do
