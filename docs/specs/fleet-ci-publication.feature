@@ -39,3 +39,8 @@ Feature: Broker publication claim for Model 0028 (#788)
     When the broker attempts the page and resumes after its last intent
     Then the next page reaches an independent verdict
     And a fresh sweep can retry confirmation of the uncertain create
+
+  Scenario: The broker resumes publication after a failed page read or restart
+    Given the journal still has open publish intents
+    When the broker loses its place in the current publication sweep
+    Then it starts again from the first open intent
