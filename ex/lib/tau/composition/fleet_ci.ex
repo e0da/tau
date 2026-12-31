@@ -8,6 +8,7 @@ defmodule Tau.Composition.FleetCi do
   alias Tau.Adapters.GitHubApp.Vault
   alias Tau.App.FleetCi
   alias Tau.Contracts.FleetCi, as: Policy
+  alias Tau.Contracts.Journal
   alias Tau.Domain.GithubEvent
 
   @spec migrate!(Postgrex.conn()) :: :ok
@@ -102,6 +103,36 @@ defmodule Tau.Composition.FleetCi do
       {PublicationSweep, read_page: read_page, interval_ms: 5_000},
       id: {PublicationSweep, repo_id}
     )
+  end
+
+  @spec publication_children(Postgrex.conn(), map() | nil, String.t() | nil) ::
+          [Supervisor.child_spec()]
+  def publication_children(conn, %{repos: repos}, vault_dir) do
+    opted_in =
+      for {id, %{fleet_ci: config, visibility: visibility, trust_boundary: boundary}} <- repos,
+          visibility != "public" and Journal.valid_visibility?(visibility),
+          into: %{} do
+        {id, Map.merge(config, %{visibility: visibility, trust_boundary: boundary})}
+      end
+
+    if map_size(opted_in) == 0 do
+      raise ArgumentError, "Fleet CI publication requires an opted-in private repository policy"
+    end
+
+    case Vault.build_ci_broker_fn(vault_dir) do
+      {:ok, broker} ->
+        opted_in
+        |> Map.keys()
+        |> Enum.sort()
+        |> Enum.map(&publication_child_spec(conn, &1, %{repos: opted_in}, broker))
+
+      {:error, reason} ->
+        raise ArgumentError, "Fleet CI publication vault unavailable (#{reason})"
+    end
+  end
+
+  def publication_children(_conn, _policy, _vault_dir) do
+    raise ArgumentError, "Fleet CI publication requires a valid authority policy"
   end
 
   @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::

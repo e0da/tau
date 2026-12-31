@@ -155,6 +155,89 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     end
   end
 
+  test "Fleet CI publishers require the release switch and an opted-in private repo" do
+    env = fleet_ci_runtime_env()
+
+    refute Enum.any?(Runtime.children_from_env(env), &publication_child?/1)
+
+    enabled = Map.put(env, "TAU_FLEET_CI_PUBLICATION_ENABLED", "true")
+    publishers = Enum.filter(Runtime.children_from_env(enabled), &publication_child?/1)
+
+    assert [%{id: {Tau.Adapters.FleetCi.PublicationSweep, "acme/active"}}] = publishers
+
+    assert_raise ArgumentError, ~r/Fleet CI.*vault/, fn ->
+      Runtime.children_from_env(Map.delete(enabled, "TAU_BROKER_VAULT_DIR"))
+    end
+  end
+
+  test "an invalid Fleet CI policy stops an explicitly enabled release" do
+    env = fleet_ci_runtime_env("public")
+    enabled = Map.put(env, "TAU_FLEET_CI_PUBLICATION_ENABLED", "true")
+
+    assert_raise ArgumentError, ~r/Fleet CI.*policy/, fn ->
+      Runtime.children_from_env(enabled)
+    end
+  end
+
+  defp publication_child?(%{id: {Tau.Adapters.FleetCi.PublicationSweep, _}}), do: true
+  defp publication_child?(_), do: false
+
+  defp fleet_ci_runtime_env(visibility \\ "private:acme") do
+    root = Path.join(System.tmp_dir!(), "tau_fleet_runtime_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+    policy_path = Path.join(root, "authority.json")
+
+    File.write!(
+      policy_path,
+      JSON.encode!(%{
+        "principals" => %{},
+        "repos" => %{
+          "acme/active" => %{
+            "trust_boundary" => "boundary.acme",
+            "visibility" => visibility,
+            "fleet_ci" => %{
+              "ci_app_id" => 90_001,
+              "policy_revision" => "pol-v1",
+              "default_branch" => "main",
+              "check_names" => ["tau / ci"]
+            }
+          },
+          "acme/inactive" => %{
+            "trust_boundary" => "boundary.acme",
+            "visibility" => "private:acme"
+          }
+        }
+      })
+    )
+
+    key = :public_key.generate_key({:rsa, 2048, 65_537})
+    pem = :public_key.pem_encode([:public_key.pem_entry_encode(:RSAPrivateKey, key)])
+    pem_path = Path.join(root, "ci.pem")
+    File.write!(pem_path, pem)
+    File.chmod!(pem_path, 0o600)
+
+    File.write!(
+      Path.join(root, "apps.json"),
+      JSON.encode!(%{
+        "principal.ci_app" => %{
+          "app_id" => "90001",
+          "installation_id" => "42001",
+          "pem_path" => "ci.pem",
+          "repos" => ["acme/active"]
+        }
+      })
+    )
+
+    %{
+      "DATABASE_URL" => "postgres://journal_app@localhost/tau_journal",
+      "JOURNAL_BEARER_TOKEN" => "fixture",
+      "TAU_DASHBOARD_ENABLED" => "false",
+      "TAU_AUTHORITY_POLICY_PATH" => policy_path,
+      "TAU_BROKER_VAULT_DIR" => root
+    }
+  end
+
   test "Phoenix.PubSub and OutboxRelay child specs boot cleanly under a supervisor", %{
     cluster: cluster
   } do

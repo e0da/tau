@@ -7,7 +7,8 @@ defmodule Tau.Adapters.Journal.AuthorityPolicy do
   permissions, and strict allowlist decoding without dynamic atom creation.
   """
 
-  alias Tau.Domain.PrincipalAuthority
+  alias Tau.Contracts.{FleetCi, Journal}
+  alias Tau.Domain.{GithubEvent, PrincipalAuthority}
 
   @allowed_kinds %{
     "human_sovereign" => :human_sovereign,
@@ -167,8 +168,9 @@ defmodule Tau.Adapters.Journal.AuthorityPolicy do
   defp parse_repo_entry(slug, %{"trust_boundary" => trust_boundary} = spec)
        when is_binary(slug) and is_binary(trust_boundary) do
     with :ok <- require_non_empty(slug, :invalid_repo),
-         :ok <- require_non_empty(trust_boundary, :invalid_repo) do
-      maybe_put_visibility(%{trust_boundary: trust_boundary}, spec)
+         :ok <- require_non_empty(trust_boundary, :invalid_repo),
+         {:ok, repo} <- maybe_put_visibility(%{trust_boundary: trust_boundary}, spec) do
+      maybe_put_fleet_ci(repo, slug, spec)
     end
   end
 
@@ -183,6 +185,19 @@ defmodule Tau.Adapters.Journal.AuthorityPolicy do
   end
 
   defp maybe_put_visibility(repo_map, _spec), do: {:ok, repo_map}
+
+  defp maybe_put_fleet_ci(repo, slug, %{"fleet_ci" => raw_config}) do
+    with {:ok, ^slug} <- GithubEvent.normalize_repo(slug),
+         visibility when visibility != "public" <- Map.get(repo, :visibility),
+         true <- Journal.valid_visibility?(visibility),
+         {:ok, config} <- FleetCi.parse_publication_config(raw_config) do
+      {:ok, Map.put(repo, :fleet_ci, config)}
+    else
+      _ -> {:error, :invalid_fleet_ci_policy}
+    end
+  end
+
+  defp maybe_put_fleet_ci(repo, _slug, _spec), do: {:ok, repo}
 
   defp require_non_empty(value, err) when is_binary(value) do
     if String.trim(value) != "", do: :ok, else: {:error, err}

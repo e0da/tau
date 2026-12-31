@@ -42,8 +42,14 @@ def durable_open_intents() -> str:
     return "restartSweepsDurableIntentsTest"
 
 
+@given("the journal release has a trusted repository policy", target_fixture="claim_witness")
+def trusted_repository_policy() -> str:
+    return "onlyOptedInPrivateRepositoriesPublishTest"
+
+
 @when("two brokers claim its exact external_id", target_fixture="publication_result")
 @when("GitHub does not list a matching Check Run", target_fixture="publication_result")
+@when("publication is enabled for the release", target_fixture="publication_result")
 @when(
     "the broker loses its place in the current publication sweep",
     target_fixture="publication_result",
@@ -66,6 +72,7 @@ def run_publication_witness(claim_witness: str) -> QuintResult:
 @then("the next page reaches an independent verdict")
 @then("a fresh sweep can retry confirmation of the uncertain create")
 @then("it starts again from the first open intent")
+@then("only opted-in private repositories have a publisher")
 def witness_passes(claim_witness: str, publication_result: QuintResult) -> None:
     output = publication_result.stdout + publication_result.stderr
     assert publication_result.ok and claim_witness in output, output

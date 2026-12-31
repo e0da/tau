@@ -18,6 +18,13 @@ defmodule Tau.Contracts.FleetCi do
   @type trigger :: :push | :pull_request | :rerequest
   @type rejection_reason :: atom()
 
+  @type publication_config :: %{
+          ci_app_id: pos_integer(),
+          policy_revision: String.t(),
+          default_branch: String.t(),
+          check_names: [String.t()]
+        }
+
   @type check_lookup :: %{
           required(:repo_id) => String.t(),
           required(:commit_sha) => String.t(),
@@ -47,6 +54,24 @@ defmodule Tau.Contracts.FleetCi do
   @spec valid_commit_sha?(term()) :: boolean()
   def valid_commit_sha?(sha) when is_binary(sha), do: Regex.match?(@commit_sha_re, sha)
   def valid_commit_sha?(_), do: false
+
+  @spec parse_publication_config(term()) ::
+          {:ok, publication_config()} | {:error, :invalid_fleet_ci_policy}
+  def parse_publication_config(%{
+        "ci_app_id" => app_id,
+        "policy_revision" => revision,
+        "default_branch" => branch,
+        "check_names" => names
+      }) do
+    if pos_int?(app_id) and non_empty?(revision) and non_empty?(branch) and valid_checks?(names) do
+      {:ok,
+       %{ci_app_id: app_id, policy_revision: revision, default_branch: branch, check_names: names}}
+    else
+      {:error, :invalid_fleet_ci_policy}
+    end
+  end
+
+  def parse_publication_config(_), do: {:error, :invalid_fleet_ci_policy}
 
   @spec projection_app(map(), map()) ::
           {:ok, pos_integer()} | {:error, :unauthorized_ci_projection}
