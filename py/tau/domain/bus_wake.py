@@ -85,6 +85,8 @@ def validate_binding(binding: SessionBinding) -> SessionBinding:
     ):
         if not value.strip():
             raise ValueError(f"session binding {field_name} must be non-empty")
+    if type(binding.generation) is not int:
+        raise ValueError("session binding generation must be an integer")
     if binding.generation < 1:
         raise ValueError(f"session binding generation must be >= 1, got {binding.generation}")
     return SessionBinding(

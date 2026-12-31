@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
 import pytest
@@ -159,6 +160,19 @@ def test_get_rejects_malformed_binding_generation(generation: object) -> None:
         await bus.state_put(f"wake.binding.{_MEMBER}", json.dumps(record).encode(), 0)
         with pytest.raises(BusError, match="corrupt session binding"):
             await wake.get(_MEMBER, bus=bus)
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("generation", [True, 1.5])
+def test_link_rejects_invalid_generation_without_writing(generation: object) -> None:
+    async def go() -> None:
+        bus = _InMemoryBus()
+        binding = replace(_binding(), generation=cast("int", generation))
+        with pytest.raises(ValueError, match="generation must be an integer"):
+            await wake.link(binding, explicit_generation=True, bus=bus)
+        assert await wake.get(_MEMBER, bus=bus) is None
+        assert not bus.state_log
 
     asyncio.run(go())
 
