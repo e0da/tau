@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 import nats
 import pytest
 from nats.errors import ConnectionClosedError
+from nats.js.api import StreamInfo
 from nats.js.client import JetStreamContext
 from nats.js.errors import FetchDisconnectedError
 from typeid import TypeID
@@ -297,5 +298,35 @@ def test_receiver_receipts_remain_queryable_after_empty_redrain(leaf: str) -> No
             timestamp = receiver_acks[arriving.id]
             assert isinstance(timestamp, str)
             assert datetime.fromisoformat(timestamp) >= arriving.sent_at
+
+    asyncio.run(scenario())
+
+
+def test_receiver_receipts_include_records_beyond_subject_listing_limit(
+    leaf: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del leaf
+    stream_info = JetStreamContext.stream_info
+
+    async def limited_subject_list(
+        context: JetStreamContext, name: str, subjects_filter: str | None = None
+    ) -> StreamInfo:
+        info = await stream_info(context, name, subjects_filter=subjects_filter)
+        if subjects_filter and info.state.subjects:
+            info.state.subjects = dict(list(info.state.subjects.items())[:1])
+        return info
+
+    async def scenario() -> None:
+        member = str(TypeID(prefix="member"))
+        topic = f"member.{member}"
+        first, second = envelope(topic), envelope(topic)
+        async with connect(composition.bus_settings()) as bus:
+            await bus.subscribe(member, topic)
+            await bus.publish(first)
+            await bus.publish(second)
+            assert await bus.wait_for_inbox(member, timeout=5)
+            assert set(await inbox.drain(member, bus=bus)) == {first, second}
+            monkeypatch.setattr(JetStreamContext, "stream_info", limited_subject_list)
+            assert set(await bus.receiver_acks(member)) == {first.id, second.id}
 
     asyncio.run(scenario())

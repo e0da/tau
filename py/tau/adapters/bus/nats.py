@@ -635,25 +635,25 @@ class NatsBus:
         stream = "KV_bus_seen"
         acknowledged_at: dict[str, str] = {}
         try:
-            info = await self._hub.stream_info(stream, subjects_filter=f"{prefix}>")
-            for subject in info.state.subjects or ():
-                if not subject.startswith(prefix):
-                    continue
-                timestamp = await self._receiver_ack_timestamp(stream, subject)
-                if timestamp is not None:
-                    acknowledged_at[subject.removeprefix(prefix)] = timestamp
+            state = (await self._hub.stream_info(stream)).state
+            cursor = state.first_seq
+            while 0 < cursor <= state.last_seq:
+                record = await self._hub.get_msg(
+                    stream, seq=cursor, subject=f"{prefix}>", next=True
+                )
+                seq, subject = record.seq, record.subject
+                if seq is None or seq < cursor or subject is None or not subject.startswith(prefix):
+                    raise BusError(f"invalid receiver ACK stream record for {member}")
+                if seq > state.last_seq:
+                    break
+                if record.data == _SEEN_ACKED and record.time is not None:
+                    acknowledged_at[subject.removeprefix(prefix)] = record.time.isoformat()
+                cursor = seq + 1
         except NotFoundError:
-            return {}
+            pass
         except (ConnectionClosedError, *_HUB_UNREACHABLE) as err:
             raise BusError(f"receiver ACKs unavailable for {member}") from err
         return acknowledged_at
-
-    async def _receiver_ack_timestamp(self, stream: str, subject: str) -> str | None:
-        try:
-            record = await self._hub.get_msg(stream, subject=subject)
-        except NotFoundError:
-            return None
-        return record.time.isoformat() if record.data == _SEEN_ACKED and record.time else None
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""
