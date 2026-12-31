@@ -3,7 +3,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
   Runtime configuration and child-spec assembly for the `tau` durable journal service (`#403`).
   """
 
-  alias Tau.Composition.Journal
+  alias Tau.Composition.{FleetCi, Journal}
   alias Tau.Contracts.Journal, as: JournalContract
   alias Tau.Entrypoints.Journal.Router
 
@@ -119,11 +119,13 @@ defmodule Tau.Entrypoints.Journal.Runtime do
 
   @spec children_from_env(%{optional(String.t()) => String.t()}) :: [Supervisor.child_spec()]
   def children_from_env(env) when is_map(env) do
-    case Map.get(env, "DATABASE_URL") do
-      nil ->
-        []
+    publication_enabled = publication_enabled?(env)
 
-      "" ->
+    case Map.get(env, "DATABASE_URL") do
+      url when url in [nil, ""] and publication_enabled ->
+        raise ArgumentError, "Fleet CI publication requires DATABASE_URL"
+
+      url when url in [nil, ""] ->
         []
 
       db_url ->
@@ -133,6 +135,8 @@ defmodule Tau.Entrypoints.Journal.Runtime do
         visibilities = parse_allowed_visibilities(Map.get(env, "JOURNAL_ALLOWED_VISIBILITIES"))
         auth_fn = build_auth_fn(token, visibilities)
         broker_auth_fn = broker_auth_fn_from_env(env, token)
+        authority_policy = Journal.authority_policy(Map.get(env, "TAU_AUTHORITY_POLICY_PATH"))
+        vault_dir = Map.get(env, "TAU_BROKER_VAULT_DIR")
 
         sweep_ms =
           parse_positive_int(Map.get(env, "JOURNAL_OUTBOX_SWEEP_MS"), @default_outbox_sweep_ms)
@@ -173,6 +177,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
            sweep_interval_ms: sweep_ms}
         ] ++
           dashboard_children ++
+          publication_children(publication_enabled, authority_policy, vault_dir) ++
           [
             {Bandit,
              plug:
@@ -180,9 +185,8 @@ defmodule Tau.Entrypoints.Journal.Runtime do
                 conn: Tau.Journal.Repo,
                 auth_fn: auth_fn,
                 broker_auth_fn: broker_auth_fn,
-                authority_policy:
-                  Journal.authority_policy(Map.get(env, "TAU_AUTHORITY_POLICY_PATH")),
-                broker_fn: Journal.broker_fn(Map.get(env, "TAU_BROKER_VAULT_DIR")),
+                authority_policy: authority_policy,
+                broker_fn: Journal.broker_fn(vault_dir),
                 github_webhook_verifier: webhook_verifier(Map.get(env, "GITHUB_WEBHOOK_SECRET")),
                 pubsub: Tau.PubSub},
              port: port,
@@ -190,6 +194,19 @@ defmodule Tau.Entrypoints.Journal.Runtime do
           ]
     end
   end
+
+  defp publication_enabled?(env) do
+    case Map.get(env, "TAU_FLEET_CI_PUBLICATION_ENABLED") do
+      enabled when enabled in [nil, "false"] -> false
+      "true" -> true
+      _ -> raise ArgumentError, "invalid TAU_FLEET_CI_PUBLICATION_ENABLED"
+    end
+  end
+
+  defp publication_children(false, _policy, _vault_dir), do: []
+
+  defp publication_children(true, policy, vault_dir),
+    do: FleetCi.publication_children(Tau.Journal.Repo, policy, vault_dir)
 
   defp broker_auth_fn_from_env(env, journal_token) do
     entries =

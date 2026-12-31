@@ -167,8 +167,9 @@ defmodule Tau.Adapters.Journal.AuthorityPolicy do
   defp parse_repo_entry(slug, %{"trust_boundary" => trust_boundary} = spec)
        when is_binary(slug) and is_binary(trust_boundary) do
     with :ok <- require_non_empty(slug, :invalid_repo),
-         :ok <- require_non_empty(trust_boundary, :invalid_repo) do
-      maybe_put_visibility(%{trust_boundary: trust_boundary}, spec)
+         :ok <- require_non_empty(trust_boundary, :invalid_repo),
+         {:ok, repo} <- maybe_put_visibility(%{trust_boundary: trust_boundary}, spec) do
+      {:ok, maybe_put_fleet_ci(repo, spec)}
     end
   end
 
@@ -183,6 +184,11 @@ defmodule Tau.Adapters.Journal.AuthorityPolicy do
   end
 
   defp maybe_put_visibility(repo_map, _spec), do: {:ok, repo_map}
+
+  defp maybe_put_fleet_ci(repo, %{"fleet_ci" => raw_config}),
+    do: Map.put(repo, :fleet_ci, raw_config)
+
+  defp maybe_put_fleet_ci(repo, _spec), do: repo
 
   defp require_non_empty(value, err) when is_binary(value) do
     if String.trim(value) != "", do: :ok, else: {:error, err}

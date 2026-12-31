@@ -29,7 +29,8 @@ defmodule Tau.Domain.PrincipalAuthority do
 
   @type repo_spec :: %{
           required(:trust_boundary) => String.t(),
-          optional(:visibility) => String.t()
+          optional(:visibility) => String.t(),
+          optional(:fleet_ci) => term()
         }
 
   @type policy :: %{

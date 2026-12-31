@@ -18,6 +18,16 @@ Feature: Broker publication claim for Model 0028 (#788)
   The admin migration provisions the durable Fleet CI tables. Fleet CI activation
   requires provisioning the runtime role's table privileges separately.
 
+  Set `TAU_FLEET_CI_PUBLICATION_ENABLED=true` on the journal release to start
+  publishers. Opt in a private repository with a `fleet_ci` entry in the
+  trusted journal authority policy. That entry specifies `ci_app_id`,
+  `policy_revision`, `default_branch`, and `check_names`. The CI App's
+  dedicated Vault entry must be available before the publisher starts.
+  Enablement fails if the journal database is unset or the Vault does not
+  authorize every opted-in repository and CI App. Fleet-specific policy is
+  validated only when publication is enabled. A database read failure leaves
+  intents durable and the publisher retries on its next tick.
+
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent
     When two brokers claim its exact external_id
@@ -44,3 +54,8 @@ Feature: Broker publication claim for Model 0028 (#788)
     Given the journal still has open publish intents
     When the broker loses its place in the current publication sweep
     Then it starts again from the first open intent
+
+  Scenario: A journal release activates publishers only for opted-in private repositories
+    Given the journal release has a trusted repository policy
+    When publication is enabled for the release
+    Then only opted-in private repositories have a publisher

@@ -236,6 +236,16 @@ module fleet_ci_reactor {
     }
   }
 
+  pure def publication_opted_in(release_enabled: bool, private_repo: bool, opted_in: bool): bool =
+    release_enabled and private_repo and opted_in
+
+  run onlyOptedInPrivateRepositoriesPublishTest = all {
+    publication_opted_in(true, true, true),
+    not(publication_opted_in(false, true, true)),
+    not(publication_opted_in(true, true, false)),
+    not(publication_opted_in(true, false, true)),
+  }
+
   // --- Initial state ---
 
   action init: bool = all {
