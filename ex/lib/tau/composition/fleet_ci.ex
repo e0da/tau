@@ -86,6 +86,19 @@ defmodule Tau.Composition.FleetCi do
     project_page(conn, params, &project_github_check(conn, &1, policy, broker))
   end
 
+  @spec publication_child_spec(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
+          Supervisor.child_spec()
+  def publication_child_spec(conn, repo_id, policy, broker) do
+    read_page = fn cursor ->
+      project_github_page(conn, %{repo_id: repo_id, after: cursor, limit: 10}, policy, broker)
+    end
+
+    Supervisor.child_spec(
+      {Tau.Adapters.FleetCi.PublicationSweep, read_page: read_page, interval_ms: 5_000},
+      id: {Tau.Adapters.FleetCi.PublicationSweep, repo_id}
+    )
+  end
+
   @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
           {:ok, map()} | {:error, term()}
   def project_github_check(conn, external_id, policy, broker) do

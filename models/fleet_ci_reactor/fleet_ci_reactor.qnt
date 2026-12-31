@@ -220,6 +220,22 @@ module fleet_ci_reactor {
     }
   }
 
+  pure def sweep_cursor(read_ok: bool, continuation: int): int =
+    if (read_ok) continuation else 0
+
+  run restartSweepsDurableIntentsTest = {
+    val open = Map(1 -> "uncertain", 2 -> "pending")
+    val first = next_open_position(open, 0)
+    val resumed = next_open_position(open, sweep_cursor(true, first))
+    val restarted = next_open_position(open, sweep_cursor(false, resumed))
+    all {
+      first == 1,
+      resumed == 2,
+      restarted == 1,
+      next_open_position(open.put(first, "published"), 0) == 2,
+    }
+  }
+
   // --- Initial state ---
 
   action init: bool = all {

@@ -37,8 +37,17 @@ def open_page() -> str:
     return "unresolvedIntentDoesNotStarveIndependentJobTest"
 
 
+@given("the journal still has open publish intents", target_fixture="claim_witness")
+def durable_open_intents() -> str:
+    return "restartSweepsDurableIntentsTest"
+
+
 @when("two brokers claim its exact external_id", target_fixture="publication_result")
 @when("GitHub does not list a matching Check Run", target_fixture="publication_result")
+@when(
+    "the broker loses its place in the current publication sweep",
+    target_fixture="publication_result",
+)
 @when(
     "the broker attempts the page and resumes after its last intent",
     target_fixture="publication_result",
@@ -56,6 +65,7 @@ def run_publication_witness(claim_witness: str) -> QuintResult:
 @then("the intent remains uncertain and a second create is refused")
 @then("the next page reaches an independent verdict")
 @then("a fresh sweep can retry confirmation of the uncertain create")
+@then("it starts again from the first open intent")
 def witness_passes(claim_witness: str, publication_result: QuintResult) -> None:
     output = publication_result.stdout + publication_result.stderr
     assert publication_result.ok and claim_witness in output, output
