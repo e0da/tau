@@ -6,9 +6,9 @@ import asyncio
 import time
 from collections.abc import Callable
 
-from tau.app.bus.wake import update as record_receiver_ack
 from tau.contracts.bus import Bus, Envelope
 from tau.domain.bus import state_envelope, unwrap_state
+from tau.domain.bus_wake import is_internal_wake_key
 
 
 async def _publish_state_events(bus: Bus) -> None:
@@ -16,13 +16,13 @@ async def _publish_state_events(bus: Bus) -> None:
 
     A writer that crashed between its state write and its publish leaves an unpublished revision;
     the next drain or watch publishes it, with the revision-derived id so duplicates collapse.
-    Internal `wake.*` state keys are skipped so wake bookkeeping never causes a bus event storm.
+    Internal wake keys are skipped so wake bookkeeping never causes a bus event storm.
     """
     watermark, watermark_revision = await bus.state_watermark_get()
     highest = watermark
     for key, raw, seq in await bus.state_revisions_since(watermark):
         highest = max(highest, seq)
-        if key.startswith("wake."):
+        if is_internal_wake_key(key):
             continue
         publisher, body = unwrap_state(raw)
         await bus.publish(state_envelope(key, publisher, body, seq))
@@ -37,12 +37,9 @@ async def drain(
     on_messages: Callable[[tuple[Envelope, ...]], None] | None = None,
     bus: Bus,
 ) -> tuple[Envelope, ...]:
-    """Take pending messages for the member (at-least-once) and record committed receiver ACKs."""
+    """Take pending messages for the member (at-least-once; handlers must be idempotent)."""
     await _publish_state_events(bus)
-    envelopes = await bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages)
-    if envelopes:
-        await record_receiver_ack(member, tuple(e.id for e in envelopes), bus=bus)
-    return envelopes
+    return await bus.fetch(member, timeout=max(wait_s, 0.1), on_messages=on_messages)
 
 
 async def watch(member: str, *, timeout_s: float, poll_s: float = 2.0, bus: Bus) -> bool:

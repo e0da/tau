@@ -14,7 +14,7 @@ from uuid import UUID
 import pytest
 
 from tau import composition
-from tau.app.bus import inbox, wake
+from tau.app.bus import inbox, state, wake
 from tau.contracts.bus import Bus, BusError, Envelope, Subscription
 from tau.contracts.harness import (
     SessionBinding,
@@ -33,6 +33,7 @@ class _InMemoryBus:
     def __init__(self, *, support_wake_signal: bool = True) -> None:
         self.published: list[Envelope] = []
         self.inbox_envelopes: dict[str, list[Envelope]] = {}
+        self.received_at: dict[str, dict[str, str]] = {}
         self.state: dict[str, tuple[bytes, int]] = {}
         self.state_log: list[tuple[str, bytes, int]] = []
         self.watermark: tuple[int, int] = (0, 0)
@@ -86,7 +87,14 @@ class _InMemoryBus:
         items = tuple(self.inbox_envelopes.pop(member, []))
         if items and on_messages is not None:
             on_messages(items)
+        received = datetime.now(UTC).isoformat()
+        self.received_at.setdefault(member, {}).update(
+            dict.fromkeys((e.id for e in items), received)
+        )
         return items
+
+    async def receiver_acks(self, member: str) -> dict[str, str]:
+        return dict(self.received_at.get(member, {}))
 
     async def claim_label(self, label: str, member: str) -> str | None:
         _ = (label, member)
@@ -230,9 +238,61 @@ def test_ack_state_key_rejects_wildcards() -> None:
     async def go() -> None:
         bus = _InMemoryBus()
         with pytest.raises(ValueError, match="not a member id"):
-            await wake.update("member_*", ("m1",), bus=bus)
+            await wake.status("member_*", bus=bus)
         with pytest.raises(ValueError, match="not a member id"):
             await wake.status("member_>", bus=bus)
+
+    asyncio.run(go())
+
+
+def test_transport_receipt_survives_unavailable_wake_state_write() -> None:
+    class NoWakeStateWrites(_InMemoryBus):
+        async def state_put(self, key: str, value: bytes, revision: int) -> int | None:
+            if key.startswith("wake.ack."):
+                raise BusError("wake metadata write unavailable")
+            return await super().state_put(key, value, revision)
+
+    async def go() -> None:
+        bus = NoWakeStateWrites()
+        await wake.link(_binding(), bus=bus)
+        envelope = bus.enqueue(_MEMBER, "msg_1")
+        assert await inbox.drain(_MEMBER, bus=bus) == (envelope,)
+        assert await inbox.drain(_MEMBER, bus=bus) == ()
+        status = await wake.status(_MEMBER, bus=bus)
+        ack = status["ack"]
+        assert isinstance(ack, dict)
+        assert isinstance(ack["receiver_acks"], dict)
+        assert envelope.id in ack["receiver_acks"]
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("key", ["wake.preferences", "wake.ack.preferences"])
+def test_watermark_recovery_keeps_user_key_under_wake_prefix(key: str) -> None:
+    async def go() -> None:
+        bus = _InMemoryBus()
+        await wake.link(_binding(), bus=bus)
+        await bus.state_put(
+            key,
+            canonical_json({"by": _OTHER, "value": {"quiet": True}}).encode("utf-8"),
+            0,
+        )
+        assert await inbox.drain(_MEMBER, bus=bus) == ()
+        assert await inbox.drain(_MEMBER, bus=bus) == ()
+        assert [env.topic for env in bus.published] == [f"state.{key}"]
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("kind", ["ack", "binding", "ledger"])
+def test_user_state_update_cannot_publish_internal_wake_key(kind: str) -> None:
+    async def go() -> None:
+        bus = _InMemoryBus()
+        key = f"wake.{kind}.{_MEMBER}"
+        with pytest.raises(BusError, match="reserved for native wake"):
+            await state.update(_OTHER, key, '{"injected":true}', bus=bus)
+        assert await bus.state_get(key) == (None, 0)
+        assert not bus.published
 
     asyncio.run(go())
 

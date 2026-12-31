@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
 
 from tau.contracts.bus import Bus, BusError
 from tau.contracts.harness import (
@@ -31,21 +29,6 @@ async def _load_json_dict(key: str, bus: Bus) -> tuple[dict[str, Json] | None, i
     if not isinstance(data, dict):
         raise BusError(f"corrupt bus wake state at {key}")
     return data, rev
-
-
-async def _update_json_dict(
-    key: str,
-    updater: Callable[[dict[str, Json] | None], dict[str, Json]],
-    bus: Bus,
-) -> dict[str, Json]:
-    """Read-modify-write under CAS: every conflict re-reads and merges the fresh KV revision."""
-    for _ in range(_STATE_MAX_RETRIES):
-        current, rev = await _load_json_dict(key, bus)
-        updated = updater(current)
-        payload = canonical_json(updated).encode("utf-8")
-        if await bus.state_put(key, payload, rev) is not None:
-            return updated
-    raise BusError(f"failed to persist bus wake state at {key} after {_STATE_MAX_RETRIES} retries")
 
 
 def _binding_state_key(member: str) -> str:
@@ -127,33 +110,20 @@ async def get(member: str, *, bus: Bus) -> SessionBinding | None:
     return None if raw is None else _parse_binding(raw, member_id)
 
 
-async def update(member: str, message_ids: tuple[str, ...], *, bus: Bus) -> dict[str, Json]:
-    """Persist committed receiver drain ACKs for `message_ids` under CAS merge."""
-    member_id = parse_member(member)
-    cleaned = [msg_id.strip() for msg_id in message_ids if msg_id.strip()]
-    if not cleaned:
-        return {}
-    acked_at = datetime.now(tz=UTC).isoformat()
-
-    def _merge(current: dict[str, Json] | None) -> dict[str, Json]:
-        if current is None:
-            current = {}
-        current["member_id"] = member_id
-        current["receiver_ack"] = {"message_ids": list(cleaned), "acked_at": acked_at}
-        existing = current.get("receiver_acks")
-        by_id: dict[str, Json] = dict(existing) if isinstance(existing, dict) else {}
-        for msg_id in cleaned:
-            by_id[msg_id] = acked_at
-        current["receiver_acks"] = by_id
-        return current
-
-    return await _update_json_dict(_ack_state_key(member_id), _merge, bus)
-
-
 async def status(member: str, *, bus: Bus) -> dict[str, Json]:
-    """Return a member's session binding (`wake.binding.*`) and ACK record (`wake.ack.*`)."""
+    """Return the member's binding and retained native and receiver evidence."""
     member_id = parse_member(member)
     binding = await get(member_id, bus=bus)
     ack_record, _ = await _load_json_dict(_ack_state_key(member_id), bus)
+    retained = await bus.receiver_acks(member_id)
+    ack: dict[str, Json] = {}
+    if ack_record is not None:
+        ack = {
+            key: value
+            for key, value in ack_record.items()
+            if key not in ("receiver_ack", "receiver_acks")
+        }
+    if retained:
+        ack["receiver_acks"] = {message_id: timestamp for message_id, timestamp in retained.items()}
     binding_json: Json = json.loads(json.dumps(binding.to_dict())) if binding is not None else None
-    return {"member_id": member_id, "binding": binding_json, "ack": ack_record}
+    return {"member_id": member_id, "binding": binding_json, "ack": ack or None}

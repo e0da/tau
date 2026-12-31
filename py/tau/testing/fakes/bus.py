@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from tau.contracts.bus import Envelope, Subscription
 
@@ -32,6 +33,8 @@ class FakeBus:
     revision: int = 0
     writes: list[tuple[str, bytes, int]] = field(default_factory=list)
     watermark: tuple[int, int] = (0, 0)
+
+    received_at: dict[str, dict[str, str]] = field(default_factory=dict)
 
     async def publish(self, env: Envelope) -> None:
         for subscription, queue in self.pending.items():
@@ -72,8 +75,13 @@ class FakeBus:
             for queue, kept in zip(queues, held, strict=True):
                 queue[:0] = kept
             raise
+        received = datetime.now(UTC).isoformat()
+        self.received_at.setdefault(member, {}).update(dict.fromkeys(fresh, received))
         taken.update(fresh)
         return envelopes
+
+    async def receiver_acks(self, member: str) -> dict[str, str]:
+        return dict(self.received_at.get(member, {}))
 
     async def claim_label(self, label: str, member: str) -> str | None:
         holder = self.labels.setdefault(label, member)

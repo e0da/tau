@@ -54,6 +54,7 @@ from nats.js.errors import (
 from nats.js.kv import KeyValue
 
 from tau.contracts.bus import BusError, Envelope, Subscription
+from tau.domain.bus import parse_member
 
 HUB_STREAM = "BUS"
 DEFAULT_ACK_WAIT_S = 5.0
@@ -627,6 +628,32 @@ class NatsBus:
         except (ValueError, KeyError, TypeError):
             # Wake the real receiver so its usual drain path can dead-letter invalid input.
             return f"invalid-jetstream-{message.metadata.sequence.stream}"
+
+    async def receiver_acks(self, member: str) -> dict[str, str]:
+        """Read the retained receiver commitments from the deduplication stream."""
+        prefix = f"$KV.bus_seen.{parse_member(member)}."
+        stream = "KV_bus_seen"
+        acknowledged_at: dict[str, str] = {}
+        try:
+            info = await self._hub.stream_info(stream, subjects_filter=f"{prefix}>")
+            for subject in info.state.subjects or ():
+                if not subject.startswith(prefix):
+                    continue
+                timestamp = await self._receiver_ack_timestamp(stream, subject)
+                if timestamp is not None:
+                    acknowledged_at[subject.removeprefix(prefix)] = timestamp
+        except NotFoundError:
+            return {}
+        except (ConnectionClosedError, *_HUB_UNREACHABLE) as err:
+            raise BusError(f"receiver ACKs unavailable for {member}") from err
+        return acknowledged_at
+
+    async def _receiver_ack_timestamp(self, stream: str, subject: str) -> str | None:
+        try:
+            record = await self._hub.get_msg(stream, subject=subject)
+        except NotFoundError:
+            return None
+        return record.time.isoformat() if record.data == _SEEN_ACKED and record.time else None
 
     async def ack_pending(self, member: str) -> int:
         """Count messages currently in-flight (taken but not yet acked)."""

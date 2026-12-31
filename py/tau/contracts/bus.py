@@ -110,6 +110,10 @@ class Bus(Protocol):
         """Every message waiting for the member, each taken at most once (model-0007)."""
         ...
 
+    async def receiver_acks(self, member: str) -> dict[str, str]:
+        """Map exact message IDs to retained receiver commit timestamps."""
+        ...
+
     async def claim_label(self, label: str, member: str) -> str | None:
         """Claim a label; return the member already holding it, if any."""
         ...

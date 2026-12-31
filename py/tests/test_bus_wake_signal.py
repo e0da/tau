@@ -16,6 +16,7 @@ from typeid import TypeID
 
 from tau import composition
 from tau.adapters.bus.nats import HUB_STREAM, connect
+from tau.app.bus import inbox, wake
 from tau.contracts.bus import BusError, Envelope
 
 pytestmark = pytest.mark.integration
@@ -263,5 +264,38 @@ def test_pending_ids_distinguish_replacement_at_constant_depth(leaf: str) -> Non
             assert await bus.pending_inbox_ids(member) == (replacement.id,)
             assert await bus.fetch(member, timeout=1) == (replacement,)
             assert await bus.pending_inbox_ids(member) == ()
+
+    asyncio.run(scenario())
+
+
+def test_receiver_receipts_remain_queryable_after_empty_redrain(leaf: str) -> None:
+    del leaf
+
+    async def scenario() -> None:
+        member = str(TypeID(prefix="member"))
+        other = str(TypeID(prefix="member"))
+        topic = f"member.{member}"
+        arriving = envelope(topic)
+        settings = composition.bus_settings()
+        async with connect(settings) as bus:
+            await bus.subscribe(member, topic)
+            await bus.subscribe(other, topic)
+            await bus.publish(arriving)
+            assert await bus.wait_for_inbox(member, timeout=5)
+            assert await bus.receiver_acks(member) == {}
+            assert await inbox.drain(member, bus=bus) == (arriving,)
+
+        async with connect(settings) as bus:
+            assert await inbox.drain(member, bus=bus) == ()
+            assert await bus.receiver_acks(other) == {}
+            status = await wake.status(member, bus=bus)
+            ack = status["ack"]
+            assert isinstance(ack, dict)
+            receiver_acks = ack["receiver_acks"]
+            assert isinstance(receiver_acks, dict)
+            assert list(receiver_acks) == [arriving.id]
+            timestamp = receiver_acks[arriving.id]
+            assert isinstance(timestamp, str)
+            assert datetime.fromisoformat(timestamp) >= arriving.sent_at
 
     asyncio.run(scenario())

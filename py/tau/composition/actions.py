@@ -341,14 +341,6 @@ def bus_wake_status(member: str) -> dict[str, Json]:
     return asyncio.run(go())
 
 
-def bus_wake_update(member: str, message_ids: tuple[str, ...]) -> dict[str, Json]:
-    async def go() -> dict[str, Json]:
-        async with composition.bus() as bus:
-            return await bus_wake.update(member, message_ids, bus=bus)
-
-    return asyncio.run(go())
-
-
 def chatgpt_bundle_create(capture_json: Path, *, out_dir: Path | None = None, force: bool = False) -> ExportResult:
     return chatgpt_bundle.create(capture_json, out_dir=out_dir, force=force)
 
