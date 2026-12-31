@@ -15,8 +15,8 @@ Feature: Broker publication claim for Model 0028 (#788)
   A publication page accepts at most 1,000 intents. A continuation must
   identify an existing intent within the requested repository scope.
 
-  The journal release migration provisions the durable Fleet CI tables before
-  the broker can read publish intents.
+  The admin migration provisions the durable Fleet CI tables. Fleet CI activation
+  requires provisioning the runtime role's table privileges separately.
 
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent

@@ -3,7 +3,7 @@ defmodule Tau.Entrypoints.Journal.Release do
   Release tasks for administering the `tau` durable journal (`#403`).
 
   Run migrations with the admin database URL before starting the service as the
-  restricted `journal_app` role:
+  restricted `journal_app` role. Provision runtime role privileges separately:
 
       DATABASE_URL=postgres://journal_admin:...@postgres:5432/tau_journal \\
         /app/bin/tau eval "Tau.Entrypoints.Journal.Release.migrate!()"
