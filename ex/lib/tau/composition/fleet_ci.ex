@@ -73,6 +73,19 @@ defmodule Tau.Composition.FleetCi do
   def project_check(conn, external_id, checks),
     do: FleetCi.project_check(Postgres, conn, external_id, checks)
 
+  @spec project_page(Postgrex.conn(), map(), (String.t() -> term())) ::
+          {:ok, %{next_after: String.t() | nil, results: [{String.t(), term()}]}}
+          | {:error, atom()}
+  def project_page(conn, params, project),
+    do: FleetCi.project_page(Postgres, conn, params, project)
+
+  @spec project_github_page(Postgrex.conn(), map(), map(), Vault.ci_broker_fn()) ::
+          {:ok, %{next_after: String.t() | nil, results: [{String.t(), term()}]}}
+          | {:error, atom()}
+  def project_github_page(conn, params, policy, broker) do
+    project_page(conn, params, &project_github_check(conn, &1, policy, broker))
+  end
+
   @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
           {:ok, map()} | {:error, term()}
   def project_github_check(conn, external_id, policy, broker) do

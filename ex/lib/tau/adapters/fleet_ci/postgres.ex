@@ -203,13 +203,33 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   @spec list_pending_publish_intents(Postgrex.conn(), map()) ::
-          {:ok, [map()]} | {:error, :invalid_params}
+          {:ok, [map()]} | {:error, :invalid_params | :invalid_publish_cursor}
   def list_pending_publish_intents(conn, params \\ %{}) do
-    with {:ok, p} <- FleetCi.validate_list_intents_params(params) do
-      sql =
-        "SELECT #{@intent_cols} FROM fleet_ci_publish_intents WHERE status IN ('pending', 'uncertain') AND ($1::text IS NULL OR repo_id = $1) ORDER BY generation ASC, created_at ASC LIMIT $2"
+    with {:ok, p} <- FleetCi.validate_list_intents_params(params),
+         {:ok, generation, created_at} <- publish_page_anchor(conn, p.repo_id, p[:after]) do
+      sql = """
+      SELECT #{@intent_cols} FROM fleet_ci_publish_intents
+      WHERE status IN ('pending', 'uncertain') AND ($1::text IS NULL OR repo_id = $1)
+        AND ($3::text IS NULL OR (generation, created_at, external_id) > ($4, $5, $3))
+      ORDER BY generation, created_at, external_id LIMIT $2
+      """
 
-      {:ok, Enum.map(q!(conn, sql, [p.repo_id, p.limit]), &zip_row(@intent_fields, &1))}
+      rows = q!(conn, sql, [p.repo_id, p.limit, p[:after], generation, created_at])
+      {:ok, Enum.map(rows, &zip_row(@intent_fields, &1))}
+    end
+  end
+
+  defp publish_page_anchor(_conn, _repo_id, nil), do: {:ok, nil, nil}
+
+  defp publish_page_anchor(conn, repo_id, id) do
+    sql = """
+    SELECT generation, created_at FROM fleet_ci_publish_intents
+    WHERE external_id = $1 AND ($2::text IS NULL OR repo_id = $2)
+    """
+
+    case q!(conn, sql, [id, repo_id]) do
+      [[generation, created_at]] -> {:ok, generation, created_at}
+      [] -> {:error, :invalid_publish_cursor}
     end
   end
 

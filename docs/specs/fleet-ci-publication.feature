@@ -12,6 +12,9 @@ Feature: Broker publication claim for Model 0028 (#788)
   all pages of suites and runs and refuses ambiguous matches. An exhausted
   infrastructure verdict fails the check.
 
+  A publication page accepts at most 1,000 intents. A continuation must
+  identify an existing intent within the requested repository scope.
+
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent
     When two brokers claim its exact external_id
@@ -27,3 +30,9 @@ Feature: Broker publication claim for Model 0028 (#788)
     Given a broker reserved a create without a confirmed response
     When GitHub does not list a matching Check Run
     Then the intent remains uncertain and a second create is refused
+
+  Scenario: An unresolved Check Run does not stall independent verdicts
+    Given the first page contains an uncertain create GitHub cannot yet confirm
+    When the broker attempts the page and resumes after its last intent
+    Then the next page reaches an independent verdict
+    And a fresh sweep can retry confirmation of the uncertain create
