@@ -942,6 +942,28 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert pending.verdict == "infra_error"
   end
 
+  test "an out-of-range Check Run ID leaves the claimed intent recoverable", %{conn: conn} do
+    intent = commit_first_publish_intent!(conn)
+
+    assert {:ok, %{status: "uncertain"}} =
+             FleetCi.claim_publish_intent(conn, %{external_id: intent.external_id})
+
+    maximum = 9_223_372_036_854_775_807
+    confirmation = %{external_id: intent.external_id, github_check_run_id: maximum}
+
+    assert {:error, :invalid_params} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               confirmation
+               | github_check_run_id: maximum + 1
+             })
+
+    assert {:ok, [%{status: "uncertain", github_check_run_id: nil, attempt_count: 1}]} =
+             FleetCi.list_pending_publish_intents(conn)
+
+    assert {:ok, %{status: "published", github_check_run_id: ^maximum}} =
+             FleetCi.mark_publish_succeeded(conn, confirmation)
+  end
+
   test "an unclaimed intent cannot record successful publication", %{conn: conn} do
     intent = commit_first_publish_intent!(conn)
 

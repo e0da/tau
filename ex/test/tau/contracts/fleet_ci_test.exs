@@ -263,6 +263,24 @@ defmodule Tau.Contracts.FleetCiTest do
     assert FleetCi.next_eligibility_at([], [tier1_fresh], now, opts) == nil
   end
 
+  test "publish confirmation accepts only positive signed BIGINT Check Run IDs" do
+    maximum = 9_223_372_036_854_775_807
+
+    assert {:ok, %{github_check_run_id: ^maximum}} =
+             FleetCi.validate_publish_succeeded_params(%{
+               external_id: "ext-1",
+               github_check_run_id: maximum
+             })
+
+    for invalid <- [0, -1, maximum + 1, 1.5, "1"] do
+      assert {:error, :invalid_params} =
+               FleetCi.validate_publish_succeeded_params(%{
+                 external_id: "ext-1",
+                 github_check_run_id: invalid
+               })
+    end
+  end
+
   test "validates verdict and publish-intent contracts fail-closed and rejects structs" do
     valid_verdict = %{
       worker_id: "w-1",

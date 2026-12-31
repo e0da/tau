@@ -165,6 +165,7 @@ defmodule Tau.Contracts.FleetCi do
   @verdict_keys ~w(worker_id repo_id commit_sha check_name generation lease_epoch outcome duration_ms)a
   @outcomes ~w(success failure infra_failure)
   @max_summary_len 8192
+  @max_check_run_id 9_223_372_036_854_775_807
 
   @spec validate_worker_registration(term()) :: {:ok, map()} | {:error, :invalid_worker}
   def validate_worker_registration(p) when is_map(p) and not is_struct(p) do
@@ -260,17 +261,21 @@ defmodule Tau.Contracts.FleetCi do
 
   def validate_publish_claim_params(_), do: {:error, :invalid_params}
 
+  @spec valid_check_run_id?(term()) :: boolean()
+  def valid_check_run_id?(id), do: pos_int?(id) and id <= @max_check_run_id
+
   @spec validate_publish_succeeded_params(term()) :: {:ok, map()} | {:error, :invalid_params}
   def validate_publish_succeeded_params(p) when is_map(p) and not is_struct(p) do
-    if non_empty?(p[:external_id]) and pos_int?(p[:github_check_run_id]) and valid_now?(p[:now]),
-      do:
-        {:ok,
-         %{
-           external_id: p[:external_id],
-           github_check_run_id: p[:github_check_run_id],
-           now: p[:now]
-         }},
-      else: {:error, :invalid_params}
+    if non_empty?(p[:external_id]) and valid_check_run_id?(p[:github_check_run_id]) and
+         valid_now?(p[:now]),
+       do:
+         {:ok,
+          %{
+            external_id: p[:external_id],
+            github_check_run_id: p[:github_check_run_id],
+            now: p[:now]
+          }},
+       else: {:error, :invalid_params}
   end
 
   def validate_publish_succeeded_params(_), do: {:error, :invalid_params}
