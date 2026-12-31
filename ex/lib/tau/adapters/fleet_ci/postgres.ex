@@ -213,9 +213,10 @@ defmodule Tau.Adapters.FleetCi.Postgres do
     end
   end
 
-  @spec mark_publish_uncertain(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
-  def mark_publish_uncertain(conn, params) do
-    with {:ok, p} <- FleetCi.validate_publish_uncertain_params(params) do
+  @doc "Reserve one create attempt durably before making a GitHub request."
+  @spec claim_publish_intent(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
+  def claim_publish_intent(conn, params) do
+    with {:ok, p} <- FleetCi.validate_publish_claim_params(params) do
       sql =
         "UPDATE fleet_ci_publish_intents SET status = 'uncertain', attempt_count = attempt_count + 1, updated_at = $2 WHERE external_id = $1 RETURNING #{@intent_cols}"
 
@@ -244,7 +245,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
         &transition_publish_intent(
           &1,
           p,
-          ["pending", "uncertain"],
+          ["uncertain"],
           sql,
           fn now -> [p.external_id, p.github_check_run_id, now] end,
           "published"
@@ -295,8 +296,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
 
   defp apply_plan(tx, plan, trigger_str) do
     Enum.each(plan.check_names, fn check ->
-      lock_key = "#{plan.repo_id}:#{plan.commit_sha}:#{check}"
-      Postgrex.query!(tx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lock_key])
+      lock_job!(tx, plan.repo_id, plan.commit_sha, check)
     end)
 
     case upsert_generations(tx, plan, trigger_str) do
@@ -691,8 +691,7 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp do_submit_verdict(tx, p) do
-    lock_key = "#{p.repo_id}:#{p.commit_sha}:#{p.check_name}"
-    Postgrex.query!(tx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lock_key])
+    lock_job!(tx, p.repo_id, p.commit_sha, p.check_name)
 
     sql = """
     SELECT g.verdict, g.lease_owner, g.lease_epoch, g.lease_expires_at,
@@ -807,30 +806,62 @@ defmodule Tau.Adapters.FleetCi.Postgres do
   end
 
   defp transition_publish_intent(tx, p, allowed, update_sql, args_fn, next_status) do
-    now = resolve_now!(tx, p.now)
+    with :ok <- lock_publish_job(tx, p.external_id),
+         :ok <- check_publish_transition(tx, p.external_id, allowed) do
+      now = resolve_now!(tx, p.now)
+      [row] = q!(tx, update_sql, args_fn.(now))
 
-    case q!(tx, "SELECT status FROM fleet_ci_publish_intents WHERE external_id = $1 FOR UPDATE", [
-           p.external_id
-         ]) do
+      notify_event!(tx, %{
+        event: "publish_intent_updated",
+        external_id: p.external_id,
+        status: next_status
+      })
+
+      {:ok, zip_row(@intent_fields, row)}
+    end
+  end
+
+  defp lock_publish_job(tx, external_id) do
+    sql =
+      "SELECT repo_id, commit_sha, check_name FROM fleet_ci_publish_intents WHERE external_id = $1"
+
+    case q!(tx, sql, [external_id]) do
       [] ->
         {:error, :unknown_publish_intent}
 
-      [[status]] ->
-        if status in allowed do
-          [row] = q!(tx, update_sql, args_fn.(now))
-
-          notify_event!(tx, %{
-            event: "publish_intent_updated",
-            external_id: p.external_id,
-            status: next_status
-          })
-
-          {:ok, zip_row(@intent_fields, row)}
-        else
-          {:error, :invalid_publish_transition}
-        end
+      [[repo, sha, check]] ->
+        lock_job!(tx, repo, sha, check)
+        :ok
     end
   end
+
+  defp check_publish_transition(tx, external_id, allowed) do
+    sql = """
+    SELECT intent.status, EXISTS (
+      SELECT 1 FROM fleet_ci_publish_intents AS older
+      WHERE (older.repo_id, older.commit_sha, older.check_name) =
+            (intent.repo_id, intent.commit_sha, intent.check_name)
+        AND older.generation < intent.generation
+        AND older.status IN ('pending', 'uncertain')
+    )
+    FROM fleet_ci_publish_intents AS intent
+    WHERE intent.external_id = $1
+    """
+
+    [[status, predecessor_unresolved?]] = q!(tx, sql, [external_id])
+
+    cond do
+      status not in allowed -> {:error, :invalid_publish_transition}
+      predecessor_unresolved? -> {:error, :prior_publish_unresolved}
+      true -> :ok
+    end
+  end
+
+  defp lock_job!(tx, repo, sha, check),
+    do:
+      Postgrex.query!(tx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        "#{repo}:#{sha}:#{check}"
+      ])
 
   defp notify_event!(tx, payload),
     do:

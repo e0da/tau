@@ -942,6 +942,123 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert pending.verdict == "infra_error"
   end
 
+  test "an out-of-range Check Run ID leaves the claimed intent recoverable", %{conn: conn} do
+    intent = commit_first_publish_intent!(conn)
+
+    assert {:ok, %{status: "uncertain"}} =
+             FleetCi.claim_publish_intent(conn, %{external_id: intent.external_id})
+
+    maximum = 9_223_372_036_854_775_807
+    confirmation = %{external_id: intent.external_id, github_check_run_id: maximum}
+
+    assert {:error, :invalid_params} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               confirmation
+               | github_check_run_id: maximum + 1
+             })
+
+    assert {:ok, [%{status: "uncertain", github_check_run_id: nil, attempt_count: 1}]} =
+             FleetCi.list_pending_publish_intents(conn)
+
+    assert {:ok, %{status: "published", github_check_run_id: ^maximum}} =
+             FleetCi.mark_publish_succeeded(conn, confirmation)
+  end
+
+  test "an unclaimed intent cannot record successful publication", %{conn: conn} do
+    intent = commit_first_publish_intent!(conn)
+
+    assert {:error, :invalid_publish_transition} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               external_id: intent.external_id,
+               github_check_run_id: 81_000
+             })
+
+    assert {:ok, [%{status: "pending", attempt_count: 0, github_check_run_id: nil}]} =
+             FleetCi.list_pending_publish_intents(conn)
+  end
+
+  test "concurrent publishers receive one grant for the exact external ID",
+       %{conn: conn, socket_dir: socket_dir} do
+    intent = commit_first_publish_intent!(conn)
+
+    other_conn =
+      start_supervised!(
+        {Postgrex, socket_dir: socket_dir, username: "tau_app", database: "tau_test"}
+      )
+
+    results =
+      [conn, other_conn]
+      |> Enum.map(fn connection ->
+        Task.async(fn ->
+          FleetCi.claim_publish_intent(connection, %{external_id: intent.external_id})
+        end)
+      end)
+      |> Task.await_many()
+
+    assert [{:ok, %{status: "uncertain", attempt_count: 1}}] =
+             Enum.filter(results, &match?({:ok, _}, &1))
+
+    assert [{:error, :invalid_publish_transition}] =
+             Enum.filter(results, &match?({:error, _}, &1))
+
+    assert {:ok, [%{external_id: external_id, status: "uncertain", attempt_count: 1}]} =
+             FleetCi.list_pending_publish_intents(other_conn)
+
+    assert external_id == intent.external_id
+  end
+
+  test "an uncertain older generation blocks a newer publish claim for the same job key",
+       %{conn: conn} do
+    first = commit_first_publish_intent!(conn)
+
+    assert {:ok, %{status: "uncertain"}} =
+             FleetCi.claim_publish_intent(conn, %{external_id: first.external_id})
+
+    assert {:ok, :admitted, _} = FleetCi.admit(conn, policy("pol-v2"), rerequest_event(%{}))
+    t6 = DateTime.add(first.created_at, 1, :second)
+    assert {:ok, :claimed, lease} = FleetCi.claim_lease(conn, claim_opts("publisher-worker", t6))
+    assert lease.generation == 2
+
+    assert {:ok, :committed, second} =
+             FleetCi.submit_verdict(conn, verdict_opts("publisher-worker", lease, "success", t6))
+
+    assert {:error, :prior_publish_unresolved} =
+             FleetCi.claim_publish_intent(conn, %{external_id: second.external_id})
+
+    assert {:ok, [%{status: "uncertain"}, %{status: "pending", attempt_count: 0}]} =
+             FleetCi.list_pending_publish_intents(conn)
+
+    assert {:ok, %{status: "published", github_check_run_id: 81_001}} =
+             FleetCi.mark_publish_succeeded(conn, %{
+               external_id: first.external_id,
+               github_check_run_id: 81_001
+             })
+
+    assert {:ok, %{status: "uncertain", attempt_count: 1}} =
+             FleetCi.claim_publish_intent(conn, %{external_id: second.external_id})
+  end
+
+  defp commit_first_publish_intent!(conn) do
+    gen = admit_gen1!(conn)
+    register_tier!(conn, "publisher-worker", 1, gen.queued_at)
+
+    {:ok, :claimed, lease} =
+      FleetCi.claim_lease(conn, claim_opts("publisher-worker", gen.queued_at))
+
+    {:ok, :committed, intent} =
+      FleetCi.submit_verdict(
+        conn,
+        verdict_opts(
+          "publisher-worker",
+          lease,
+          "success",
+          DateTime.add(gen.queued_at, 5, :second)
+        )
+      )
+
+    intent
+  end
+
   test "outbox lifecycle pending -> uncertain -> published persists github_check_run_id and rejects invalid transitions",
        %{conn: conn} do
     gen1 = admit_gen1!(conn)
@@ -963,7 +1080,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     t6 = DateTime.add(t0, 6, :second)
 
     assert {:ok, uncertain} =
-             FleetCi.mark_publish_uncertain(conn, %{external_id: intent.external_id, now: t6})
+             FleetCi.claim_publish_intent(conn, %{external_id: intent.external_id, now: t6})
 
     assert uncertain.status == "uncertain"
     assert uncertain.attempt_count == 1
@@ -975,7 +1092,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
 
     # Cannot mark uncertain twice
     assert {:error, :invalid_publish_transition} =
-             FleetCi.mark_publish_uncertain(conn, %{external_id: intent.external_id, now: t6})
+             FleetCi.claim_publish_intent(conn, %{external_id: intent.external_id, now: t6})
 
     t7 = DateTime.add(t0, 7, :second)
 
@@ -1000,7 +1117,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
              })
 
     assert {:error, :unknown_publish_intent} =
-             FleetCi.mark_publish_uncertain(conn, %{external_id: "missing", now: t7})
+             FleetCi.claim_publish_intent(conn, %{external_id: "missing", now: t7})
   end
 
   test "emits pg_notify on tau_fleet_ci_events for admission, pause/resume, lease expiry, and verdict commit",

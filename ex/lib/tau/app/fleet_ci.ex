@@ -56,9 +56,9 @@ defmodule Tau.App.FleetCi do
   def list_pending_publish_intents(store, conn, params \\ %{}),
     do: store.list_pending_publish_intents(conn, params)
 
-  @spec mark_publish_uncertain(module(), Postgrex.conn(), map()) ::
+  @spec claim_publish_intent(module(), Postgrex.conn(), map()) ::
           {:ok, map()} | {:error, atom()}
-  def mark_publish_uncertain(store, conn, params), do: store.mark_publish_uncertain(conn, params)
+  def claim_publish_intent(store, conn, params), do: store.claim_publish_intent(conn, params)
 
   @spec mark_publish_succeeded(module(), Postgrex.conn(), map()) ::
           {:ok, map()} | {:error, atom()}

@@ -263,6 +263,24 @@ defmodule Tau.Contracts.FleetCiTest do
     assert FleetCi.next_eligibility_at([], [tier1_fresh], now, opts) == nil
   end
 
+  test "publish confirmation accepts only positive signed BIGINT Check Run IDs" do
+    maximum = 9_223_372_036_854_775_807
+
+    assert {:ok, %{github_check_run_id: ^maximum}} =
+             FleetCi.validate_publish_succeeded_params(%{
+               external_id: "ext-1",
+               github_check_run_id: maximum
+             })
+
+    for invalid <- [0, -1, maximum + 1, 1.5, "1"] do
+      assert {:error, :invalid_params} =
+               FleetCi.validate_publish_succeeded_params(%{
+                 external_id: "ext-1",
+                 github_check_run_id: invalid
+               })
+    end
+  end
+
   test "validates verdict and publish-intent contracts fail-closed and rejects structs" do
     valid_verdict = %{
       worker_id: "w-1",
@@ -320,10 +338,10 @@ defmodule Tau.Contracts.FleetCiTest do
     assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(%{repo_id: ""})
 
     assert {:ok, %{external_id: "ext-1"}} =
-             FleetCi.validate_publish_uncertain_params(%{external_id: "ext-1"})
+             FleetCi.validate_publish_claim_params(%{external_id: "ext-1"})
 
     assert {:error, :invalid_params} =
-             FleetCi.validate_publish_uncertain_params(%{external_id: ""})
+             FleetCi.validate_publish_claim_params(%{external_id: ""})
 
     assert {:ok, %{external_id: "ext-1", github_check_run_id: 999}} =
              FleetCi.validate_publish_succeeded_params(%{
@@ -340,11 +358,11 @@ defmodule Tau.Contracts.FleetCiTest do
     struct_val = ~U[2026-01-01 00:00:00Z]
     assert {:error, :invalid_params} = FleetCi.validate_verdict_params(struct_val)
     assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(struct_val)
-    assert {:error, :invalid_params} = FleetCi.validate_publish_uncertain_params(struct_val)
+    assert {:error, :invalid_params} = FleetCi.validate_publish_claim_params(struct_val)
     assert {:error, :invalid_params} = FleetCi.validate_publish_succeeded_params(struct_val)
     assert {:error, :invalid_params} = FleetCi.validate_verdict_params(:bad)
     assert {:error, :invalid_params} = FleetCi.validate_list_intents_params(:bad)
-    assert {:error, :invalid_params} = FleetCi.validate_publish_uncertain_params(:bad)
+    assert {:error, :invalid_params} = FleetCi.validate_publish_claim_params(:bad)
     assert {:error, :invalid_params} = FleetCi.validate_publish_succeeded_params(:bad)
   end
 end

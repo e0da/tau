@@ -149,6 +149,49 @@ module fleet_ci_reactor {
   ): bool =
     gens.keys().exists(k => k < gen and gens.get(k).outbox_status != "published")
 
+  // Refinement of the atomic broker action into journal claim and confirmation.
+  pure def publication_transition(
+    gens: int -> GenState, gen: int, target: str,
+  ): { granted: bool, intents: int -> GenState } = {
+    val intent = gens.get(gen)
+    val prior_open = gens.keys().exists(k => {
+      val status = gens.get(k).outbox_status
+      k < gen and Set("pending", "uncertain").contains(status)
+    })
+    val allowed =
+      (target == "uncertain" and intent.outbox_status == "pending")
+      or (target == "published" and intent.outbox_status == "uncertain")
+    val granted = allowed and not(prior_open)
+    {
+      granted: granted,
+      intents: if (granted) gens.put(gen, { ...intent, outbox_status: target }) else gens,
+    }
+  }
+
+  run exclusivePublicationClaimTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .expect({
+        val before = publication_transition(generations, 1, "published")
+        val first = publication_transition(generations, 1, "uncertain")
+        val again = publication_transition(first.intents, 1, "uncertain")
+        val confirmed = publication_transition(again.intents, 1, "published")
+        not(before.granted) and before.intents == generations
+          and first.granted and first.intents.get(1).outbox_status == "uncertain"
+          and not(again.granted) and again.intents == first.intents
+          and confirmed.granted and confirmed.intents.get(1).outbox_status == "published"
+      })
+
+  run orderedPublicationClaimTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .then(broker_publish_uncertain(1)).then(admit_rerequest)
+      .then(claim_lease(W1)).then(submit_test_verdict(W1, "failure"))
+      .expect(generations.get(1).outbox_status == "uncertain"
+        and generations.get(2).outbox_status == "pending"
+        and not(publication_transition(generations, 2, "uncertain").granted))
+      .then(broker_reconcile_uncertain(1))
+      .expect(generations.get(1).outbox_status == "published"
+        and publication_transition(generations, 2, "uncertain").granted)
+
   // --- Initial state ---
 
   action init: bool = all {
