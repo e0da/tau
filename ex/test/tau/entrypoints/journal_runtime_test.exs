@@ -211,6 +211,45 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
     assert :ok = Release.migrate!(%{"DATABASE_URL" => url})
   end
 
+  test "the journal release upgrades an existing database with the durable Fleet CI tables", %{
+    cluster: cluster
+  } do
+    assert :ok = Journal.migrate!(cluster.conn)
+
+    postgres =
+      start_supervised!(
+        {Postgrex, socket_dir: cluster.socket_dir, username: "postgres", database: "tau_test"}
+      )
+
+    Postgrex.query!(postgres, "CREATE ROLE journal_runtime LOGIN NOSUPERUSER NOBYPASSRLS")
+    Postgrex.query!(cluster.conn, "GRANT SELECT ON journal_records TO journal_runtime")
+
+    assert %{rows: [[nil]]} =
+             Postgrex.query!(cluster.conn, "SELECT to_regclass('fleet_ci_publish_intents')::text")
+
+    url = "postgres://tau_app@/tau_test?host=#{URI.encode_www_form(cluster.socket_dir)}"
+    assert :ok = Release.migrate!(%{"DATABASE_URL" => url})
+
+    assert %{rows: [[true]]} =
+             Postgrex.query!(
+               cluster.conn,
+               """
+               SELECT bool_and(to_regclass(name) IS NOT NULL)
+               FROM unnest($1::text[]) AS name
+               """,
+               [~w(fleet_ci_consumer_cursors fleet_ci_admissions fleet_ci_workers
+                    fleet_ci_generations fleet_ci_publish_intents)]
+             )
+
+    assert :ok = Release.migrate!(%{"DATABASE_URL" => url})
+
+    assert %{rows: [[true, false]]} =
+             Postgrex.query!(cluster.conn, """
+             SELECT has_table_privilege('journal_runtime', 'journal_records', 'SELECT'),
+                    has_table_privilege('journal_runtime', 'fleet_ci_publish_intents', 'SELECT')
+             """)
+  end
+
   test "children_from_env leaves broker_fn nil when TAU_BROKER_VAULT_DIR is unset or blank" do
     for env_override <- [%{}, %{"TAU_BROKER_VAULT_DIR" => ""}, %{"TAU_BROKER_VAULT_DIR" => "   "}] do
       env =
