@@ -75,6 +75,17 @@ class WakePlan:
     reason: str | None = None
 
 
+def is_internal_wake_key(key: str) -> bool:
+    namespace, _, member = key.rpartition(".")
+    if namespace not in ("wake.ack", "wake.binding", "wake.ledger"):
+        return False
+    try:
+        parse_member(member)
+    except ValueError:
+        return False
+    return True
+
+
 def validate_binding(binding: SessionBinding) -> SessionBinding:
     """Validate a member's session, owning endpoint, and monotonic generation."""
     member_id = parse_member(binding.member_id)

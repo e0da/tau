@@ -17,6 +17,20 @@ from tau.domain.bus_wake import (
 _STATE_MAX_RETRIES = 16
 
 
+def _ack_state_key(member: str) -> str:
+    return f"wake.ack.{parse_member(member)}"
+
+
+async def _load_json_dict(key: str, bus: Bus) -> tuple[dict[str, Json] | None, int]:
+    raw, rev = await bus.state_get(key)
+    if raw is None:
+        return None, rev
+    data: Json = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise BusError(f"corrupt bus wake state at {key}")
+    return data, rev
+
+
 def _binding_state_key(member: str) -> str:
     return f"wake.binding.{parse_member(member)}"
 
@@ -94,3 +108,22 @@ async def get(member: str, *, bus: Bus) -> SessionBinding | None:
     member_id = parse_member(member)
     raw, _ = await bus.state_get(_binding_state_key(member_id))
     return None if raw is None else _parse_binding(raw, member_id)
+
+
+async def status(member: str, *, bus: Bus) -> dict[str, Json]:
+    """Return the member's binding and retained native and receiver evidence."""
+    member_id = parse_member(member)
+    binding = await get(member_id, bus=bus)
+    ack_record, _ = await _load_json_dict(_ack_state_key(member_id), bus)
+    retained = await bus.receiver_acks(member_id)
+    ack: dict[str, Json] = {}
+    if ack_record is not None:
+        ack = {
+            key: value
+            for key, value in ack_record.items()
+            if key not in ("receiver_ack", "receiver_acks")
+        }
+    if retained:
+        ack["receiver_acks"] = {message_id: timestamp for message_id, timestamp in retained.items()}
+    binding_json: Json = json.loads(json.dumps(binding.to_dict())) if binding is not None else None
+    return {"member_id": member_id, "binding": binding_json, "ack": ack or None}

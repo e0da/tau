@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 from tau.contracts.bus import Bus, Envelope
 from tau.domain.bus import state_envelope, unwrap_state
+from tau.domain.bus_wake import is_internal_wake_key
 
 
 async def _publish_state_events(bus: Bus) -> None:
@@ -15,13 +16,16 @@ async def _publish_state_events(bus: Bus) -> None:
 
     A writer that crashed between its state write and its publish leaves an unpublished revision;
     the next drain or watch publishes it, with the revision-derived id so duplicates collapse.
+    Internal wake keys are skipped so wake bookkeeping never causes a bus event storm.
     """
     watermark, watermark_revision = await bus.state_watermark_get()
     highest = watermark
     for key, raw, seq in await bus.state_revisions_since(watermark):
+        highest = max(highest, seq)
+        if is_internal_wake_key(key):
+            continue
         publisher, body = unwrap_state(raw)
         await bus.publish(state_envelope(key, publisher, body, seq))
-        highest = max(highest, seq)
     if highest > watermark:
         await bus.state_watermark_advance(highest, watermark_revision)
 

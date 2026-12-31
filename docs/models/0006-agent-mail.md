@@ -45,6 +45,7 @@ Two coding agents, each in its own harness, message each other through the bus/m
 
 - **Level, not edge:** the watcher and the go-idle gate both check pending inbox messages; no signal is the source of truth.
 - **Re-arm before work:** after draining, an agent arms its watcher before its next work step.
+- **Complete receiver evidence:** status reports every retained receiver commitment for the requested member through the position observed at the start of the read. Pending deliveries and commitments belonging to other members are excluded.
 - **Native control plane only:** terminal composer injection is forbidden as a wake/steer mechanism and never counts as delivery acceptance.
 - **Hooks are fast paths, the watcher is the backstop:** harness hooks fail open, so a hook can steer or gate but liveness never depends on one.
 

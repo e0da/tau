@@ -173,6 +173,7 @@ from tau.contracts.system_model import TraceReport
 from tau.contracts.usage import Projection
 from tau.contracts.usage import Reading
 from tau.domain.assurance_loop import DEFAULT_MIN_POSITIVE_SAMPLES
+from tau.domain.bus import Json
 from tau.domain.ci_plan import RepoKind
 from tau.domain.ci_stats import JobSummary
 from tau.domain.decision_graph import AssuranceExplanation
@@ -328,6 +329,14 @@ def bus_wake_link(binding: SessionBinding, *, explicit_generation: bool = False)
     async def go() -> SessionBinding:
         async with composition.bus() as bus:
             return await bus_wake.link(binding, explicit_generation=explicit_generation, bus=bus)
+
+    return asyncio.run(go())
+
+
+def bus_wake_status(member: str) -> dict[str, Json]:
+    async def go() -> dict[str, Json]:
+        async with composition.bus() as bus:
+            return await bus_wake.status(member, bus=bus)
 
     return asyncio.run(go())
 

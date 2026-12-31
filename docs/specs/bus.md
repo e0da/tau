@@ -40,6 +40,7 @@ A host runs a leaf; the always-on host also runs the hub (ADR-0006). `tau bus se
 - **Delivery:** `tau bus inbox drain` prints every message delivered to the member, oldest first, and acknowledges it; `tau bus inbox watch --timeout S` polls the local leaf (ADR-0005) and exits `0` when messages wait, `3` on timeout.
 - **At most once per member:** the member records ids it has taken; a redelivered id is acknowledged and skipped (model-0007 invariant 1).
 - **Steering and lost-wakeup freedom:** model-0006 applies per member; the native harness wake/steer bridge watches each member's bus inbox and delivers wakes/steers through the owning harness control plane.
+- **Retained receiver commitments:** Given a member has acknowledged messages whose subjects span more than one JetStream subject-list page, when the operator reads that member's wake status, then every retained acknowledgment through the stream position observed at the start of the read is reported by message ID.
 
 ## Native harness wake/steer bridge
 

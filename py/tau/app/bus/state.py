@@ -13,6 +13,7 @@ from tau.domain.bus import (
     state_envelope,
     unwrap_state,
 )
+from tau.domain.bus_wake import is_internal_wake_key
 
 MAX_RETRIES = 16
 
@@ -37,6 +38,8 @@ async def update(
     A stale write re-reads and re-applies the patch, so concurrent updates to different fields
     both land (model-0007 invariant 2). Raises BusError if `max_retries` is exhausted.
     """
+    if is_internal_wake_key(key):
+        raise BusError(f"state key {key!r} is reserved for native wake metadata")
     change = _parse(patch, "patch")
     for _ in range(max_retries):
         current, revision = await bus.state_get(key)
