@@ -3,6 +3,9 @@ Feature: Broker publication claim for Model 0028 (#788)
   I want the broker to reserve a generation before making a GitHub Check Run request
   So that concurrent publishers cannot duplicate a check or overtake an uncertain generation
 
+  The broker takes the repository, commit, check name, and verdict from the
+  journal row for the external ID when it creates or reconciles a Check Run.
+
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent
     When two brokers claim its exact external_id
@@ -13,3 +16,8 @@ Feature: Broker publication claim for Model 0028 (#788)
     Given a broker has claimed the first publish intent for a job key
     When a later generation commits a verdict for the same job key
     Then the later publish claim is refused until the older Check Run is confirmed
+
+  Scenario: A missing Check Run does not grant another create
+    Given a broker reserved a create without a confirmed response
+    When GitHub does not list a matching Check Run
+    Then the intent remains uncertain and a second create is refused

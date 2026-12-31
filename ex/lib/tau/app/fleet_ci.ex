@@ -4,6 +4,9 @@ defmodule Tau.App.FleetCi do
   worker registry, priority failover, and lease fencing (`#788`).
   """
 
+  @check_lookup [:repo_id, :commit_sha, :check_name, :external_id, :verdict]
+  @check_run @check_lookup ++ [:summary]
+
   @spec migrate!(module(), Postgrex.conn()) :: :ok
   def migrate!(store, conn), do: store.migrate!(conn)
 
@@ -63,4 +66,40 @@ defmodule Tau.App.FleetCi do
   @spec mark_publish_succeeded(module(), Postgrex.conn(), map()) ::
           {:ok, map()} | {:error, atom()}
   def mark_publish_succeeded(store, conn, params), do: store.mark_publish_succeeded(conn, params)
+
+  @spec project_check(
+          module(),
+          Postgrex.conn(),
+          String.t(),
+          Tau.Contracts.FleetCi.check_projection()
+        ) ::
+          {:ok, map()} | {:error, term()}
+  def project_check(store, conn, external_id, checks) do
+    with {:ok, intent} <- store.fetch_publish_intent(conn, external_id) do
+      project_intent(store, conn, intent, checks)
+    end
+  end
+
+  defp project_intent(store, conn, %{status: "pending", external_id: id}, checks) do
+    with {:ok, claimed} <- claim_publish_intent(store, conn, %{external_id: id}),
+         {:ok, check_id} <- checks.create.(Map.take(claimed, @check_run)) do
+      confirm_check(store, conn, id, check_id)
+    end
+  end
+
+  defp project_intent(store, conn, %{status: "uncertain", external_id: id} = intent, checks) do
+    case checks.find.(Map.take(intent, @check_lookup)) do
+      {:ok, check_id} -> confirm_check(store, conn, id, check_id)
+      :not_found -> {:error, :check_run_unconfirmed}
+      {:error, _reason} = error -> error
+    end
+  end
+
+  defp project_intent(_store, _conn, %{status: status} = intent, _checks)
+       when status in ["published", "superseded"],
+       do: {:ok, intent}
+
+  defp confirm_check(store, conn, id, check_id) do
+    mark_publish_succeeded(store, conn, %{external_id: id, github_check_run_id: check_id})
+  end
 end
