@@ -1693,6 +1693,7 @@ vocabulary: #Vocabulary & {
 	resources: {
 		bus:                {plural: "buses"}
 		inbox:              {parent: "bus", plural: "inboxes"}
+		wake:               {parent: "bus"}
 		telemetry:          {parent: "ci", plural: "telemetry"}
 		docs:               {plural: "docs"}
 		index:              {parent: "docs", plural: "indexes"}

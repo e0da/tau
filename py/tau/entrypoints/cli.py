@@ -35,6 +35,7 @@ from tau.contracts.assurance import AssuranceLedgerError
 from tau.contracts.bus import BusError, Envelope
 from tau.contracts.deck import AddCardRequest, CardAnswer, CardState, DeckError, ListStateFilter
 from tau.contracts.forge import IssueLabelError
+from tau.contracts.harness import SessionBinding
 from tau.contracts.peel_git import InvalidPeelInputError, PeelError, PeelStatus
 from tau.contracts.pr import DraftRequiredError, NewPR, PRContextError, WipCapError
 from tau.contracts.rollout import ReleaseArtifact, RolloutError
@@ -387,7 +388,26 @@ _BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
             "update": ("Apply a JSON Merge Patch; publishes only on change", ("key", "patch")),
         },
     ),
+    "wake": (
+        "Native harness wake/steer bridge for this member",
+        {
+            "link": ("Bind a bus member to a harness session and owning control endpoint", ()),
+            "get": ("Show a member's persisted session binding", ()),
+        },
+    ),
 }
+
+
+def _add_bus_wake_flags(made: dict[tuple[str, str], argparse.ArgumentParser]) -> None:
+    for verb in ("link", "get"):
+        made["wake", verb].add_argument(
+            "--member", default=None, help="Bus member ID (defaults to current terminal member)"
+        )
+    link_p = made["wake", "link"]
+    link_p.add_argument("--harness", required=True, help="Harness kind (e.g. codex)")
+    link_p.add_argument("--session-id", required=True, help="Harness thread/session ID")
+    link_p.add_argument("--owning-endpoint", required=True, help="Owning control socket path")
+    link_p.add_argument("--generation", type=int, default=None, help="Explicit binding generation")
 
 
 def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
@@ -404,6 +424,7 @@ def _add_bus_parser(bus_parser: argparse.ArgumentParser) -> None:
                 verb_parser.add_argument(positional)
     made["member", "join"].add_argument("--label", default=None)
     made["inbox", "watch"].add_argument("--timeout", type=float, default=600.0)
+    _add_bus_wake_flags(made)
 
 
 def _add_docs_parser(docs_parser: argparse.ArgumentParser) -> None:
@@ -899,17 +920,56 @@ def _bus_server_render(role: str) -> int:
     return 0
 
 
+def _bus_wake_link(member: str, args: argparse.Namespace) -> int:
+    explicit = args.generation is not None
+    saved = actions.bus_wake_link(
+        SessionBinding(
+            member_id=member,
+            harness=str(args.harness),
+            session_id=str(args.session_id),
+            owning_endpoint=str(args.owning_endpoint),
+            generation=int(args.generation) if explicit else 1,
+        ),
+        explicit_generation=explicit,
+    )
+    return _bus_print(json.dumps(saved.to_dict()))
+
+
+def _bus_wake_get(member: str, _args: argparse.Namespace) -> int:
+    found = actions.bus_wake_get(member)
+    return 1 if found is None else _bus_print(json.dumps(found.to_dict()))
+
+
+_BUS_WAKE_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
+    "link": _bus_wake_link,
+    "get": _bus_wake_get,
+}
+
+
+def _bus_wake_command(verb: str, args: argparse.Namespace) -> int:
+    member = str(args.member) if args.member else actions.bus_member_get()
+    return _BUS_WAKE_VERBS[verb](member, args)
+
+
+def _bus_state_get(key: str) -> int:
+    value = actions.bus_state_get(key)
+    return 1 if value is None else _bus_print(value)
+
+
 def _cmd_bus(args: argparse.Namespace) -> int:
     """Run one bus command; a BusError prints and exits 1."""
     command = (str(args.bus_resource), str(args.bus_action))
     try:
         if command == ("server", "render"):
-            return _bus_server_render(str(args.role))
-        if command == ("state", "get"):
-            value = actions.bus_state_get(str(args.key))
-            return 1 if value is None else _bus_print(value)
-        return _BUS_COMMANDS[command](actions.bus_member_get(), args)
-    except BusError as err:
+            code = _bus_server_render(str(args.role))
+        elif command == ("state", "get"):
+            code = _bus_state_get(str(args.key))
+        elif command[0] == "wake":
+            code = _bus_wake_command(command[1], args)
+        else:
+            code = _BUS_COMMANDS[command](actions.bus_member_get(), args)
+        return code
+    except (BusError, ValueError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
         return 1
 

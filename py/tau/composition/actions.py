@@ -14,6 +14,7 @@ import tau.app.bus.message as bus_message
 import tau.app.bus.server as bus_server
 import tau.app.bus.state as bus_state
 import tau.app.bus.subscription as bus_subscription
+import tau.app.bus.wake as bus_wake
 import tau.app.chatgpt.bundle as chatgpt_bundle
 import tau.app.chatgpt.conversation as chatgpt_conversation
 import tau.app.chatgpt.session as chatgpt_session
@@ -127,6 +128,7 @@ from tau.contracts.git_hook import CommandPort
 from tau.contracts.git_hook import GitHookRun
 from tau.contracts.git_hook import SitePort
 from tau.contracts.harness import Harness
+from tau.contracts.harness import SessionBinding
 from tau.contracts.host import FailureCause
 from tau.contracts.host import HostApplyResult
 from tau.contracts.host import HostCheckResult
@@ -310,6 +312,22 @@ def bus_subscription_list(member: str) -> tuple[str, ...]:
     async def go() -> tuple[str, ...]:
         async with composition.bus() as bus:
             return await bus_subscription.list(member, bus=bus)
+
+    return asyncio.run(go())
+
+
+def bus_wake_get(member: str) -> SessionBinding | None:
+    async def go() -> SessionBinding | None:
+        async with composition.bus() as bus:
+            return await bus_wake.get(member, bus=bus)
+
+    return asyncio.run(go())
+
+
+def bus_wake_link(binding: SessionBinding, *, explicit_generation: bool = False) -> SessionBinding:
+    async def go() -> SessionBinding:
+        async with composition.bus() as bus:
+            return await bus_wake.link(binding, explicit_generation=explicit_generation, bus=bus)
 
     return asyncio.run(go())
 
