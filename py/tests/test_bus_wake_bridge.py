@@ -14,11 +14,12 @@ from uuid import UUID
 import pytest
 
 from tau import composition
-from tau.app.bus import wake
+from tau.app.bus import inbox, wake
 from tau.contracts.bus import Bus, BusError, Envelope, Subscription
 from tau.contracts.harness import (
     SessionBinding,
 )
+from tau.domain.bus import canonical_json
 from tau.domain.bus import member_id as make_member_id
 from tau.entrypoints import cli
 
@@ -152,6 +153,30 @@ def _binding(member: str = _MEMBER, *, generation: int = 1) -> SessionBinding:
     )
 
 
+def test_inbox_drain_records_receiver_evidence_without_bus_event_storm() -> None:
+    async def go() -> None:
+        bus = _InMemoryBus()
+        await wake.link(_binding(), bus=bus)
+        await bus.state_put(
+            "user.status",
+            canonical_json({"by": _OTHER, "value": {"ready": True}}).encode("utf-8"),
+            0,
+        )
+        bus.enqueue(_MEMBER, "msg_1")
+        drained = await inbox.drain(_MEMBER, bus=bus)
+        assert [e.id for e in drained] == ["msg_1"]
+        status = await wake.status(_MEMBER, bus=bus)
+        ack = status["ack"]
+        assert isinstance(ack, dict)
+        receiver_acks = ack["receiver_acks"]
+        assert isinstance(receiver_acks, dict)
+        assert "msg_1" in receiver_acks
+        await inbox.drain(_MEMBER, bus=bus)
+        assert [env.topic for env in bus.published] == ["state.user.status"]
+
+    asyncio.run(go())
+
+
 @pytest.mark.parametrize("generation", ["1", None, True])
 def test_get_rejects_malformed_binding_generation(generation: object) -> None:
     async def go() -> None:
@@ -195,6 +220,19 @@ def test_explicit_binding_generation_fences_rollback_and_owner_change() -> None:
         assert await wake.get(_MEMBER, bus=bus) == binding
         advanced = await wake.link(moved, bus=bus)
         assert advanced == replace(moved, generation=4)
+
+    asyncio.run(go())
+
+
+def test_ack_state_key_rejects_wildcards() -> None:
+    """Blocker 8: _ack_state_key validates member via parse_member (rejects * and >)."""
+
+    async def go() -> None:
+        bus = _InMemoryBus()
+        with pytest.raises(ValueError, match="not a member id"):
+            await wake.update("member_*", ("m1",), bus=bus)
+        with pytest.raises(ValueError, match="not a member id"):
+            await wake.status("member_>", bus=bus)
 
     asyncio.run(go())
 

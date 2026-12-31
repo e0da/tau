@@ -393,13 +393,14 @@ _BUS_CLI: dict[str, tuple[str, dict[str, tuple[str, tuple[str, ...]]]]] = {
         {
             "link": ("Bind a bus member to a harness session and owning control endpoint", ()),
             "get": ("Show a member's persisted session binding", ()),
+            "status": ("Show a member's session binding and correlated wake/drain ACKs", ()),
         },
     ),
 }
 
 
 def _add_bus_wake_flags(made: dict[tuple[str, str], argparse.ArgumentParser]) -> None:
-    for verb in ("link", "get"):
+    for verb in ("link", "get", "status"):
         made["wake", verb].add_argument(
             "--member", default=None, help="Bus member ID (defaults to current terminal member)"
         )
@@ -943,6 +944,7 @@ def _bus_wake_get(member: str, _args: argparse.Namespace) -> int:
 _BUS_WAKE_VERBS: dict[str, Callable[[str, argparse.Namespace], int]] = {
     "link": _bus_wake_link,
     "get": _bus_wake_get,
+    "status": lambda member, _a: _bus_print(json.dumps(actions.bus_wake_status(member))),
 }
 
 
