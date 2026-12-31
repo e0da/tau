@@ -65,7 +65,6 @@ defmodule Tau.Adapters.FleetCi.PublicationSweepTest do
 
   test "a restarted process discards its continuation" do
     owner = self()
-    attempts = :atomics.new(1, [])
 
     read_page = fn cursor ->
       send(owner, {:read, cursor, self()})
@@ -75,16 +74,47 @@ defmodule Tau.Adapters.FleetCi.PublicationSweepTest do
           {:ok, %{next_after: "first", results: [{"first", {:error, :check_run_unconfirmed}}]}}
 
         "first" ->
-          if :atomics.add_get(attempts, 1, 1) == 1, do: exit(:interrupted)
-          {:ok, %{next_after: nil, results: []}}
+          exit(:interrupted)
       end
     end
 
-    worker = start_supervised!({PublicationSweep, read_page: read_page, interval_ms: 5})
+    child = %{
+      id: PublicationSweep,
+      start: {__MODULE__, :start_observed_sweep, [owner, read_page]}
+    }
 
+    supervisor =
+      start_supervised!(%{
+        id: :observed_sweep_supervisor,
+        start: {Supervisor, :start_link, [[child], [strategy: :one_for_one]]}
+      })
+
+    assert_receive {:started, worker}, 1_000
+    monitor = Process.monitor(worker)
+    send(worker, :sweep)
     assert_receive {:read, nil, ^worker}, 1_000
-    assert_receive {:read, "first", ^worker}, 1_000
-    assert_receive {:read, nil, successor}, 1_000
+
+    :ok = :sys.suspend(supervisor)
+
+    try do
+      send(worker, :sweep)
+      assert_receive {:read, "first", ^worker}, 1_000
+      assert_receive {:DOWN, ^monitor, :process, ^worker, :interrupted}, 1_000
+      refute_received {:started, _}
+    after
+      :ok = :sys.resume(supervisor)
+    end
+
+    assert_receive {:started, successor}, 1_000
     refute successor == worker
+    send(successor, :sweep)
+    assert_receive {:read, nil, ^successor}, 1_000
+  end
+
+  def start_observed_sweep(owner, read_page) do
+    with {:ok, worker} <- PublicationSweep.start_link(read_page: read_page, interval_ms: 60_000) do
+      send(owner, {:started, worker})
+      {:ok, worker}
+    end
   end
 end
