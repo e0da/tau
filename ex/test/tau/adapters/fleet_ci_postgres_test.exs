@@ -837,6 +837,14 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert {:ok, [only_pending]} = FleetCi.list_pending_publish_intents(conn)
     assert only_pending.external_id == intent2.external_id
 
+    checks = %{
+      create: fn _ -> flunk("superseded intent cannot create a Check Run") end,
+      find: fn _ -> flunk("superseded intent cannot reconcile a Check Run") end
+    }
+
+    assert {:ok, %{status: "superseded"}} =
+             FleetCi.project_check(conn, intent1.external_id, checks)
+
     assert {:error, :invalid_publish_transition} =
              FleetCi.mark_publish_succeeded(conn, %{
                external_id: intent1.external_id,

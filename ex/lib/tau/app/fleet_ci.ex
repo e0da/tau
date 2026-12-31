@@ -95,7 +95,9 @@ defmodule Tau.App.FleetCi do
     end
   end
 
-  defp project_intent(_store, _conn, %{status: "published"} = intent, _checks), do: {:ok, intent}
+  defp project_intent(_store, _conn, %{status: status} = intent, _checks)
+       when status in ["published", "superseded"],
+       do: {:ok, intent}
 
   defp confirm_check(store, conn, id, check_id) do
     mark_publish_succeeded(store, conn, %{external_id: id, github_check_run_id: check_id})
