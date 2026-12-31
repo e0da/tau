@@ -8,7 +8,7 @@
 - **Verified:** 18
 - **Simulated:** 8
 - **Prose-only:** 6
-- **Total invariants:** 162
+- **Total invariants:** 163
 - **Total parity bindings:** 6
 - **Failure-mode containment proofs:** 38
 - **Bound implementation files:** 53
@@ -48,7 +48,7 @@
 | `0026` | Declarative PR Review Quorum Policy & Draft-PR Chronicle | `simulated` | `schemas/system_model_defs.cue`, `schemas/system_model.cue`, `schemas/verdict_record.cue` | `py/tau/domain/review_policy.py`, `py/tau/domain/verdict_record.py` | 1 | `Review group`, `Review quorum`, `Transition policy`, `Fixup commit`, `Open feedback` | — | 8 | 0 | #772 · [qnt](review_quorum_policy/review_quorum_policy.qnt) |
 | `0027` | Push-Release to Pull-Reconciled Fleet Rollout with Health-Gated Rollback | `simulated` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | `py/tau/domain/release_rollout.py` | 1 | `Rollout stage`, `Last known good`, `Release quarantine`, `Health-gated rollback`, `Rollout target` | — | 7 | 0 | #780 · [qnt](release_rollout/release_rollout.qnt) |
 | `0028` | Event-Driven Fleet CI Reactor with Priority Failover | `verified` | `schemas/system_model_defs.cue`, `schemas/system_model.cue` | `py/tau/domain/fleet_ci.py` | 1 | `ci_worker_pool`, `lease_epoch`, `rerun_generation`, `publish_intent`, `failover_grace_window`, `ci_worker_drain` | `forge`, `recorder` | 8 | 0 | #788 · [qnt](fleet_ci_reactor/fleet_ci_reactor.qnt) |
-| `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 6 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
+| `git_peel` | Spike-Trunk Peel | `verified` | — | `py/tau/domain/git_peel.py` | 0 | — | `git` | 7 | 0 | [doc](../docs/guides/stacks.md) · [qnt](git_peel/git_peel.qnt) |
 | `issue-labels` | GitHub Issue Label Catalog | `verified` | `schemas/issue-labels.cue` | `py/tau/domain/issue_label.py`, `py/tau/domain/issue_views.py` | 1 | `GitHub issue label`, `issue_label`, `Label` | `forge` | 4 | 0 | [doc](../docs/specs/issue-labels.feature) · [qnt](issue_labels/issue_labels.qnt) |
 | `journal` | Journal Capture, Checkpoint, and Outbox | `verified` | `schemas/journal.cue` | `ex/lib/tau/domain/journal.ex`, `py/tau/domain/journal.py`, `py/tau/domain/journal_telemetry.py`, `py/tau/domain/pr_provenance.py` | 2 | `journal`, `Message log`, `Trace` | `recorder` | 6 | 0 | [doc](../docs/specs/journal.feature) · [qnt](journal/journal.qnt) |
 

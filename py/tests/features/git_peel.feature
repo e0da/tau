@@ -18,12 +18,14 @@ Feature: Spike-trunk peel workflow (tau git peel and git-peel)
     And "peel-a" is an ancestor of "peel-b"
     And "peel-b" is an ancestor of "spike"
 
-  Scenario: Apply a review fix from trunk onto an existing peel
+  Scenario: Append a review fix while retaining the original peel revision
     Given a git repository with a spike trunk changing "a.txt" and "b.txt"
     And I peel "peel-a" from "spike" onto "main" for paths "a.txt" with message "feat: peel a"
+    And I record the current tip of "peel-a"
     And I edit "a.txt" to "a-fixed" on "spike"
     When I fix "peel-a" from "spike" for paths "a.txt"
     Then branch "peel-a" has "a.txt" equal to "a-fixed"
+    And the recorded tip is the parent of "peel-a"
 
   Scenario: Sync spike trunk after a peel is squash-merged into main
     Given a git repository with a spike trunk changing "a.txt" and "b.txt"

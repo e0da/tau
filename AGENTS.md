@@ -31,6 +31,7 @@ A **stack** is a chain of dependent **stacked PRs** off **trunk** (foundations *
 - **Only the maintainer sets auto-merge**, and only on the merge point. Agents never merge or set auto-merge.
 - **Order urgent, small, risky work downstack**, so it can merge first.
 - **Builders commit; the integrator pushes.**
+- **Commit review fixes separately.** Preserve the original revision and each fix so we can trace regressions.
 - Full guide (Coordinator and Integrator sections): [e0da/tau#494](https://github.com/e0da/tau/issues/494).
 
 ## Zen of Tau

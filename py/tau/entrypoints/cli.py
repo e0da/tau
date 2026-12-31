@@ -1585,7 +1585,7 @@ def _add_git_parser(git_parser: argparse.ArgumentParser) -> None:
     peel_new.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
     peel_new.add_argument("paths", nargs="+", help="Paths to restore from trunk")
 
-    peel_fix = peel_sub.add_parser("fix", help="Restore review-fix paths from trunk onto a peel")
+    peel_fix = peel_sub.add_parser("fix", help="Append a review fix from trunk onto a peel")
     peel_fix.add_argument("branch", help="Existing peel branch name")
     peel_fix.add_argument("--trunk", default=None, help="Spike trunk branch (default: current)")
     peel_fix.add_argument("--json", dest="as_json", action="store_true", help="Emit JSON")
@@ -1658,9 +1658,16 @@ def _run_git_peel(args: argparse.Namespace) -> None:
         return
     if args.peel_action == "fix":
         res_fix = actions.git_peel_fix(
-            peel_git=port, branch=args.branch, paths=tuple(args.paths), trunk=args.trunk
+            peel_git=port,
+            branch=args.branch,
+            paths=tuple(args.paths),
+            trunk=args.trunk,
         )
-        msg = f"fixed {res_fix.branch} ({res_fix.peel_sha[:8]}) from {res_fix.trunk}"
+        msg = (
+            f"fixed {res_fix.branch} ({res_fix.peel_sha[:8]}) from {res_fix.trunk}"
+            if res_fix.changed
+            else f"no selected differences between {res_fix.branch} and {res_fix.trunk}"
+        )
         print(json.dumps(asdict(res_fix), indent=2) if args.as_json else msg)
         return
     if args.peel_action == "sync":

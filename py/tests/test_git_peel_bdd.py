@@ -91,6 +91,16 @@ def do_peel_fix(repo: Path, branch: str, trunk: str, path: str) -> None:
     peel_app.fix(peel_git=_port(repo), branch=branch, paths=(path,), trunk=trunk)
 
 
+@given(parsers.parse('I record the current tip of "{branch}"'), target_fixture="prior_tip")
+def record_prior_tip(repo: Path, branch: str) -> str:
+    return _git(repo, "rev-parse", branch)
+
+
+@then(parsers.parse('the recorded tip is the parent of "{branch}"'))
+def prior_tip_is_parent(repo: Path, branch: str, prior_tip: str) -> None:
+    assert _git(repo, "rev-parse", f"{branch}^") == prior_tip
+
+
 @given(parsers.parse('"{branch}" is squash-merged into "{base}"'))
 def squash_merge(repo: Path, branch: str, base: str) -> None:
     _git(repo, "switch", base)

@@ -68,7 +68,7 @@ def fix(
     paths: tuple[str, ...],
     trunk: str | None = None,
 ) -> PeelFixResult:
-    """Restore review-fix paths from `trunk` onto an existing peel branch and amend it."""
+    """Append a review-fix commit to an existing peel using paths from the spike trunk."""
     peel_branch = validate_branch_name(branch, role="peel")
     fix_paths = validate_paths(paths)
     resolved_trunk = validate_branch_name(
@@ -81,14 +81,19 @@ def fix(
         raise InvalidPeelInputError(f"Peel branch does not exist: {peel_branch!r}")
 
     peel_git.switch(peel_branch)
-    peel_git.restore_from(resolved_trunk, fix_paths)
-    peel_sha = peel_git.commit("", amend=True)
+    changed = peel_git.restore_changed_from(resolved_trunk, fix_paths)
+    peel_sha = (
+        peel_git.commit("fix: apply peel review feedback")
+        if changed
+        else peel_git.rev_parse("HEAD")
+    )
     peel_git.switch(resolved_trunk)
     return PeelFixResult(
         branch=peel_branch,
         trunk=resolved_trunk,
         paths=fix_paths,
         peel_sha=peel_sha,
+        changed=changed,
     )
 
 
