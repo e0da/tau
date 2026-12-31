@@ -59,19 +59,36 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   @spec build_ci_broker_fn(String.t(), keyword()) :: {:ok, ci_broker_fn()} | {:error, atom()}
   def build_ci_broker_fn(vault_dir, opts \\ []) do
     mint = Keyword.get(opts, :mint_fn, &mint_installation_token/5)
+    required_scopes = Keyword.get(opts, :required_scopes, %{})
 
     with {:ok, entries} <- load_manifest(vault_dir),
-         {:ok, entry} <- fetch_vault_entry(entries, @ci_principal) do
+         {:ok, entry} <- fetch_vault_entry(entries, @ci_principal),
+         :ok <- authorize_ci_scopes(entry, required_scopes) do
       {:ok, fn repo, app_id -> mint_ci_token(entry, repo, app_id, mint) end}
     end
   end
 
+  defp authorize_ci_scopes(entry, required_scopes) do
+    Enum.reduce_while(required_scopes, :ok, fn {repo, app_id}, :ok ->
+      case authorize_ci_scope(entry, repo, app_id) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
   defp mint_ci_token(entry, repo, app_id, mint) do
+    with :ok <- authorize_ci_scope(entry, repo, app_id) do
+      mint.(entry.app_id, entry.pem, entry.installation_id, repo, @ci_permissions)
+    end
+  end
+
+  defp authorize_ci_scope(entry, repo, app_id) do
     cond do
       entry.app_id != Integer.to_string(app_id) -> {:error, :ci_app_mismatch}
       repo not in entry.repos -> {:error, :repo_not_allowed}
       entry.permissions != @ci_permissions -> {:error, :invalid_ci_app_permissions}
-      true -> mint.(entry.app_id, entry.pem, entry.installation_id, repo, @ci_permissions)
+      true -> :ok
     end
   end
 

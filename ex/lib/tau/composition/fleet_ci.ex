@@ -96,7 +96,7 @@ defmodule Tau.Composition.FleetCi do
     end
 
     read_page = fn cursor ->
-      project_github_page(conn, %{repo_id: repo_id, after: cursor, limit: 10}, policy, broker)
+      read_publication_page(conn, %{repo_id: repo_id, after: cursor, limit: 10}, policy, broker)
     end
 
     Supervisor.child_spec(
@@ -105,21 +105,32 @@ defmodule Tau.Composition.FleetCi do
     )
   end
 
+  defp read_publication_page(conn, params, policy, broker) do
+    project_github_page(conn, params, policy, broker)
+  rescue
+    _ in DBConnection.ConnectionError -> {:error, :publication_database_unavailable}
+    _ in Postgrex.Error -> {:error, :publication_database_query_failed}
+  catch
+    :exit, {:noproc, {DBConnection.Holder, :checkout, _}} ->
+      {:error, :publication_database_unavailable}
+  end
+
   @spec publication_children(Postgrex.conn(), map() | nil, String.t() | nil) ::
           [Supervisor.child_spec()]
   def publication_children(conn, %{repos: repos}, vault_dir) do
     opted_in =
-      for {id, %{fleet_ci: config, visibility: visibility, trust_boundary: boundary}} <- repos,
-          visibility != "public" and Journal.valid_visibility?(visibility),
+      for {id, %{fleet_ci: config} = repo} <- repos,
           into: %{} do
-        {id, Map.merge(config, %{visibility: visibility, trust_boundary: boundary})}
+        {id, publication_policy!(id, repo, config)}
       end
 
     if map_size(opted_in) == 0 do
       raise ArgumentError, "Fleet CI publication requires an opted-in private repository policy"
     end
 
-    case Vault.build_ci_broker_fn(vault_dir) do
+    required_scopes = Map.new(opted_in, fn {repo, config} -> {repo, config.ci_app_id} end)
+
+    case Vault.build_ci_broker_fn(vault_dir, required_scopes: required_scopes) do
       {:ok, broker} ->
         opted_in
         |> Map.keys()
@@ -134,6 +145,19 @@ defmodule Tau.Composition.FleetCi do
   def publication_children(_conn, _policy, _vault_dir) do
     raise ArgumentError, "Fleet CI publication requires a valid authority policy"
   end
+
+  defp publication_policy!(repo_id, %{visibility: "private:" <> _ = visibility} = repo, raw) do
+    with {:ok, ^repo_id} <- GithubEvent.normalize_repo(repo_id),
+         true <- visibility == String.trim(visibility) and Journal.valid_visibility?(visibility),
+         {:ok, config} <- Policy.parse_publication_config(raw) do
+      Map.merge(config, Map.take(repo, [:visibility, :trust_boundary]))
+    else
+      _ -> raise ArgumentError, "invalid Fleet CI repository policy"
+    end
+  end
+
+  defp publication_policy!(_repo_id, _repo, _raw),
+    do: raise(ArgumentError, "Fleet CI publication requires a private repository policy")
 
   @spec project_github_check(Postgrex.conn(), String.t(), map(), Vault.ci_broker_fn()) ::
           {:ok, map()} | {:error, term()}

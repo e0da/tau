@@ -30,7 +30,7 @@ defmodule Tau.Domain.PrincipalAuthority do
   @type repo_spec :: %{
           required(:trust_boundary) => String.t(),
           optional(:visibility) => String.t(),
-          optional(:fleet_ci) => Tau.Contracts.FleetCi.publication_config()
+          optional(:fleet_ci) => term()
         }
 
   @type policy :: %{

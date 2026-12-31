@@ -119,11 +119,13 @@ defmodule Tau.Entrypoints.Journal.Runtime do
 
   @spec children_from_env(%{optional(String.t()) => String.t()}) :: [Supervisor.child_spec()]
   def children_from_env(env) when is_map(env) do
-    case Map.get(env, "DATABASE_URL") do
-      nil ->
-        []
+    publication_enabled = publication_enabled?(env)
 
-      "" ->
+    case Map.get(env, "DATABASE_URL") do
+      url when url in [nil, ""] and publication_enabled ->
+        raise ArgumentError, "Fleet CI publication requires DATABASE_URL"
+
+      url when url in [nil, ""] ->
         []
 
       db_url ->
@@ -175,7 +177,7 @@ defmodule Tau.Entrypoints.Journal.Runtime do
            sweep_interval_ms: sweep_ms}
         ] ++
           dashboard_children ++
-          publication_children(env, authority_policy, vault_dir) ++
+          publication_children(publication_enabled, authority_policy, vault_dir) ++
           [
             {Bandit,
              plug:
@@ -193,13 +195,18 @@ defmodule Tau.Entrypoints.Journal.Runtime do
     end
   end
 
-  defp publication_children(env, policy, vault_dir) do
+  defp publication_enabled?(env) do
     case Map.get(env, "TAU_FLEET_CI_PUBLICATION_ENABLED") do
-      enabled when enabled in [nil, "false"] -> []
-      "true" -> FleetCi.publication_children(Tau.Journal.Repo, policy, vault_dir)
+      enabled when enabled in [nil, "false"] -> false
+      "true" -> true
       _ -> raise ArgumentError, "invalid TAU_FLEET_CI_PUBLICATION_ENABLED"
     end
   end
+
+  defp publication_children(false, _policy, _vault_dir), do: []
+
+  defp publication_children(true, policy, vault_dir),
+    do: FleetCi.publication_children(Tau.Journal.Repo, policy, vault_dir)
 
   defp broker_auth_fn_from_env(env, journal_token) do
     entries =

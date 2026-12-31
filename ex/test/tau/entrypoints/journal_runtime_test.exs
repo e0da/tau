@@ -3,7 +3,7 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
 
   import Plug.Test
 
-  alias Tau.Composition.Journal
+  alias Tau.Composition.{FleetCi, Journal}
   alias Tau.Entrypoints.Journal.Release
   alias Tau.Entrypoints.Journal.Router
   alias Tau.Entrypoints.Journal.Runtime
@@ -171,12 +171,72 @@ defmodule Tau.Entrypoints.JournalRuntimeTest do
   end
 
   test "an invalid Fleet CI policy stops an explicitly enabled release" do
-    env = fleet_ci_runtime_env("public")
+    for visibility <- ["public", "public\n", "private:acme\n"] do
+      env = fleet_ci_runtime_env(visibility)
+      enabled = Map.put(env, "TAU_FLEET_CI_PUBLICATION_ENABLED", "true")
+
+      assert_raise ArgumentError, ~r/Fleet CI.*policy/, fn ->
+        Runtime.children_from_env(enabled)
+      end
+    end
+  end
+
+  test "Fleet CI rejects an enabled release without a journal database" do
+    for env <- [%{}, %{"DATABASE_URL" => ""}] do
+      assert_raise ArgumentError, ~r/Fleet CI.*DATABASE_URL/, fn ->
+        Runtime.children_from_env(Map.put(env, "TAU_FLEET_CI_PUBLICATION_ENABLED", "true"))
+      end
+    end
+
+    assert_raise ArgumentError, ~r/TAU_FLEET_CI_PUBLICATION_ENABLED/, fn ->
+      Runtime.children_from_env(%{"TAU_FLEET_CI_PUBLICATION_ENABLED" => "yes"})
+    end
+  end
+
+  test "Fleet CI rejects incompatible Vault scopes before publisher startup" do
+    env = fleet_ci_runtime_env()
+    vault_path = Path.join(env["TAU_BROKER_VAULT_DIR"], "apps.json")
+    base_manifest = vault_path |> File.read!() |> JSON.decode!()
     enabled = Map.put(env, "TAU_FLEET_CI_PUBLICATION_ENABLED", "true")
 
-    assert_raise ArgumentError, ~r/Fleet CI.*policy/, fn ->
-      Runtime.children_from_env(enabled)
+    for {field, value, error} <- [
+          {"app_id", "90002", "ci_app_mismatch"},
+          {"repos", ["acme/other"], "repo_not_allowed"},
+          {"permissions", %{"checks" => "read"}, "invalid_ci_app_permissions"}
+        ] do
+      manifest = put_in(base_manifest, ["principal.ci_app", field], value)
+      File.write!(vault_path, JSON.encode!(manifest))
+
+      assert_raise ArgumentError, ~r/#{error}/, fn -> Runtime.children_from_env(enabled) end
     end
+  end
+
+  test "the disabled Fleet CI extension preserves existing journal authority" do
+    env = fleet_ci_runtime_env()
+    policy_path = env["TAU_AUTHORITY_POLICY_PATH"]
+    policy = policy_path |> File.read!() |> JSON.decode!()
+    malformed = put_in(policy, ["repos", "acme/active", "fleet_ci"], %{})
+    File.write!(policy_path, JSON.encode!(malformed))
+
+    assert {Bandit, [plug: {Router, router_opts}, port: _, ip: _]} =
+             env |> Runtime.children_from_env() |> List.last()
+
+    assert %{repos: %{"acme/active" => %{visibility: "private:acme"}}} =
+             Keyword.fetch!(router_opts, :authority_policy)
+
+    assert_raise ArgumentError, ~r/Fleet CI.*policy/, fn ->
+      Runtime.children_from_env(Map.put(env, "TAU_FLEET_CI_PUBLICATION_ENABLED", "true"))
+    end
+  end
+
+  test "an unavailable journal connection is a retryable publication page failure" do
+    conn = :tau_fleet_disconnected_test_database
+    broker = fn _, _ -> flunk("an unavailable journal must not mint a token") end
+
+    assert %{start: {_, :start_link, [opts]}} =
+             FleetCi.publication_child_spec(conn, "acme/active", %{}, broker)
+
+    assert {:error, :publication_database_unavailable} = Keyword.fetch!(opts, :read_page).(nil)
   end
 
   defp publication_child?(%{id: {Tau.Adapters.FleetCi.PublicationSweep, _}}), do: true

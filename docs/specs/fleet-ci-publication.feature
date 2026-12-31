@@ -23,6 +23,10 @@ Feature: Broker publication claim for Model 0028 (#788)
   trusted journal authority policy. That entry specifies `ci_app_id`,
   `policy_revision`, `default_branch`, and `check_names`. The CI App's
   dedicated Vault entry must be available before the publisher starts.
+  Enablement fails if the journal database is unset or the Vault does not
+  authorize every opted-in repository and CI App. Fleet-specific policy is
+  validated only when publication is enabled. A database read failure leaves
+  intents durable and the publisher retries on its next tick.
 
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent
