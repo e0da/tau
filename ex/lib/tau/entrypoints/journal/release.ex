@@ -9,7 +9,7 @@ defmodule Tau.Entrypoints.Journal.Release do
         /app/bin/tau eval "Tau.Entrypoints.Journal.Release.migrate!()"
   """
 
-  alias Tau.Composition.Journal
+  alias Tau.Composition.{FleetCi, Journal}
   alias Tau.Entrypoints.Journal.Runtime
 
   @spec migrate!(%{optional(String.t()) => String.t()}) :: :ok
@@ -26,7 +26,8 @@ defmodule Tau.Entrypoints.Journal.Release do
     {:ok, conn} = Postgrex.start_link(pg_opts)
 
     try do
-      Journal.migrate!(conn)
+      :ok = Journal.migrate!(conn)
+      FleetCi.migrate!(conn)
     after
       GenServer.stop(conn)
     end
