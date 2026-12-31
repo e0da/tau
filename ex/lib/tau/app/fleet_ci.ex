@@ -59,6 +59,17 @@ defmodule Tau.App.FleetCi do
   def list_pending_publish_intents(store, conn, params \\ %{}),
     do: store.list_pending_publish_intents(conn, params)
 
+  @doc "Attempt one outbox page, returning the cursor even when individual projections fail."
+  @spec project_page(module(), Postgrex.conn(), map(), (String.t() -> term())) ::
+          {:ok, %{next_after: String.t() | nil, results: [{String.t(), term()}]}}
+          | {:error, atom()}
+  def project_page(store, conn, params, project) do
+    with {:ok, intents} <- list_pending_publish_intents(store, conn, params) do
+      ids = Enum.map(intents, & &1.external_id)
+      {:ok, %{next_after: List.last(ids), results: Enum.map(ids, &{&1, project.(&1)})}}
+    end
+  end
+
   @spec claim_publish_intent(module(), Postgrex.conn(), map()) ::
           {:ok, map()} | {:error, atom()}
   def claim_publish_intent(store, conn, params), do: store.claim_publish_intent(conn, params)

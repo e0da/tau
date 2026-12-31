@@ -284,10 +284,12 @@ defmodule Tau.Contracts.FleetCi do
   def validate_list_intents_params(p) when is_map(p) and not is_struct(p) do
     limit = Map.get(p, :limit, 100)
     repo_id = Map.get(p, :repo_id)
+    after_id = Map.get(p, :after)
 
-    if pos_int?(limit) and (is_nil(repo_id) or non_empty?(repo_id)),
-      do: {:ok, %{limit: limit, repo_id: repo_id}},
-      else: {:error, :invalid_params}
+    if pos_int?(limit) and (is_nil(repo_id) or non_empty?(repo_id)) and
+         (is_nil(after_id) or non_empty?(after_id)),
+       do: {:ok, %{limit: limit, repo_id: repo_id, after: after_id}},
+       else: {:error, :invalid_params}
   end
 
   def validate_list_intents_params(_), do: {:error, :invalid_params}

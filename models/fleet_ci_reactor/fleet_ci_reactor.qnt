@@ -203,6 +203,23 @@ module fleet_ci_reactor {
           and not(publication_transition(generations, 1, "uncertain").granted)
       })
 
+  pure def next_open_position(intents: int -> str, after: int): int =
+    intents.keys().filter(i => i > after and Set("pending", "uncertain").contains(intents.get(i)))
+      .fold(0, (first, i) => if (first == 0 or i < first) i else first)
+
+  run unresolvedIntentDoesNotStarveIndependentJobTest = {
+    val intents = Map(1 -> "uncertain", 2 -> "pending")
+    val first = next_open_position(intents, 0)
+    val second = next_open_position(intents, first)
+    val afterPublish = intents.put(second, "published")
+    all {
+      first == 1,
+      second == 2,
+      next_open_position(afterPublish, second) == 0,
+      next_open_position(afterPublish, 0) == 1,
+    }
+  }
+
   // --- Initial state ---
 
   action init: bool = all {

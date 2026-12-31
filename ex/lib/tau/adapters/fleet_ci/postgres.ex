@@ -206,10 +206,17 @@ defmodule Tau.Adapters.FleetCi.Postgres do
           {:ok, [map()]} | {:error, :invalid_params}
   def list_pending_publish_intents(conn, params \\ %{}) do
     with {:ok, p} <- FleetCi.validate_list_intents_params(params) do
-      sql =
-        "SELECT #{@intent_cols} FROM fleet_ci_publish_intents WHERE status IN ('pending', 'uncertain') AND ($1::text IS NULL OR repo_id = $1) ORDER BY generation ASC, created_at ASC LIMIT $2"
+      sql = """
+      SELECT #{@intent_cols} FROM fleet_ci_publish_intents
+      WHERE status IN ('pending', 'uncertain') AND ($1::text IS NULL OR repo_id = $1)
+        AND ($3::text IS NULL OR (generation, created_at, external_id) >
+            (SELECT generation, created_at, external_id
+             FROM fleet_ci_publish_intents WHERE external_id = $3))
+      ORDER BY generation, created_at, external_id LIMIT $2
+      """
 
-      {:ok, Enum.map(q!(conn, sql, [p.repo_id, p.limit]), &zip_row(@intent_fields, &1))}
+      {:ok,
+       Enum.map(q!(conn, sql, [p.repo_id, p.limit, p[:after]]), &zip_row(@intent_fields, &1))}
     end
   end
 

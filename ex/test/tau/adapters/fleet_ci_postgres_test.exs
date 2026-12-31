@@ -964,7 +964,63 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert {:error, :ci_app_mismatch} =
              FleetCi.project_github_check(conn, intent.external_id, policy(), deny_mint)
 
+    id = intent.external_id
+
+    assert {:ok, %{next_after: ^id, results: [{^id, {:error, :unauthorized_ci_projection}}]}} =
+             FleetCi.project_github_page(conn, %{}, policy("pol-other"), broker)
+
     assert {:ok, [%{status: "pending"}]} = FleetCi.list_pending_publish_intents(conn)
+  end
+
+  test "publication pages advance past an unresolved create, which a fresh sweep can reconcile",
+       %{conn: conn} do
+    %{external_id: first_id} = commit_first_publish_intent!(conn)
+
+    assert {:ok, %{status: "uncertain"}} =
+             FleetCi.claim_publish_intent(conn, %{external_id: first_id})
+
+    sha = String.duplicate("c", 40)
+
+    assert {:ok, :admitted, _} =
+             FleetCi.admit(conn, policy(), push_event(%{commit_sha: sha, delivery_id: "another"}))
+
+    [generation] = FleetCi.generations(conn, "acme/private-app", sha, "tau / ci")
+    now = DateTime.add(generation.queued_at, 10, :second)
+    register_tier!(conn, "another-worker", 1, now)
+    assert {:ok, :claimed, lease} = FleetCi.claim_lease(conn, claim_opts("another-worker", now))
+
+    assert {:ok, :committed, %{external_id: second_id}} =
+             FleetCi.submit_verdict(conn, verdict_opts("another-worker", lease, "failure", now))
+
+    checks = %{
+      create: fn %{external_id: ^second_id, verdict: "failure"} -> {:ok, 123} end,
+      find: fn %{external_id: ^first_id} -> :not_found end
+    }
+
+    project = fn id -> FleetCi.project_check(conn, id, checks) end
+
+    assert {:ok,
+            %{next_after: ^first_id, results: [{^first_id, {:error, :check_run_unconfirmed}}]}} =
+             FleetCi.project_page(conn, %{limit: 1}, project)
+
+    assert {:ok, %{next_after: ^second_id, results: [{^second_id, {:ok, published}}]}} =
+             FleetCi.project_page(conn, %{limit: 1, after: first_id}, project)
+
+    assert %{status: "published", github_check_run_id: 123} = published
+
+    assert {:ok, %{next_after: nil, results: []}} =
+             FleetCi.project_page(conn, %{limit: 1, after: second_id}, project)
+
+    assert {:ok, [%{external_id: ^first_id, status: "uncertain", attempt_count: 1}]} =
+             FleetCi.list_pending_publish_intents(conn)
+
+    recovered = %{checks | find: fn %{external_id: ^first_id} -> {:ok, 42} end}
+
+    assert {:ok, %{next_after: ^first_id, results: [{^first_id, {:ok, confirmed}}]}} =
+             FleetCi.project_page(conn, %{limit: 2}, &FleetCi.project_check(conn, &1, recovered))
+
+    assert %{status: "published", github_check_run_id: 42} = confirmed
+    assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
   end
 
   test "the broker reconciles an uncertain Check Run without recreating it", %{conn: conn} do
