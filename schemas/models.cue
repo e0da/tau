@@ -144,7 +144,7 @@ models: #ModelsRegistry & {
 		doc:             "docs/models/0006-agent-mail.md"
 		status:          "prose-only"
 		schemas:         []
-		implementations: ["py/tau/domain/mail.py"]
+		implementations: ["py/tau/domain/mail.py", "py/tau/domain/bus_wake.py"]
 		terms:           ["Mailbox", "Inbox", "Message", "mail"]
 		ports:           ["mail_store"]
 		invariants:      []
