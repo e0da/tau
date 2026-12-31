@@ -192,6 +192,17 @@ module fleet_ci_reactor {
       .expect(generations.get(1).outbox_status == "published"
         and publication_transition(generations, 2, "uncertain").granted)
 
+  run missingCheckDoesNotAuthorizeAnotherCreateTest =
+    init.then(admit_pr).then(claim_lease(W1)).then(submit_test_verdict(W1, "success"))
+      .then(broker_claim_without_result(1))
+      .then(broker_reconcile_uncertain(1))
+      .expect({
+        val intent = generations.get(1)
+        intent.outbox_status == "uncertain"
+          and not(gh_runs_by_ext_id.keys().contains(intent.external_id))
+          and not(publication_transition(generations, 1, "uncertain").granted)
+      })
+
   // --- Initial state ---
 
   action init: bool = all {
@@ -871,7 +882,11 @@ module fleet_ci_reactor {
 
   // Broker sends a create request whose response is lost after GitHub accepted the write.
   // Intent transitions to "uncertain" and blocks newer generations until reconciled by external_id.
-  action broker_publish_uncertain(gen: int): bool = {
+  action broker_publish_uncertain(gen: int): bool = broker_reserve_uncertain(gen, true)
+
+  action broker_claim_without_result(gen: int): bool = broker_reserve_uncertain(gen, false)
+
+  action broker_reserve_uncertain(gen: int, created: bool): bool = {
     val g = generations.get(gen)
     val prev_creates = if (gh_create_counts.keys().contains(g.external_id)) gh_create_counts.get(g.external_id) else 0
     all {
@@ -880,8 +895,8 @@ module fleet_ci_reactor {
       not(any_prior_gen_unpublished(generations, gen)),
       not(gh_runs_by_ext_id.keys().contains(g.external_id)),
       generations' = generations.put(gen, { ...g, outbox_status: "uncertain" }),
-      gh_runs_by_ext_id' = gh_runs_by_ext_id.put(g.external_id, g.verdict),
-      gh_create_counts' = gh_create_counts.put(g.external_id, prev_creates + 1),
+      gh_runs_by_ext_id' = if (created) gh_runs_by_ext_id.put(g.external_id, g.verdict) else gh_runs_by_ext_id,
+      gh_create_counts' = if (created) gh_create_counts.put(g.external_id, prev_creates + 1) else gh_create_counts,
       gh_publish_order' = gh_publish_order,
       server_clock' = server_clock,
       workers' = workers,
@@ -904,6 +919,7 @@ module fleet_ci_reactor {
     }
   }
 
+  // A listing miss cannot distinguish an unsent request from a write not yet observable.
   // Broker reconciles an uncertain create by querying GitHub with external_id.
   // Recovers the existing Check Run without creating a duplicate.
   action broker_reconcile_uncertain(gen: int): bool = {
@@ -914,7 +930,7 @@ module fleet_ci_reactor {
       g.outbox_status == "uncertain",
       generations' = generations.put(gen, {
         ...g,
-        outbox_status: if (already_exists) "published" else "pending",
+        outbox_status: if (already_exists) "published" else "uncertain",
       }),
       gh_publish_order' = if (already_exists) gh_publish_order.append(gen) else gh_publish_order,
       gh_published_gen' = if (already_exists and gen > gh_published_gen) gen else gh_published_gen,
@@ -987,6 +1003,7 @@ module fleet_ci_reactor {
       broker_publish_rerequest_pending,
       broker_publish_ok(gen),
       broker_publish_uncertain(gen),
+      broker_claim_without_result(gen),
       broker_reconcile_uncertain(gen),
       stutter,
     }

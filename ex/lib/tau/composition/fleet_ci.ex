@@ -64,4 +64,9 @@ defmodule Tau.Composition.FleetCi do
   @spec mark_publish_succeeded(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
   def mark_publish_succeeded(conn, params),
     do: FleetCi.mark_publish_succeeded(Postgres, conn, params)
+
+  @spec project_check(Postgrex.conn(), map(), Tau.Contracts.FleetCi.check_projection()) ::
+          {:ok, map()} | {:error, term()}
+  def project_check(conn, intent, checks),
+    do: FleetCi.project_check(Postgres, conn, intent, checks)
 end

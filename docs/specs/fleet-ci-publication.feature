@@ -13,3 +13,8 @@ Feature: Broker publication claim for Model 0028 (#788)
     Given a broker has claimed the first publish intent for a job key
     When a later generation commits a verdict for the same job key
     Then the later publish claim is refused until the older Check Run is confirmed
+
+  Scenario: A missing Check Run does not grant another create
+    Given a broker reserved a create without a confirmed response
+    When GitHub does not list a matching Check Run
+    Then the intent remains uncertain and a second create is refused

@@ -942,6 +942,53 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert pending.verdict == "infra_error"
   end
 
+  test "the broker reconciles an uncertain Check Run without recreating it", %{conn: conn} do
+    intent = commit_first_publish_intent!(conn)
+    external_id = intent.external_id
+    owner = self()
+
+    publisher = %{
+      create: fn check ->
+        send(owner, {:create, check})
+        {:error, :connection_lost}
+      end,
+      find: fn check ->
+        send(owner, {:find, check})
+        :not_found
+      end
+    }
+
+    assert {:error, :connection_lost} = FleetCi.project_check(conn, intent, publisher)
+
+    assert_received {:create,
+                     %{
+                       external_id: ^external_id,
+                       repo_id: "acme/private-app",
+                       commit_sha: @sha,
+                       check_name: "tau / ci",
+                       verdict: "success"
+                     }}
+
+    assert {:error, _} = FleetCi.project_check(conn, intent, publisher)
+    refute_received {:create, _}
+    assert {:ok, [uncertain]} = FleetCi.list_pending_publish_intents(conn)
+    assert uncertain.status == "uncertain"
+
+    assert {:error, :check_run_unconfirmed} = FleetCi.project_check(conn, uncertain, publisher)
+    assert_received {:find, %{external_id: ^external_id, commit_sha: @sha}}
+    refute_received {:create, _}
+
+    assert {:ok, [%{external_id: ^external_id, status: "uncertain"}]} =
+             FleetCi.list_pending_publish_intents(conn)
+
+    observed = %{publisher | find: fn %{external_id: ^external_id} -> {:ok, 81_000} end}
+
+    assert {:ok, %{status: "published", github_check_run_id: 81_000}} =
+             FleetCi.project_check(conn, uncertain, observed)
+
+    refute_received {:create, _}
+  end
+
   test "an out-of-range Check Run ID leaves the claimed intent recoverable", %{conn: conn} do
     intent = commit_first_publish_intent!(conn)
 

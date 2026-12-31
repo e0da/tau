@@ -24,7 +24,13 @@ def first_claim() -> str:
     return "orderedPublicationClaimTest"
 
 
+@given("a broker reserved a create without a confirmed response", target_fixture="claim_witness")
+def lost_response() -> str:
+    return "missingCheckDoesNotAuthorizeAnotherCreateTest"
+
+
 @when("two brokers claim its exact external_id", target_fixture="publication_result")
+@when("GitHub does not list a matching Check Run", target_fixture="publication_result")
 @when(
     "a later generation commits a verdict for the same job key", target_fixture="publication_result"
 )
@@ -35,6 +41,7 @@ def run_publication_witness(claim_witness: str) -> QuintResult:
 @then("only one broker gets a grant and the intent remains uncertain until confirmed")
 @then("direct confirmation of an unclaimed intent is refused")
 @then("the later publish claim is refused until the older Check Run is confirmed")
+@then("the intent remains uncertain and a second create is refused")
 def witness_passes(claim_witness: str, publication_result: QuintResult) -> None:
     output = publication_result.stdout + publication_result.stderr
     assert publication_result.ok and claim_witness in output, output
