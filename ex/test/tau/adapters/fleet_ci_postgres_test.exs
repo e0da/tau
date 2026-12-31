@@ -950,6 +950,21 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert pending.verdict == "infra_error"
   end
 
+  test "GitHub projection requires the intent's admitted policy before minting", %{conn: conn} do
+    intent = commit_first_publish_intent!(conn)
+    broker = fn _, _ -> flunk("unauthorized projection cannot mint a CI App token") end
+
+    assert {:error, :unauthorized_ci_projection} =
+             FleetCi.project_github_check(conn, intent.external_id, policy("pol-other"), broker)
+
+    deny_mint = fn "principal.ci_app", "acme/private-app" -> {:error, :vault_unavailable} end
+
+    assert {:error, :vault_unavailable} =
+             FleetCi.project_github_check(conn, intent.external_id, policy(), deny_mint)
+
+    assert {:ok, [%{status: "pending"}]} = FleetCi.list_pending_publish_intents(conn)
+  end
+
   test "the broker reconciles an uncertain Check Run without recreating it", %{conn: conn} do
     intent = commit_first_publish_intent!(conn)
     external_id = intent.external_id

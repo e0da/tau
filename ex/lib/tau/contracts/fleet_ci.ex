@@ -48,6 +48,23 @@ defmodule Tau.Contracts.FleetCi do
   def valid_commit_sha?(sha) when is_binary(sha), do: Regex.match?(@commit_sha_re, sha)
   def valid_commit_sha?(_), do: false
 
+  @spec projection_app(map(), map()) ::
+          {:ok, pos_integer()} | {:error, :unauthorized_ci_projection}
+  def projection_app(%{repos: repos}, %{
+        repo_id: repo_id,
+        policy_revision: revision,
+        check_name: name
+      }) do
+    with {:ok, %{policy_revision: ^revision, ci_app_id: app_id} = repo} <-
+           fetch_repo(repos, repo_id),
+         :ok <- validate_private_repo(repo),
+         true <- pos_int?(app_id) and name in repo.check_names do
+      {:ok, app_id}
+    else
+      _ -> {:error, :unauthorized_ci_projection}
+    end
+  end
+
   @spec rejection_atom(String.t()) :: rejection_reason()
   def rejection_atom(reason) when is_binary(reason), do: Map.fetch!(@rejection_atoms, reason)
 

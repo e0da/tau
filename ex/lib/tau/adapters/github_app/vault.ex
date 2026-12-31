@@ -9,6 +9,8 @@ defmodule Tau.Adapters.GitHubApp.Vault do
 
   @behaviour Tau.Contracts.GitHubAppBroker
 
+  alias Tau.Adapters.GitHubApp.HTTP
+
   @jwt_backdate_seconds 60
   @jwt_ttl_seconds 540
   @github_api_base "https://api.github.com"
@@ -439,40 +441,5 @@ defmodule Tau.Adapters.GitHubApp.Vault do
   defp parse_token_response({:ok, status, _resp_body}), do: {:error, {:github_http_error, status}}
   defp parse_token_response({:error, reason}), do: {:error, reason}
 
-  defp default_http_post(url, headers, body) do
-    char_headers =
-      Enum.map(headers, fn {k, v} -> {String.to_charlist(k), String.to_charlist(v)} end)
-
-    req = {String.to_charlist(url), char_headers, ~c"application/json", body}
-
-    http_opts = [
-      autoredirect: false,
-      connect_timeout: 5_000,
-      timeout: 10_000,
-      ssl: [
-        verify: :verify_peer,
-        cacerts: :public_key.cacerts_get(),
-        customize_hostname_check: [
-          match_fun: :public_key.pkix_verify_hostname_match_fun(:https)
-        ]
-      ]
-    ]
-
-    try do
-      case :httpc.request(:post, req, http_opts, [{:body_format, :binary}]) do
-        {:ok, {{_, status, _}, _resp_headers, resp_body}} ->
-          {:ok, status, resp_body}
-
-        {:error, reason} when is_atom(reason) ->
-          {:error, reason}
-
-        {:error, _reason} ->
-          {:error, :http_request_failed}
-      end
-    rescue
-      _ -> {:error, :http_request_failed}
-    catch
-      _, _ -> {:error, :http_request_failed}
-    end
-  end
+  defp default_http_post(url, headers, body), do: HTTP.request(:post, url, headers, body)
 end
