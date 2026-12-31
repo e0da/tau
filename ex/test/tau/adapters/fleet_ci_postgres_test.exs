@@ -1023,6 +1023,24 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     assert {:ok, []} = FleetCi.list_pending_publish_intents(conn)
   end
 
+  test "publication pages reject invalid or foreign cursors and unbounded limits", %{conn: conn} do
+    %{external_id: id} = commit_first_publish_intent!(conn)
+    project = fn _ -> flunk("invalid page requests cannot project a verdict") end
+
+    assert {:error, :invalid_publish_cursor} =
+             FleetCi.project_page(conn, %{after: "missing"}, project)
+
+    assert {:error, :invalid_publish_cursor} =
+             FleetCi.project_page(conn, %{repo_id: "other/private-app", after: id}, project)
+
+    for invalid <- [%{limit: 1_001}, %{limit: 9_223_372_036_854_775_808}, %{after: <<0>>}] do
+      assert {:error, :invalid_params} = FleetCi.project_page(conn, invalid, project)
+    end
+
+    assert {:ok, [%{external_id: ^id, status: "pending"}]} =
+             FleetCi.list_pending_publish_intents(conn)
+  end
+
   test "the broker reconciles an uncertain Check Run without recreating it", %{conn: conn} do
     intent = commit_first_publish_intent!(conn)
     external_id = intent.external_id

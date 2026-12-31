@@ -12,6 +12,9 @@ Feature: Broker publication claim for Model 0028 (#788)
   all pages of suites and runs and refuses ambiguous matches. An exhausted
   infrastructure verdict fails the check.
 
+  A publication page accepts at most 1,000 intents. A continuation must
+  identify an existing intent within the requested repository scope.
+
   Scenario: A broker reserves one Check Run request before calling GitHub
     Given a terminal verdict with a pending publish intent
     When two brokers claim its exact external_id

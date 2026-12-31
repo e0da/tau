@@ -206,6 +206,7 @@ defmodule Tau.Contracts.FleetCi do
   @outcomes ~w(success failure infra_failure)
   @max_summary_len 8192
   @max_check_run_id 9_223_372_036_854_775_807
+  @max_publish_page_size 1_000
 
   @spec validate_worker_registration(term()) :: {:ok, map()} | {:error, :invalid_worker}
   def validate_worker_registration(p) when is_map(p) and not is_struct(p) do
@@ -286,13 +287,20 @@ defmodule Tau.Contracts.FleetCi do
     repo_id = Map.get(p, :repo_id)
     after_id = Map.get(p, :after)
 
-    if pos_int?(limit) and (is_nil(repo_id) or non_empty?(repo_id)) and
-         (is_nil(after_id) or non_empty?(after_id)),
+    if is_integer(limit) and limit in 1..@max_publish_page_size and
+         valid_publish_page_filter?(repo_id) and valid_publish_page_filter?(after_id),
        do: {:ok, %{limit: limit, repo_id: repo_id, after: after_id}},
        else: {:error, :invalid_params}
   end
 
   def validate_list_intents_params(_), do: {:error, :invalid_params}
+
+  defp valid_publish_page_filter?(nil), do: true
+
+  defp valid_publish_page_filter?(value),
+    do:
+      is_binary(value) and String.valid?(value) and non_empty?(value) and
+        not String.contains?(value, <<0>>)
 
   @spec validate_publish_claim_params(term()) :: {:ok, map()} | {:error, :invalid_params}
   def validate_publish_claim_params(p) when is_map(p) and not is_struct(p) do
