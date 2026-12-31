@@ -87,13 +87,13 @@ When reviewing or coordinating next-work recommendations on a spike-trunk projec
    git commit -m "wip: remaining spike"
    ```
 
-3. **Apply a review fix** by editing in `trunk` first, then restoring those paths onto the peel:
+3. **Apply a review fix** by editing in `trunk` first, then restoring those paths onto the peel and recording a new commit. Keep the original revision and each fix available for regression investigation.
 
    ```sh
    # make fix in trunk and commit
    git switch peel-x
    git restore --source=trunk -- <paths>
-   git commit --amend --no-edit
+   git commit -m "fix(scope): describe the review fix"
    ```
 
 4. **Sync after any merge** (single PR or squashed stack) with `rerere` enabled:
@@ -108,7 +108,7 @@ Use `tau git peel` (or the thin `git-peel` wrapper, invocable as `git peel`) to 
 
 ```sh
 tau git peel new <peel-branch> --trunk <trunk> --base <default> -- <paths...>
-tau git peel fix <peel-branch> --trunk <trunk> -- <paths...>
+tau git peel fix <peel-branch> --trunk <trunk> -m "fix(scope): describe the review fix" -- <paths...>
 tau git peel sync <top-merged-peel> --trunk <trunk> --base <default>
 tau git peel status --trunk <trunk> --base <default>
 ```

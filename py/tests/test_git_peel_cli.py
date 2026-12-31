@@ -61,3 +61,25 @@ def test_tau_git_peel_cli_and_wrapper(
     with pytest.raises(SystemExit) as exc_wrapper:
         git_peel.main(["status"])
     assert exc_wrapper.value.code == 0
+
+    original_peel = _git(repo, "rev-parse", "peel-a")
+    (repo / "a.txt").write_text("updated a\n")
+    _git(repo, "add", "a.txt")
+    _git(repo, "commit", "-m", "fix: update a in spike")
+    spike_tip = _git(repo, "rev-parse", "HEAD")
+
+    with pytest.raises(SystemExit) as exc_fix:
+        cli.main(["git", "peel", "fix", "peel-a", "-m", "fix: explain a", "a.txt"])
+    assert exc_fix.value.code == 0
+    assert _git(repo, "rev-parse", "peel-a^") == original_peel
+    assert _git(repo, "log", "-1", "--format=%s", "peel-a") == "fix: explain a"
+    assert _git(repo, "show", "peel-a:a.txt") == "updated a"
+    assert _git(repo, "branch", "--show-current") == "spike"
+    assert _git(repo, "rev-parse", "HEAD") == spike_tip
+
+    fixed_tip = _git(repo, "rev-parse", "peel-a")
+    with pytest.raises(SystemExit) as exc_retry:
+        cli.main(["git", "peel", "fix", "peel-a", "a.txt"])
+    assert exc_retry.value.code == 0
+    assert _git(repo, "rev-parse", "peel-a") == fixed_tip
+    assert _git(repo, "branch", "--show-current") == "spike"

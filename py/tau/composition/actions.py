@@ -505,8 +505,8 @@ def git_credential_run(operation: str, raw_stdin: str, *, broker: CredentialBrok
     return git_credential.run(operation, raw_stdin, broker=broker, principal=principal, out_stream=out_stream)
 
 
-def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None) -> PeelFixResult:
-    return git_peel.fix(peel_git=peel_git, branch=branch, paths=paths, trunk=trunk)
+def git_peel_fix(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], trunk: str | None = None, message: str | None = None) -> PeelFixResult:
+    return git_peel.fix(peel_git=peel_git, branch=branch, paths=paths, trunk=trunk, message=message)
 
 
 def git_peel_new(*, peel_git: GitPeelPort, branch: str, paths: tuple[str, ...], message: str, trunk: str | None = None, base: str | None = None) -> PeelNewResult:

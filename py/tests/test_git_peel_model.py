@@ -21,6 +21,7 @@ def test_git_peel_model() -> None:
     [
         ("step_defect_outside_trunk", "inv_containment"),
         ("step_defect_mutate_trunk", "inv_trunk_preserved"),
+        ("step_defect_amend_fix", "inv_fix_history"),
     ],
 )
 def test_git_peel_seeded_defects(defect_action: str, broken_invariant: str) -> None:
