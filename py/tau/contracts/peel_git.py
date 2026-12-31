@@ -34,6 +34,7 @@ class PeelFixResult:
     trunk: str
     paths: tuple[str, ...]
     peel_sha: str
+    changed: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +76,10 @@ class GitPeelPort(Protocol):
     def switch(self, branch: str) -> None: ...
 
     def restore_from(self, source: str, paths: tuple[str, ...]) -> None: ...
+
+    def restore_changed_from(self, source: str, paths: tuple[str, ...]) -> bool:
+        """Restore selected differences and report whether a change was staged."""
+        ...
 
     def commit(self, message: str, *, allow_empty: bool = False) -> str: ...
 

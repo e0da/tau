@@ -15,8 +15,8 @@ class CliGitPeel:
         self._process = process
         self._at = at
 
-    def _git(self, *args: str) -> Exit:
-        done = self._process.run(["git", *args], cwd=self._at)
+    def _git(self, *args: str, stdin: bytes = b"") -> Exit:
+        done = self._process.run(["git", *args], cwd=self._at, stdin=stdin)
         if done.status != 0:
             stderr = done.stderr.decode(errors="replace").strip()
             raise PeelError(f"git {args[0]} exited {done.status}: {stderr}")
@@ -58,6 +58,35 @@ class CliGitPeel:
 
     def restore_from(self, source: str, paths: tuple[str, ...]) -> None:
         self._git("restore", "--staged", "--worktree", f"--source={source}", "--", *paths)
+
+    def restore_changed_from(self, source: str, paths: tuple[str, ...]) -> bool:
+        changed = self._git(
+            "diff",
+            "--no-relative",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--name-only",
+            "-z",
+            "HEAD",
+            source,
+            "--",
+            *paths,
+        ).stdout
+        if not changed:
+            return False
+        pathspecs = b"".join(
+            b":(top,literal)" + path + b"\0" for path in changed.split(b"\0") if path
+        )
+        self._git(
+            "restore",
+            "--staged",
+            "--worktree",
+            f"--source={source}",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+            stdin=pathspecs,
+        )
+        return True
 
     def commit(self, message: str, *, allow_empty: bool = False) -> str:
         args = ["commit", "-m", message]

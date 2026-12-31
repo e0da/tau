@@ -73,7 +73,7 @@ When reviewing or coordinating next-work recommendations on a spike-trunk projec
 
    ```sh
    git switch -c peel-x <default>
-   git restore --source=trunk -- <paths>   # or -p for hunk-level extraction
+   git restore --staged --worktree --source=trunk -- <paths>   # or -p for hunk-level extraction
    git commit -m "feat(scope): ..."
    ```
 
@@ -92,9 +92,11 @@ When reviewing or coordinating next-work recommendations on a spike-trunk projec
    ```sh
    # make fix in trunk and commit
    git switch peel-x
-   git restore --source=trunk -- <paths>
+   git restore --staged --worktree --source=trunk -- <paths>
    git commit -m "fix(scope): describe the review fix"
    ```
+
+   The `tau git peel fix` helper applies only differences in the selected paths. If there are none, including when a deletion was already applied, it reports that and returns to the spike trunk.
 
 4. **Sync after any merge** (single PR or squashed stack) with `rerere` enabled:
 
@@ -108,7 +110,7 @@ Use `tau git peel` (or the thin `git-peel` wrapper, invocable as `git peel`) to 
 
 ```sh
 tau git peel new <peel-branch> --trunk <trunk> --base <default> -- <paths...>
-tau git peel fix <peel-branch> --trunk <trunk> -m "fix(scope): describe the review fix" -- <paths...>
+tau git peel fix <peel-branch> --trunk <trunk> -- <paths...>
 tau git peel sync <top-merged-peel> --trunk <trunk> --base <default>
 tau git peel status --trunk <trunk> --base <default>
 ```
