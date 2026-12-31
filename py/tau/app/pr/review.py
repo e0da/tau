@@ -164,6 +164,7 @@ def _validate_approve_verdict_record(  # noqa: PLR0913
         required_lenses=required_lenses,
         requires_red_team=requires_red_team,
         require_approve=True,
+        require_reviewer_header=True,
     )
 
 

@@ -1064,7 +1064,7 @@ def test_cli_pr_review_create_and_repo_sync_review_quorum(
     monkeypatch.setattr(composition, "pr_forge", _fake_forge)
 
     # Native APPROVE allowed in review_quorum mode (with valid structured verdict record)
-    valid_record = render_verdict_record_block(
+    valid_record = "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=772,

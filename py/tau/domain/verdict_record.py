@@ -470,6 +470,30 @@ def _validate_reviewer_identity(
     return errors
 
 
+_REVIEWER_HEADER_RE = re.compile(r"^Reviewer:\s*(.+?)\s*$", re.IGNORECASE)
+
+
+def reviewer_header_error(body: str, *, expected_model: str, pr_number: int) -> str | None:
+    """Require visible reviewer attribution to match the structured verdict."""
+    lines = body.lstrip("\ufeff").splitlines()
+    first_line = lines[0].strip() if lines else ""
+    match = _REVIEWER_HEADER_RE.fullmatch(first_line)
+    if match is None:
+        return (
+            f"PR #{pr_number}: review body must open with 'Reviewer: <model>' on line 1 "
+            f"matching verdict record reviewer {expected_model!r}"
+        )
+    header_val = match.group(1).strip()
+    if header_val.lower() == "carried":
+        return f"PR #{pr_number}: carried reviewer attribution ('Reviewer: carried') is not allowed"
+    if header_val.lower() != expected_model.strip().lower():
+        return (
+            f"PR #{pr_number}: 'Reviewer:' header {header_val!r} does not match "
+            f"verdict record reviewer {expected_model!r}"
+        )
+    return None
+
+
 def validate_verdict_record(  # noqa: PLR0913
     body: str,
     *,
@@ -481,6 +505,7 @@ def validate_verdict_record(  # noqa: PLR0913
     required_lenses: Sequence[AttackLensId] = (),
     requires_red_team: bool = False,
     require_approve: bool = True,
+    require_reviewer_header: bool = False,
     same_change_heads: frozenset[str] = frozenset(),
 ) -> tuple[str, ...]:
     """Validate a PR review/check body against the canonical verdict record & Axis 3 (#535)."""
@@ -502,6 +527,12 @@ def validate_verdict_record(  # noqa: PLR0913
             expected_reviewer=expected_reviewer,
         )
     )
+    if require_reviewer_header:
+        header_error = reviewer_header_error(
+            body, expected_model=record.reviewer, pr_number=pr_number
+        )
+        if header_error is not None:
+            errors.append(header_error)
     errors.extend(_validate_unconditional_invariants(record))
     if require_approve and record.verdict != "APPROVE":
         errors.append(f"verdict record verdict {record.verdict!r} cannot satisfy APPROVE gate")

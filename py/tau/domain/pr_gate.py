@@ -27,7 +27,12 @@ from tau.domain.review_policy import (
     evaluate_draft_to_ready,
     evaluate_ready_to_merge,
 )
-from tau.domain.verdict_record import VerdictRecord, parse_verdict_record, validate_verdict_record
+from tau.domain.verdict_record import (
+    VerdictRecord,
+    parse_verdict_record,
+    reviewer_header_error,
+    validate_verdict_record,
+)
 
 PROTECTED_BASE = "main"
 REVIEW_APP = "e0da-review[bot]"
@@ -1672,32 +1677,9 @@ def _extract_current_head_review(
     return fallback
 
 
-_REVIEWER_HEADER_RE = re.compile(r"^Reviewer:\s*(.+?)\s*$", re.IGNORECASE)
-
-
 def _normalize_principal_login(login: str) -> str:
     lowered = login.strip().lower()
     return lowered[:-5] if lowered.endswith("[bot]") else lowered
-
-
-def _reviewer_header_error(body: str, *, expected_model: str, pr_number: int) -> str | None:
-    lines = body.lstrip("\ufeff").splitlines()
-    first_line = lines[0].strip() if lines else ""
-    match = _REVIEWER_HEADER_RE.fullmatch(first_line)
-    if match is None:
-        return (
-            f"PR #{pr_number}: review body must open with 'Reviewer: <model>' on line 1 "
-            f"matching verdict record reviewer {expected_model!r}"
-        )
-    header_val = match.group(1).strip()
-    if header_val.lower() == "carried":
-        return f"PR #{pr_number}: carried reviewer attribution ('Reviewer: carried') is not allowed"
-    if header_val.lower() != expected_model.strip().lower():
-        return (
-            f"PR #{pr_number}: 'Reviewer:' header {header_val!r} does not match "
-            f"verdict record reviewer {expected_model!r}"
-        )
-    return None
 
 
 def _verdict_record_mismatch_fields(
@@ -1809,7 +1791,7 @@ def _validate_three_principal_timeline_review(
                 f"does not match {REVIEW_CHECK_NAME!r} verdict record (mismatched: {diff_fields})"
             )
         else:
-            error = _reviewer_header_error(
+            error = reviewer_header_error(
                 body, expected_model=check_record.reviewer, pr_number=pr_number
             )
     return [error] if error is not None else []
@@ -1826,7 +1808,7 @@ def _check_record_attribution_error(
             f"PR #{pr_number}: carried reviewer attribution ('carried') is not allowed "
             f"in {REVIEW_CHECK_NAME!r}"
         )
-    return _reviewer_header_error(
+    return reviewer_header_error(
         check_summary, expected_model=check_record.reviewer, pr_number=pr_number
     )
 

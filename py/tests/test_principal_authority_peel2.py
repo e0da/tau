@@ -461,7 +461,7 @@ def test_pr_review_create_check_run_approve_never_posts_pr_review() -> None:
 
     # Allowed with --check-run: posts visible COMMENT review + Check Run, NEVER native APPROVE
     sha = "deadbeef" * 5
-    valid_record = render_verdict_record_block(
+    valid_record = "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=1,
@@ -885,7 +885,7 @@ def test_cli_pr_review_create_passes_repo_slug_to_composition(
         return ReviewPorts(reviews=reviews, token=lambda: "app-tok", checks=checks)
 
     sha = "deadbeef" * 5
-    valid_record = render_verdict_record_block(
+    valid_record = "Reviewer: e0da-review[bot]\n\n" + render_verdict_record_block(
         VerdictRecord(
             schema_version=VERDICT_RECORD_VERSION,
             pr_number=12,
