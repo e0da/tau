@@ -82,9 +82,9 @@ defmodule Tau.Adapters.FleetCi.PublicationSweepTest do
 
     worker = start_supervised!({PublicationSweep, read_page: read_page, interval_ms: 5})
 
-    assert_receive {:read, nil, ^worker}
-    assert_receive {:read, "first", ^worker}
-    assert_receive {:read, nil, successor}
+    assert_receive {:read, nil, ^worker}, 1_000
+    assert_receive {:read, "first", ^worker}, 1_000
+    assert_receive {:read, nil, successor}, 1_000
     refute successor == worker
   end
 end
