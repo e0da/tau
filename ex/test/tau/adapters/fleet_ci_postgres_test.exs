@@ -958,7 +958,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
       end
     }
 
-    assert {:error, :connection_lost} = FleetCi.project_check(conn, intent, publisher)
+    assert {:error, :connection_lost} = FleetCi.project_check(conn, external_id, publisher)
 
     assert_received {:create,
                      %{
@@ -969,13 +969,25 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
                        verdict: "success"
                      }}
 
-    assert {:error, _} = FleetCi.project_check(conn, intent, publisher)
-    refute_received {:create, _}
     assert {:ok, [uncertain]} = FleetCi.list_pending_publish_intents(conn)
     assert uncertain.status == "uncertain"
 
-    assert {:error, :check_run_unconfirmed} = FleetCi.project_check(conn, uncertain, publisher)
-    assert_received {:find, %{external_id: ^external_id, commit_sha: @sha}}
+    assert {:error, :invalid_params} =
+             FleetCi.project_check(conn, %{uncertain | repo_id: "other/private-app"}, publisher)
+
+    refute_received {:find, _}
+
+    assert {:error, :check_run_unconfirmed} = FleetCi.project_check(conn, external_id, publisher)
+
+    assert_received {:find,
+                     %{
+                       external_id: ^external_id,
+                       repo_id: "acme/private-app",
+                       commit_sha: @sha,
+                       check_name: "tau / ci",
+                       verdict: "success"
+                     }}
+
     refute_received {:create, _}
 
     assert {:ok, [%{external_id: ^external_id, status: "uncertain"}]} =
@@ -984,7 +996,7 @@ defmodule Tau.Adapters.FleetCiPostgresTest do
     observed = %{publisher | find: fn %{external_id: ^external_id} -> {:ok, 81_000} end}
 
     assert {:ok, %{status: "published", github_check_run_id: 81_000}} =
-             FleetCi.project_check(conn, uncertain, observed)
+             FleetCi.project_check(conn, external_id, observed)
 
     refute_received {:create, _}
   end

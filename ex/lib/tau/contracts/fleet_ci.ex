@@ -18,11 +18,12 @@ defmodule Tau.Contracts.FleetCi do
   @type trigger :: :push | :pull_request | :rerequest
   @type rejection_reason :: atom()
 
-  @type check_identity :: %{
+  @type check_lookup :: %{
           required(:repo_id) => String.t(),
           required(:commit_sha) => String.t(),
           required(:check_name) => String.t(),
-          required(:external_id) => String.t()
+          required(:external_id) => String.t(),
+          required(:verdict) => String.t()
         }
   @type check_run :: %{
           required(:repo_id) => String.t(),
@@ -34,7 +35,7 @@ defmodule Tau.Contracts.FleetCi do
         }
   @type check_projection :: %{
           create: (check_run() -> {:ok, pos_integer()} | {:error, term()}),
-          find: (check_identity() -> {:ok, pos_integer()} | :not_found | {:error, term()})
+          find: (check_lookup() -> {:ok, pos_integer()} | :not_found | {:error, term()})
         }
 
   @spec external_id(String.t(), String.t(), String.t(), pos_integer()) :: String.t()

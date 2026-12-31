@@ -234,6 +234,20 @@ defmodule Tau.Adapters.FleetCi.Postgres do
     end
   end
 
+  @spec fetch_publish_intent(Postgrex.conn(), String.t()) :: {:ok, map()} | {:error, atom()}
+  def fetch_publish_intent(conn, id) do
+    with {:ok, %{external_id: id}} <- FleetCi.validate_publish_claim_params(%{external_id: id}) do
+      case q!(
+             conn,
+             "SELECT #{@intent_cols} FROM fleet_ci_publish_intents WHERE external_id = $1",
+             [id]
+           ) do
+        [row] -> {:ok, zip_row(@intent_fields, row)}
+        [] -> {:error, :unknown_publish_intent}
+      end
+    end
+  end
+
   @spec mark_publish_succeeded(Postgrex.conn(), map()) :: {:ok, map()} | {:error, atom()}
   def mark_publish_succeeded(conn, params) do
     with {:ok, p} <- FleetCi.validate_publish_succeeded_params(params) do
